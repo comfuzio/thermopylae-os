@@ -271,9 +271,7 @@ func (d *Daemon) ppp(w config.WAN, exit string) error {
 			} else if err := startIPv6(w); err != nil {
 				log.Print(err)
 			}
-			if err := d.apply6(); err != nil {
-				log.Print(err)
-			}
+			d.sync6()
 		}
 	}
 	if now != "" {

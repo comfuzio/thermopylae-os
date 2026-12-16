@@ -89,7 +89,7 @@ table inet foreign { set who { type ipv6_addr; flags dynamic; }
 }
 EOF
   ;;
-v6-servers)  # radvd and a DHCPv6 server with prefixes: $2 $3 interfaces, $4 $5 where each one's /56s start
+v6-servers)  # radvd and a DHCPv6 server with prefixes: $2 $3 interfaces, $4 $5 where each one's prefixes start, $6 the second one's length (56)
   cat > /root/isp-radvd.conf <<EOF
 interface $2 { AdvSendAdvert on; AdvManagedFlag on; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; prefix 2001:db8:f1::/64 {}; };
 interface $3 { AdvSendAdvert on; AdvManagedFlag on; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; prefix 2001:db8:f2::/64 {}; };
@@ -101,7 +101,7 @@ EOF
   {"id": 1, "subnet": "2001:db8:f1::/64", "interface": "$2", "pools": [{"pool": "2001:db8:f1::100-2001:db8:f1::1ff"}],
    "pd-pools": [{"prefix": "$4", "prefix-len": 48, "delegated-len": 56}]},
   {"id": 2, "subnet": "2001:db8:f2::/64", "interface": "$3", "pools": [{"pool": "2001:db8:f2::100-2001:db8:f2::1ff"}],
-   "pd-pools": [{"prefix": "$5", "prefix-len": 48, "delegated-len": 56}]}]}}
+   "pd-pools": [{"prefix": "$5", "prefix-len": 48, "delegated-len": ${6:-56}}]}]}}
 EOF
   for u in isp-ra isp-dhcp6; do systemctl stop $u 2>/dev/null || true; systemctl reset-failed $u 2>/dev/null || true; done
   mkdir -p /run/isp-dhcp6; chmod 750 /run/isp-dhcp6

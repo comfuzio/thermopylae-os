@@ -30,15 +30,16 @@ func Sets6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) stri
 	var b strings.Builder
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	p("flush set inet thermopylae lan_nets6\nflush set inet thermopylae lan_src6")
-	var all, src []string
+	var all []netip.Prefix
+	var src []string
 	for _, n := range nets {
-		for _, x := range n.All {
-			all = append(all, x.String())
+		all = append(all, n.All...)
+		for _, x := range outer(n.All) {
 			src = append(src, fmt.Sprintf("%s . %q", x, n.Dev))
 		}
 	}
 	if len(all) > 0 {
-		p("add element inet thermopylae lan_nets6 { %s }", strings.Join(all, ", "))
+		p("add element inet thermopylae lan_nets6 { %s }", join(all))
 		p("add element inet thermopylae lan_src6 { %s }", strings.Join(src, ", "))
 	}
 	for _, w := range c.WANs {
@@ -70,7 +71,7 @@ func NPT6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) strin
 			if !ok {
 				continue
 			}
-			for _, from := range n.All {
+			for _, from := range outer(n.All) {
 				if from != to {
 					p("add rule inet thermopylae npt6 oifname %q ip6 saddr %s snat ip6 prefix to %s", w.Dev(), from, to)
 				}
@@ -85,7 +86,27 @@ func NPT6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) strin
 	return b.String()
 }
 
+// outer leaves out every prefix that lies inside another one. An interval set
+// refuses overlapping elements, and a provider may keep the address of its
+// prefix but change the length, from /56 to /60 or back.
+func outer(ps []netip.Prefix) []netip.Prefix {
+	sorted := make([]netip.Prefix, len(ps))
+	for i, x := range ps {
+		sorted[i] = x.Masked()
+	}
+	slices.SortStableFunc(sorted, func(a, b netip.Prefix) int { return a.Bits() - b.Bits() })
+	var out []netip.Prefix
+	for _, x := range sorted {
+		if !slices.ContainsFunc(out, func(o netip.Prefix) bool { return o.Contains(x.Addr()) }) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// join lists prefixes for an interval set: sorted, without overlaps.
 func join(ps []netip.Prefix) string {
+	ps = outer(ps)
 	s := make([]string, len(ps))
 	for i, x := range ps {
 		s[i] = x.String()

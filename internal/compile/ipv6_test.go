@@ -2,6 +2,7 @@ package compile
 
 import (
 	"net/netip"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -116,4 +117,38 @@ func TestRadvd(t *testing.T) {
 	if strings.Contains(Radvd([]RA{{Dev: "br0.10"}}), "AdvDefaultLifetime 1800") {
 		t.Error("without a provider, devices must not send IPv6 to the router")
 	}
+}
+
+// A provider may keep the address of a prefix and change its length. Both must
+// load into the interval sets, in either direction.
+func TestPrefixChangesLength(t *testing.T) {
+	c := with6(t)
+	long, short := netip.MustParsePrefix("2001:db8:0:100::/56"), netip.MustParsePrefix("2001:db8:0:100::/60")
+	delegated := map[int][]netip.Prefix{1: {short, long}, 2: {long.Masked(), short}} // new first, old after
+	s := func(p netip.Prefix, n int) netip.Prefix { x, _ := config.Subnet64(p, n); return x }
+	nets := []Net6{{"lan", "br0.10", map[string]netip.Prefix{"wan1": s(short, 1)}, []netip.Prefix{s(short, 1), s(long, 1), s(long, 20)}}}
+	up := map[string]bool{"wan1": true, "wan2": true, "mullvad": true}
+	all := Ruleset(c) + GroupUpdate(c, up, up) + Sets6(c, delegated, nets) + NPT6(c, delegated, nets)
+	if strings.Contains(all, "2001:db8:0:100::/60") {
+		t.Error("the /60 lies inside the /56 and must not be listed next to it")
+	}
+
+	if _, err := exec.LookPath("unshare"); err != nil {
+		t.Skip("unshare is not installed")
+	}
+	// Without merging, nftables refuses: the test would notice the problem.
+	overlap := Ruleset(c) + "add element inet thermopylae prefix6_1 { 2001:db8:0:100::/60, 2001:db8:0:100::/56 }\n"
+	if out, err := runNft(overlap); err == nil {
+		t.Fatalf("nftables accepted overlapping elements, so this test proves nothing: %s", out)
+	}
+	if out, err := runNft(all); err != nil {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// runNft loads rules for real, in a network namespace of their own.
+func runNft(rules string) ([]byte, error) {
+	cmd := exec.Command("unshare", "-n", "nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(rules)
+	return cmd.CombinedOutput()
 }

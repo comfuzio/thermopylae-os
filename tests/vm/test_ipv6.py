@@ -113,6 +113,17 @@ try:
     s = from6("pc", pb); print("old", s); assert s == {same_host(pb, sub(B2, 1)): 40}
     clean()
 
+    step("the provider keeps the address but delegates a /60, and then a /56 again")
+    for length in (60, 56):
+        vm.run(f"/root/lab v6-servers w1 w2 2001:db8:a00:: 2001:db8:b01:: {length} && systemctl restart thermo-wan-dhcp6@wan2")
+        wait(f"the /{length}", lambda: wan("wan2").get("prefix6") == f"2001:db8:b01::/{length}" and wan("wan2").get("up6"), 60)
+        st = status(); print(json.dumps(st["networks"])); assert st["mode"] == "normal" and st["gen"] == st["confirmed"], st
+        assert "trying again" not in vm.run("journalctl -b -u thermo-netd -o cat --no-pager"), "an IPv6 update failed"
+        s = from6("pc", pb2); print(length, s); assert s == {pb2: 40}  # subnet 1 is the same /64 in both
+        clean()
+    vm.run("thermo show > /root/now.json && thermo apply /root/now.json && thermo confirm")
+    assert status()["mode"] == "normal", "a new configuration must still apply"
+
     step("the IoT network through a VPN that carries IPv6")
     print(vm.run("thermo vpn import -for iot sweden /root/provider.conf")); vm.run("thermo confirm")
     assert '"address6": "fc00:bbbb:bbbb:bb01::2"' in vm.run("thermo show")

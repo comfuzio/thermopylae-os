@@ -54,6 +54,7 @@ type Daemon struct {
 	leases6 map[string]Lease6
 	live6   map[string]bool
 	nets6   map[string][]netip.Prefix
+	retry6  bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 
@@ -356,9 +357,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			d.storeLease6(name, Lease6{})
 		}
 	}
-	if err := d.apply6(); err != nil {
-		return err
-	}
+	d.sync6() // never a reason to undo the configuration
 	for _, w := range c.WANs {
 		if slices.Contains(closed, w.Port) {
 			forget(w.Path)
@@ -432,13 +431,13 @@ func (d *Daemon) Reconcile() {
 	if d.cfg == nil || d.state.Gen <= 0 {
 		return
 	}
+	again := d.retry6
 	for _, l := range d.leases6 {
-		if slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) }) {
-			if err := d.apply6(); err != nil { // an old prefix has had its time
-				log.Print(err)
-			}
-			break
-		}
+		// An old prefix has had its time.
+		again = again || slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) })
+	}
+	if again {
+		d.sync6()
 	}
 	if now := listState(); now != d.listed {
 		if err := nft(compile.ListUpdate(d.cfg, current)); err != nil {
@@ -734,9 +733,7 @@ func (d *Daemon) refresh() {
 	d.mainRoute()
 	if !reflect.DeepEqual(before, now) {
 		// Which prefixes devices should prefer follows the working WANs.
-		if err := d.apply6(); err != nil {
-			log.Print(err)
-		}
+		d.sync6()
 	}
 	back := false
 	wans := false
@@ -904,7 +901,7 @@ func (d *Daemon) factory() error {
 	run("", "nft", "delete", "table", "inet", "thermopylae_transition")
 	os.RemoveAll(runDir + "/wan")
 	os.RemoveAll(runDir + "/wan6")
-	d.leases6, d.live6, d.nets6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}
+	d.leases6, d.live6, d.nets6, d.retry6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}, false
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
 	d.endpoints, d.sessions, d.problems = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}

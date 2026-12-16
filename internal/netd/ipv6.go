@@ -121,7 +121,8 @@ func (d *Daemon) DHCP6(e Event6) error {
 	if err := d.storeLease6(w.Port, l); err != nil {
 		return err
 	}
-	return d.apply6()
+	d.sync6()
+	return nil
 }
 
 func (d *Daemon) storeLease6(port string, l Lease6) error {
@@ -213,6 +214,24 @@ func (d *Daemon) preferred6(n *config.Network, v6 map[string]bool) (map[string]b
 	return nil, false
 }
 
+// sync6 is apply6 for everyone but the event that needs the error: IPv6 is
+// runtime state, and a problem with it must never send the router back to an
+// older configuration. Reconcile tries again.
+func (d *Daemon) sync6() {
+	if err := d.apply6(); err != nil {
+		if !d.retry6 {
+			log.Printf("IPv6: %v; trying again", err)
+			d.news.add("warning", "IPv6 could not be updated, the router keeps trying")
+		}
+		d.retry6 = true
+		return
+	}
+	if d.retry6 {
+		log.Print("IPv6 is up to date again")
+	}
+	d.retry6 = false
+}
+
 // apply6 brings addresses, routes, firewall sets and announcements in line
 // with what the providers delegated. The caller holds the lock.
 func (d *Daemon) apply6() error {
@@ -240,7 +259,8 @@ func (d *Daemon) apply6() error {
 	v6 := d.carries6()
 	var nets []compile.Net6
 	var ras []compile.RA
-	d.nets6 = map[string][]netip.Prefix{}
+	var addrs []func()
+	nets6 := map[string][]netip.Prefix{}
 	for i := range c.Networks {
 		n := &c.Networks[i]
 		net := compile.Net6{Network: n.Name, Dev: n.Dev(), Own: map[string]netip.Prefix{}}
@@ -263,27 +283,35 @@ func (d *Daemon) apply6() error {
 					ra.Prefixes = append(ra.Prefixes, compile.Announce{Prefix: s, Valid: secs(l.Valid), Preferred: p})
 				}
 				for _, o := range l.Old {
-					if s, ok := config.Subnet64(o.Prefix, n.IPv6.Subnet); ok {
+					// A prefix that only changed its length gives the same /64: it stays current.
+					if s, ok := config.Subnet64(o.Prefix, n.IPv6.Subnet); ok && !slices.Contains(net.All, s) {
 						net.All, keep = append(net.All, s), append(keep, s)
 						ra.Prefixes = append(ra.Prefixes, compile.Announce{Prefix: s, Valid: secs(o.Until)})
 					}
 				}
 			}
 		}
-		if err := addresses6(n.Dev(), net.All, keep); err != nil {
-			log.Print(err)
-		}
-		d.nets6[n.Name] = net.All
+		addrs = append(addrs, func() {
+			if err := addresses6(n.Dev(), net.All, keep); err != nil {
+				log.Print(err)
+			}
+		})
+		nets6[n.Name] = net.All
 		if len(net.All) > 0 {
 			nets = append(nets, net)
 			ras = append(ras, ra)
 		}
 	}
+	// The firewall first: without its sets, the new addresses would only be
+	// dropped. If it refuses, everything stays as it was, and closed.
 	err := nft(compile.Sets6(c, delegated, nets) + compile.NPT6(c, delegated, nets) + compile.GroupUpdate(c, d.live, v6))
 	if err != nil {
-		return err
+		return fmt.Errorf("IPv6 firewall sets: %w", err)
 	}
-	d.live6 = v6
+	for _, f := range addrs {
+		f()
+	}
+	d.live6, d.nets6 = v6, nets6
 	for _, w := range c.WANs {
 		d.routes6(w)
 	}
