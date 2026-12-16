@@ -1,0 +1,87 @@
+# thermopylae-os as a container, with a small lab around it.
+#   docker compose -f docker/compose.yaml up -d --build
+#   docker compose -f docker/compose.yaml --profile lab up -d    # adds test clients
+#
+# Two Docker networks stand in for the router's ports:
+#   wan  an ordinary bridge; the Docker host is the "provider" and NATs it to the internet
+#   lan  a bridge with no host address and no NAT; the router is its only gateway
+# For real ports, see "Real network cards" in docker/README.md.
+name: thermopylae
+
+services:
+  router:
+    build: { context: .., dockerfile: docker/Containerfile }
+    image: thermopylae-os:dev
+    hostname: thermopylae
+    restart: unless-stopped
+    # systemd runs as PID 1 and needs its own cgroup tree and a writable /run.
+    cgroup: private
+    tmpfs: [/run, /run/lock, /tmp]
+    # NET_ADMIN and NET_RAW for the router itself, SYS_ADMIN for systemd's
+    # sandboxing of the units. Not privileged: /proc/sys and /sys stay
+    # read-only, so nothing here can change the host's kernel settings.
+    cap_add: [NET_ADMIN, NET_RAW, SYS_ADMIN]
+    security_opt: [apparmor=unconfined]
+    # The per-namespace part of image/.../sysctl.d/90-thermopylae.conf.
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv4.conf.all.rp_filter: 2
+      net.ipv4.conf.default.rp_filter: 2
+      net.ipv4.conf.all.src_valid_mark: 1
+      net.ipv4.conf.all.accept_redirects: 0
+      net.ipv4.conf.default.accept_redirects: 0
+      net.ipv4.conf.all.send_redirects: 0
+      net.ipv4.conf.default.send_redirects: 0
+      # Docker loads br_netfilter on the host, which would send frames crossing
+      # the router's own bridge through the IP hooks as "br0" rather than
+      # "br0.<vlan>". They would then miss path selection and be dropped by the
+      # kill-switch. This only affects the router's own network namespace.
+      net.bridge.bridge-nf-call-iptables: 0
+      net.bridge.bridge-nf-call-ip6tables: 0
+      net.bridge.bridge-nf-call-arptables: 0
+    volumes:
+      - state:/var/lib/thermopylae
+      - pgsql:/var/lib/pgsql
+      # Used once, while the router has no configuration. Leave it out to
+      # answer the setup questions instead: docker exec -it <container> thermo setup
+      - ./router.json:/etc/thermopylae/router.json:ro
+    networks:
+      # Ports are matched by MAC address, so these must match router.json.
+      wan: { ipv4_address: 192.168.250.2, mac_address: "02:7e:00:00:00:01" }
+      lan: { ipv4_address: 10.0.10.250, mac_address: "02:7e:00:00:00:02" }
+
+  # A device in your network. It gets its address from the router by DHCP.
+  client:
+    profiles: [lab]
+    image: docker.io/library/alpine:3
+    cap_add: [NET_ADMIN]
+    command: sh -c 'udhcpc -i eth0 -t 20 -T 1 -A 1 -n -q -f -S && exec sleep infinity'
+    networks: { lan: {} }
+    depends_on: [router]
+
+  # Somebody on the internet side.
+  outside:
+    profiles: [lab]
+    image: docker.io/library/alpine:3
+    cap_add: [NET_ADMIN]   # tests add a route to the LAN through the router
+    command: sleep infinity
+    networks: { wan: { ipv4_address: 192.168.250.10 } }
+
+networks:
+  wan:
+    ipam: { config: [{ subnet: 192.168.250.0/24, gateway: 192.168.250.1 }] }
+  lan:
+    # Not "internal": Docker's rules for internal networks drop bridged packets
+    # from or to addresses outside the subnet, which is every DHCP discover and
+    # everything clients send through the router.
+    driver_opts:
+      # No host address on this bridge, and no NAT by Docker: 10.0.10.1 and
+      # the way out belong to the router.
+      com.docker.network.bridge.inhibit_ipv4: "true"
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config: [{ subnet: 10.0.10.0/24, gateway: 10.0.10.254, ip_range: 10.0.10.240/29 }]
+
+volumes:
+  state:
+  pgsql:

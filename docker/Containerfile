@@ -1,0 +1,75 @@
+# thermopylae-os as a container: the same daemons, units and configuration as
+# the OS image, run by systemd inside a container instead of a VM.
+# Build from the repository root:
+#   docker build -f docker/Containerfile -t thermopylae-os .
+# Run it with docker/compose.yaml, which sets the capabilities and kernel
+# settings it needs. See docker/README.md.
+
+FROM docker.io/library/golang:1.26 AS build
+WORKDIR /src
+COPY go.mod VERSION ./
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(cat VERSION)-container" -o /thermo ./cmd/thermo
+
+FROM registry.fedoraproject.org/fedora:45
+# The network and database part of image/mkosi.conf. No kernel, boot loader,
+# updater, cloud-init or Docker: the host provides those.
+RUN dnf -y install --setopt=install_weak_deps=False \
+      systemd dbus-broker sudo less vim-minimal jq curl shadow-utils procps-ng \
+      iproute iproute-tc nftables conntrack-tools iputils ethtool tcpdump wireguard-tools \
+      unbound kea dhcpcd postgresql-server postgresql-contrib \
+ && dnf clean all && rm -rf /var/cache/dnf /var/log/*
+
+# Files from the OS image, unchanged, so both editions run the same thing.
+# Left out on purpose:
+#  - sysctl.d: in a container those settings come from compose.yaml. Most of
+#    the file is per network namespace, and the rest would change the host.
+#  - resolved: Docker gives the container its resolv.conf.
+#  - repart.d, sysupdate.d, zram, fstab, cloud-init, sshd, Docker: they manage
+#    a disk, a boot loader or services that the host owns here.
+COPY image/mkosi.extra/usr/libexec/thermopylae/ /usr/libexec/thermopylae/
+COPY image/mkosi.extra/usr/share/thermopylae/ /usr/share/thermopylae/
+COPY image/mkosi.extra/usr/lib/tmpfiles.d/thermopylae.conf /usr/lib/tmpfiles.d/
+COPY image/mkosi.extra/usr/lib/sysusers.d/thermopylae.conf /usr/lib/sysusers.d/
+COPY image/mkosi.extra/usr/lib/systemd/system/thermo-*.service \
+     image/mkosi.extra/usr/lib/systemd/system/thermo-*.timer \
+     image/mkosi.extra/usr/lib/systemd/system/thermo-*.socket /usr/lib/systemd/system/
+COPY db/migrations/ /usr/share/thermopylae/migrations/
+COPY --from=build /thermo /usr/bin/thermo
+
+# Container additions: first configuration from a file, and which units run.
+COPY docker/thermo-container-init /usr/libexec/thermopylae/container-init
+COPY docker/thermo-container-init.service /usr/lib/systemd/system/
+COPY docker/thermo-auth@.service.d/ /usr/lib/systemd/system/thermo-auth@.service.d/
+COPY docker/container-start /usr/libexec/thermopylae/container-start
+COPY docker/90-container.preset /usr/lib/systemd/system-preset/
+
+RUN chmod 755 /usr/libexec/thermopylae/* /usr/bin/thermo \
+ # A Windows build context marks every file executable, and systemd warns about it.
+ && chmod 644 /usr/lib/systemd/system/thermo-*.* /usr/lib/systemd/system/thermo-auth@.service.d/* \
+          /usr/lib/systemd/system-preset/90-container.preset \
+          /usr/lib/sysusers.d/thermopylae.conf \
+ # The web interface's user, also made at every start by systemd-sysusers.
+ && systemd-sysusers \
+ # Units that only make sense on the OS image: health decides A/B updates,
+ # boot-failed reboots, cloud-init is the host's job.
+ && rm -f /usr/lib/systemd/system/thermo-health.service \
+          /usr/lib/systemd/system/thermo-boot-failed.service \
+          /usr/lib/systemd/system/thermo-cloud-init-once.service \
+ && systemctl preset-all \
+ && systemctl mask systemd-remount-fs.service systemd-firstboot.service \
+          systemd-udevd.service systemd-udev-trigger.service systemd-udev-settle.service \
+          console-getty.service getty.target \
+          dnf-makecache.timer fstrim.timer \
+ # A machine ID per container, made at first start, so the bridge MAC (derived
+ # from it) differs between routers but stays the same across restarts.
+ && rm -f /etc/machine-id && touch /etc/machine-id \
+ && sed -i 's/^NAME=.*/NAME="thermopylae-os (container)"/; s/^PRETTY_NAME=.*/PRETTY_NAME="thermopylae-os (container)"/' /usr/lib/os-release
+
+ENV container=docker
+# Configuration, generations and the database. Keep it in a volume.
+VOLUME ["/var/lib/thermopylae", "/var/lib/pgsql"]
+STOPSIGNAL SIGRTMIN+3
+HEALTHCHECK --interval=15s --timeout=40s --start-period=90s CMD ["/usr/bin/thermo", "health"]
+ENTRYPOINT ["/usr/libexec/thermopylae/container-start"]

@@ -75,6 +75,8 @@ The first command compiles the kernel and is only needed when `kernel/` changes.
 | `vzdump-qemu-*.vma.zst` | Proxmox: copy to `/var/lib/vz/dump/`, then `qmrestore <file> <vmid> --unique 1 --storage <storage>` |
 | `.iso` | Bare metal, from DVD or USB |
 
+To try it without building an image, run it in Docker: see [docker/README.md](docker/README.md).
+
 After restoring in Proxmox, pick the bridge for `net1` (the LAN) and connect it. `--unique 1` matters: without it every copy has the same MAC addresses.
 
 ## Test
@@ -98,6 +100,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `image/` | The OS image |
 | `installer/` | The ISO installer |
 | `packaging/` | qcow2, vma and ISO |
+| `docker/` | The router as a container |
 | `db/` | Database schema |
 | `tests/` | Database, network and VM tests |
 

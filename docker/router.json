@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "hostname": "thermopylae",
+  "ports": [
+    {"name": "wan1", "mac": "02:7e:00:00:00:01", "role": "wan"},
+    {"name": "lan1", "mac": "02:7e:00:00:00:02", "role": "lan", "network": "lan"}
+  ],
+  "networks": [
+    {"name": "lan", "vlan": 1, "address": "10.0.10.1/24", "management": true,
+     "dhcp": {"start": "10.0.10.100", "end": "10.0.10.199"}}
+  ],
+  "wans": [
+    {"port": "wan1", "path": 1, "addressing": "static", "address": "192.168.250.2/24", "gateway": "192.168.250.1",
+     "check": ["192.168.250.1"]}
+  ]
+}
