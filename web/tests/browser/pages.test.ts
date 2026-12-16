@@ -290,6 +290,26 @@ test('IPv6 for networks and internet connections', async ({ page: p }) => {
   await expect(row('home')).not.toContainText('2001:db8:b00')
 })
 
+test('a firewall rule for an address list', async ({ page: p }) => {
+  await open(p, '/settings/firewall')
+  await button(p, 'New rule').click()
+  await p.getByRole('radio', { name: 'Block' }).check()
+  await p.getByLabel('From').selectOption('iot')
+  await p.getByLabel('To', { exact: true }).selectOption('internet')
+  await p.getByRole('checkbox', { name: 'web' }).check()
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Firewall: block iot to the internet, everything to web')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await expect(p.getByRole('row').filter({ hasText: 'iot' }).last()).toContainText('to web')
+  // Now the list is in use, and cannot be deleted.
+  await p.getByRole('link', { name: 'Address lists' }).click()
+  await button(p, 'web').click()
+  await expect(p.getByText('In use by port forward 443, firewall rule 2. Change those first.')).toBeVisible()
+})
+
 test('go back to an older configuration', async ({ page: p }) => {
   await steer(p, { someoneElse: true })
   await open(p, '/history')

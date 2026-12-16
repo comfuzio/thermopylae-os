@@ -117,6 +117,7 @@ export const t = {
   firewall: {
     title: 'Firewall', one: 'Firewall', intro: 'Networks can reach the internet, but not each other. Rules change that. The first rule that matches decides.', add: 'New rule', empty: 'No rules. Networks reach the internet, but not each other.',
     from: 'From', to: 'To', action: 'Action', accept: 'Allow', drop: 'Block',
+    lists: 'Only to addresses in these lists', listsHint: 'For example, block a list of known bad addresses, or allow a network only a few services. Lists hold IPv4 addresses, so such a rule does not apply to IPv6.',
   },
   forwards: {
     title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet. Your own devices reach it by the same address. If only some lists may connect, that is also true inside: only networks that may manage the router, and the addresses in those lists.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
@@ -124,7 +125,7 @@ export const t = {
     everyoneHint: 'Anyone on the internet can try to connect.', noLists: 'There are no address lists yet.', makeList: 'Create one', choose: 'Choose at least one list, or allow everyone.', outside: 'This address is not in one of your networks.', twice: 'This port is already forwarded.',
   },
   lists: {
-    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward. For example, only accept visitors who come through Cloudflare.', add: 'New list', empty: 'No lists yet.',
+    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward, or what a firewall rule applies to. For example, only accept visitors who come through Cloudflare, or block known bad addresses.', add: 'New list', empty: 'No lists yet.',
     name: 'Name', presets: 'Premade lists', presetsHint: 'The router updates these by itself.', ranges: (n: number) => (n ? s(n, 'range', 'ranges') : 'not loaded yet'), entries: 'Your own addresses', entriesHint: 'One per line, for example 192.0.2.7 or 203.0.113.0/24',
     needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
   },

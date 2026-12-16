@@ -134,3 +134,15 @@ func TestHairpin(t *testing.T) {
 	u := AddressUpdate(c, "wan2", netip.MustParseAddr("203.0.113.40")) + AddressUpdate(c, "wan2", netip.Addr{})
 	program(t, r+u, "unshare", "-n", "nft", "--check", "-f", "-")
 }
+
+func TestFirewallLists(t *testing.T) {
+	r := Ruleset(load(t))
+	for _, want := range []string{
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_office tcp dport { 443 } accept`,
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_web_visitors tcp dport { 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+}

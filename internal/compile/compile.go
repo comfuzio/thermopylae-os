@@ -162,7 +162,12 @@ func Ruleset(c *config.Config) string {
 		default:
 			m += fmt.Sprintf("oifname %q ", c.Network(r.To).Dev())
 		}
-		p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+		if len(r.ToLists) == 0 {
+			p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+		}
+		for _, l := range r.ToLists { // a set per list: nftables cannot join them in one match
+			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
+		}
 	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
 	p("  chain input {\n    type filter hook input priority filter; policy drop;")

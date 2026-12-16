@@ -173,6 +173,8 @@ class Router {
       if (o) out.push(`networks ${o} and ${n.name} use the same IPv6 subnet ${n.ipv6.subnet}`)
       subnets.set(n.ipv6.subnet, n.name)
     }
+    const lists = new Set((c.lists ?? []).map((l) => l.name))
+    for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
     return out
   }
   run(gen: number) {

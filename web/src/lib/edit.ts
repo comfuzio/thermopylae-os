@@ -34,7 +34,10 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
   ]
 }
-export const usesOfList = (c: Draft, name: string) => c.forwards.filter((f) => f.from?.includes(name)).map((f) => t.uses.forward(f.port))
+export const usesOfList = (c: Draft, name: string) => [
+  ...c.forwards.filter((f) => f.from?.includes(name)).map((f) => t.uses.forward(f.port)),
+  ...c.firewall.flatMap((r, i) => (r.to_lists?.includes(name) ? [t.uses.firewall(i + 1)] : [])),
+]
 
 export function renameNetwork(c: Draft, from: string, to: string) {
   for (const n of c.networks) if (n.name === from) n.name = to
@@ -66,6 +69,7 @@ export function renameExit(c: Draft, from: string, to: string) {
 export function renameList(c: Draft, from: string, to: string) {
   for (const l of c.lists) if (l.name === from) l.name = to
   for (const f of c.forwards) if (f.from) f.from = f.from.map((x) => (x === from ? to : x))
+  for (const r of c.firewall) if (r.to_lists) r.to_lists = r.to_lists.map((x) => (x === from ? to : x))
 }
 
 export function freePath(c: Draft): number {
