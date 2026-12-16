@@ -9,13 +9,20 @@ for p in "home var/home" "root var/roothome" "usr/local ../var/usrlocal"; do
   set -- $p; rm -rf "${r:?}/$1"; ln -s "$2" "$r/$1"
 done
 
-# User IDs end up in file ownership on /var, so they must never change between releases.
-lock=$SRCDIR/ids.lock
+# User IDs end up in file ownership on /var, so they must never change between
+# releases. Packages get free numbers in the order they are installed, and that
+# order differs between architectures, so each has its own list.
+lock=$SRCDIR/ids.$ARCHITECTURE.lock
 current=$({ awk -F: '$3>0 && $3<65000 {print "u:"$1":"$3}' "$r/etc/passwd"; awk -F: '$3>0 && $3<65000 {print "g:"$1":"$3}' "$r/etc/group"; } | sort)
-if ! missing=$(comm -23 "$lock" <(echo "$current")) || [ -n "$missing" ]; then
-  echo "User or group IDs differ from image/ids.lock:" >&2; echo "$missing" >&2; exit 1
-fi
 echo "$current" > "$OUTPUTDIR/ids.current"
+if [ ! -e "$lock" ]; then
+  echo "image/${lock##*/} is missing. This build has these IDs; check them and save them there:" >&2
+  echo "$current" >&2; exit 1
+fi
+if ! missing=$(comm -23 "$lock" <(echo "$current")) || [ -n "$missing" ]; then
+  echo "User or group IDs differ from image/${lock##*/}. Expected:" >&2; echo "$missing" >&2
+  echo "This build has:" >&2; comm -13 "$lock" <(echo "$current") >&2; exit 1
+fi
 
 # /var starts empty on the router. Recreate what the packages put there.
 out=$r/usr/lib/tmpfiles.d/00-thermopylae-packages.conf; factory=$r/usr/share/thermopylae/var
