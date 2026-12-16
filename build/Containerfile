@@ -13,6 +13,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
       nftables iproute iputils conntrack-tools iperf3 tcpdump nmap-ncat \
       postgresql-server postgresql-contrib ShellCheck \
       qemu-system-aarch64-core edk2-aarch64 \
+      caddy \
  && if [ "$(uname -m)" = x86_64 ]; then dnf -y install --setopt=install_weak_deps=False qemu-system-x86-core edk2-ovmf; fi \
  && dnf clean all
 WORKDIR /work

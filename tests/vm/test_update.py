@@ -1,27 +1,35 @@
 #!/usr/bin/env python3
-"""A/B updates: good, forged, unhealthy, and unbootable.
+"""A/B updates from the real update server (server/updates): good, forged, unhealthy, and unbootable.
 Usage: test_update.py <out dir>   Needs dev builds 0.1.0, 0.1.1 (good), 0.1.2 (BREAK=health), 0.1.3 (BREAK=early)."""
-import functools, http.server, os, shutil, sys, threading
-from vm import VM, clone, online, step, wait_wan
+import glob, os, shutil, subprocess, sys
+from vm import ARCH, VM, clone, online, step, wait_wan
 
-out, root = sys.argv[1], "/work/vm/www"
-
-
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a): pass
+out, root = sys.argv[1], "/work/vm/updates"
+arch = {"x86_64": "x86-64", "aarch64": "arm64"}[ARCH]
+publish = lambda release: subprocess.run(["bash", "server/updates/publish", release, root, "stable", arch], capture_output=True, text=True)
 
 
 def serve(version, forge=False):
-    shutil.rmtree(root, ignore_errors=True)
-    shutil.copytree(f"{out}/{version}-dev/update", root)
-    if forge:   # valid checksums, but a manifest our key never signed
-        with open(f"{root}/SHA256SUMS", "a") as f:
-            f.write("0" * 64 + "  extra-file\n")
+    if not forge:
+        p = publish(f"{out}/{version}-dev/update"); print(p.stdout.strip()); assert p.returncode == 0, p.stderr
+        return
+    # Valid checksums, but a manifest our key never signed: the publish script refuses it ...
+    fake = "/work/vm/forged"
+    shutil.rmtree(fake, ignore_errors=True); shutil.copytree(f"{out}/{version}-dev/update", fake)
+    with open(f"{fake}/SHA256SUMS", "a") as f:
+        f.write("0" * 64 + "  extra-file\n")
+    p = publish(fake); print(p.stderr.strip()); assert p.returncode != 0 and "not signed" in p.stderr
+    # ... so an attacker who took over the server puts it there directly.
+    shutil.rmtree(f"{root}/snapshots/forged", ignore_errors=True); shutil.copytree(fake, f"{root}/snapshots/forged")
+    os.makedirs(f"{root}/stable", exist_ok=True)
+    if os.path.lexists(f"{root}/stable/{arch}"): os.remove(f"{root}/stable/{arch}")
+    os.symlink("../snapshots/forged", f"{root}/stable/{arch}")
 
 
-os.makedirs(root, exist_ok=True)
-httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 8000), functools.partial(Handler, directory=root))
-threading.Thread(target=httpd.serve_forever, daemon=True).start()
+shutil.rmtree(root, ignore_errors=True); os.makedirs(root)
+log = open("/work/vm/caddy.log", "w")
+caddy = subprocess.Popen(["caddy", "run", "--config", "server/updates/Caddyfile", "--adapter", "caddyfile"], stdout=log, stderr=log,
+                         env={**os.environ, "UPDATES_SITE": "http://:8000", "UPDATES_ROOT": root, "XDG_DATA_HOME": "/work/vm/caddy", "XDG_CONFIG_HOME": "/work/vm/caddy"})
 
 vm = VM(clone(f"{out}/0.1.0-dev/thermopylae-os_0.1.0.raw", "/work/vm/update.qcow2"), "update").start()
 version = lambda: vm.run(". /etc/os-release; echo $IMAGE_VERSION")
@@ -68,6 +76,13 @@ try:
         assert version() == "0.1.1" and f"thermopylae-os_{bad}+0-3.efi" in ukis()
         assert vm.run("cat /etc/keep") == "keep"
         vm.run("systemctl is-active thermo-health postgresql")
+
+    step("older versions stay on the server, and it keeps no visitor logs")
+    pool = sorted(os.path.basename(f) for f in glob.glob(f"{root}/pool/*")); print(pool)
+    assert any("0.1.1" in f for f in pool) and any("0.1.3" in f for f in pool)
+    assert subprocess.run(["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:8000/snapshots/"]).returncode != 0, "only the channels and the pool are served"
+    logged = open("/work/vm/caddy.log").read(); print(logged[-500:])
+    assert "10.0.2" not in logged and "SHA256SUMS" not in logged, "the server logs its visitors"
     print("UPDATE TEST PASSED")
 finally:
-    vm.kill(); httpd.shutdown()
+    vm.kill(); caddy.terminate()

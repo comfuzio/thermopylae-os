@@ -1,0 +1,66 @@
+#!/bin/bash
+# Publish a signed release on the update server. Runs where the release was
+# signed, never on the server: the server only ever receives signed files.
+#   server/updates/publish RELEASE-DIR TARGET [CHANNEL] [ARCHITECTURE]
+# RELEASE-DIR  the update payload of build/image.sh: *.efi, *.zst, SHA256SUMS, SHA256SUMS.gpg
+# TARGET       the server's root, user@host:/srv/updates, or a local directory
+# CHANNEL      stable (default); ARCHITECTURE x86-64 (default) or arm64, as systemd names them
+# PUBRING      the public keyring routers check with (default /work/keys/import-pubring.pgp)
+#
+# On the server:
+#   pool/FILE                   every file ever published; old versions stay downloadable
+#   snapshots/ARCH-TIME/        hard links to the pool, then SHA256SUMS, then SHA256SUMS.gpg
+#   CHANNEL/ARCH -> ../snapshots/ARCH-TIME
+# The channel's link is swapped in one step once the snapshot is complete, so a
+# router sees the old release or the whole new one, never a mix.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+release=$(cd "$1" && pwd); target=$2; channel=${3:-stable}; arch=${4:-x86-64}
+pubring=${PUBRING:-/work/keys/import-pubring.pgp}
+[[ $channel =~ ^[a-z0-9-]+$ && $arch =~ ^[a-z0-9-]+$ ]] || { echo "bad channel or architecture" >&2; exit 2; }
+
+# 1. Here: the manifest must carry our signature, and every file must match it.
+cd "$release"
+[ -s SHA256SUMS ] && [ -s SHA256SUMS.gpg ] || { echo "$release has no signed SHA256SUMS" >&2; exit 1; }
+gpgv --quiet --keyring "$pubring" SHA256SUMS.gpg SHA256SUMS 2>/dev/null || { echo "SHA256SUMS is not signed by a key in $pubring: not published" >&2; exit 1; }
+sha256sum --quiet --strict -c SHA256SUMS || { echo "the files do not match SHA256SUMS: not published" >&2; exit 1; }
+files=$(awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS)
+for f in $files; do
+	[[ $f =~ ^[A-Za-z0-9._+-]+$ && $f != SHA256SUMS* ]] || { echo "unexpected file name in SHA256SUMS: $f" >&2; exit 1; }
+done
+
+case $target in
+*:*) host=${target%%:*} root=${target#*:}; remote() { ssh "$host" sh -s -- "$@"; } ;;
+*) host="" root=$target; remote() { sh -s -- "$@"; } ;;
+esac
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+incoming=incoming-$arch-$stamp
+
+# 2. To the server: the payload into the pool, where files of earlier releases
+# stay, and the manifest aside, where nobody downloads it yet.
+remote "$root" "$incoming" <<'EOF'
+mkdir -p "$1/pool" "$1/snapshots/$2"
+EOF
+# shellcheck disable=SC2086 # one word per file
+rsync -t --ignore-existing --chmod=F644 $files "${host:+$host:}$root/pool/"
+rsync -t --chmod=F644 SHA256SUMS SHA256SUMS.gpg "${host:+$host:}$root/snapshots/$incoming/"
+
+# 3. There: a complete snapshot, checked again, the manifest and its signature
+# last; then the channel switches to it in one rename.
+remote "$root" "$channel" "$arch" "$incoming" "$stamp" <<'EOF'
+set -eu
+root=$1 channel=$2 arch=$3 in=$1/snapshots/$4 snap=$1/snapshots/$3-$5
+mkdir "$snap.part"
+for f in $(awk '{sub(/^\*/, "", $2); print $2}' "$in/SHA256SUMS"); do
+	ln "$root/pool/$f" "$snap.part/$f"
+done
+(cd "$snap.part" && sha256sum --quiet --strict -c "$in/SHA256SUMS") || { echo "the pool does not match SHA256SUMS" >&2; rm -rf "$snap.part"; exit 1; }
+mv "$in/SHA256SUMS" "$snap.part/SHA256SUMS"
+mv "$in/SHA256SUMS.gpg" "$snap.part/SHA256SUMS.gpg"
+rmdir "$in"
+mv "$snap.part" "$snap"
+mkdir -p "$root/$channel"
+ln -sfn "../snapshots/${snap##*/}" "$root/$channel/.$arch.new"
+mv -T "$root/$channel/.$arch.new" "$root/$channel/$arch"
+echo "published: $channel/$arch -> snapshots/${snap##*/}"
+EOF
