@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh premade address lists
+ConditionFileNotEmpty=/run/thermopylae/lists
+
+[Service]
+Type=oneshot
+# A new router may still be waiting for its internet connection.
+ExecStart=/bin/sh -c 'for i in 1 2 3 4 5; do /usr/bin/thermo lists-update "$STATE_DIRECTORY" && exit; sleep 20; done; exit 0'
+DynamicUser=yes
+StateDirectory=thermopylae-lists
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

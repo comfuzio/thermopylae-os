@@ -1,0 +1,28 @@
+[Unit]
+Description=thermopylae-os network daemon
+Requires=thermo-firewall-boot.service
+After=thermo-firewall-boot.service local-fs.target systemd-udevd.service systemd-udev-trigger.service systemd-sysctl.service systemd-tmpfiles-setup.service
+Before=network.target
+Wants=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+# Give slow network cards time to appear. Later ones are picked up too.
+ExecStartPre=-/usr/bin/udevadm settle -t 10
+ExecStart=/usr/bin/thermo netd
+TimeoutStartSec=180
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-950
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=thermopylae
+RuntimeDirectory=thermopylae
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -777,10 +777,11 @@ Path numbers must match on both routers, because synced connections carry the ma
 ### 7.2 Files on disk
 
 ```
-/var/lib/thermopylae/gen/1042/     manifest.json (SHA-256 of each file), ruleset.nft,
-                               links.json, routes.json, services/
+/var/lib/thermopylae/gen/1042/     manifest.json (SHA-256 of each file), config.json,
+                               ruleset.nft, kea.json, unbound.conf
 /var/lib/thermopylae/confirmed     -> gen/1042
 /var/lib/thermopylae/pending.json  from, to, deadline, boot id, nonce
+/var/lib/thermopylae/history.jsonl what happened to each change
 ```
 
 ### 7.3 Commit sequence

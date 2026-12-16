@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+)
+
+var (
+	in       = bufio.NewReader(os.Stdin)
+	userName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,30}$`)
+	sshKey   = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+|sk-\S+) [A-Za-z0-9+/=]+( .*)?$`)
+)
+
+// ask repeats a question until ok accepts the answer.
+func ask(question, def string, ok func(string) error) error {
+	if def != "" {
+		question += " [" + def + "]"
+	}
+	for {
+		fmt.Print(question + ": ")
+		s, err := in.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if s = strings.TrimSpace(s); s == "" {
+			s = def
+		}
+		if err := ok(s); err == nil {
+			return nil
+		} else {
+			fmt.Println("  " + err.Error())
+		}
+	}
+}
+
+func tool(stdin, name string, args ...string) error {
+	c := exec.Command(name, args...)
+	c.Stdin = strings.NewReader(stdin)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %s", name, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// setup asks the few questions needed to get a router online. With -first it
+// runs on the console of a new router, and does nothing on any other.
+func setup(args []string) error {
+	first := len(args) > 0 && args[0] == "-first"
+	if first && disk.Confirmed() != 0 {
+		return nil
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root: use sudo thermo setup")
+	}
+	if first {
+		fmt.Print("\nWelcome to thermopylae-os. Press Enter to set up this router. ")
+		if _, err := in.ReadString('\n'); err != nil {
+			return err
+		}
+		if disk.Confirmed() != 0 { // done on another console meanwhile
+			return nil
+		}
+	}
+	for {
+		err := wizard()
+		if err == nil || !first || errors.Is(err, io.EOF) {
+			return err
+		}
+		fmt.Printf("\nThat did not work: %v\nStarting again.\n", err)
+	}
+}
+
+func ports() (netd.Status, error) {
+	var s netd.Status
+	err := rpc.Call(rpc.Netd, "status", nil, &s, 30*time.Second)
+	return s, err
+}
+
+func wizard() error {
+	if err := account(); err != nil {
+		return err
+	}
+	s, err := ports()
+	if err != nil {
+		return err
+	}
+	if len(s.Ports) < 2 {
+		return errors.New("a router needs at least two network ports")
+	}
+	if s.Mode == "factory" { // a port that is off cannot tell whether a cable is plugged in
+		for _, p := range s.Ports {
+			tool("", "ip", "link", "set", "up", "dev", p.Name)
+		}
+		time.Sleep(3 * time.Second)
+		if s, err = ports(); err != nil {
+			return err
+		}
+	}
+	fmt.Println("\nNetwork ports")
+	def := ""
+	for i, p := range s.Ports {
+		cable := "no cable"
+		if p.State == "UP" {
+			cable = "connected"
+			if def == "" {
+				def = strconv.Itoa(i + 1)
+			}
+		}
+		fmt.Printf("  %d) %-12s %s  %s\n", i+1, p.Name, p.MAC, cable)
+	}
+	wan := 0
+	if err := ask("Which port goes to the internet?", def, func(a string) error {
+		n, err := strconv.Atoi(a)
+		if err != nil || n < 1 || n > len(s.Ports) {
+			return errors.New("type one of the numbers above")
+		}
+		wan = n - 1
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	w := config.WAN{Port: "wan1", Path: 1, Addressing: "dhcp"}
+	if err := ask("Internet address, or auto", "auto", func(a string) error {
+		if a == "auto" {
+			return nil
+		}
+		p, err := netip.ParsePrefix(a)
+		if err != nil || !p.Addr().Is4() {
+			return errors.New("type auto, or an address like 203.0.113.10/24")
+		}
+		w.Address, w.Addressing = p, "static"
+		return nil
+	}); err != nil {
+		return err
+	}
+	if w.Addressing == "static" {
+		if err := ask("Gateway", w.Address.Masked().Addr().Next().String(), func(a string) (err error) {
+			w.Gateway, err = netip.ParseAddr(a)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	lan := config.Network{Name: "lan", VLAN: 1, Management: true}
+	if err := ask("Address of this router in your network", "192.168.10.1/24", func(a string) (err error) {
+		lan.Address, err = netip.ParsePrefix(a)
+		if err != nil || !lan.Address.Addr().Is4() || lan.Address.Bits() > 24 || lan.Address.Bits() < 16 {
+			return errors.New("type an IPv4 address with a prefix from /16 to /24, like 192.168.10.1/24")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	base := lan.Address.Masked().Addr().As4()
+	at := func(n byte) netip.Addr { b := base; b[3] = n; return netip.AddrFrom4(b) }
+	lan.DHCP = &config.DHCP{Start: at(100), End: at(249)}
+	if a := lan.Address.Addr(); !a.Less(lan.DHCP.Start) && !lan.DHCP.End.Less(a) {
+		lan.DHCP = &config.DHCP{Start: at(2), End: at(99)}
+	}
+
+	c := config.Config{Version: 1, Networks: []config.Network{lan}, WANs: []config.WAN{w},
+		DNS: config.DNS{TLSUpstreams: config.EncryptedDNS}}
+	n := 1
+	for i, p := range s.Ports {
+		if i == wan {
+			c.Ports = append(c.Ports, config.Port{Name: "wan1", MAC: p.MAC, Role: "wan"})
+			continue
+		}
+		c.Ports = append(c.Ports, config.Port{Name: fmt.Sprintf("lan%d", n), MAC: p.MAC, Role: "lan", Network: "lan"})
+		n++
+	}
+	fmt.Println("\nApplying...")
+	var gen int
+	if err := rpc.Call(rpc.Netd, "prepare", &c, &gen, slow); err != nil {
+		return err
+	}
+	if err := commit(gen, 300); err != nil {
+		return err
+	}
+	fmt.Print("Waiting for the internet connection")
+	up := false
+	for i := 0; i < 15 && !up; i++ {
+		time.Sleep(2 * time.Second)
+		fmt.Print(".")
+		s, err := ports()
+		up = err == nil && len(s.WANs) == 1 && s.WANs[0].Up && s.WANs[0].Address != ""
+	}
+	q, def := "\nThis router is online. Keep these settings? (y/n)", "y"
+	if !up {
+		q, def = "\nThere is no internet connection yet. Keep these settings anyway? (y/n)", "n"
+	}
+	keep := false
+	if err := ask(q, def, func(a string) error {
+		keep = a == "y" || a == "Y"
+		if !keep && a != "n" && a != "N" {
+			return errors.New("type y or n")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !keep {
+		return errors.Join(rollback(nil), errors.New("the settings were not kept"))
+	}
+	if err := confirm(nil); err != nil {
+		return err
+	}
+	tool("", "sync") // the new account must survive a power cut, too
+	fmt.Printf("\nDone. Devices on the other ports get an address from %s.\n", lan.Address.Addr())
+	return nil
+}
+
+func hidden(question string) (string, error) {
+	stty := func(a string) { c := exec.Command("stty", a); c.Stdin = os.Stdin; c.Run() }
+	stty("-echo")
+	defer stty("echo")
+	fmt.Print(question + ": ")
+	s, err := in.ReadString('\n')
+	fmt.Println()
+	return strings.TrimRight(s, "\r\n"), err
+}
+
+// account creates the administrator, unless cloud-init or an earlier run did.
+func account() error {
+	users, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(string(users)) {
+		if f := strings.Split(line, ":"); len(f) > 2 {
+			if id, _ := strconv.Atoi(f[2]); id >= 1000 && id < 60000 {
+				return nil
+			}
+		}
+	}
+	fmt.Println("\nCreate the administrator account.")
+	var name, pass, key string
+	if err := ask("User name", "admin", func(a string) error {
+		if !userName.MatchString(a) {
+			return errors.New("use lower-case letters and digits")
+		}
+		name = a
+		return nil
+	}); err != nil {
+		return err
+	}
+	for {
+		if pass, err = hidden("Password, at least 10 characters"); err != nil {
+			return err
+		}
+		if len(pass) < 10 {
+			fmt.Println("  Too short.")
+			continue
+		}
+		again, err := hidden("Password again")
+		if err != nil {
+			return err
+		}
+		if again == pass {
+			break
+		}
+		fmt.Println("  The passwords differ.")
+	}
+	if err := ask("SSH public key for remote login (Enter to skip)", "", func(a string) error {
+		if a != "" && !sshKey.MatchString(a) {
+			return errors.New("that is not an SSH public key")
+		}
+		key = a
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := tool("", "useradd", "-m", "-G", "wheel", name); err != nil {
+		return err
+	}
+	if err := tool(name+":"+pass, "chpasswd"); err != nil {
+		tool("", "userdel", "-r", name)
+		return err
+	}
+	if key == "" {
+		return nil
+	}
+	dir := "/var/home/" + name + "/.ssh"
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(dir+"/authorized_keys", []byte(key+"\n"), 0o600)); err != nil {
+		return err
+	}
+	return tool("", "chown", "-R", name+":", dir)
+}

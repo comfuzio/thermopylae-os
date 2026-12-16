@@ -2,12 +2,40 @@
 
 An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
-**Status:** the base image builds, boots, updates itself and rolls back. It does **not** route traffic yet: the daemons and the web interface come next. Until then a release image boots with its firewall closed, no network settings and no login, unless cloud-init adds a user.
+**Status:** early development, for testing only. It routes IPv4, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. There is no web interface yet: you set it up on the console and edit a JSON file.
 
 | Document | Content |
 |---|---|
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
 | [Phase 2](docs/phase-2-architecture.md) | Architecture, including the interface (section 13) |
+
+## Use
+
+On first boot, the console (screen or serial) asks for an administrator account, the internet port and your network address. After that:
+
+```
+sudo thermo status
+sudo thermo show > router.json     # edit it, then:
+sudo thermo apply router.json      # undone after 60 seconds...
+sudo thermo confirm                # ...unless you confirm
+```
+
+`thermo help` lists the other commands. [full.json](internal/config/testdata/full.json) shows most settings. Ports belong to their network card by MAC address, so cards can change slots.
+
+### Only accept some addresses
+
+A port forward can be limited to lists of addresses. This one accepts visitors who come through Cloudflare, and one address of your own:
+
+```json
+"lists": [{"name": "web", "presets": ["cloudflare"], "entries": ["203.0.113.7"]}],
+"forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}]
+```
+
+`thermo lists` shows the premade lists: bunny.net, Cloudflare, CloudFront, Fastly, Gcore and QUIC.cloud. They are refreshed daily from the provider, but only the ones you use. Leave out `presets` for a list of only your own entries. Keep in mind that other customers of the same provider also arrive from these addresses, so let your web server check that requests really come from your account (Cloudflare calls this Authenticated Origin Pulls).
+
+### DNS
+
+The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check.
 
 ## Build
 
@@ -34,6 +62,7 @@ After restoring in Proxmox, pick the bridge for `net1` (the LAN) and connect it.
 
 ```
 bash build/in-container.sh bash tests/lint.sh
+bash build/in-container.sh go test ./...
 bash build/in-container.sh bash tests/db/run.sh
 bash build/in-container.sh bash tests/vm/run-all.sh
 ```
@@ -45,6 +74,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | Folder | Content |
 |---|---|
 | `build/` | Build container and image build |
+| `cmd/thermo/`, `internal/` | The daemons and the `thermo` command, in Go |
 | `kernel/` | Version, config fragments, build script |
 | `image/` | The OS image |
 | `installer/` | The ISO installer |
@@ -60,14 +90,20 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 ## Not done or not tested yet
 
-- arm64 has never been built.
+- IPv6, PPPoE, VPNs, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
+- The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
+- The cloud agent and `thermo etc reset` do not exist yet.
+- arm64 has never been booted.
 - The `.vma` passes Proxmox's own `vma verify`, but has not been restored on a Proxmox server.
 - No test on real hardware, on Hetzner, or with cloud-init data.
-- The update server `updates.thermopylae-os.eu` does not exist yet.
-- The CI workflow has not run yet.
+- `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
 - CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
 - SELinux is off, because no policy is installed.
 - Flowtable offload, Suricata queues and throughput are not measured.
+
+## Contributing
+
+Help is welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [open tasks](https://github.com/comfuzio/thermopylae-os/issues?q=is%3Aopen+label%3A%22help+wanted%22).
 
 ## License
 

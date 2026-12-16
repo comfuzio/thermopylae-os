@@ -1,0 +1,432 @@
+// Command thermo is every thermopylae-os daemon and the admin command in one
+// program. SPDX-License-Identifier: AGPL-3.0-or-later
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/store"
+)
+
+var (
+	version = "dev"
+	disk    = store.Store{Dir: "/var/lib/thermopylae"}
+)
+
+const slow = 3 * time.Minute // applying waits for the kernel and for systemd
+
+const usage = `thermo: manage this router
+
+  thermo setup                  first setup, with questions
+  thermo status [-json]         ports, internet connections, pending change
+  thermo show [N]               print configuration N (default: the running one)
+  thermo check FILE             check a configuration without using it
+  thermo apply [-t SECONDS] FILE
+                                use a configuration; it is undone unless confirmed
+  thermo confirm                keep the change
+  thermo rollback               undo the change now
+  thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
+  thermo history                past changes
+  thermo lists                  premade address lists for port forwards
+  thermo version
+`
+
+func main() {
+	log.SetFlags(0) // the journal adds the time
+	args := os.Args[1:]
+	if len(args) == 0 {
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	cmds := map[string]func([]string) error{
+		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "health": health,
+		"lists-update": listsUpdate, "lists": showLists,
+		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
+		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
+		"version": func([]string) error { fmt.Println(version); return nil },
+		"help":    func([]string) error { fmt.Print(usage); return nil },
+	}
+	f := cmds[args[0]]
+	if f == nil {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err := f(args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "thermo:", err)
+		os.Exit(1)
+	}
+}
+
+// ---- daemons
+
+func ready() {
+	if c, err := net.Dial("unixgram", os.Getenv("NOTIFY_SOCKET")); err == nil {
+		c.Write([]byte("READY=1"))
+		c.Close()
+	}
+}
+
+type leaseEvent struct {
+	Port  string     `json:"port"`
+	Lease netd.Lease `json:"lease"`
+}
+
+func runNetd([]string) error {
+	d := netd.New(disk)
+	l, err := rpc.Listen(rpc.Netd)
+	if err != nil {
+		return err
+	}
+	d.Boot()
+	// In order, and without keeping the DHCP client waiting: we may be waiting for it.
+	events := make(chan leaseEvent, 64)
+	go func() {
+		for e := range events {
+			if err := d.DHCP(e.Port, e.Lease); err != nil {
+				log.Print(err)
+			}
+		}
+	}()
+	go func() {
+		for range time.Tick(5 * time.Second) {
+			d.Reconcile()
+		}
+	}()
+	ready()
+	return rpc.Serve(l, func(op string, decode func(any) error) (any, error) {
+		switch op {
+		case "status":
+			return d.Status()
+		case "check", "prepare":
+			var raw json.RawMessage
+			if err := decode(&raw); err != nil {
+				return nil, err
+			}
+			c, err := d.Check(raw)
+			if err != nil || op == "check" {
+				return 0, err
+			}
+			return d.Store.Write(c)
+		case "apply":
+			var gen int
+			if err := decode(&gen); err != nil {
+				return nil, err
+			}
+			return nil, d.Apply(gen)
+		case "dhcp":
+			var e leaseEvent
+			if err := decode(&e); err != nil {
+				return nil, err
+			}
+			events <- e
+			return nil, nil
+		}
+		return nil, fmt.Errorf("unknown operation %q", op)
+	})
+}
+
+// dataplane reaches thermo-netd on behalf of the guard.
+type dataplane struct{}
+
+func (dataplane) Apply(gen int) error { return rpc.Call(rpc.Netd, "apply", gen, nil, slow) }
+
+func (dataplane) Running() (int, error) {
+	var s netd.Status
+	err := rpc.Call(rpc.Netd, "status", nil, &s, 30*time.Second)
+	return s.Gen, err
+}
+
+func (dataplane) Restart() error {
+	return exec.Command("systemctl", "restart", "thermo-netd.service").Run()
+}
+
+type commitArgs struct {
+	Gen     int `json:"gen"`
+	Seconds int `json:"seconds"`
+}
+
+type guardStatus struct {
+	Pending *store.Pending `json:"pending"`
+	Left    float64        `json:"left"`
+}
+
+func runGuard([]string) error {
+	id, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return err
+	}
+	g := &guard.Guard{Store: disk, Net: dataplane{}, Uptime: guard.SystemUptime, BootID: strings.TrimSpace(string(id))}
+	g.Resume()
+	l, err := rpc.Listen(rpc.Guard)
+	if err != nil {
+		return err
+	}
+	ready()
+	return rpc.Serve(l, func(op string, decode func(any) error) (any, error) {
+		switch op {
+		case "commit":
+			var a commitArgs
+			if err := decode(&a); err != nil {
+				return nil, err
+			}
+			return g.Commit(a.Gen, time.Duration(a.Seconds)*time.Second)
+		case "confirm":
+			var nonce string
+			if err := decode(&nonce); err != nil {
+				return nil, err
+			}
+			return g.Confirm(nonce)
+		case "revert":
+			return nil, g.Revert()
+		case "status":
+			p, left, err := g.Status()
+			return guardStatus{p, left}, err
+		}
+		return nil, fmt.Errorf("unknown operation %q", op)
+	})
+}
+
+// dhcpEvent is called by dhcpcd for each change on a WAN.
+func dhcpEvent([]string) error {
+	e := leaseEvent{Port: os.Getenv("interface")}
+	switch os.Getenv("reason") {
+	case "BOUND", "RENEW", "REBIND", "REBOOT", "INFORM":
+		var err error
+		if e.Lease.Address, err = netip.ParsePrefix(os.Getenv("new_ip_address") + "/" + os.Getenv("new_subnet_cidr")); err != nil {
+			return err
+		}
+		gw, _, _ := strings.Cut(os.Getenv("new_routers"), " ")
+		if e.Lease.Gateway, err = netip.ParseAddr(gw); err != nil {
+			return fmt.Errorf("the provider sent no gateway: %w", err)
+		}
+	case "EXPIRE", "NAK", "FAIL", "NOCARRIER", "TIMEOUT":
+	default: // STOP comes from us, the others do not matter
+		return nil
+	}
+	return rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+}
+
+// listsUpdate refreshes the premade lists this router uses, or the given ones.
+func listsUpdate(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: thermo lists-update DIR [NAME...]")
+	}
+	names := args[1:]
+	if len(names) == 0 {
+		b, err := os.ReadFile("/run/thermopylae/lists")
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		names = strings.Fields(string(b))
+	}
+	var errs []error
+	for _, n := range names {
+		if p := lists.Find(n); p != nil {
+			errs = append(errs, lists.Update(args[0], *p))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// health fails if this OS version could not run the confirmed configuration.
+func health([]string) error {
+	var s netd.Status
+	if err := rpc.Call(rpc.Netd, "status", nil, &s, 30*time.Second); err != nil {
+		return err
+	}
+	if s.Mode != "normal" && s.Mode != "factory" {
+		return fmt.Errorf("the configuration is not running, mode is %s", s.Mode)
+	}
+	return rpc.Call(rpc.Guard, "status", nil, nil, 10*time.Second)
+}
+
+// ---- commands
+
+func status(args []string) error {
+	var s struct {
+		netd.Status
+		guardStatus
+	}
+	if err := rpc.Call(rpc.Netd, "status", nil, &s.Status, 30*time.Second); err != nil {
+		return rootHint(err)
+	}
+	if err := rpc.Call(rpc.Guard, "status", nil, &s.guardStatus, 10*time.Second); err != nil {
+		return err
+	}
+	if len(args) > 0 && args[0] == "-json" {
+		return json.NewEncoder(os.Stdout).Encode(s)
+	}
+	fmt.Printf("Configuration %d (%s)\n", s.Gen, s.Mode)
+	if s.Pending != nil {
+		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
+	}
+	fmt.Println("\nPorts")
+	for _, p := range s.Ports {
+		role := p.Role
+		if role == "" {
+			role = "not configured"
+		}
+		fmt.Printf("  %-12s %-18s %-15s %s\n", p.Name, p.MAC, role, strings.ToLower(p.State))
+	}
+	for i, w := range s.WANs {
+		if i == 0 {
+			fmt.Println("\nInternet")
+		}
+		state := "down"
+		if w.Up {
+			state = "up"
+		}
+		if w.Address == "" {
+			w.Address = "no address"
+		}
+		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
+	}
+	return nil
+}
+
+func rootHint(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("this needs root: use sudo thermo")
+	}
+	return err
+}
+
+func show(args []string) error {
+	n := disk.Confirmed()
+	if p, _ := disk.Pending(); p != nil {
+		n = p.To
+	}
+	if len(args) > 0 {
+		var err error
+		if n, err = strconv.Atoi(args[0]); err != nil {
+			return err
+		}
+	}
+	if n == 0 {
+		return errors.New("this router is not set up yet: run thermo setup")
+	}
+	c, _, err := disk.Load(n)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(c.JSON())
+	return err
+}
+
+// send passes a configuration file to thermo-netd, to "check" or to "prepare".
+func send(op, file string) (gen int, err error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return 0, err
+	}
+	if !json.Valid(raw) {
+		return 0, fmt.Errorf("%s is not valid JSON", file)
+	}
+	err = rpc.Call(rpc.Netd, op, json.RawMessage(raw), &gen, slow)
+	return gen, rootHint(err)
+}
+
+func check(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: thermo check FILE")
+	}
+	if _, err := send("check", args[0]); err != nil {
+		return err
+	}
+	fmt.Println("The configuration is valid.")
+	return nil
+}
+
+func commit(gen, seconds int) error {
+	var p store.Pending
+	if err := rpc.Call(rpc.Guard, "commit", commitArgs{gen, seconds}, &p, 2*slow); err != nil {
+		return rootHint(err)
+	}
+	fmt.Printf("Configuration %d is running. It is undone in %d seconds unless you run: thermo confirm\n", gen, seconds)
+	return nil
+}
+
+func timed(name string, args []string) (seconds int, rest string, err error) {
+	f := flag.NewFlagSet(name, flag.ContinueOnError)
+	f.IntVar(&seconds, "t", 60, "seconds to confirm, 30 to 600")
+	if err = f.Parse(args); err == nil && f.NArg() != 1 {
+		err = fmt.Errorf("thermo %s needs exactly one argument", name)
+	}
+	return seconds, f.Arg(0), err
+}
+
+func apply(args []string) error {
+	seconds, file, err := timed("apply", args)
+	if err != nil {
+		return err
+	}
+	gen, err := send("prepare", file)
+	if err != nil {
+		return err
+	}
+	return commit(gen, seconds)
+}
+
+func restore(args []string) error {
+	seconds, n, err := timed("restore", args)
+	if err != nil {
+		return err
+	}
+	gen, err := strconv.Atoi(n)
+	if err != nil {
+		return err
+	}
+	return commit(gen, seconds)
+}
+
+func showLists([]string) error {
+	for _, p := range lists.Presets {
+		fmt.Printf("  %-12s %-20s %4d ranges  %s\n", p.Name, p.Title, len(lists.Current(lists.Dir, p.Name)), p.URL)
+	}
+	return nil
+}
+
+func confirm([]string) error {
+	var gen int
+	if err := rpc.Call(rpc.Guard, "confirm", "", &gen, slow); err != nil {
+		return rootHint(err)
+	}
+	fmt.Printf("Configuration %d is now permanent.\n", gen)
+	return nil
+}
+
+func rollback([]string) error {
+	if err := rpc.Call(rpc.Guard, "revert", nil, nil, slow); err != nil {
+		return rootHint(err)
+	}
+	fmt.Println("The previous configuration is back.")
+	return nil
+}
+
+func history([]string) error {
+	w := bufio.NewWriter(os.Stdout)
+	for _, e := range disk.History() {
+		fmt.Fprintf(w, "%s  %d -> %d  %s", e.Time.Local().Format("2006-01-02 15:04:05"), e.From, e.To, e.Result)
+		if e.Reason != "" {
+			fmt.Fprintf(w, ": %s", e.Reason)
+		}
+		fmt.Fprintln(w)
+	}
+	return w.Flush()
+}

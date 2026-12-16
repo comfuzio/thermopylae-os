@@ -12,6 +12,7 @@ for f in secureboot.key secureboot.crt import-pubring.pgp; do [ -s "$keys/$f" ] 
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
 rm -rf image/staged; mkdir -p image/staged/migrations /work/cache /work/mkosi-cache "$rpms"
 cp "$keys/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 compgen -G "$rpms/kernel-*.rpm" >/dev/null || echo "WARNING: no kernel RPM in $rpms, using Fedora's kernel" >&2
 rm -rf "$out"; mkdir -p "$out"
 

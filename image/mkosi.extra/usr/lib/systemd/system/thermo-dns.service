@@ -1,0 +1,10 @@
+[Unit]
+Description=DNS for your networks (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/services/unbound.conf
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/unbound -d -c /run/thermopylae/services/unbound.conf
+Restart=always
+RestartSec=2

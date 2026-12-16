@@ -1,0 +1,524 @@
+// Package config defines the router configuration document and its rules.
+// It mirrors the cfg schema in db/migrations. SPDX-License-Identifier: AGPL-3.0-or-later
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/comfuzio/thermopylae-os/internal/lists"
+)
+
+type Config struct {
+	Version  int            `json:"version"`
+	Hostname string         `json:"hostname"`
+	Ports    []Port         `json:"ports"`
+	Networks []Network      `json:"networks"`
+	WANs     []WAN          `json:"wans"`
+	Groups   []Group        `json:"groups,omitempty"`
+	Rules    []TrafficRule  `json:"rules,omitempty"`
+	Lists    []List         `json:"lists,omitempty"`
+	Forwards []Forward      `json:"forwards,omitempty"`
+	Firewall []FirewallRule `json:"firewall,omitempty"`
+	DNS      DNS            `json:"dns,omitzero"`
+}
+
+// Port is one network interface, bound to its NIC by MAC address.
+type Port struct {
+	Name    string   `json:"name"`
+	MAC     string   `json:"mac"`
+	Role    string   `json:"role"`              // wan, lan, trunk, disabled
+	Network string   `json:"network,omitempty"` // untagged network of a lan or trunk port
+	Tagged  []string `json:"tagged,omitempty"`  // tagged networks of a trunk port
+	MTU     int      `json:"mtu,omitempty"`
+}
+
+// Network is one VLAN with its gateway on the router.
+type Network struct {
+	Name       string       `json:"name"`
+	VLAN       int          `json:"vlan"`
+	Address    netip.Prefix `json:"address"` // gateway address, e.g. 10.0.10.1/24
+	DHCP       *DHCP        `json:"dhcp,omitempty"`
+	Management bool         `json:"management,omitempty"` // may reach SSH and the web interface
+}
+
+type DHCP struct {
+	Start        netip.Addr `json:"start"`
+	End          netip.Addr `json:"end"`
+	LeaseSeconds int        `json:"lease_seconds,omitempty"`
+}
+
+// WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
+type WAN struct {
+	Port       string       `json:"port"`
+	Path       int          `json:"path"`
+	Addressing string       `json:"addressing"` // dhcp or static
+	Address    netip.Prefix `json:"address,omitzero"`
+	Gateway    netip.Addr   `json:"gateway,omitzero"`
+	Tier       int          `json:"tier,omitempty"`   // the lowest healthy tier is used
+	Weight     int          `json:"weight,omitempty"` // share within a tier
+	Check      []netip.Addr `json:"check,omitempty"`  // pinged to see whether the path works
+	DownKbit   int          `json:"down_kbit,omitempty"`
+	UpKbit     int          `json:"up_kbit,omitempty"`
+}
+
+// Group is a named choice of WANs for traffic rules.
+type Group struct {
+	Name        string   `json:"name"`
+	Members     []Member `json:"members"`
+	WhenAllDown string   `json:"when_all_down,omitempty"` // block (default) or default
+}
+
+type Member struct {
+	WAN    string `json:"wan"`
+	Tier   int    `json:"tier,omitempty"`
+	Weight int    `json:"weight,omitempty"`
+}
+
+// TrafficRule sends matching new connections to one WAN or group. First match wins.
+type TrafficRule struct {
+	Network  string       `json:"network,omitempty"`
+	Source   netip.Prefix `json:"source,omitzero"`
+	Dest     netip.Prefix `json:"dest,omitzero"`
+	Protocol string       `json:"protocol,omitempty"`
+	Ports    []string     `json:"ports,omitempty"` // "443" or "8000-8100"
+	Via      string       `json:"via"`             // WAN port name or group name
+}
+
+// List is a named set of addresses: premade lists, your own entries, or both.
+type List struct {
+	Name    string   `json:"name"`
+	Presets []string `json:"presets,omitempty"` // see package lists
+	Entries []string `json:"entries,omitempty"` // "192.0.2.1" or "192.0.2.0/24"
+}
+
+type Forward struct {
+	WAN      string     `json:"wan"`
+	Protocol string     `json:"protocol"`
+	Port     int        `json:"port"`
+	To       netip.Addr `json:"to"`
+	ToPort   int        `json:"to_port"`
+	// From names the lists that may connect. Empty means everyone.
+	From []string `json:"from,omitempty"`
+}
+
+// FirewallRule allows or blocks traffic between networks. Networks can reach
+// the internet by default, but not each other.
+type FirewallRule struct {
+	From     string   `json:"from"` // network name or "any"
+	To       string   `json:"to"`   // network name, "internet" or "any"
+	Protocol string   `json:"protocol,omitempty"`
+	Ports    []string `json:"ports,omitempty"`
+	Action   string   `json:"action"` // accept or drop
+}
+
+type DNS struct {
+	// TLSUpstreams are asked over DNS-over-TLS, as "address@name". Empty means
+	// the router resolves names itself.
+	TLSUpstreams []string `json:"tls_upstreams,omitempty"`
+}
+
+// EncryptedDNS is what the setup chooses: DNS4EU without filtering. Plain DNS is
+// intercepted on many networks, and then fails the DNSSEC check.
+var EncryptedDNS = []string{"86.54.11.100@unfiltered.joindns4.eu", "86.54.11.200@unfiltered.joindns4.eu"}
+
+const DefaultGroup = "default"
+
+// DefaultChecks are pinged when a WAN names no targets: DNS4EU and Quad9.
+var DefaultChecks = []netip.Addr{netip.MustParseAddr("86.54.11.100"), netip.MustParseAddr("9.9.9.9")}
+
+var (
+	portName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,11}$`)
+	labelRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
+	hostRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	macRe    = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
+	dnsName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default)$`)
+)
+
+// Parse reads, fills in defaults and validates a configuration.
+func Parse(data []byte) (*Config, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	c := new(Config)
+	if err := d.Decode(c); err != nil {
+		return nil, fmt.Errorf("configuration: %w", err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errors.New("configuration: unexpected data after the document")
+	}
+	c.defaults()
+	return c, c.Validate()
+}
+
+func (c *Config) JSON() []byte {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		panic(err) // plain data always marshals
+	}
+	return append(b, '\n')
+}
+
+func (c *Config) defaults() {
+	if c.Hostname == "" {
+		c.Hostname = "thermopylae"
+	}
+	for i := range c.Ports {
+		c.Ports[i].MAC = strings.ToLower(c.Ports[i].MAC)
+	}
+	for i := range c.Networks {
+		if d := c.Networks[i].DHCP; d != nil && d.LeaseSeconds == 0 {
+			d.LeaseSeconds = 43200
+		}
+	}
+	for i := range c.WANs {
+		w := &c.WANs[i]
+		w.Tier, w.Weight = max(w.Tier, 1), max(w.Weight, 1)
+		if len(w.Check) == 0 {
+			w.Check = DefaultChecks
+		}
+	}
+	for i := range c.Groups {
+		g := &c.Groups[i]
+		if g.WhenAllDown == "" {
+			g.WhenAllDown = "block"
+		}
+		for j := range g.Members {
+			m := &g.Members[j]
+			m.Tier, m.Weight = max(m.Tier, 1), max(m.Weight, 1)
+		}
+	}
+}
+
+func (c *Config) Port(name string) *Port {
+	for i := range c.Ports {
+		if c.Ports[i].Name == name {
+			return &c.Ports[i]
+		}
+	}
+	return nil
+}
+
+func (c *Config) Network(name string) *Network {
+	for i := range c.Networks {
+		if c.Networks[i].Name == name {
+			return &c.Networks[i]
+		}
+	}
+	return nil
+}
+
+func (c *Config) WAN(port string) *WAN {
+	for i := range c.WANs {
+		if c.WANs[i].Port == port {
+			return &c.WANs[i]
+		}
+	}
+	return nil
+}
+
+// AllGroups returns the default group, built from every WAN, then the named ones.
+func (c *Config) AllGroups() []Group {
+	def := Group{Name: DefaultGroup, WhenAllDown: "keep"}
+	for _, w := range c.WANs {
+		def.Members = append(def.Members, Member{WAN: w.Port, Tier: w.Tier, Weight: w.Weight})
+	}
+	return append([]Group{def}, c.Groups...)
+}
+
+// Dev is the gateway interface of a network.
+func (n *Network) Dev() string { return fmt.Sprintf("br0.%d", n.VLAN) }
+
+// Validate applies the rules of Phase 2, section 3.4, and reports every problem at once.
+func (c *Config) Validate() error {
+	var errs []error
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
+	if c.Version != 1 {
+		bad("version must be 1")
+	}
+	if !hostRe.MatchString(c.Hostname) {
+		bad("hostname %q is not valid", c.Hostname)
+	}
+
+	nets, vlans := map[string]bool{}, map[int]bool{}
+	mgmt := false
+	for i, n := range c.Networks {
+		if !labelRe.MatchString(n.Name) || n.Name == "any" || n.Name == "internet" {
+			bad("network name %q is not valid", n.Name)
+		}
+		if nets[n.Name] {
+			bad("network %s exists twice", n.Name)
+		}
+		if n.VLAN < 1 || n.VLAN > 4094 || vlans[n.VLAN] {
+			bad("network %s: VLAN %d is out of range or used twice", n.Name, n.VLAN)
+		}
+		nets[n.Name], vlans[n.VLAN] = true, true
+		if !gateway(n.Address) {
+			bad("network %s: %s is not a usable IPv4 gateway address", n.Name, n.Address)
+			continue
+		}
+		for _, o := range c.Networks[:i] {
+			if o.Address.IsValid() && o.Address.Overlaps(n.Address) {
+				bad("networks %s and %s overlap", o.Name, n.Name)
+			}
+		}
+		if d := n.DHCP; d != nil {
+			if !n.Address.Contains(d.Start) || !n.Address.Contains(d.End) || d.End.Less(d.Start) {
+				bad("network %s: the DHCP range is not inside %s", n.Name, n.Address.Masked())
+			} else if !n.Address.Addr().Less(d.Start) && !d.End.Less(n.Address.Addr()) {
+				bad("network %s: the DHCP range contains the gateway address", n.Name)
+			}
+			if d.LeaseSeconds < 120 {
+				bad("network %s: the DHCP lease time must be at least 120 seconds", n.Name)
+			}
+		}
+	}
+
+	ports, macs, carried := map[string]string{}, map[string]bool{}, map[string]bool{}
+	for _, p := range c.Ports {
+		if !portName.MatchString(p.Name) || reserved.MatchString(p.Name) {
+			bad("port name %q is not valid", p.Name)
+		}
+		if _, dup := ports[p.Name]; dup {
+			bad("port %s exists twice", p.Name)
+		}
+		ports[p.Name] = p.Role
+		if !macRe.MatchString(p.MAC) || macs[p.MAC] {
+			bad("port %s: MAC address %q is not valid or used twice", p.Name, p.MAC)
+		}
+		macs[p.MAC] = true
+		if p.MTU != 0 && (p.MTU < 1280 || p.MTU > 9216) {
+			bad("port %s: MTU must be between 1280 and 9216", p.Name)
+		}
+		if p.Network != "" && !nets[p.Network] {
+			bad("port %s: network %q does not exist", p.Name, p.Network)
+		}
+		on := map[string]bool{}
+		for _, t := range p.Tagged {
+			if !nets[t] {
+				bad("port %s: network %q does not exist", p.Name, t)
+			}
+			if t == p.Network || on[t] {
+				bad("port %s carries network %s twice", p.Name, t)
+			}
+			on[t] = true
+		}
+		switch p.Role {
+		case "lan":
+			if p.Network == "" || len(p.Tagged) > 0 {
+				bad("port %s: a LAN port needs exactly one network, untagged", p.Name)
+			}
+		case "trunk":
+			if len(p.Tagged) == 0 {
+				bad("port %s: a trunk port needs at least one tagged network", p.Name)
+			}
+		case "wan", "disabled":
+			if p.Network != "" || len(p.Tagged) > 0 {
+				bad("port %s: a %s port cannot carry networks", p.Name, p.Role)
+			}
+		default:
+			bad("port %s: unknown role %q", p.Name, p.Role)
+		}
+		if p.Role == "lan" || p.Role == "trunk" {
+			for _, n := range append([]string{p.Network}, p.Tagged...) {
+				carried[n] = true
+			}
+		}
+	}
+	for _, n := range c.Networks {
+		mgmt = mgmt || (n.Management && carried[n.Name])
+	}
+	if !mgmt {
+		bad("no LAN port carries a management network, so you would lock yourself out")
+	}
+
+	paths, withWAN := map[int]bool{}, map[string]bool{}
+	for _, w := range c.WANs {
+		if ports[w.Port] != "wan" || withWAN[w.Port] {
+			bad("WAN %s: there is no port with the role wan, or it is used twice", w.Port)
+		}
+		withWAN[w.Port] = true
+		if w.Path < 1 || w.Path > 250 || paths[w.Path] {
+			bad("WAN %s: path %d is out of range or used twice", w.Port, w.Path)
+		}
+		paths[w.Path] = true
+		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) {
+			bad("WAN %s: weight, tier or line rates are not valid", w.Port)
+		}
+		for _, a := range w.Check {
+			if !a.Is4() {
+				bad("WAN %s: check target %s is not IPv4", w.Port, a)
+			}
+		}
+		switch w.Addressing {
+		case "dhcp":
+			if w.Address.IsValid() || w.Gateway.IsValid() {
+				bad("WAN %s: DHCP and a fixed address exclude each other", w.Port)
+			}
+		case "static":
+			if !w.Address.IsValid() || !w.Address.Addr().Is4() || !w.Gateway.Is4() || w.Gateway == w.Address.Addr() {
+				bad("WAN %s: a fixed address needs an IPv4 address and gateway", w.Port)
+				continue
+			}
+			for _, n := range c.Networks {
+				if n.Address.IsValid() && n.Address.Overlaps(w.Address) {
+					bad("WAN %s overlaps network %s", w.Port, n.Name)
+				}
+			}
+		default:
+			bad("WAN %s: unknown addressing %q", w.Port, w.Addressing)
+		}
+	}
+	for name, role := range ports {
+		if role == "wan" && !withWAN[name] {
+			bad("port %s has the role wan but no WAN settings", name)
+		}
+	}
+	if len(c.WANs) == 0 {
+		bad("at least one WAN is required")
+	}
+
+	via := map[string]bool{DefaultGroup: true}
+	for w := range withWAN {
+		via[w] = true
+	}
+	for _, g := range c.Groups {
+		if !labelRe.MatchString(g.Name) || via[g.Name] {
+			bad("group name %q is not valid or already used", g.Name)
+		}
+		via[g.Name] = true
+		if len(g.Members) == 0 || (g.WhenAllDown != "block" && g.WhenAllDown != "default") {
+			bad("group %s needs members, and when_all_down must be block or default", g.Name)
+		}
+		seen := map[string]bool{}
+		for _, m := range g.Members {
+			if !withWAN[m.WAN] || seen[m.WAN] || m.Weight > 100 {
+				bad("group %s: member %q is not valid", g.Name, m.WAN)
+			}
+			seen[m.WAN] = true
+		}
+	}
+	for i, r := range c.Rules {
+		if !via[r.Via] {
+			bad("traffic rule %d: %q is not a WAN or group", i+1, r.Via)
+		}
+		if r.Network != "" && !nets[r.Network] {
+			bad("traffic rule %d: network %q does not exist", i+1, r.Network)
+		}
+		for _, p := range []netip.Prefix{r.Source, r.Dest} {
+			if p.IsValid() && !p.Addr().Is4() {
+				bad("traffic rule %d: %s is not IPv4", i+1, p)
+			}
+		}
+		if err := match(r.Protocol, r.Ports); err != nil {
+			bad("traffic rule %d: %w", i+1, err)
+		}
+	}
+	known := map[string]bool{}
+	for _, l := range c.Lists {
+		if !labelRe.MatchString(l.Name) || known[l.Name] {
+			bad("list name %q is not valid or already used", l.Name)
+		}
+		known[l.Name] = true
+		if len(l.Presets)+len(l.Entries) == 0 {
+			bad("list %s is empty", l.Name)
+		}
+		for _, p := range l.Presets {
+			if lists.Find(p) == nil {
+				bad("list %s: there is no premade list %q", l.Name, p)
+			}
+		}
+		for _, s := range l.Entries {
+			if p, err := lists.ParseEntry(s); err != nil {
+				bad("list %s: %w", l.Name, err)
+			} else if !p.Addr().Is4() || p.Bits() == 0 {
+				bad("list %s: %s is not an IPv4 address or range", l.Name, s)
+			}
+		}
+	}
+	used := map[string]bool{}
+	for i, f := range c.Forwards {
+		key := fmt.Sprint(f.WAN, f.Protocol, f.Port)
+		if !withWAN[f.WAN] || used[key] || (f.Protocol != "tcp" && f.Protocol != "udp") || !port(f.Port) || !port(f.ToPort) {
+			bad("port forward %d: WAN, protocol or port is not valid, or the port is used twice", i+1)
+		}
+		used[key] = true
+		for _, l := range f.From {
+			if !known[l] {
+				bad("port forward %d: list %q does not exist", i+1, l)
+			}
+		}
+		inside := false
+		for _, n := range c.Networks {
+			inside = inside || (n.Address.IsValid() && n.Address.Contains(f.To) && n.Address.Addr() != f.To)
+		}
+		if !inside {
+			bad("port forward %d: %s is not a device in one of your networks", i+1, f.To)
+		}
+	}
+	for i, r := range c.Firewall {
+		if (r.From != "any" && !nets[r.From]) || (r.To != "any" && r.To != "internet" && !nets[r.To]) || (r.Action != "accept" && r.Action != "drop") {
+			bad("firewall rule %d: from, to or action is not valid", i+1)
+		}
+		if err := match(r.Protocol, r.Ports); err != nil {
+			bad("firewall rule %d: %w", i+1, err)
+		}
+	}
+	for _, u := range c.DNS.TLSUpstreams {
+		addr, name, ok := strings.Cut(u, "@")
+		a, err := netip.ParseAddr(addr)
+		if !ok || err != nil || a.Zone() != "" || !dnsName.MatchString(name) {
+			bad("DNS upstream %q must look like 9.9.9.9@dns.quad9.net", u)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func gateway(p netip.Prefix) bool {
+	if !p.IsValid() || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > 30 {
+		return false
+	}
+	a := p.Addr()
+	return a != p.Masked().Addr() && p.Contains(a.Next()) && a.IsGlobalUnicast()
+}
+
+func port(n int) bool { return n >= 1 && n <= 65535 }
+
+// PortRange parses "443" or "8000-8100".
+func PortRange(s string) (lo, hi int, err error) {
+	a, b, two := strings.Cut(s, "-")
+	if !two {
+		b = a
+	}
+	lo, e1 := strconv.Atoi(a)
+	hi, e2 := strconv.Atoi(b)
+	if e1 != nil || e2 != nil || !port(lo) || !port(hi) || hi < lo {
+		return 0, 0, fmt.Errorf("port %q is not valid", s)
+	}
+	return lo, hi, nil
+}
+
+func match(proto string, ports []string) error {
+	switch proto {
+	case "tcp", "udp":
+	case "", "icmp":
+		if len(ports) > 0 {
+			return errors.New("ports need the protocol tcp or udp")
+		}
+	default:
+		return fmt.Errorf("unknown protocol %q", proto)
+	}
+	for _, p := range ports {
+		if _, _, err := PortRange(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}

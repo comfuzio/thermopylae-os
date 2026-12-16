@@ -1,0 +1,22 @@
+[Unit]
+Description=thermopylae-os configuration guard (undoes changes nobody confirms)
+After=thermo-netd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/thermo guard
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-1000
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=thermopylae
+RuntimeDirectory=thermopylae
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,5 @@
 enable thermo-*.service
+enable thermo-*.timer
 enable postgresql.service
 enable qemu-guest-agent.service
 enable cloud-init-*.service
@@ -9,6 +10,7 @@ enable sshd.service
 enable docker.socket
 enable dbus-broker.service
 enable systemd-boot-update.service
+enable systemd-resolved.service
 enable serial-getty@.service
 enable getty@.service
 enable systemd-pstore.service

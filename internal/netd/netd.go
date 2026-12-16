@@ -1,0 +1,717 @@
+// Package netd applies compiled generations to the kernel and keeps the paths
+// to the internet healthy. Routing never depends on the database.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package netd
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/comfuzio/thermopylae-os/internal/compile"
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/store"
+)
+
+const runDir = "/run/thermopylae"
+
+// Lease is what a WAN learned over DHCP.
+type Lease struct {
+	Address netip.Prefix `json:"address"`
+	Gateway netip.Addr   `json:"gateway"`
+}
+
+// applied records what the kernel was told, so that restarting this daemon or
+// changing one port does not disturb the others.
+type applied struct {
+	Gen   int               `json:"gen"`
+	Mode  string            `json:"mode"` // normal, recovery, rescue, factory
+	Ports map[string]string `json:"ports"`
+}
+
+type Daemon struct {
+	Store store.Store
+
+	mu     sync.Mutex
+	cfg    *config.Config
+	state  applied
+	leases map[string]Lease
+	down   map[string]bool // WANs whose health check fails
+	live   map[string]bool // WANs new connections may use, as last told to nftables
+	listed string          // version of the premade lists in use
+	stop   func()          // ends the health checks
+}
+
+func New(s store.Store) *Daemon {
+	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, stop: func() {}}
+	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
+		json.Unmarshal(b, &d.state)
+	}
+	d.listed = listState()
+	files, _ := filepath.Glob(runDir + "/wan/*.json")
+	for _, f := range files {
+		var l Lease
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &l) == nil {
+			d.leases[strings.TrimSuffix(filepath.Base(f), ".json")] = l
+		}
+	}
+	return d
+}
+
+// Boot loads the confirmed generation. If that fails it tries older ones, and
+// finally keeps only the LAN side up so that someone can log in and repair.
+func (d *Daemon) Boot() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	first := d.Store.Confirmed()
+	if first == 0 {
+		if err := d.factory(); err != nil {
+			log.Printf("factory state: %v", err)
+		}
+		return
+	}
+	try := append([]int{first}, d.Store.Older(first)...)
+	var last *config.Config
+	for i, gen := range try[:min(len(try), 4)] {
+		c, files, err := d.Store.Load(gen)
+		if err == nil {
+			if last == nil {
+				last = c
+			}
+			mode := "normal"
+			if i > 0 {
+				mode = "recovery"
+			}
+			if err = d.activate(gen, mode, c, files, false); err == nil {
+				return
+			}
+		}
+		log.Printf("generation %d: %v", gen, err)
+	}
+	if last == nil {
+		log.Print("no configuration is readable, staying closed")
+		return
+	}
+	r := Rescue(last)
+	if err := d.activate(0, "rescue", r, compile.Files(r), false); err != nil {
+		log.Printf("rescue configuration: %v", err)
+	}
+}
+
+// Rescue keeps the LAN side of a configuration and nothing else.
+func Rescue(c *config.Config) *config.Config {
+	r := &config.Config{Version: 1, Hostname: c.Hostname, Networks: c.Networks}
+	for _, p := range c.Ports {
+		if p.Role == "wan" {
+			p.Role = "disabled"
+		}
+		r.Ports = append(r.Ports, p)
+	}
+	return r
+}
+
+// Check validates a configuration against its rules, this hardware and nftables.
+func (d *Daemon) Check(raw []byte) (*config.Config, error) {
+	c, err := config.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	ls, err := links()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := match(c, ls, true); err != nil {
+		return nil, err
+	}
+	if _, err := run(compile.Ruleset(c), "nft", "--check", "-f", "-"); err != nil {
+		return nil, fmt.Errorf("the firewall rules were rejected: %w", err)
+	}
+	return c, nil
+}
+
+// Apply switches to a generation. Generation 0 is a router without any.
+func (d *Daemon) Apply(gen int) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if gen == 0 {
+		return d.factory()
+	}
+	c, files, err := d.Store.Load(gen)
+	if err != nil {
+		return err
+	}
+	return d.activate(gen, "normal", c, files, true)
+}
+
+// match finds the NIC of every port by MAC address.
+func match(c *config.Config, ls []link, strict bool) (map[string]string, error) {
+	found := map[string]string{} // port name -> current kernel name
+	var errs []error
+	for _, p := range c.Ports {
+		i := slices.IndexFunc(ls, func(l link) bool { return l.nic() && l.mac() == p.MAC })
+		if i >= 0 {
+			found[p.Name] = ls[i].Name
+			continue
+		}
+		err := fmt.Errorf("port %s: no network card with the address %s", p.Name, p.MAC)
+		if strict && p.Role != "disabled" {
+			errs = append(errs, err)
+		} else {
+			log.Print(err) // a failed card must not take the others down
+		}
+	}
+	return found, errors.Join(errs...)
+}
+
+// plan describes everything about a port that needs the port to be rebuilt when it changes.
+func plan(c *config.Config, p config.Port) string {
+	s := fmt.Sprintf("%s %s mtu=%d", p.MAC, p.Role, p.MTU)
+	if n := c.Network(p.Network); n != nil {
+		s += fmt.Sprintf(" untagged=%d", n.VLAN)
+	}
+	for _, t := range p.Tagged {
+		s += fmt.Sprintf(" tagged=%d", c.Network(t).VLAN)
+	}
+	if w := c.WAN(p.Name); w != nil {
+		s += fmt.Sprintf(" path=%d %s %s %s sqm=%d/%d", w.Path, w.Addressing, w.Address, w.Gateway, w.DownKbit, w.UpKbit)
+	}
+	return s
+}
+
+// activate follows the order of Phase 2, section 3.3: while a port changes its
+// role, all of its traffic is dropped.
+func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[string][]byte, strict bool) error {
+	ls, err := links()
+	if err != nil {
+		return err
+	}
+	nics, err := match(c, ls, strict)
+	if err != nil {
+		return err
+	}
+
+	want, changed, closed := map[string]string{}, []config.Port{}, []string{}
+	for _, p := range c.Ports {
+		if nics[p.Name] == "" {
+			continue
+		}
+		want[p.Name] = plan(c, p)
+		if d.state.Ports[p.Name] != want[p.Name] || nics[p.Name] != p.Name {
+			changed = append(changed, p)
+			closed = append(closed, p.Name, nics[p.Name])
+		}
+	}
+	for name := range d.state.Ports {
+		if want[name] == "" {
+			closed = append(closed, name)
+		}
+	}
+	slices.Sort(closed)
+	closed = slices.Compact(closed)
+
+	d.stop()
+	if len(closed) > 0 {
+		if err := nft(transition(closed)); err != nil {
+			return err
+		}
+	}
+	// Until we finish, every port counts as half-built. After a failure or a
+	// crash the next attempt therefore rebuilds or clears all of them.
+	old := d.state
+	d.state = applied{Gen: -1, Mode: "changing", Ports: map[string]string{}}
+	for _, m := range []map[string]string{old.Ports, want} {
+		for name, p := range m {
+			d.state.Ports[name] += "half-built " + p + "; "
+		}
+	}
+	if err := d.record(); err != nil {
+		return err
+	}
+
+	var s script
+	for _, name := range closed {
+		if strings.Contains(old.Ports[name], " wan ") {
+			// Wait for it, or it might give the port its old address back.
+			run("", "systemctl", "stop", "thermo-wan-dhcp@"+name+".service")
+			os.Remove(filepath.Join(runDir, "wan", name+".json"))
+			delete(d.leases, name)
+		}
+		delete(d.down, name)
+		if find(ls, name) == nil {
+			continue
+		}
+		s.do("ip", "link set dev", name, "nomaster")
+		s.do("ip", "link set dev", name, "down")
+		s.do("ip", "addr flush dev", name)
+		run("", "tc", "qdisc", "del", "dev", name, "root") // neither may exist
+		run("", "tc", "qdisc", "del", "dev", name, "clsact")
+	}
+	// Two steps, because ports may swap names.
+	for i, p := range changed {
+		if nics[p.Name] != p.Name {
+			s.do("ip", "link set dev", nics[p.Name], "name", fmt.Sprintf("tmp%d", i))
+		}
+	}
+	for i, p := range changed {
+		if nics[p.Name] != p.Name {
+			s.do("ip", "link set dev", fmt.Sprintf("tmp%d", i), "name", p.Name)
+		}
+	}
+
+	if find(ls, "br0") == nil {
+		s.do("ip", "link add br0 address", bridgeMAC(), "type", "bridge", "vlan_filtering", "1", "vlan_default_pvid", "0")
+	}
+	s.do("ip", "link set br0 up")
+	d.networks(&s, c, ls)
+	for _, p := range changed {
+		d.port(&s, c, p)
+	}
+	d.rules(&s, c)
+	for _, w := range c.WANs {
+		d.routes(&s, c, w)
+	}
+	if s.err != nil {
+		return s.err
+	}
+
+	d.cfg = c
+	d.live = d.healthy()
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live) + compile.ListUpdate(c, current)); err != nil {
+		return err
+	}
+	for _, w := range c.WANs {
+		if slices.Contains(closed, w.Port) {
+			forget(w.Path)
+		}
+	}
+	d.mainRoute()
+	if err := d.services(c, files); err != nil {
+		return err
+	}
+	if err := verify(c, nics); err != nil {
+		return err
+	}
+	if len(closed) > 0 {
+		if err := nft("delete table inet thermopylae_transition\n"); err != nil {
+			return err
+		}
+	}
+	d.state = applied{Gen: gen, Mode: mode, Ports: want}
+	if err := d.record(); err != nil {
+		return err
+	}
+	d.monitor()
+	log.Printf("generation %d is active (%s), %d port(s) rebuilt", gen, mode, len(changed))
+	return nil
+}
+
+// bridgeMAC stays the same for the life of the router. Left alone, the bridge
+// takes the lowest address of its ports, and clients would lose their gateway
+// whenever a port joins or leaves.
+func bridgeMAC() string {
+	id, _ := os.ReadFile("/etc/machine-id")
+	h := sha256.Sum256(append([]byte("br0 "), id...))
+	return fmt.Sprintf("02:%02x:%02x:%02x:%02x:%02x", h[0], h[1], h[2], h[3], h[4])
+}
+
+func (d *Daemon) record() error {
+	b, _ := json.Marshal(d.state)
+	_, err := writeFile(runDir+"/applied.json", b)
+	return err
+}
+
+func current(name string) []netip.Prefix { return lists.Current(lists.Dir, name) }
+
+// listState changes whenever thermo-lists brings something new.
+func listState() string {
+	s := ""
+	for _, p := range lists.Presets {
+		if i, err := os.Stat(filepath.Join(lists.Dir, p.Name+".txt")); err == nil {
+			s += fmt.Sprint(p.Name, i.ModTime().UnixNano(), " ")
+		}
+	}
+	return s
+}
+
+// Reconcile notices refreshed lists, and network cards that appeared or
+// vanished since the last change.
+func (d *Daemon) Reconcile() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg == nil || d.state.Gen <= 0 {
+		return
+	}
+	if now := listState(); now != d.listed {
+		if err := nft(compile.ListUpdate(d.cfg, current)); err != nil {
+			log.Printf("premade lists: %v", err)
+		}
+		d.listed = now
+	}
+	ls, err := links()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	found := false
+	for _, p := range d.cfg.Ports {
+		if find(ls, p.Name) == nil {
+			delete(d.state.Ports, p.Name)
+			found = found || slices.ContainsFunc(ls, func(l link) bool { return l.nic() && l.mac() == p.MAC })
+		} else if d.state.Ports[p.Name] == "" {
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
+	gen, mode := d.state.Gen, d.state.Mode
+	log.Print("a network card appeared")
+	c, files, err := d.Store.Load(gen)
+	if err == nil {
+		err = d.activate(gen, mode, c, files, false)
+	}
+	if err != nil {
+		log.Print(err)
+		d.state.Gen, d.state.Mode = gen, mode // try again next time
+	}
+}
+
+// transition drops everything on ports that are being rebuilt.
+func transition(ports []string) string {
+	set := `"` + strings.Join(ports, `", "`) + `"`
+	return fmt.Sprintf(`table inet thermopylae_transition
+delete table inet thermopylae_transition
+table inet thermopylae_transition {
+  chain in { type filter hook prerouting priority -350; policy accept; iifname { %s } drop; }
+  chain out { type filter hook postrouting priority -350; policy accept; oifname { %s } drop; }
+}
+`, set, set)
+}
+
+// networks creates the gateway interface of each VLAN and removes the others.
+func (d *Daemon) networks(s *script, c *config.Config, ls []link) {
+	for _, l := range ls {
+		if strings.HasPrefix(l.Name, "br0.") && !slices.ContainsFunc(c.Networks, func(n config.Network) bool { return n.Dev() == l.Name }) {
+			s.do("ip", "link del", l.Name)
+			s.do("bridge", "vlan del dev br0 self vid", strings.TrimPrefix(l.Name, "br0."))
+		}
+	}
+	for _, n := range c.Networks {
+		vid := fmt.Sprint(n.VLAN)
+		if find(ls, n.Dev()) == nil {
+			s.do("bridge", "vlan add dev br0 self vid", vid)
+			s.do("ip", "link add link br0 name", n.Dev(), "type", "vlan", "id", vid)
+		}
+		if s.err != nil {
+			return
+		}
+		have, err := addresses(n.Dev())
+		if err != nil {
+			s.err = err
+			return
+		}
+		// Add before removing, so that a changed address never leaves a gap.
+		if !slices.Contains(have, n.Address) {
+			s.do("ip", "addr add", n.Address.String(), "dev", n.Dev())
+		}
+		for _, a := range have {
+			if a != n.Address {
+				s.do("ip", "addr del", a.String(), "dev", n.Dev())
+			}
+		}
+		s.do("ip", "link set up dev", n.Dev())
+	}
+}
+
+// port builds one port for its role. It is down and empty when we get here.
+func (d *Daemon) port(s *script, c *config.Config, p config.Port) {
+	mtu := p.MTU
+	if mtu == 0 {
+		mtu = 1500
+	}
+	s.do("ip", "link set dev", p.Name, "mtu", fmt.Sprint(mtu))
+	switch p.Role {
+	case "lan", "trunk":
+		s.do("ip", "link set dev", p.Name, "master", "br0")
+		if n := c.Network(p.Network); n != nil {
+			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(n.VLAN), "pvid", "untagged")
+		}
+		for _, t := range p.Tagged {
+			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(c.Network(t).VLAN))
+		}
+		s.do("ip", "link set up dev", p.Name)
+	case "wan":
+		w := c.WAN(p.Name)
+		if w.Addressing == "static" {
+			s.do("ip", "addr add", w.Address.String(), "dev", p.Name)
+		}
+		s.do("ip", "link set up dev", p.Name)
+		if w.UpKbit > 0 {
+			ifb := fmt.Sprintf("ifb%d", w.Path)
+			run("", "ip", "link", "add", ifb, "type", "ifb") // may be there already
+			s.do("ip", "link set up dev", ifb)
+			s.do("tc", "qdisc replace dev", p.Name, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.UpKbit*95/100), "diffserv4", "dual-srchost", "nat")
+			s.do("tc", "qdisc add dev", p.Name, "clsact")
+			s.do("tc", "filter add dev", p.Name, "ingress", "matchall", "action", "mirred", "egress", "redirect", "dev", ifb)
+			s.do("tc", "qdisc replace dev", ifb, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.DownKbit*95/100), "besteffort", "dual-dsthost", "nat", "ingress")
+		}
+		if w.Addressing == "dhcp" && s.err == nil {
+			s.err = service("restart", "thermo-wan-dhcp@"+p.Name+".service")
+		}
+	}
+}
+
+// rules installs the policy routing rules of Phase 2, section 4.2.
+func (d *Daemon) rules(s *script, c *config.Config) {
+	if s.err != nil {
+		return
+	}
+	out, err := run("", "ip", "-j", "rule")
+	if err != nil {
+		s.err = err
+		return
+	}
+	var have []struct {
+		Priority int `json:"priority"`
+	}
+	if s.err = json.Unmarshal(out, &have); s.err != nil {
+		return
+	}
+	want := map[int]bool{200: true}
+	for _, w := range c.WANs {
+		want[1000+w.Path] = true
+	}
+	for _, r := range have {
+		if ours := r.Priority == 200 || (r.Priority > 1000 && r.Priority <= 1250); ours && !want[r.Priority] {
+			s.do("ip", fmt.Sprintf("rule del pref %d", r.Priority))
+			run("", "ip", "route", "flush", "table", fmt.Sprint(r.Priority))
+		}
+		delete(want, r.Priority)
+	}
+	for pref := range want {
+		if pref == 200 {
+			s.do("ip", "rule add pref 200 lookup main suppress_prefixlength 0")
+		} else {
+			s.do("ip", fmt.Sprintf("rule add pref %d fwmark %d/0xff lookup %d", pref, pref-1000, pref))
+		}
+	}
+}
+
+func (d *Daemon) gateway(w config.WAN) netip.Addr {
+	if w.Addressing == "static" {
+		return w.Gateway
+	}
+	return d.leases[w.Port].Gateway
+}
+
+// routes fills a path's table. Its last entry stops traffic when the path is gone.
+func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
+	table := fmt.Sprint(1000 + w.Path)
+	s.do("ip", "route replace unreachable default metric 4294967295 table", table)
+	if gw := d.gateway(w); gw.IsValid() {
+		s.do("ip", "route replace default via", gw.String(), "dev", w.Port, "onlink", "table", table)
+	} else {
+		// "unicast", or this would remove the unreachable entry instead.
+		run("", "ip", "route", "del", "unicast", "default", "table", table)
+	}
+}
+
+// healthy returns the WANs that have a gateway and pass their checks.
+func (d *Daemon) healthy() map[string]bool {
+	h := map[string]bool{}
+	for _, w := range d.cfg.WANs {
+		h[w.Port] = d.gateway(w).IsValid() && !d.down[w.Port]
+	}
+	return h
+}
+
+// mainRoute points the router's own traffic at the best WAN.
+func (d *Daemon) mainRoute() {
+	var best *config.WAN
+	rank := func(w *config.WAN) int {
+		r := w.Tier*1000 - w.Weight
+		if !d.live[w.Port] {
+			r += 1 << 20 // better a doubtful way out than none
+		}
+		return r
+	}
+	for i := range d.cfg.WANs {
+		w := &d.cfg.WANs[i]
+		if d.gateway(*w).IsValid() && (best == nil || rank(w) < rank(best)) {
+			best = w
+		}
+	}
+	var err error
+	if best == nil {
+		run("", "ip", "route", "del", "unicast", "default")
+	} else {
+		_, err = run("", "ip", "route", "replace", "default", "via", d.gateway(*best).String(), "dev", best.Port, "onlink")
+	}
+	if err != nil {
+		log.Print(err)
+	}
+}
+
+// forget drops the connections of a path, so that clients reconnect at once.
+func forget(path int) {
+	run("", "conntrack", "-D", "--mark", fmt.Sprintf("%d/0xff", path)) // fails when there are none
+}
+
+// refresh tells nftables and the main table which WANs work.
+func (d *Daemon) refresh() {
+	if d.cfg == nil {
+		return
+	}
+	now := d.healthy()
+	if err := nft(compile.GroupUpdate(d.cfg, now)); err != nil {
+		log.Print(err)
+		return
+	}
+	before := d.live
+	d.live = now
+	d.mainRoute()
+	back := false
+	for _, w := range d.cfg.WANs {
+		back = back || (now[w.Port] && !before[w.Port])
+		if before[w.Port] != now[w.Port] {
+			log.Printf("WAN %s is %s", w.Port, map[bool]string{true: "up", false: "down"}[now[w.Port]])
+		}
+		if before[w.Port] && !now[w.Port] {
+			forget(w.Path)
+		}
+	}
+	if back {
+		// The DNS server remembers for minutes which servers did not answer.
+		run("", "unbound-control", "-c", runDir+"/services/unbound.conf", "flush_infra", "all")
+	}
+}
+
+// DHCP takes a report from the DHCP client. An invalid lease means it was lost.
+func (d *Daemon) DHCP(port string, l Lease) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg == nil || d.cfg.WAN(port) == nil || d.cfg.WAN(port).Addressing != "dhcp" {
+		return fmt.Errorf("%s is not a DHCP WAN", port)
+	}
+	file := filepath.Join(runDir, "wan", port+".json")
+	if l.Gateway.IsValid() {
+		if d.leases[port] != l {
+			delete(d.down, port) // a new connection works until checks say otherwise
+		}
+		d.leases[port] = l
+		b, _ := json.Marshal(l)
+		if _, err := writeFile(file, b); err != nil {
+			return err
+		}
+	} else {
+		delete(d.leases, port)
+		os.Remove(file)
+	}
+	var s script
+	d.routes(&s, d.cfg, *d.cfg.WAN(port))
+	d.refresh()
+	return s.err
+}
+
+func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
+	// Only lists in use are fetched, so other providers never hear from this router.
+	var wanted []string
+	for _, l := range c.Lists {
+		wanted = append(wanted, l.Presets...)
+	}
+	slices.Sort(wanted)
+	more, err := writeFile(runDir+"/lists", []byte(strings.Join(slices.Compact(wanted), "\n")))
+	if err != nil {
+		return err
+	}
+	if more && len(wanted) > 0 {
+		service("start", "thermo-lists.service")
+	}
+	dir := runDir + "/services/"
+	go func() { // cosmetic, and slow while the router is still starting
+		if now, _ := os.Hostname(); now != c.Hostname {
+			if _, err := run("", "hostnamectl", "hostname", c.Hostname); err != nil {
+				log.Print(err)
+			}
+		}
+	}()
+	changed, err := writeFile(dir+"unbound.conf", files["unbound.conf"])
+	if err != nil {
+		return err
+	}
+	verb := map[bool]string{true: "restart", false: "start"}
+	if err := service(verb[changed], "thermo-dns.service"); err != nil {
+		return err
+	}
+	if changed, err = writeFile(dir+"kea.json", files["kea.json"]); err != nil {
+		return err
+	}
+	if !compile.HasDHCP(c) {
+		return service("stop", "thermo-dhcp.service")
+	}
+	if err := service(verb[changed], "thermo-dhcp.service"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// verify checks the result instead of trusting the commands.
+func verify(c *config.Config, nics map[string]string) error {
+	ls, err := links()
+	if err != nil {
+		return err
+	}
+	for _, p := range c.Ports {
+		l := find(ls, p.Name)
+		if nics[p.Name] == "" {
+			continue
+		}
+		if l == nil || ((p.Role == "lan" || p.Role == "trunk") != (l.Master == "br0")) {
+			return fmt.Errorf("port %s is not in the expected state", p.Name)
+		}
+	}
+	for _, n := range c.Networks {
+		if have, err := addresses(n.Dev()); err != nil || !slices.Equal(have, []netip.Prefix{n.Address}) {
+			return fmt.Errorf("network %s does not have its address", n.Name)
+		}
+	}
+	_, err = run("", "nft", "list", "chain", "inet", "thermopylae", "egress_guard")
+	return err
+}
+
+// factory returns to a router without configuration: closed, all ports down.
+func (d *Daemon) factory() error {
+	d.stop()
+	if _, err := run("", "nft", "-f", "/usr/share/thermopylae/boot.nft"); err != nil {
+		return err
+	}
+	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service"} {
+		service("stop", u)
+	}
+	for name, p := range d.state.Ports {
+		if strings.Contains(p, " wan ") {
+			run("", "systemctl", "stop", "thermo-wan-dhcp@"+name+".service")
+		}
+		run("", "ip", "link", "set", "dev", name, "nomaster")
+		run("", "ip", "addr", "flush", "dev", name)
+		run("", "ip", "link", "set", "dev", name, "down")
+	}
+	run("", "ip", "link", "del", "br0")
+	run("", "ip", "route", "del", "unicast", "default")
+	run("", "nft", "delete", "table", "inet", "thermopylae_transition")
+	os.RemoveAll(runDir + "/wan")
+	os.RemoveAll(runDir + "/services")
+	os.Remove(runDir + "/applied.json")
+	d.cfg, d.leases, d.down, d.live = nil, map[string]Lease{}, map[string]bool{}, nil
+	d.state = applied{Mode: "factory"}
+	return nil
+}

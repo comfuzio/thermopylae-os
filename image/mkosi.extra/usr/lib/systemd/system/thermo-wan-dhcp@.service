@@ -1,0 +1,8 @@
+[Unit]
+Description=Internet address for %i (started by thermo-netd)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/dhcpcd -4 -B -q -f /usr/share/thermopylae/dhcpcd-wan.conf %i
+Restart=always
+RestartSec=2

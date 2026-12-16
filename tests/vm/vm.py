@@ -59,6 +59,18 @@ class VM:
             self.p.close(force=True)
 
 
+def wait_wan(vm):
+    vm.run("for i in $(seq 30); do ping -c1 -W1 10.0.2.2 && exit_ok=1 && break; sleep 1; done; [ -n \"$exit_ok\" ]", timeout=90)
+
+
+def online(vm):
+    """Give the router its simplest configuration: the first card is the WAN, the second the LAN."""
+    conf = ('{"version":1,"ports":[{"name":"wan1","mac":"52:54:00:00:00:01","role":"wan"},{"name":"lan1","mac":"52:54:00:00:00:02","role":"lan","network":"lan"}],'
+            '"networks":[{"name":"lan","vlan":1,"address":"192.168.10.1/24","management":true}],"wans":[{"port":"wan1","path":1,"addressing":"dhcp","check":["10.0.2.2"]}],"dns":{"tls_upstreams":["86.54.11.100@unfiltered.joindns4.eu"]}}')
+    vm.run(f"echo '{conf}' > /root/c.json; thermo apply /root/c.json && thermo confirm")
+    wait_wan(vm)
+
+
 def clone(raw, dst, size="16G"):
     for f in (dst, f"{dst}.vars"):
         if os.path.exists(f):

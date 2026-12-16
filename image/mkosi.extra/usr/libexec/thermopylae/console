@@ -1,0 +1,4 @@
+#!/bin/sh
+# A new router asks its setup questions before it offers a login.
+/usr/bin/thermo setup -first
+exec /usr/bin/agetty "$@"

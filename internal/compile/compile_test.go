@@ -1,0 +1,86 @@
+package compile
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/lists"
+)
+
+func load(t *testing.T) *config.Config {
+	t.Helper()
+	raw, err := os.ReadFile("../config/testdata/full.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// program runs a real program on our output, if the machine has it.
+func program(t *testing.T, stdin, name string, args ...string) {
+	t.Helper()
+	if _, err := exec.LookPath(name); err != nil {
+		t.Skip(name + " is not installed")
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%s: %s\n%s", name, out, stdin)
+	}
+}
+
+func TestNftAcceptsRuleset(t *testing.T) {
+	c := load(t)
+	for _, up := range []map[string]bool{{"wan1": true, "wan2": true}, {"wan2": true}, {}} {
+		program(t, Ruleset(c)+GroupUpdate(c, up), "unshare", "-n", "nft", "--check", "-f", "-")
+	}
+	program(t, Ruleset(c)+ListUpdate(c, lists.Snapshot), "unshare", "-n", "nft", "--check", "-f", "-")
+	none := *c
+	none.WANs, none.Rules, none.Groups, none.Forwards = nil, nil, nil, nil // the rescue configuration
+	program(t, Ruleset(&none)+GroupUpdate(&none, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+}
+
+func TestGroups(t *testing.T) {
+	c := load(t)
+	groups := map[string]config.Group{}
+	for _, g := range c.AllGroups() {
+		groups[g.Name] = g
+	}
+	both, one, none := map[string]bool{"wan1": true, "wan2": true}, map[string]bool{"wan2": true}, map[string]bool{}
+	split := "meta nfproto ipv4 ct mark set jhash ip saddr . ip daddr mod 3 map { 0-1 : 0x01, 2 : 0x02 }"
+	for _, x := range []struct {
+		group string
+		up    map[string]bool
+		want  string
+	}{
+		{"default", both, split},
+		{"default", one, "ct mark set 0x02"},
+		{"default", none, split}, // keeps trying
+		{"private", both, "ct mark set 0x01"},
+		{"private", one, "counter drop"}, // kill-switch: never another way
+		{"backup", both, "ct mark set 0x01"},
+		{"backup", one, "ct mark set 0x02"},
+		{"backup", none, "goto group_default"},
+	} {
+		if got := GroupRules(c, groups[x.group], x.up); len(got) != 1 || got[0] != x.want {
+			t.Errorf("%s %v: got %q, want %q", x.group, x.up, got, x.want)
+		}
+	}
+}
+
+func TestKea(t *testing.T) {
+	if !json.Valid(kea(load(t))) {
+		t.Error("not JSON")
+	}
+	if HasDHCP(&config.Config{}) || !HasDHCP(load(t)) {
+		t.Error("HasDHCP")
+	}
+}

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "hostname": "pass",
+  "ports": [
+    {"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"},
+    {"name": "wan2", "mac": "02:00:00:00:00:02", "role": "wan"},
+    {"name": "lan1", "mac": "02:00:00:00:00:03", "role": "lan", "network": "lan"},
+    {"name": "trunk1", "mac": "02:00:00:00:00:04", "role": "trunk", "network": "lan", "tagged": ["iot"]}
+  ],
+  "networks": [
+    {"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": true, "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200"}},
+    {"name": "iot", "vlan": 20, "address": "10.0.20.1/24", "dhcp": {"start": "10.0.20.100", "end": "10.0.20.200"}}
+  ],
+  "wans": [
+    {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "weight": 2, "down_kbit": 100000, "up_kbit": 20000},
+    {"port": "wan2", "path": 2, "addressing": "dhcp"}
+  ],
+  "groups": [
+    {"name": "private", "members": [{"wan": "wan1"}]},
+    {"name": "backup", "members": [{"wan": "wan1", "tier": 1}, {"wan": "wan2", "tier": 2}], "when_all_down": "default"}
+  ],
+  "rules": [
+    {"network": "iot", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"},
+    {"source": "10.0.10.50/32", "dest": "192.0.2.0/24", "protocol": "udp", "via": "wan2"},
+    {"protocol": "icmp", "via": "backup"}
+  ],
+  "lists": [
+    {"name": "web_visitors", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7"]},
+    {"name": "office", "entries": ["198.51.100.64/26"]}
+  ],
+  "forwards": [
+    {"wan": "wan1", "protocol": "tcp", "port": 8443, "to": "10.0.10.5", "to_port": 443},
+    {"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web_visitors", "office"]}
+  ],
+  "firewall": [
+    {"from": "lan", "to": "iot", "action": "accept"},
+    {"from": "iot", "to": "internet", "protocol": "tcp", "ports": ["25"], "action": "drop"}
+  ],
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+}
