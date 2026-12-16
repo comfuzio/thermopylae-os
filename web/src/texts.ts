@@ -1,0 +1,159 @@
+// Every text of the interface, so that it can be translated in one place.
+// Messages that come from the router itself are not here.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+export const t = {
+  product: 'thermopylae-os',
+  on: 'on', off: 'off', automatic: 'automatic',
+  hours: (n: number) => s(Math.round(n * 10) / 10, 'hour', 'hours'),
+  loading: 'Loading…',
+  nav: {
+    main: 'Main menu', skip: 'Skip to the content',
+    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', system: 'System',
+    logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
+  },
+  act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
+  roles: { wan: 'Internet', lan: 'LAN', trunk: 'Trunk', disabled: 'Disabled', none: 'Not set up' },
+
+  login: {
+    title: 'Log in', user: 'User name', password: 'Password', go: 'Log in', busy: 'Checking…',
+    hint: 'Use the administrator account that you created during the setup on the console.',
+    confirm: 'Log in to keep the change you just made.',
+  },
+  banner: {
+    recovery: 'The latest configuration does not work, so the router runs an older one. Correct the settings below and apply them again.',
+    rescue: 'No configuration works. Only your own networks are running, without internet. Correct the settings and apply them.',
+    factory: 'This router is not set up yet. Connect a screen and keyboard, or use the serial console, and follow the setup.',
+    offline: 'No connection to the router. Trying again…',
+    other: (n: number) => `Another change is waiting for confirmation. Without one, the router undoes it in ${n} s.`,
+    stale: 'Someone else changed the configuration. Your own changes no longer fit.',
+    reload: 'Load the new one and discard mine',
+  },
+
+  dashboard: {
+    title: 'Dashboard', online: 'Online', offline: 'No internet', part: 'Online, but a connection is down',
+    down: 'Down', up: 'Up', noAddress: 'No address yet',
+    download: 'Download', upload: 'Upload', chart: (name: string) => `Throughput of ${name} during the last 5 minutes`,
+    ports: 'Ports', events: 'Recent events', noEvents: 'Nothing has happened yet.',
+    devices: 'Devices', allDevices: 'Show all', vpn: 'VPN', connections: 'Internet connections',
+    table: 'Show as a table', tableShort: 'Table', time: 'Time', seconds: (n: number) => `${n} s ago`, now: 'now',
+  },
+
+  ports: {
+    title: 'Ports', intro: 'Choose a port to change what it does.', front: 'Router ports',
+    up: 'Connected', down: 'No cable, or the other side is off', new: 'New network card', missing: 'This network card is missing',
+    role: 'What is it for?',
+    roleHint: {
+      wan: 'Connects to your modem or provider.',
+      lan: 'Connects devices to one network. This is right for most ports.',
+      trunk: 'Carries several networks at once, to a switch or access point that understands VLANs.',
+      disabled: 'Nothing can use this port.',
+    },
+    name: 'Name', network: 'Network', untagged: 'Network without a tag', noUntagged: 'None', tagged: 'Tagged networks', mtu: 'MTU', mtuHint: 'Leave this empty unless you use jumbo frames.',
+    mac: 'Network card', inUse: (u: string) => `This internet connection is in use by ${u}. Change those first.`,
+    needsTagged: 'Choose at least one tagged network.', needsNetwork: 'Choose a network.', link: 'Link', now: 'Now', you: 'You are connected here',
+  },
+
+  networks: {
+    title: 'Networks', intro: 'Each network is separate. Devices in different networks cannot reach each other unless a firewall rule allows it.',
+    add: 'New network', name: 'Name', nameHint: 'Lower case letters, digits and _', address: 'Router address', addressHint: 'For example 10.0.20.1/24. The part behind the / is the size of the network.',
+    dhcp: 'Give addresses to devices (DHCP)', start: 'First address', end: 'Last address', management: 'May manage this router', managementHint: 'Devices in this network can open this page and log in over SSH.',
+    vlan: 'VLAN', lease: 'Addresses are valid for (hours)', via: 'Goes out through', ports: 'Ports', noPorts: 'No port carries this network yet. Choose it under Ports.', devices: 'Devices',
+  },
+
+  internet: {
+    title: 'Internet', intro: 'To add a connection, give a port the role Internet.',
+    addressing: 'Address', dhcp: 'From the provider (DHCP)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
+    speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds, or none.',
+    tier: 'Priority', tierHint: 'The router uses the working connections with the lowest number. Give a backup a higher number.', weight: 'Share', weightHint: 'How much traffic it gets, compared with others of the same priority.',
+    check: 'Test addresses', checkHint: 'The router pings these to see whether the connection works. Leave this empty for the default.',
+    status: 'Status', role: 'Use', port: 'Port',
+  },
+
+  vpn: {
+    title: 'VPN', intro: 'Send a network through a WireGuard provider.', add: 'Add a VPN', empty: 'No VPN yet. Get a WireGuard file from your provider and add it here.',
+    choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
+    notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
+    kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
+    offline: (n: string) => `The VPN is down, so ${n} is offline. This is intended: nothing leaves outside the VPN.`,
+    via: 'Connects through', viaAuto: 'The best connection', server: 'Server', mtu: 'MTU', dns: 'DNS server', address: 'Address in the VPN', none: 'None', status: 'Status', up: 'Up', down: 'Down', fresh: 'Not applied yet',
+    leaving: (n: string) => `${n} will go directly to the internet, without a VPN.`,
+    replaces: (n: string, v: string) => `${n} now goes through ${v}. That changes.`,
+    tooLarge: 'This is not a WireGuard file.',
+  },
+
+  groups: {
+    title: 'Groups', intro: 'A group combines internet connections and VPNs. Rules can send traffic to it.', add: 'New group', empty: 'No groups yet.', name: 'Name', members: 'Members',
+    tier: 'Priority', weight: 'Share', share: (a: number, b: number) => `priority ${a}, share ${b}`,
+    down: 'If all members are down', block: 'Stop the traffic (kill-switch)', fallback: 'Use any working connection', kill: 'Kill-switch', needs: 'Choose at least one member.',
+  },
+  rules: {
+    title: 'Routing rules', one: 'Routing', intro: 'The first rule that matches decides which way traffic takes. Everything else uses the best connection.', add: 'New rule', empty: 'No rules. Everything uses the best connection.',
+    network: 'Traffic from', any: 'All networks', source: 'Only these addresses', sourceHint: 'For example 10.0.20.0/28 or 10.0.20.5/32', dest: 'Only to', destHint: 'For example 192.0.2.0/24', protocol: 'Protocol', all: 'All', ports: 'Ports', portsHint: 'For example 443, 8000-8100', via: 'Goes through',
+    automatic: 'the best connection', everything: 'everything', anyone: 'all networks', everyone: 'everyone', anywhere: 'anywhere', internet: 'the internet', to: (d: string) => `to ${d}`,
+    exits: { wans: 'Internet connections', vpns: 'VPNs', groups: 'Groups' }, dnsHint: 'A rule for a whole network also takes its DNS questions along. A narrower rule does not.', match: 'Matches', order: 'Order',
+  },
+  firewall: {
+    title: 'Firewall', one: 'Firewall', intro: 'Networks can reach the internet, but not each other. Rules change that. The first rule that matches decides.', add: 'New rule', empty: 'No rules. Networks reach the internet, but not each other.',
+    from: 'From', to: 'To', action: 'Action', accept: 'Allow', drop: 'Block',
+  },
+  forwards: {
+    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
+    wan: 'Internet connection', protocol: 'Protocol', port: 'Port from outside', to: 'Send to device', toPort: 'Port of the device', from: 'Who may connect', everyone: 'Everyone', lists: 'Only these address lists',
+    everyoneHint: 'Anyone on the internet can try to connect.', noLists: 'There are no address lists yet.', makeList: 'Create one', choose: 'Choose at least one list, or allow everyone.', outside: 'This address is not in one of your networks.', twice: 'This port is already forwarded.',
+  },
+  lists: {
+    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward. For example, only accept visitors who come through Cloudflare.', add: 'New list', empty: 'No lists yet.',
+    name: 'Name', presets: 'Premade lists', presetsHint: 'The router updates these by itself.', ranges: (n: number) => (n ? s(n, 'range', 'ranges') : 'not loaded yet'), entries: 'Your own addresses', entriesHint: 'One per line, for example 192.0.2.7 or 203.0.113.0/24',
+    needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
+  },
+  system: {
+    title: 'System', hostname: 'Name of the router', hostnameHint: 'Lower case letters, digits and -',
+    resolver: 'DNS', resolverHint: 'How the router looks up names on the internet. Networks that use a VPN ask through the VPN instead.',
+    eu: 'DNS4EU, encrypted', euHint: 'A European service, without filtering.', quad9: 'Quad9, encrypted', quad9Hint: 'A Swiss foundation. Blocks known malicious sites.', direct: 'The router itself', directHint: 'Asks the servers responsible for each name, unencrypted. Some providers interfere with this.', custom: 'Other encrypted servers', customHint: 'One per line, as address@name, for example 9.9.9.9@dns.quad9.net',
+    badServer: (x: string) => `${x} must look like 9.9.9.9@dns.quad9.net`, badHost: 'Use lower case letters, digits and -.',
+    generation: 'Running configuration',
+  },
+
+  devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
+
+  history: {
+    title: 'History', intro: 'Every change that was applied. You can go back to any configuration that is still stored.', empty: 'No changes yet.',
+    result: { confirmed: 'Kept', reverted: 'Undone', failed: 'Could not be undone' }, number: 'Configuration', when: 'When', outcome: 'Result', running: 'Running now', back: 'Go back to this',
+    differences: (n: number) => `If you go back to configuration ${n}, this changes:`, same: 'It is the same as the running configuration.', replaces: 'This replaces the changes that you have not applied yet.',
+    reasons: { 'not confirmed in time': 'Nobody confirmed it in time', 'undone by the administrator': 'Undone by an administrator', 'the router restarted before confirmation': 'The router restarted before it was confirmed' } as Record<string, string>,
+  },
+
+  apply: {
+    count: (n: number) => s(n, 'change', 'changes'), notApplied: 'not applied yet', review: 'Review and apply', discard: 'Discard', discardAsk: 'Discard all changes that are not applied yet?',
+    title: 'Apply these changes?', checking: 'The router is checking the changes…', problems: 'The router does not accept this configuration:', safe: (n: string) => `The router undoes everything by itself unless you confirm within ${n}.`,
+    risky: 'This affects the connection that you are using right now. You may lose it for a moment.', resets: 'All open connections end, for example downloads, calls and games. They can start again right away.',
+    moves: (a: string) => `The router gets a new address: ${a}. This page cannot follow it.`,
+    movesSteps: ['Copy the link below, then apply the change.', 'Your device needs a new address: unplug its cable for a moment, or reconnect to the Wi-Fi.', 'Open the link, accept the certificate warning, log in, and confirm.'],
+    movesLink: 'Link to the new address', copy: 'Copy', copied: 'Copied', time: 'Time to confirm', minutes: (n: number) => (n % 60 ? `${n} seconds` : s(n / 60, 'minute', 'minutes')), go: 'Apply changes',
+    sending: 'Applying…', sendingText: 'This takes a few seconds.', sendingLost: 'The connection was interrupted. Looking for the router…',
+    waiting: 'Does everything still work?', waitingText: 'The change is active. Keep it, or the router undoes it.', left: 'seconds left', keep: 'Keep changes', undo: 'Undo now', keeping: 'Saving…', undoing: 'Undoing…',
+    testing: 'Testing the connection to the router…', reachable: 'This page still reaches the router.', unreachable: 'This page cannot reach the router right now. Trying again…', unreachableHint: 'If the connection does not come back, you do not need to do anything: the router undoes the change by itself.',
+    late: 'The time is up. The router is going back to the previous configuration…', stuck: 'Still no connection. Check that your device has a network address: unplug its cable for a moment, or reconnect to the Wi-Fi.',
+    moved: 'The router has a new address. Confirm the change there:', movedLate: 'If you confirmed the change at the new address, continue there and close this page. If not, the router comes back to this address in a moment.',
+    kept: 'Changes saved', keptText: 'The new configuration stays, also after a restart.', undone: 'Change undone', cut: 'Your change cut the connection, so the router undid it.', timeout: 'Nobody confirmed the change in time, so the router undid it.', asked: 'The previous configuration is active again.', because: (r: string) => `The router undid the change: ${r}`, stillThere: 'Your changes are still here, so you can correct them.',
+    refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
+  },
+
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  diff: {
+    none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
+    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
+    gateway: (g: string) => `gateway ${g}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
+    rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
+    kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },
+  },
+  uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
+  errors: {
+    unreachable: 'The router does not answer.', unexpected: (n: number) => `The router answered with an error (${n}).`,
+    gateway: 'Enter an address inside a network, such as 10.0.20.1/24.', overlap: (n: string) => `This overlaps with the network ${n}.`, name: 'Use lower case letters, digits and _, starting with a letter. At most 24 characters.', portName: 'Use lower case letters, digits, - and _, starting with a letter. At most 12 characters.', taken: 'This name is already used.', reserved: 'This name is reserved.',
+    ip: 'Enter an IPv4 address.', prefix: 'Enter a range such as 192.0.2.0/24.', ports: 'Enter ports such as 443 or 8000-8100.', number: (a: number, b: number) => `Enter a number from ${a} to ${b}.`, range: 'The addresses must be inside the network, and must not include the router.', vlan: 'This VLAN is already used.',
+  },
+}

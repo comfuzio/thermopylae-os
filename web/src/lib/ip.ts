@@ -1,0 +1,54 @@
+// IPv4 arithmetic, for suggestions and quick checks. The router checks everything again.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+export function parseIP(s: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s)
+  if (!m) return null
+  let n = 0
+  for (const x of m.slice(1)) {
+    if (Number(x) > 255 || (x.length > 1 && x[0] === '0')) return null
+    n = n * 256 + Number(x)
+  }
+  return n
+}
+export const formatIP = (n: number) => [24, 16, 8, 0].map((s) => Math.floor(n / 2 ** s) % 256).join('.')
+
+export interface Prefix { ip: number; bits: number; first: number; last: number }
+export function parsePrefix(s: string): Prefix | null {
+  const [a = '', b = '', more] = s.split('/')
+  const ip = parseIP(a)
+  if (ip === null || more !== undefined || !/^\d{1,2}$/.test(b) || Number(b) > 32) return null
+  const size = 2 ** (32 - Number(b))
+  const first = Math.floor(ip / size) * size
+  return { ip, bits: Number(b), first, last: first + size - 1 }
+}
+/** A gateway address such as 10.0.10.1/24: not the first or last address of its network. */
+export function isGateway(s: string) {
+  const p = parsePrefix(s)
+  return !!p && p.bits >= 8 && p.bits <= 30 && p.ip !== p.first && p.ip !== p.last
+}
+export const overlap = (a: Prefix, b: Prefix) => a.first <= b.last && b.first <= a.last
+export const host = (address: string) => address.split('/')[0]!
+
+/** Addresses to hand out: .100 to .200 in a /24, similar in others, never the gateway. */
+export function suggestRange(address: string): { start: string; end: string } | null {
+  const p = parsePrefix(address)
+  if (!p || !isGateway(address)) return null
+  const size = p.last - p.first + 1
+  let start = p.first + Math.max(1, Math.floor((size * 100) / 256))
+  let end = Math.min(p.last - 1, p.first + Math.floor((size * 200) / 256))
+  if (p.ip >= start && p.ip <= end) {
+    if (p.ip - start > end - p.ip) end = p.ip - 1
+    else start = p.ip + 1
+  }
+  return start <= end ? { start: formatIP(start), end: formatIP(end) } : null
+}
+/** "443, 8000-8100" as a list, or null if something in it is not a port. */
+export function parsePorts(s: string): string[] | null {
+  const all = s.split(/[\s,]+/).filter(Boolean)
+  return all.every((x) => {
+    const m = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(x)
+    if (!m) return false
+    const lo = Number(m[1]), hi = Number(m[2] ?? m[1])
+    return lo >= 1 && hi <= 65535 && lo <= hi
+  }) ? all : null
+}

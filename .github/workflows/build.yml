@@ -15,8 +15,19 @@ jobs:
       - run: build/in-container.sh go test ./...
       - run: build/in-container.sh bash tests/db/run.sh
 
+  web:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:browser # in the Chrome of the runner
+
   image:
-    needs: checks
+    needs: [checks, web]
     strategy:
       fail-fast: false
       matrix:

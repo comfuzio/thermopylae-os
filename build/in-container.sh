@@ -14,7 +14,7 @@ if ! docker inspect "$name" >/dev/null 2>&1; then
 fi
 [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || docker start "$name" >/dev/null
 docker exec "$name" bash -c 'rm -rf /work/src && mkdir -p /work/src'
-tar --exclude=./.git --exclude=./out --exclude=./image/staged --exclude=./installer/staged -cf - . | docker exec -i "$name" tar -C /work/src --no-same-owner --no-same-permissions -xf -
+tar --exclude=./.git --exclude=./out --exclude=./image/staged --exclude=./installer/staged --exclude=./web/node_modules --exclude=./web/dist --exclude=./.claude -cf - . | docker exec -i "$name" tar -C /work/src --no-same-owner --no-same-permissions -xf -
 # Normalise modes: directories and scripts 755, everything else 644.
 docker exec "$name" bash -c 'cd /work/src && find . -type d -exec chmod 755 {} + && find . -type f -exec chmod 644 {} + &&
   { grep -rlIZ "^#!" . | xargs -0r chmod 755; }'

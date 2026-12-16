@@ -13,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"path"
 	"regexp"
 	"strconv"
@@ -67,6 +68,11 @@ func (s *Server) Handler() http.Handler {
 	private := http.NewServeMux()
 	private.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		st, err := s.status(0)
+		if err == nil && st.Pending != nil {
+			// An open connection can outlive a change that blocks new ones. So the
+			// page has to connect again, and proves that this still works.
+			w.Header().Set("Connection", "close")
+		}
 		answer(w, st, err)
 	})
 	private.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) { s.config(w, 0) })
@@ -117,6 +123,10 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		l, err := clients(c.Config)
+		me, _ := netip.ParseAddr(address(r))
+		for i := range l {
+			l[i].You = l[i].IP == me.Unmap()
+		}
 		answer(w, l, err)
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
@@ -241,25 +251,29 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, err)
 		return
 	}
-	if st.Pending != nil {
-		fail(w, http.StatusConflict, guard.Waiting)
-		return
-	}
-	if st.Gen != *q.Base {
+	var gen int
+	switch {
+	case st.Pending != nil:
+		// Browsers repeat a request by themselves if the connection breaks before
+		// the answer, which is exactly what a change can cause. The guard knows by
+		// the nonce whether this is the change that is waiting.
+		gen = st.Pending.To
+	case st.Gen != *q.Base:
 		fail(w, http.StatusConflict, guard.Outdated)
 		return
-	}
-	var gen int
-	if err := s.Call(rpc.NetdAPI, "prepare", q.Config, &gen, slow); err != nil {
-		answer(w, nil, err)
-		return
+	default:
+		if err := s.Call(rpc.NetdAPI, "prepare", q.Config, &gen, slow); err != nil {
+			answer(w, nil, err)
+			return
+		}
 	}
 	var p store.Pending
 	if err := s.Call(rpc.GuardAPI, "commit", guard.Request{Gen: gen, Seconds: q.Seconds, Base: q.Base, Nonce: q.Nonce}, &p, slow); err != nil {
 		answer(w, nil, err)
 		return
 	}
-	answer(w, map[string]any{"gen": gen, "nonce": p.Nonce, "seconds": q.Seconds}, nil)
+	w.Header().Set("Connection", "close") // as for the status during a change
+	answer(w, map[string]any{"gen": p.To, "nonce": p.Nonce, "seconds": q.Seconds}, nil)
 }
 
 func parseVPN(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +331,12 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if strings.HasPrefix(name, "assets/") {
+		if _, err := fs.Stat(s.Web, name); err != nil {
+			http.NotFound(w, r) // a page from before an update must not get HTML as its script
+			return
+		}
+	}
 	if i, err := fs.Stat(s.Web, name); name == "" || err != nil || i.IsDir() {
 		name = "index.html" // the pages inside the web interface have addresses, too
 	}

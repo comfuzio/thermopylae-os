@@ -1,0 +1,99 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { app } from '../lib/app.svelte.ts'
+  import { clone, freeName, freePath, isReserved, portName, renameExit, usesOfExit } from '../lib/edit.ts'
+  import { bits } from '../lib/format.ts'
+  import type { Port, Role } from '../lib/types.ts'
+  import { t } from '../texts.ts'
+  import Advanced from '../ui/Advanced.svelte'
+  import Check from '../ui/Check.svelte'
+  import Editor from '../ui/Editor.svelte'
+  import Field from '../ui/Field.svelte'
+  import Front from '../ui/Front.svelte'
+  import Page from '../ui/Page.svelte'
+  const d = $derived(app.draft!)
+  const roles: Role[] = ['wan', 'lan', 'trunk', 'disabled']
+  let edit = $state<{ p: Port; was: Port | null; mtu: string } | null>(null)
+  let errors = $state<Record<string, string>>({})
+  const seen = $derived(app.status?.ports.find((p) => p.mac === edit?.p.mac))
+  const uses = $derived(edit?.was?.role === 'wan' && edit.p.role !== 'wan' ? usesOfExit(d, edit.was.name) : [])
+
+  function open(mac: string) {
+    errors = {}
+    const was = d.ports.find((p) => p.mac === mac)
+    const found = app.status?.ports.find((p) => p.mac === mac)
+    const p: Port = was ? clone(was) : { name: portName.test(found?.name ?? '') ? found!.name : freeName(d.ports.map((x) => x.name), 'port'), mac, role: 'lan', network: d.networks[0]?.name ?? '' }
+    edit = { p: { tagged: [], network: '', ...p }, was: was ?? null, mtu: p.mtu ? String(p.mtu) : '' }
+  }
+  onMount(() => {
+    const mac = history.state?.port
+    if (mac) { history.replaceState(null, ''); open(mac) }
+  })
+  function role(r: string) {
+    if (r === 'lan' && !edit!.p.network) edit!.p.network = d.networks[0]?.name ?? ''
+  }
+  function tag(n: string, on: boolean) { edit!.p.tagged = d.networks.map((x) => x.name).filter((x) => (x === n ? on : edit!.p.tagged!.includes(x))) }
+
+  function save(): boolean {
+    const { p, was, mtu } = edit!
+    const e: Record<string, string> = {}
+    const others = [...d.ports.filter((x) => x.mac !== p.mac).map((x) => x.name), ...d.vpns.map((v) => v.name), ...d.groups.map((g) => g.name)]
+    if (!portName.test(p.name)) e.name = t.errors.portName
+    else if (isReserved(p.name)) e.name = t.errors.reserved
+    else if (others.includes(p.name)) e.name = t.errors.taken
+    if (p.role === 'lan' && !p.network) e.network = t.ports.needsNetwork
+    const tagged = p.tagged!.filter((n) => n !== p.network)
+    if (p.role === 'trunk' && !tagged.length) e.tagged = t.ports.needsTagged
+    if (mtu && !(Number(mtu) >= 1280 && Number(mtu) <= 9216)) e.mtu = t.errors.number(1280, 9216)
+    if (uses.length) e.role = t.ports.inUse(uses.join(', '))
+    errors = e
+    if (Object.keys(e).length) return false
+    if (was && was.name !== p.name) renameExit(d, was.name, p.name)
+    const carries = p.role === 'lan' || p.role === 'trunk'
+    const next: Port = { name: p.name, mac: p.mac, role: p.role, ...(carries && p.network ? { network: p.network } : {}), ...(p.role === 'trunk' ? { tagged } : {}), ...(mtu ? { mtu: Number(mtu) } : {}) }
+    const i = d.ports.findIndex((x) => x.mac === p.mac)
+    if (i >= 0) d.ports[i] = next
+    else d.ports.push(next)
+    if (p.role === 'wan' && !d.wans.some((w) => w.port === p.name)) {
+      // Choosing another role and coming back must give the same connection again.
+      const before = app.base!.wans.find((w) => w.port === (app.base!.ports.find((x) => x.mac === p.mac)?.name ?? ''))
+      d.wans.push(before ? { ...clone(before), port: p.name } : { port: p.name, path: freePath(d), addressing: 'dhcp' })
+    }
+    if (p.role !== 'wan') d.wans = d.wans.filter((w) => w.port !== p.name)
+    return true
+  }
+</script>
+<Page title={t.ports.title} intro={t.ports.intro}>
+  <Front onopen={open} selected={edit?.p.mac ?? ''} />
+  {#if edit}
+    <Editor title={t.diff.port(edit.was?.name ?? edit.p.name)} onclose={() => (edit = null)} onsave={save}>
+      <dl>
+        <dt>{t.ports.link}</dt><dd><span class="state"><span class="dot" class:up={seen?.state === 'UP'}></span>{!seen ? t.ports.missing : seen.state === 'UP' ? t.ports.up : t.ports.down}</span></dd>
+        {#if seen}<dt>{t.ports.now}</dt><dd class="numbers">↓ {bits(app.now[seen.name]?.rx_bps ?? 0)} &nbsp; ↑ {bits(app.now[seen.name]?.tx_bps ?? 0)}</dd>{/if}
+        <dt>{t.ports.mac}</dt><dd class="mono">{edit.p.mac}</dd>
+      </dl>
+      <fieldset>
+        <legend>{t.ports.role}</legend>
+        {#each roles as r (r)}<Check type="radio" label={t.roles[r]} hint={t.ports.roleHint[r]} value={r} bind:group={edit.p.role as string} onpick={role} />{/each}
+        {#if errors.role}<p class="bad small" role="alert">{errors.role}</p>{/if}
+      </fieldset>
+      {#if edit.p.role === 'lan'}
+        <Field label={t.ports.network} error={errors.network}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}>{#each d.networks as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
+      {:else if edit.p.role === 'trunk'}
+        <Field label={t.ports.untagged}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}><option value="">{t.ports.noUntagged}</option>{#each d.networks as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
+        <fieldset><legend>{t.ports.tagged}</legend>
+          {#each d.networks.filter((n) => n.name !== edit!.p.network) as n (n.name)}<Check label="{n.name} (VLAN {n.vlan})" checked={edit.p.tagged!.includes(n.name)} onchange={(on) => tag(n.name, on)} />{/each}
+          {#if errors.tagged}<p class="bad small" role="alert">{errors.tagged}</p>{/if}
+        </fieldset>
+      {/if}
+      <Advanced open={!!errors.name || !!errors.mtu}>
+        <Field label={t.ports.name} hint={t.errors.portName} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={edit!.p.name} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
+        <Field label={t.ports.mtu} hint={t.ports.mtuHint} error={errors.mtu}>{#snippet children(a)}<input {...a} bind:value={edit!.mtu} inputmode="numeric" placeholder="1500" />{/snippet}</Field>
+      </Advanced>
+    </Editor>
+  {/if}
+</Page>
+<style>
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; } dt { color: var(--soft); }
+  legend { font-weight: 500; margin-bottom: 6px; padding: 0; }
+</style>

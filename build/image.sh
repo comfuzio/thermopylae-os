@@ -13,7 +13,8 @@ for f in secureboot.key secureboot.crt import-pubring.pgp; do [ -s "$keys/$f" ] 
 rm -rf image/staged; mkdir -p image/staged/migrations /work/cache /work/mkosi-cache "$rpms"
 cp "$keys/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
-if [ -d web/dist ]; then cp -r web/dist image/staged/web; else echo "WARNING: web/dist is missing, building without the web interface" >&2; fi
+(cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
+cp -r web/dist image/staged/web
 compgen -G "$rpms/kernel-*.rpm" >/dev/null || echo "WARNING: no kernel RPM in $rpms, using Fedora's kernel" >&2
 rm -rf "$out"; mkdir -p "$out"
 

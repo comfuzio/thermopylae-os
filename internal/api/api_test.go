@@ -56,6 +56,12 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(3)
 	case "guard.sock commit":
 		f.last = args.(guard.Request)
+		if f.pending != nil {
+			if f.pending.Nonce != f.last.Nonce {
+				return &rpc.Error{Text: guard.Waiting, Code: 409}
+			}
+			return give(f.pending)
+		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
 	}
 	return errors.New("unexpected " + socket + " " + op)
@@ -165,6 +171,11 @@ func TestCommit(t *testing.T) {
 	if text := b.want(200, "GET", "/api/status", ""); strings.Contains(text, "SECRET") || !strings.Contains(text, `"pending":{"from":2,"to":3}`) {
 		t.Errorf("pending change: %s", text)
 	}
+	// A browser that lost the answer repeats its request.
+	if text := b.want(200, "POST", "/api/config", `{"base":2,"config":{},"nonce":"SECRETSECRETSECRET"}`); !strings.Contains(text, `"gen":3`) {
+		t.Errorf("repeated request: %s", text)
+	}
+	b.want(409, "POST", "/api/config", `{"base":2,"config":{},"nonce":"0123456789abcdef"}`)
 	f.pending = nil
 	if f.prepared != 0 {
 		t.Error("a refused change was stored")
@@ -187,6 +198,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	b.want(200, "GET", "/assets/a.js", "")
+	b.want(404, "GET", "/assets/old.js", "")
 	s.Web = fstest.MapFS{}
 	b.want(404, "GET", "/", "")
 }

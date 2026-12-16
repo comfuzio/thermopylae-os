@@ -1,6 +1,6 @@
 # The HTTPS API
 
-This is what the web interface uses. `internal/api` serves it on port 443, only to networks with `management: true`.
+This is what the web interface in `web/` uses. `internal/api` serves it on port 443, only to networks with `management: true`.
 
 It can change without notice until version 1.0.
 
@@ -44,8 +44,12 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/config/{gen}` | | `{gen, config}`, or 404 if it is too old; to go back, post this as a new configuration |
 | `GET /api/lists` | | premade lists: `[{name, title, url, ranges}]`, `ranges` is a count |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
-| `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen}]`; `hostname` and `port` can be empty |
+| `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
+
+Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
+
+While a change waits for confirmation, the router closes the connection after each answer to `GET /api/status`. The next request therefore proves that new connections still work, which an old one does not.
 
 Status:
 

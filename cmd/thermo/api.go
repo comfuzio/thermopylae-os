@@ -30,9 +30,13 @@ func runAPI([]string) error {
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    16 << 10,
+		// With HTTP/2 a browser would keep waiting on one dead connection after a
+		// change. With HTTP/1.1 it opens a new one for each attempt.
+		Protocols: new(http.Protocols),
 		// Browsers that do not trust the certificate yet would fill the journal.
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
+	s.Protocols.SetHTTP1(true)
 	l, err := net.Listen("tcp", ":443")
 	if err != nil {
 		return err

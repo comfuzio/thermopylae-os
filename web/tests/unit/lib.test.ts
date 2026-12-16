@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, it } from 'vitest'
+import { Refused, Unreachable } from '../../src/lib/api.ts'
+import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
+import { diff, impact } from '../../src/lib/diff.ts'
+import { clone, complete, exitOf, freePath, networkProblem, renameExit, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
+
+const conf: Config = {
+  version: 1, hostname: 'gate',
+  ports: [
+    { name: 'wan1', mac: 'a', role: 'wan' }, { name: 'wan2', mac: 'b', role: 'wan' },
+    { name: 'lan1', mac: 'c', role: 'lan', network: 'lan' }, { name: 'trunk1', mac: 'd', role: 'trunk', network: 'lan', tagged: ['iot'] },
+  ],
+  networks: [{ name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true }, { name: 'iot', vlan: 20, address: '10.0.20.1/24' }],
+  wans: [{ port: 'wan1', path: 1, addressing: 'dhcp' }, { port: 'wan2', path: 2, addressing: 'dhcp' }],
+  vpns: [{ name: 'sweden', path: 3, via: 'wan1', endpoint: 'x:1', address: '10.64.0.2', public_key: 'k', private_key: 'hidden' }],
+  groups: [{ name: 'private', members: [{ wan: 'sweden' }] }],
+  rules: [{ network: 'iot', dest: '192.0.2.0/24', via: 'wan1' }, { network: 'iot', via: 'private' }],
+  lists: [{ name: 'web', presets: ['cloudflare'] }],
+  forwards: [{ wan: 'wan1', protocol: 'tcp', port: 443, to: '10.0.10.5', to_port: 443, from: ['web'] }],
+  firewall: [{ from: 'lan', to: 'iot', action: 'accept' }],
+}
+const base = () => complete(conf)
+const texts = (b = base(), f: (c: ReturnType<typeof base>) => void = () => {}) => { const a = clone(b); f(a); return diff(b, a).map((l) => l.text) }
+
+describe('addresses', () => {
+  it('parses', () => {
+    expect([parseIP('10.0.0.256'), parseIP('10.0.0'), parseIP('010.0.0.1'), parseIP('255.255.255.255')]).toEqual([null, null, null, 4294967295])
+    expect(parsePrefix('192.0.2.130/25')).toMatchObject({ first: parseIP('192.0.2.128'), last: parseIP('192.0.2.255') })
+    expect([isGateway('10.0.0.0/24'), isGateway('10.0.0.255/24'), isGateway('10.0.0.1/31'), isGateway('10.0.0.1/24')]).toEqual([false, false, false, true])
+    expect([parsePorts('443, 8000-8100'), parsePorts('0'), parsePorts('9-8'), parsePorts('')]).toEqual([['443', '8000-8100'], null, null, []])
+  })
+  it('suggests DHCP ranges without the router', () => {
+    expect(suggestRange('10.0.20.1/24')).toEqual({ start: '10.0.20.100', end: '10.0.20.200' })
+    expect(suggestRange('10.0.20.150/24')).toEqual({ start: '10.0.20.151', end: '10.0.20.200' })
+    for (const a of ['10.0.0.1/30', '10.0.0.2/30', '10.0.0.1/29', '10.1.2.3/8']) {
+      const r = suggestRange(a), p = parsePrefix(a)!
+      if (!r) continue
+      const s = parseIP(r.start)!, e = parseIP(r.end)!
+      expect(s > p.first && e < p.last && s <= e && !(p.ip >= s && p.ip <= e), a).toBe(true)
+    }
+  })
+})
+
+describe('editing', () => {
+  it('renames everywhere', () => {
+    const c = base()
+    renameExit(c, 'wan1', 'fibre'); renameNetwork(c, 'iot', 'things')
+    expect(JSON.stringify(c)).not.toMatch(/wan1|"iot"/)
+  })
+  it('knows what is in use', () => {
+    expect(usesOfExit(base(), 'wan1')).toEqual(['VPN sweden', 'routing rule 1', 'port forward 443'])
+    expect(usesOfExit(base(), 'sweden')).toEqual(['group private'])
+    expect(usesOfNetwork(base(), 'iot')).toEqual(['port trunk1', 'routing rule 1', 'routing rule 2', 'firewall rule 1'])
+    expect(usesOfList(base(), 'web')).toEqual(['port forward 443'])
+  })
+  it('sends whole networks, and leaves narrower rules alone', () => {
+    const c = base()
+    sendNetwork(c, 'iot', 'sweden')
+    expect(c.rules).toEqual([{ network: 'iot', via: 'sweden' }, conf.rules![0]])
+    sendNetwork(c, 'iot', null)
+    expect([exitOf(c, 'iot'), c.rules.length]).toEqual(['default', 1])
+  })
+  it('finds free places', () => {
+    expect([freePath(base()), suggestNetwork(base()).address]).toEqual([4, '10.0.30.1/24'])
+    expect(networkProblem(base(), { name: 'x', vlan: 5, address: '10.0.0.1/16' })).toContain('lan')
+  })
+})
+
+describe('changes in words', () => {
+  it('says nothing about nothing', () => expect(texts()).toEqual([]))
+  it('recognises a renamed port', () => expect(texts(base(), (c) => renameExit(c, 'wan1', 'fibre'))).toEqual(['Port wan1: name wan1 → fibre']))
+  it('survives ports that swap names', () => expect(texts(base(), (c) => { renameExit(c, 'wan1', 'x'); renameExit(c, 'wan2', 'wan1'); renameExit(c, 'x', 'wan2') })).toHaveLength(2))
+  it('mentions added, changed, deleted and reordered things', () => {
+    expect(texts(base(), (c) => { c.rules.reverse() })).toEqual(['Routing: new order of the rules'])
+    expect(texts(base(), (c) => { c.firewall = []; c.forwards[0]!.from = []; c.networks[1]!.dhcp = { start: '10.0.20.5', end: '10.0.20.9' } })).toEqual([
+      'Network iot: DHCP off → 10.0.20.5 – 10.0.20.9',
+      'Port forward: TCP 443 on wan1 to 10.0.10.5:443, for web', 'Port forward: TCP 443 on wan1 to 10.0.10.5:443, for everyone', 'Firewall: allow lan to iot, everything',
+    ])
+  })
+  it('never shows a key', () => expect(texts(base(), (c) => { c.vpns[0]!.private_key = 'SECRET' }).join()).toBe('VPN sweden: private key unchanged → new'))
+})
+
+describe('what a change means for its author', () => {
+  const me = { ip: '10.0.10.100', network: 'lan', port: 'lan1' } as Client
+  const of = (f: (c: ReturnType<typeof base>) => void, who: Client | null = me) => { const a = base(); f(a); return impact(base(), a, '10.0.10.1', who ?? undefined) }
+  it('is harmless elsewhere', () => {
+    expect(of((c) => { c.hostname = 'x' })).toEqual({ moves: null, risky: false, resets: false, seconds: 60 })
+    expect(of((c) => { c.ports[3]!.tagged = []; c.ports[3]!.role = 'lan' }).risky).toBe(false)
+    expect(of((c) => renameNetwork(c, 'iot', 'things')).risky).toBe(false)
+  })
+  it('warns', () => {
+    expect(of((c) => { c.ports[2]!.network = 'iot' })).toMatchObject({ risky: true, seconds: 120 })
+    expect(of((c) => { c.ports[3]!.network = '' }, null).risky).toBe(true)
+    expect(of((c) => { c.networks[0]!.management = false }).risky).toBe(true)
+    expect(of((c) => { c.networks.shift() }).risky).toBe(true)
+    expect(of((c) => { c.rules = [] }).resets).toBe(true)
+  })
+  it('follows the address', () => expect(of((c) => { c.networks[0]!.address = '10.9.0.1/24' })).toMatchObject({ moves: '10.9.0.1', risky: true, seconds: 300 }))
+})
+
+/** A router and a network that can fail, with a clock that only moves when someone waits. */
+class World implements Outside {
+  clock = 0
+  saved: Saved | null = null
+  seen: string[] = []
+  alive = true
+  onPost: 'fine' | 'lost' | Refused = 'fine'
+  cutFor = 0 // seconds without connection after applying
+  pending: { from: number; to: number; until: number; nonce: string } | null = null
+  gen = 5
+  log: Change[] = [{ time: '', from: 4, to: 5, result: 'confirmed' }]
+  cutUntil = 0
+  confirmLost = false
+  state!: State
+  now = () => this.clock
+  save = (s: Saved | null) => { this.saved = s }
+  changed = (s: State) => { this.state = s; if (s.phase !== this.seen.at(-1)) this.seen.push(s.phase) }
+  sleep = async (ms: number) => { await new Promise((r) => setImmediate(r)); if (!this.alive) await new Promise(() => {}); this.clock += ms }
+  end(result: Change['result'], reason?: string) {
+    const { from, to } = this.pending!
+    this.pending = null
+    this.log.unshift({ time: '', from, to, result, ...(reason ? { reason } : {}) })
+    if (result !== 'confirmed') this.gen = from
+  }
+  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    await new Promise((r) => setImmediate(r))
+    if (this.pending && this.clock >= this.pending.until) this.end('reverted', 'not confirmed in time')
+    const q = body as { nonce: string; seconds: number }
+    if (path === '/api/config') {
+      if (this.onPost instanceof Refused) throw this.onPost
+      this.pending = { from: 5, to: 7, until: this.clock + q.seconds * 1000, nonce: q.nonce }
+      this.gen = 7
+      this.cutUntil = this.clock + this.cutFor * 1000
+      if (this.onPost === 'lost') throw new Unreachable()
+      return { gen: 7, seconds: q.seconds } as T
+    }
+    if (this.clock < this.cutUntil && this.pending) throw new Unreachable()
+    if (path === '/api/status') return { gen: this.gen, pending: this.pending && { from: 5, to: 7 }, left: this.pending ? (this.pending.until - this.clock) / 1000 : 0 } as Status as T
+    if (path === '/api/history') return this.log as T
+    if (path === '/api/config/confirm') {
+      if (!this.pending || q.nonce !== this.pending.nonce) throw new Refused(422, 'no')
+      this.end('confirmed')
+      if (this.confirmLost) { this.confirmLost = false; throw new Unreachable() }
+      return undefined as T
+    }
+    if (path === '/api/config/rollback') { this.end('reverted', 'undone by the administrator'); return undefined as T }
+    throw new Error(path + method)
+  }
+  async until(test: (s: State) => boolean) {
+    for (let i = 0; i < 5000; i++) { if (test(this.state)) return; await new Promise((r) => setImmediate(r)) }
+    throw new Error(`stuck in ${JSON.stringify(this.state)}`)
+  }
+}
+const saved: Saved = { nonce: 'n'.repeat(16), last: 6, seconds: 60, moves: null }
+function begin(setup: (w: World) => void = () => {}) {
+  const w = new World()
+  setup(w)
+  const c = new Commit(w)
+  void c.start(5, conf, saved)
+  return { w, c }
+}
+
+describe('apply and confirm', () => {
+  it('keeps a change once the connection is proven', async () => {
+    const { w, c } = begin()
+    await w.until((s) => s.phase === 'waiting')
+    expect(w.state.proven).toBe(false)
+    await w.until((s) => s.proven)
+    await c.keep()
+    expect([w.seen, w.saved, w.log[0]!.result]).toEqual([['sending', 'waiting', 'confirming', 'kept'], null, 'confirmed'])
+  })
+  it('undoes on request', async () => {
+    const { w, c } = begin()
+    await w.until((s) => s.phase === 'waiting')
+    await c.undo()
+    expect([w.state.phase, w.state.reason]).toEqual(['undone', 'undone by the administrator'])
+  })
+  it('says when nobody confirmed', async () => {
+    const { w } = begin()
+    await w.until((s) => s.phase === 'undone')
+    expect([w.state.reason, w.state.lost]).toEqual(['not confirmed in time', false])
+  })
+  it('explains a cut connection', async () => {
+    const { w } = begin((x) => { x.cutFor = 999; x.onPost = 'lost' })
+    await w.until((s) => s.phase === 'undone')
+    expect([w.state.reason, w.state.lost]).toEqual(['not confirmed in time', true])
+  })
+  it('explains a connection that was cut after the answer', async () => {
+    const { w } = begin((x) => { x.cutFor = 999 })
+    await w.until((s) => s.phase === 'undone')
+    expect(w.state.lost).toBe(true)
+  })
+  it('finds its change after a short interruption', async () => {
+    const { w, c } = begin((x) => { x.cutFor = 20; x.onPost = 'lost' })
+    await w.until((s) => s.proven)
+    expect(w.state.lost).toBe(false)
+    await c.keep()
+    expect(w.state.phase).toBe('kept')
+  })
+  it('shows a refusal', async () => {
+    const { w } = begin((x) => { x.onPost = new Refused(409, 'someone else') })
+    await w.until((s) => s.phase === 'refused')
+    expect([w.state.code, w.state.error, w.saved]).toEqual([409, 'someone else', null])
+  })
+  it('notices that the change never arrived', async () => {
+    const w = new World(), c = new Commit(w)
+    c.resume(saved)
+    await w.until((s) => s.phase === 'refused')
+    expect(w.state.error).toBe('')
+  })
+  it('waits for the change after opening a link, and never claims an older one', async () => {
+    const w = new World(), c = new Commit(w)
+    c.resume({ ...saved, last: 0 })
+    await w.until((s) => s.phase === 'refused')
+    expect(w.state.code).toBe(-1)
+    c.resume({ ...saved, last: 0 })
+    await w.sleep(1)
+    await w.request('POST', '/api/config', { nonce: saved.nonce, seconds: 60 })
+    await w.until((s) => s.proven)
+    await c.keep()
+    expect(w.state.phase).toBe('kept')
+  })
+  it('notices that it was kept although the answer got lost', async () => {
+    const { w, c } = begin((x) => { x.confirmLost = true })
+    await w.until((s) => s.proven)
+    await c.keep()
+    await w.until((s) => s.phase === 'kept')
+  })
+  it('continues after a reload', async () => {
+    const { w } = begin()
+    await w.until((s) => s.phase === 'waiting')
+    const c = new Commit(w)
+    c.resume(w.saved!)
+    await w.until((s) => s.proven)
+    await c.keep()
+    expect(w.state.phase).toBe('kept')
+  })
+})

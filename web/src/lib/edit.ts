@@ -1,0 +1,107 @@
+// Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
+import { t } from '../texts.ts'
+import { isGateway, overlap, parsePrefix } from './ip.ts'
+import type { Config, Network, Rule } from './types.ts'
+
+/** A configuration in which every list exists, so that forms can simply add to them. */
+export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns'>>
+export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, ...clone(c) })
+
+export const portName = /^[a-z][a-z0-9_-]{0,11}$/
+export const label = /^[a-z][a-z0-9_]{0,23}$/
+const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default|any|internet)$/
+export const isReserved = (name: string) => reserved.test(name)
+
+/** Every way out of the router that a rule can name. */
+export const exits = (c: Draft) => [...c.wans.map((w) => w.port), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
+
+/** Where something is used, in words. What is in use cannot be deleted: for
+ * example, a VPN that disappears would send its networks to the open internet,
+ * and a forward that loses its list would accept everyone. */
+export function usesOfExit(c: Draft, name: string): string[] {
+  return [
+    ...c.vpns.filter((v) => v.via === name).map((v) => t.uses.vpn(v.name)),
+    ...c.groups.filter((g) => g.members.some((m) => m.wan === name)).map((g) => t.uses.group(g.name)),
+    ...c.rules.flatMap((r, i) => (r.via === name ? [t.uses.rule(i + 1)] : [])),
+    ...c.forwards.flatMap((f) => (f.wan === name ? [t.uses.forward(f.port)] : [])),
+  ]
+}
+export function usesOfNetwork(c: Draft, name: string): string[] {
+  return [
+    ...c.ports.filter((p) => p.network === name || p.tagged?.includes(name)).map((p) => t.uses.port(p.name)),
+    ...c.rules.flatMap((r, i) => (r.network === name ? [t.uses.rule(i + 1)] : [])),
+    ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
+  ]
+}
+export const usesOfList = (c: Draft, name: string) => c.forwards.filter((f) => f.from?.includes(name)).map((f) => t.uses.forward(f.port))
+
+export function renameNetwork(c: Draft, from: string, to: string) {
+  for (const n of c.networks) if (n.name === from) n.name = to
+  for (const p of c.ports) {
+    if (p.network === from) p.network = to
+    if (p.tagged) p.tagged = p.tagged.map((x) => (x === from ? to : x))
+  }
+  for (const r of c.rules) if (r.network === from) r.network = to
+  for (const r of c.firewall) {
+    if (r.from === from) r.from = to
+    if (r.to === from) r.to = to
+  }
+}
+/** Renames a WAN port, a VPN or a group everywhere. */
+export function renameExit(c: Draft, from: string, to: string) {
+  for (const p of c.ports) if (p.name === from) p.name = to
+  for (const w of c.wans) if (w.port === from) w.port = to
+  for (const v of c.vpns) {
+    if (v.name === from) v.name = to
+    if (v.via === from) v.via = to
+  }
+  for (const g of c.groups) {
+    if (g.name === from) g.name = to
+    for (const m of g.members) if (m.wan === from) m.wan = to
+  }
+  for (const r of c.rules) if (r.via === from) r.via = to
+  for (const f of c.forwards) if (f.wan === from) f.wan = to
+}
+export function renameList(c: Draft, from: string, to: string) {
+  for (const l of c.lists) if (l.name === from) l.name = to
+  for (const f of c.forwards) if (f.from) f.from = f.from.map((x) => (x === from ? to : x))
+}
+
+export function freePath(c: Draft): number {
+  const used = new Set([...c.wans, ...c.vpns].map((x) => x.path))
+  for (let n = 1; n <= 250; n++) if (!used.has(n)) return n
+  return 250
+}
+export function freeName(taken: string[], stem: string): string {
+  for (let n = 1; ; n++) if (!taken.includes(stem + n)) return stem + n
+}
+
+/** A new network that does not collide with anything. */
+export function suggestNetwork(c: Draft): Network {
+  const taken = [...c.networks.map((n) => n.address), ...c.wans.map((w) => w.address ?? '')].flatMap((a) => parsePrefix(a) ?? [])
+  for (let vlan = 10; vlan < 255; vlan += 10) {
+    const address = `10.0.${vlan}.1/24`
+    const p = parsePrefix(address)!
+    if (!c.networks.some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
+      return { name: '', vlan, address, dhcp: { start: `10.0.${vlan}.100`, end: `10.0.${vlan}.200` } }
+  }
+  return { name: '', vlan: 2, address: '' }
+}
+export function networkProblem(c: Draft, n: Network, self?: Network): string {
+  if (!isGateway(n.address)) return t.errors.gateway
+  const other = c.networks.find((o) => o !== self && overlap(parsePrefix(o.address)!, parsePrefix(n.address)!))
+  return other ? t.errors.overlap(other.name) : ''
+}
+
+// ---- whole networks through a VPN
+
+/** A rule that sends everything of one network somewhere, including its DNS questions. */
+export const isWhole = (r: Rule) => !!r.network && !r.source && !r.dest && !r.protocol && !r.ports?.length
+export const networksVia = (c: Draft, via: string) => c.rules.filter((r) => isWhole(r) && r.via === via).map((r) => r.network!)
+/** Where the traffic of a network goes if no narrower rule matches. */
+export const exitOf = (c: Draft, network: string) => c.rules.find((r) => isWhole(r) && r.network === network)?.via ?? 'default'
+export function sendNetwork(c: Draft, network: string, via: string | null) {
+  c.rules = c.rules.filter((r) => !(isWhole(r) && r.network === network))
+  if (via && via !== 'default') c.rules.unshift({ network, via })
+}

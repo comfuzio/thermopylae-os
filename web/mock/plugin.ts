@@ -1,0 +1,289 @@
+// A pretend router for `npm run dev`, `npx vite preview` and the browser tests.
+// Log in as admin with any password except "wrong". One WAN fails now and then.
+// Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Plugin } from 'vite'
+import type { Change, Client, Config, Event, Status, Traffic } from '../src/lib/types.ts'
+
+export interface Control {
+  reset?: boolean
+  /** Changes cut the connection until they are undone. */
+  cutOnApply?: boolean
+  /** The answer to the next change gets lost, but the connection comes back. */
+  loseAnswer?: boolean
+  /** Someone else applies and confirms a change. */
+  someoneElse?: boolean
+  /** The countdown ends now. */
+  timeUp?: boolean
+  /** Sessions end. */
+  logout?: boolean
+  mode?: Status['mode']
+  down?: string[]
+  still?: boolean // nothing goes down by itself
+}
+
+const mac = (n: number) => `02:00:00:00:00:0${n}`
+const start = (): Config => ({
+  version: 1, hostname: 'gate',
+  ports: [
+    { name: 'wan1', mac: mac(1), role: 'wan' },
+    { name: 'wan2', mac: mac(2), role: 'wan' },
+    { name: 'lan1', mac: mac(3), role: 'lan', network: 'home' },
+    { name: 'lan2', mac: mac(4), role: 'lan', network: 'iot' },
+    { name: 'trunk1', mac: mac(5), role: 'trunk', network: 'home', tagged: ['iot', 'guest'] },
+    { name: 'spare', mac: mac(6), role: 'disabled' },
+  ],
+  networks: [
+    { name: 'home', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 43200 } },
+    { name: 'iot', vlan: 20, address: '10.0.20.1/24', dhcp: { start: '10.0.20.100', end: '10.0.20.200', lease_seconds: 43200 } },
+    { name: 'guest', vlan: 30, address: '10.0.30.1/24', dhcp: { start: '10.0.30.100', end: '10.0.30.200', lease_seconds: 3600 } },
+  ],
+  wans: [
+    { port: 'wan1', path: 1, addressing: 'static', address: '198.51.100.2/24', gateway: '198.51.100.1', tier: 1, weight: 1, check: ['86.54.11.100', '9.9.9.9'], down_kbit: 500000, up_kbit: 100000 },
+    { port: 'wan2', path: 2, addressing: 'dhcp', tier: 2, weight: 1, check: ['86.54.11.100', '9.9.9.9'] },
+  ],
+  vpns: [{ name: 'sweden', path: 3, endpoint: 'se1.vpn.example:51820', address: '10.64.0.2', dns: '10.64.0.1', public_key: 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=', private_key: 'hidden', mtu: 1420, check: ['86.54.11.100', '9.9.9.9'] }],
+  groups: [{ name: 'office', members: [{ wan: 'wan1', tier: 1, weight: 1 }, { wan: 'wan2', tier: 2, weight: 1 }], when_all_down: 'block' }],
+  rules: [{ network: 'guest', via: 'sweden' }, { network: 'home', dest: '192.0.2.0/24', protocol: 'tcp', ports: ['443'], via: 'office' }],
+  lists: [{ name: 'web', presets: ['cloudflare'], entries: ['203.0.113.7'] }],
+  forwards: [{ wan: 'wan1', protocol: 'tcp', port: 443, to: '10.0.10.5', to_port: 443, from: ['web'] }],
+  firewall: [{ from: 'home', to: 'iot', action: 'accept' }],
+  dns: { tls_upstreams: ['86.54.11.100@unfiltered.joindns4.eu', '86.54.11.200@unfiltered.joindns4.eu'] },
+})
+
+const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+class Router {
+  stored = new Map<number, Config>()
+  gen = 1
+  confirmed = 1
+  next = 2
+  pending: { from: number; to: number; nonce: string; until: number } | null = null
+  history: Change[] = []
+  events: Event[] = []
+  sessions = new Set<string>()
+  failures = 0
+  control: Control = {}
+  cut = false
+  began = Date.now()
+  down = new Set<string>()
+  timer: NodeJS.Timeout | undefined
+
+  constructor() {
+    this.stored.set(1, start())
+    this.history.push({ time: new Date(Date.now() - 86400_000).toISOString(), from: 0, to: 1, result: 'confirmed' })
+    this.say('info', 'Configuration 1 is running')
+    this.say('info', 'Internet connection wan1 is up')
+    this.say('info', 'Internet connection wan2 is up')
+    this.say('info', 'VPN sweden is up')
+  }
+  get config() { return this.stored.get(this.gen)! }
+  say(level: Event['level'], text: string) {
+    this.events.push({ id: Math.max(Date.now(), (this.events.at(-1)?.id ?? 0) + 1), time: new Date().toISOString(), level, text })
+  }
+  set(name: string, up: boolean) {
+    if (this.down.has(name) !== up) return
+    if (up) this.down.delete(name)
+    else this.down.add(name)
+    this.say(up ? 'info' : 'warning', `${this.config.vpns?.some((v) => v.name === name) ? 'VPN' : 'Internet connection'} ${name} is ${up ? 'up' : 'down'}`)
+  }
+  /** Once in 90 seconds the second connection fails, and the VPN once in 150. */
+  age() {
+    if (this.control.still) return
+    const s = (Date.now() - this.began) / 1000
+    this.set('wan2', s % 90 < 60 || s % 90 > 75)
+    this.set('sweden', s % 150 < 110 || s % 150 > 125)
+  }
+
+  status(): Status {
+    const c = this.config
+    return {
+      gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
+      ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
+      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }) })),
+      vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
+      pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
+    }
+  }
+  traffic(): Traffic {
+    const s = (Date.now() - this.began) / 1000
+    const wave = (period: number, shift: number) => 0.5 + 0.5 * Math.sin((s + shift) / period)
+    const out: Traffic = {}
+    const line = (n: string, rx: number, tx: number) => { out[n] = this.down.has(n) ? { rx_bps: 0, tx_bps: 0 } : { rx_bps: Math.round(rx * (0.85 + Math.random() * 0.3)), tx_bps: Math.round(tx * (0.85 + Math.random() * 0.3)) } }
+    const big = 40e6 + 180e6 * wave(17, 0) * wave(5, 3), small = 4e6 + 20e6 * wave(11, 5)
+    for (const p of this.config.ports) {
+      if (p.name === 'wan1') line(p.name, big, small)
+      else if (p.name === 'lan1') line(p.name, small * 0.8, big * 0.8)
+      else if (p.name === 'trunk1') line(p.name, small * 0.2, big * 0.2)
+      else line(p.name, p.role === 'wan' ? 2000 : 0, p.role === 'wan' ? 2000 : 0)
+    }
+    out.enp9s0 = { rx_bps: 0, tx_bps: 0 }
+    for (const v of this.config.vpns ?? []) line(v.name, 8e6 * wave(13, 1), 6e5)
+    return out
+  }
+  clients(): Client[] {
+    const at = (network: string, n: number) => `${this.config.networks.find((x) => x.name === network)?.address.split('.').slice(0, 3).join('.')}.${n}`
+    const list: [string, string, number, string, number][] = [
+      ['home', 'laptop', 100, 'lan1', 0], ['home', 'server', 5, 'lan1', 2], ['home', 'phone', 101, 'trunk1', 8], ['home', '', 102, 'trunk1', 400], ['home', 'printer', 103, '', 9000],
+      ['iot', 'thermostat', 100, 'trunk1', 20], ['iot', 'camera-door', 101, 'trunk1', 1], ['guest', 'tablet', 100, 'trunk1', 60],
+    ]
+    return list.filter(([n]) => this.config.networks.some((x) => x.name === n)).map(([network, hostname, ip, port, s], i) => ({
+      mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: at(network, ip), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
+    }))
+  }
+
+  problems(c: Config): string[] {
+    const out: string[] = []
+    const nets = new Set(c.networks.map((n) => n.name))
+    for (const p of c.ports) {
+      if (p.role === 'lan' && !p.network) out.push(`port ${p.name}: a LAN port needs exactly one network, untagged`)
+      for (const n of [p.network, ...(p.tagged ?? [])]) if (n && !nets.has(n)) out.push(`port ${p.name}: network "${n}" does not exist`)
+    }
+    const carried = new Set(c.ports.flatMap((p) => [p.network, ...(p.tagged ?? [])]))
+    if (!c.networks.some((n) => n.management && carried.has(n.name))) out.push('no LAN port carries a management network, so you would lock yourself out')
+    if (!c.wans.length) out.push('at least one WAN is required')
+    const exits = new Set(['default', ...c.wans.map((w) => w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
+    for (const [i, r] of (c.rules ?? []).entries()) if (!exits.has(r.via)) out.push(`traffic rule ${i + 1}: "${r.via}" is not a WAN, VPN or group`)
+    return out
+  }
+  run(gen: number) {
+    this.gen = gen
+    this.say('info', `Configuration ${gen} is running`)
+  }
+  revert(reason: string) {
+    if (!this.pending) return
+    clearTimeout(this.timer)
+    const { from, to } = this.pending
+    this.pending = null
+    this.cut = false
+    this.history.unshift({ time: new Date().toISOString(), from, to, result: 'reverted', reason })
+    this.run(from)
+  }
+  commit(config: Config, nonce: string, seconds: number) {
+    const to = this.next++
+    const hidden = copy(config)
+    for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
+    this.stored.set(to, hidden)
+    this.pending = { from: this.confirmed, to, nonce, until: Date.now() + seconds * 1000 }
+    this.timer = setTimeout(() => this.revert('not confirmed in time'), seconds * 1000)
+    this.run(to)
+    if (this.control.cutOnApply) this.cut = true
+    return to
+  }
+  confirm() {
+    clearTimeout(this.timer)
+    const { from, to } = this.pending!
+    this.pending = null
+    this.confirmed = to
+    this.history.unshift({ time: new Date().toISOString(), from, to, result: 'confirmed' })
+    return to
+  }
+}
+
+export function mock(): Plugin {
+  let r = new Router()
+
+  function steer(c: Control) {
+    if (c.reset) { clearTimeout(r.timer); r = new Router() }
+    r.control = { ...r.control, ...c }
+    for (const n of c.down ?? []) r.set(n, false)
+    if (c.logout) r.sessions.clear()
+    if (c.timeUp) r.revert('not confirmed in time')
+    if (c.someoneElse) { r.commit({ ...copy(r.config), hostname: 'other' }, 'x', 60); r.confirm() }
+  }
+
+  async function handle(q: IncomingMessage, a: ServerResponse, next: () => void) {
+    const path = (q.url ?? '').split('?')[0]!
+    if (path !== '/mock' && !path.startsWith('/api/')) return next()
+    let text = ''
+    for await (const part of q) text += part
+    const body = text ? JSON.parse(text) : {}
+    const send = (status: number, v?: unknown) => {
+      if (r.cut) return void a.destroy()
+      a.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(r.pending ? { Connection: 'close' } : {}) })
+      a.end(v === undefined ? '' : JSON.stringify(v))
+    }
+    const fail = (status: number, error: string) => send(status, { error })
+    if (path === '/mock') { steer(body); a.writeHead(204).end(); return }
+    if (r.cut) { a.destroy(); return }
+    r.age()
+
+    const key = `${q.method} ${path}`
+    if (key === 'POST /api/login') {
+      await new Promise((f) => setTimeout(f, 200))
+      if (r.failures >= 5) return fail(429, 'too many wrong passwords, please wait 30 seconds')
+      if (body.user !== 'admin' || body.password === 'wrong') { r.failures++; return fail(401, 'wrong user name or password') }
+      r.failures = 0
+      const id = Math.random().toString(36).slice(2)
+      r.sessions.add(id)
+      a.setHeader('Set-Cookie', `mock=${id}; Path=/; HttpOnly; SameSite=Strict`)
+      return send(204)
+    }
+    const id = /mock=(\w+)/.exec(q.headers.cookie ?? '')?.[1] ?? ''
+    if (key === 'POST /api/logout') { r.sessions.delete(id); return send(204) }
+    if (!r.sessions.has(id)) return fail(401, 'please log in')
+
+    switch (key) {
+      case 'GET /api/status': return send(200, r.status())
+      case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
+      case 'GET /api/history': return send(200, r.history)
+      case 'GET /api/clients': return send(200, r.clients())
+      case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
+      case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
+      case 'POST /api/vpn/parse': {
+        const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()
+        if (!f('PrivateKey') || !f('PublicKey') || !f('Endpoint')) return fail(422, 'this is not a WireGuard file: the private key, the public key or the endpoint is missing')
+        return send(200, {
+          vpn: { name: body.name, endpoint: f('Endpoint'), address: f('Address')?.split(/[/,]/)[0], dns: f('DNS')?.split(',')[0], public_key: f('PublicKey'), private_key: f('PrivateKey'), ...(f('PresharedKey') ? { preshared_key: f('PresharedKey') } : {}) },
+          notes: f('PostUp') ? ['PostUp is ignored: files from outside must not run programs on the router'] : [],
+        })
+      }
+      case 'POST /api/config': {
+        if (r.pending?.nonce === body.nonce) return send(200, { gen: r.pending!.to, nonce: body.nonce, seconds: Math.floor(r.status().left) })
+        if (r.pending) return fail(409, 'another change is still waiting for confirmation')
+        if (body.base !== r.gen) return fail(409, 'someone else changed the configuration in the meantime, please load it again')
+        const p = r.problems(body.config)
+        if (p.length) return fail(422, p.join('\n'))
+        await new Promise((f) => setTimeout(f, 600))
+        const gen = r.commit(body.config, body.nonce, body.seconds)
+        if (r.control.loseAnswer) { r.control.loseAnswer = false; a.destroy(); return }
+        return send(200, { gen, nonce: body.nonce, seconds: body.seconds })
+      }
+      case 'POST /api/config/confirm':
+        if (!r.pending) return fail(422, 'there is no change to confirm')
+        if (body.nonce !== r.pending.nonce) return fail(422, 'this confirmation belongs to a different change')
+        return send(200, { gen: r.confirm() })
+      case 'POST /api/config/rollback':
+        if (!r.pending) return fail(422, 'there is no change to undo')
+        r.revert('undone by the administrator')
+        return send(204)
+      case 'GET /api/events': {
+        a.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+        let seen = Number(q.headers['last-event-id'] ?? 0), was = ''
+        const put = (name: string, v: unknown, n?: number) => a.write(`${n ? `id: ${n}\n` : ''}event: ${name}\ndata: ${JSON.stringify(v)}\n\n`)
+        const tick = () => {
+          if (r.cut || !r.sessions.has(id)) { clearInterval(timer); a.destroy(); return }
+          r.age()
+          const s = r.status(), is = JSON.stringify({ ...s, left: 0 })
+          if (is !== was) { put('status', s); was = is }
+          for (const e of r.events) if (e.id > seen) { put('event', e, e.id); seen = e.id }
+          put('traffic', r.traffic())
+        }
+        const timer = setInterval(tick, 1000)
+        tick()
+        q.on('close', () => clearInterval(timer))
+        a.on('close', () => clearInterval(timer))
+        return
+      }
+    }
+    const old = /^GET \/api\/config\/(\d+)$/.exec(key)
+    if (old) {
+      const config = r.stored.get(Number(old[1]))
+      return config ? send(200, { gen: Number(old[1]), config }) : fail(404, `configuration ${old[1]} is not stored any more`)
+    }
+    fail(404, 'there is no such request')
+  }
+
+  const use = (s: { middlewares: { use(f: typeof handle): void } }) => { s.middlewares.use(handle) }
+  return { name: 'mock-router', configureServer: use, configurePreviewServer: use }
+}

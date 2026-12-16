@@ -2,7 +2,9 @@
 
 An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
-**Status:** early development, for testing only. It routes IPv4, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. There is no web interface yet: you set it up on the console and edit a JSON file.
+**Status:** early development, for testing only. It routes IPv4, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
+
+![The dashboard, with made-up data](docs/images/dashboard.png)
 
 | Document | Content |
 |---|---|
@@ -11,7 +13,11 @@ An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
 ## Use
 
-On first boot, the console (screen or serial) asks for an administrator account, the internet port and your network address. After that:
+On first boot, the console (screen or serial) asks for an administrator account, the internet port and your network address. After that, open `https://` and the router's address in a browser, and log in with that account. The browser warns once, because the router makes its own certificate.
+
+Changes are collected until you choose "Review and apply". The router then runs them for a minute and undoes them, unless you confirm that everything still works. So a mistake that locks you out repairs itself.
+
+The same works on the console or over SSH:
 
 ```
 sudo thermo status
@@ -50,7 +56,7 @@ The kill-switch covers everything the devices send to the internet. Other things
 
 ### HTTPS API
 
-The router answers on `https://` at its own address, for networks that may manage it. The web interface will use this; until it is finished, the API is for your own scripts. Log in with the administrator's name and password. [docs/api.md](docs/api.md) describes every request.
+The router answers on `https://` at its own address, for networks that may manage it. The web interface uses this, and so can your own scripts. Log in with the administrator's name and password. [docs/api.md](docs/api.md) describes every request.
 
 ### DNS
 
@@ -86,6 +92,14 @@ bash build/in-container.sh bash tests/db/run.sh
 bash build/in-container.sh bash tests/vm/run-all.sh
 ```
 
+The web interface needs Node 24 and Chrome, but no router. `npm run dev` shows it with a pretend one (log in as `admin` with any password), or with a real one if you set `ROUTER=https://192.168.10.1`:
+
+```
+cd web && npm ci
+npm run dev
+npm test && npm run test:browser
+```
+
 The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distribution once and then run `docker restart thermopylae-build`.
 
 ## Layout
@@ -94,6 +108,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 |---|---|
 | `build/` | Build container and image build |
 | `cmd/thermo/`, `internal/` | The daemons and the `thermo` command, in Go |
+| `web/` | The web interface: Svelte, TypeScript, and a pretend router for tests |
 | `kernel/` | Version, config fragments, build script |
 | `image/` | The OS image |
 | `installer/` | The ISO installer |
@@ -109,6 +124,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 ## Not done or not tested yet
 
+- The web interface has been tested in Chrome only. The first setup is on the console only.
 - IPv6, PPPoE, mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.

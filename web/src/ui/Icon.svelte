@@ -1,0 +1,25 @@
+<script lang="ts" module>
+  // Our own icons, drawn on a 20 by 20 grid.
+  const shapes = {
+    dashboard: 'M3 11a7 7 0 0 1 14 0M10 11l3-3.500M3.500 15h13',
+    ports: 'M3 5h14v10H3zM6 12V8.500h2.500V12M11.500 12V8.500H14V12',
+    devices: 'M2.500 4.500h11v8h-11zM6 15.500h3M14.500 8h3v7.500h-4V12.500',
+    settings: 'M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4',
+    history: 'M3.500 10a6.500 6.500 0 1 0 2-4.700M3.500 3.500v3h3M10 6.500V10l2.500 1.500',
+    logout: 'M8 3.500H4v13h4M12.500 6.500 16 10l-3.500 3.500M16 10H8',
+    theme: 'M10 3a7 7 0 1 0 0 14zM10 3a7 7 0 0 1 0 14',
+    close: 'M5 5l10 10M15 5 5 15',
+    up: 'M5 12l5-5 5 5', down: 'M5 8l5 5 5-5',
+    plus: 'M10 4v12M4 10h12',
+    warning: 'M10 3 2.500 16.500h15zM10 8v4M10 14.200v.3',
+    check: 'M4 10.500 8 14.500 16 5.500',
+    lock: 'M4.500 9h11v7.500h-11zM7 9V6.500a3 3 0 0 1 6 0V9',
+    info: 'M10 2.800a7.200 7.200 0 1 0 0 14.400 7.200 7.200 0 0 0 0-14.400M10 9v5M10 6.300v.3',
+    arrowDown: 'M10 4v12M5.500 11.500 10 16l4.500-4.500', arrowUp: 'M10 16V4M5.500 8.500 10 4l4.500 4.500',
+  }
+  export type IconName = keyof typeof shapes
+</script>
+<script lang="ts">
+  let { name, size = 20 }: { name: IconName; size?: number } = $props()
+</script>
+<svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d={shapes[name]} /></svg>

@@ -26,6 +26,7 @@ type Client struct {
 	Network  string     `json:"network"`
 	Port     string     `json:"port"` // empty if it has been silent for a while
 	LastSeen time.Time  `json:"last_seen"`
+	You      bool       `json:"you,omitempty"` // the device that asks
 }
 
 type lease struct {

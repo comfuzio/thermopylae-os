@@ -83,6 +83,9 @@ func TestConfirmed(t *testing.T) {
 		if _, err := g.Commit(Request{Gen: 1, Seconds: 60}); err == nil {
 			t.Error("a second change was accepted")
 		}
+		if again, err := g.Commit(Request{Gen: 1, Seconds: 600, Nonce: p.Nonce}); err != nil || again.To != 2 || again.Deadline != p.Deadline {
+			t.Error("the same request again must get the same answer:", again, err)
+		}
 		if _, err := g.Confirm("wrong"); err == nil {
 			t.Error("a wrong nonce was accepted")
 		}

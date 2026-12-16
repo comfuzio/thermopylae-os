@@ -70,6 +70,9 @@ func (g *Guard) Commit(r Request) (*store.Pending, error) {
 	if p, err := g.Store.Pending(); err != nil {
 		return nil, err
 	} else if p != nil {
+		if r.Nonce != "" && r.Nonce == p.Nonce {
+			return p, nil // the same request again, because its answer got lost
+		}
 		return nil, &rpc.Error{Text: Waiting, Code: 409}
 	}
 	if r.Base != nil {

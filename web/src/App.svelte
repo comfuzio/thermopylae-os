@@ -1,0 +1,114 @@
+<script lang="ts">
+  import { app, place } from './lib/app.svelte.ts'
+  import { theme, type Choice } from './lib/theme.svelte.ts'
+  import { t } from './texts.ts'
+  import Icon, { type IconName } from './ui/Icon.svelte'
+  import Apply from './ui/Apply.svelte'
+  import Login from './pages/Login.svelte'
+  import Dashboard from './pages/Dashboard.svelte'
+  import Ports from './pages/Ports.svelte'
+  import Devices from './pages/Devices.svelte'
+  import History from './pages/History.svelte'
+  import Networks from './pages/Networks.svelte'
+  import Internet from './pages/Internet.svelte'
+  import Vpn from './pages/Vpn.svelte'
+  import Routing from './pages/Routing.svelte'
+  import Firewall from './pages/Firewall.svelte'
+  import Forwards from './pages/Forwards.svelte'
+  import Lists from './pages/Lists.svelte'
+  import System from './pages/System.svelte'
+
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const settings = [
+    ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/system', t.nav.system, System],
+  ] as const
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/history': History }
+  const inSettings = $derived(place.path.startsWith('/settings'))
+  const setting = $derived(settings.find((s) => s[0] === place.path) ?? settings[0])
+  const Page = $derived(inSettings ? setting[2] : (pages[place.path] ?? Dashboard))
+  const here = (p: string) => (p === '/settings' ? inSettings : p === place.path || (p === '/' && !inSettings && !pages[place.path]))
+  /** On a phone, the current tab may be outside the screen. */
+  const reveal = (path: string) => (a: HTMLElement) => { if (setting[0] === path) a.scrollIntoView({ block: 'nearest', inline: 'center' }) }
+  const themes: Choice[] = ['auto', 'light', 'dark']
+  const mode = $derived(app.status?.mode)
+
+  // Links inside the page do not load it again.
+  function follow(e: MouseEvent) {
+    const a = (e.target as Element).closest('a')
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.origin !== location.origin || a.hash) return
+    e.preventDefault()
+    place.go(a.pathname)
+  }
+  function leave(e: BeforeUnloadEvent) { if (app.dirty) e.preventDefault() }
+</script>
+<svelte:window onclick={follow} onbeforeunload={leave} />
+
+{#if app.session === 'out'}
+  <Login />
+{:else if app.session === 'unknown'}
+  <p class="empty" role="status">{app.live ? t.loading : t.banner.offline}</p>
+{:else}
+  <a class="skip" href="#content">{t.nav.skip}</a>
+  <div class="shell">
+    <nav class="rail" aria-label={t.nav.main}>
+      <img src="/icon.svg" alt="" width="32" height="32" />
+      {#each main as [path, name, icon] (path)}
+        <a href={path} aria-current={here(path) ? 'page' : undefined}><Icon name={icon} size={22} /><span>{name}</span></a>
+      {/each}
+    </nav>
+    <div class="right">
+      <header>
+        <strong class="host">{app.base?.hostname ?? t.product}</strong>
+        <div class="row tools">
+          <button class="button plain icon" title="{t.nav.theme}: {t.nav.themes[theme.choice]}" aria-label="{t.nav.theme}: {t.nav.themes[theme.choice]}" onclick={() => theme.set(themes[(themes.indexOf(theme.choice) + 1) % 3]!)}><Icon name="theme" /></button>
+          <button class="button plain icon" title={t.nav.logout} aria-label={t.nav.logout} onclick={() => app.logout()}><Icon name="logout" /></button>
+        </div>
+      </header>
+      {#if inSettings}
+        <nav class="sub" aria-label={t.nav.settings}>{#each settings as [path, name] (path)}<a href={path} {@attach reveal(path)} aria-current={setting[0] === path ? 'page' : undefined}>{name}</a>{/each}</nav>
+      {/if}
+      <main id="content" tabindex="-1" class:padded={app.dirty}>
+        {#if !app.live}<p class="note warn" role="status">{t.banner.offline}</p>{/if}
+        {#if mode === 'recovery' || mode === 'rescue' || mode === 'factory'}<p class="note bad row" role="alert"><Icon name="warning" /> {t.banner[mode]}</p>{/if}
+        {#if app.status?.pending && app.change.phase === 'idle'}
+          <div class="note warn spread" role="status">{t.banner.other(app.otherLeft)} <button class="button" onclick={() => app.undoOther()}>{t.apply.undo}</button></div>
+        {/if}
+        {#if app.stale && app.dirty}<div class="note warn spread" role="alert">{t.banner.stale} <button class="button" onclick={() => app.load()}>{t.banner.reload}</button></div>{/if}
+        {#if app.draft}<Page />
+        {:else if app.problem}<p class="empty">{app.problem}</p>
+        {:else}<p class="empty" role="status">{t.loading}</p>{/if}
+      </main>
+    </div>
+  </div>
+  <Apply />
+{/if}
+<style>
+  .skip { position: absolute; left: -999px; top: 0; z-index: 9; padding: 8px 14px; background: var(--card); }
+  .skip:focus { left: 0; }
+  .shell { display: flex; min-height: 100dvh; }
+  .rail { position: sticky; top: 0; height: 100dvh; width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--line); }
+  .rail img { margin-bottom: 12px; }
+  .rail a { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
+  .rail a:hover { background: var(--hover); }
+  .rail a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+  .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 12px 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .tools { gap: 2px; }
+  .sub { display: flex; gap: 4px; padding: 0 18px; background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .sub a { padding: 10px 8px 8px; border-bottom: 2px solid transparent; color: var(--soft); text-decoration: none; white-space: nowrap; }
+  .sub a:hover { color: var(--ink); }
+  .sub a[aria-current] { color: var(--accent); border-color: var(--accent); font-weight: 500; }
+  main { width: 100%; max-width: 1240px; padding: 24px; display: grid; gap: 16px; align-content: start; outline: none; }
+  .padded { padding-bottom: 100px; }
+  .note { margin: 0; }
+  @media (max-width: 640px) {
+    .shell { flex-direction: column-reverse; }
+    .rail { position: fixed; inset: auto 0 0; top: auto; width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); z-index: 3; }
+    .rail img { display: none; }
+    main { padding: 16px 12px 90px; }
+    .padded { padding-bottom: 170px; }
+    header { padding-left: 14px; }
+    .sub { padding: 0 8px; }
+  }
+</style>

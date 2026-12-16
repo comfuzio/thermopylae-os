@@ -1,0 +1,121 @@
+// Says in words what a draft changes, and what that means for the person making
+// the change. SPDX-License-Identifier: AGPL-3.0-or-later
+import { t } from '../texts.ts'
+import { clone, renameExit, type Draft } from './edit.ts'
+import { host } from './ip.ts'
+import type { Client, FirewallRule, Forward, Rule } from './types.ts'
+
+export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const list = (v?: unknown[]) => (v?.length ? v.join(', ') : t.diff.none)
+const onOff = (v: unknown) => (v ? t.on : t.off)
+const DEFAULT_CHECKS = '86.54.11.100, 9.9.9.9'
+const checks = (v?: string[]) => (!v?.length || list(v) === DEFAULT_CHECKS ? t.automatic : list(v))
+const rate = (v?: number) => (v ? `${v / 1000} Mbit/s` : t.diff.none)
+
+type Fields<T> = [string, (v: T) => string][]
+
+function named<T extends object>(what: (name: string) => string, key: (v: T) => string, name: (v: T) => string, fields: Fields<T>, before: T[], after: T[]): Line[] {
+  const out: Line[] = []
+  for (const b of before) if (!after.some((a) => key(a) === key(b))) out.push({ kind: 'remove', text: t.diff.removed(what(name(b))) })
+  for (const a of after) {
+    const b = before.find((x) => key(x) === key(a))
+    if (!b) {
+      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic).map(([l, v]) => `${l} ${v}`).join(', ')) })
+      continue
+    }
+    const found = fields.filter(([, f]) => f(a) !== f(b)).map(([l, f]) => ({ kind: 'change' as const, text: t.diff.changed(what(name(a)), l, f(b), f(a)) }))
+    out.push(...found)
+  }
+  return out
+}
+
+/** Things without a name are compared by what they say. */
+function sentences<T>(what: string, say: (v: T) => string, before: T[], after: T[]): Line[] {
+  const b = before.map(say), a = after.map(say)
+  const gone = [...b], fresh: string[] = []
+  for (const s of a) {
+    const i = gone.indexOf(s)
+    if (i >= 0) gone.splice(i, 1)
+    else fresh.push(s)
+  }
+  const out: Line[] = [...gone.map((s) => ({ kind: 'remove' as const, text: `${what}: ${s}` })), ...fresh.map((s) => ({ kind: 'add' as const, text: `${what}: ${s}` }))]
+  const kept = (all: string[], not: string[]) => { const n = [...not]; return all.filter((s) => { const i = n.indexOf(s); if (i >= 0) n.splice(i, 1); return i < 0 }) }
+  if (!same(kept(b, gone), kept(a, fresh))) out.push({ kind: 'change', text: t.diff.order(what) })
+  return out
+}
+
+const traffic = (protocol?: string, ports?: string[]) => (protocol ? protocol.toUpperCase() + (ports?.length ? ` ${ports.join(', ')}` : '') : t.rules.everything)
+export const sayExit = (via: string) => (via === 'default' ? t.rules.automatic : via)
+export const sayRule = (r: Rule) => t.diff.rule(r.network ?? r.source ?? t.rules.anyone, [r.network && r.source ? r.source : '', traffic(r.protocol, r.ports), r.dest ? t.rules.to(r.dest) : ''].filter(Boolean).join(' '), sayExit(r.via))
+export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === 'internet' ? t.rules.internet : p)
+export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports))
+export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
+
+export function diff(before: Draft, after: Draft): Line[] {
+  // A port is recognised by its network card, so a new name is not a new port.
+  const b = clone(before)
+  const renamed = after.ports.flatMap((p) => { const o = before.ports.find((x) => x.mac === p.mac); return o && o.name !== p.name ? [[o.name, p.name] as const] : [] })
+  renamed.forEach(([from], i) => renameExit(b, from, `\0${i}`))
+  renamed.forEach(([, to], i) => renameExit(b, `\0${i}`, to))
+  const a = after
+  const f = t.fields
+  return [
+    ...(b.hostname !== a.hostname ? [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.name, b.hostname, a.hostname) }] : []),
+    ...renamed.map(([from, to]) => ({ kind: 'change' as const, text: t.diff.changed(t.diff.port(from), f.name, from, to) })),
+    ...named(t.diff.port, (p) => p.mac, (p) => p.name, [
+      [f.role, (p) => t.roles[p.role]], [f.network, (p) => p.network || t.diff.none], [f.tagged, (p) => list(p.tagged)], [f.mtu, (p) => (p.mtu ? String(p.mtu) : t.automatic)],
+    ], b.ports, a.ports),
+    ...named(t.diff.network, (n) => n.name, (n) => n.name, [
+      [f.address, (n) => n.address], [f.vlan, (n) => String(n.vlan)], [f.dhcp, (n) => (n.dhcp ? `${n.dhcp.start} – ${n.dhcp.end}` : t.off)],
+      [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
+    ], b.networks, a.networks),
+    ...named(t.diff.wan, (w) => w.port, (w) => w.port, [
+      [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
+      [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
+      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)],
+    ], b.wans, a.wans),
+    ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
+      [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
+      [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+      [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+    ], b.vpns, a.vpns),
+    ...named(t.diff.group, (g) => g.name, (g) => g.name, [
+      [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
+      [f.allDown, (g) => (g.when_all_down === 'default' ? t.groups.fallback : t.groups.block)],
+    ], b.groups, a.groups),
+    ...sentences(t.rules.one, sayRule, b.rules, a.rules),
+    ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
+    ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
+    ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
+    ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
+  ]
+}
+
+export interface Impact {
+  /** The router's address for this person changes: where it will be. */
+  moves: string | null
+  /** This person may lose the connection. */
+  risky: boolean
+  /** Every open connection ends. */
+  resets: boolean
+  seconds: number
+}
+
+/** What the change means for someone who reached the router at `address` from `me`. */
+export function impact(b: Draft, a: Draft, address: string, me?: Client): Impact {
+  const mine = b.networks.find((n) => host(n.address) === address || n.name === me?.network)
+  const then = mine && a.networks.find((n) => n.name === mine.name || n.vlan === mine.vlan)
+  const at = b.networks.find((n) => host(n.address) === address)
+  const atThen = at && a.networks.find((n) => n.name === at.name || n.vlan === at.vlan)
+  const moves = at && atThen && host(atThen.address) !== address ? host(atThen.address) : null
+  const carriers = (c: Draft) => c.ports.filter((p) => p.network === mine?.name || p.tagged?.includes(mine?.name ?? '')).map((p) => [p.mac, p.role, p.network, p.tagged, p.mtu])
+  const port = me?.port ? b.ports.find((p) => p.name === me.port) : undefined
+  // Names do not matter, and neither does what other ports do if we know ours.
+  const own = (c: Draft) => { const p = c.ports.find((x) => x.mac === port!.mac); return p && [p.role, p.network, p.tagged, p.mtu] }
+  const risky = !mine || !then || !!moves || then.address !== mine.address || then.vlan !== mine.vlan || !then.management ||
+    (port ? !same(own(b), own(a)) : !same(carriers(b), carriers(a)))
+  const resets = !same(b.rules, a.rules) || !same(b.groups, a.groups)
+  return { moves, risky, resets, seconds: moves ? 300 : risky ? 120 : 60 }
+}

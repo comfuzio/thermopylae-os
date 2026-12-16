@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "strict": true, "noUnusedLocals": true, "noUncheckedIndexedAccess": true, "verbatimModuleSyntax": true, "noEmit": true,
+    "skipLibCheck": true, "allowImportingTsExtensions": true, "types": ["node", "svelte", "vite/client"]
+  },
+  "include": ["src", "mock", "tests", "*.ts"]
+}

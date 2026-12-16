@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The HTTPS API as a PC in the network uses it, and how little its process may do.
 Usage: test_api.py <raw dev image>"""
-import copy, json, sys, time
+import copy, json, re, sys, time
 from router_lab import CONF, Lab
 from vm import step
 
@@ -51,8 +51,16 @@ try:
     s = ok("GET", "/api/status"); print(s); assert s["gen"] == 1 and s["mode"] == "normal" and s["pending"] is None and len(s["wans"]) == 3
     c = ok("GET", "/api/clients"); print(c)
     pc, iot = [x for x in c if x["network"] == "lan"], [x for x in c if x["network"] == "iot"]
+    assert pc[0].get("you") and not iot[0].get("you")
     assert pc[0]["port"] == "lan1" and iot[0]["port"] == "trunk1" and pc[0]["mac"]
     assert {x["name"]: x["ranges"] for x in ok("GET", "/api/lists")}["cloudflare"] > 5
+
+    step("the web interface")
+    page = call("GET", "/settings/networks")[1]; files = re.findall(r'(?:src|href)="(/[^"]+)"', page); print(files); assert len(files) == 3
+    for f, kind in zip(files, ("image/svg+xml", "text/javascript", "text/css")):
+        head = vm.run(f"ip netns exec pc curl -sk -D- -o /root/file https://10.0.10.1{f}; wc -c < /root/file"); assert " 200" in head and kind in head, head
+        print(f, head.splitlines()[-1], "bytes"); assert f == "/icon.svg" or "immutable" in head
+    assert "HTTP/1.1" in vm.run("ip netns exec pc curl -skI https://10.0.10.1/")
 
     step("change something, keep it")
     g = ok("GET", "/api/config"); conf = g["config"]; conf["hostname"] = "renamed"
@@ -61,7 +69,9 @@ try:
     code, v = call("POST", "/api/config", {"base": 1, "config": bad}); print(code, v); assert code == 422 and "\n" in v["error"]
     a = ok("POST", "/api/config", {"base": g["gen"], "config": conf, "seconds": 40}); print(a)
     s = ok("GET", "/api/status"); assert s["pending"] == {"from": 1, "to": a["gen"]} and 20 < s["left"] <= 40 and "nonce" not in json.dumps(s)
+    assert "Connection: close" in vm.run("ip netns exec pc curl -sk -D- -o /dev/null -b /root/jar https://10.0.10.1/api/status"), "an old connection would hide that new ones fail"
     assert call("POST", "/api/config", {"base": a["gen"], "config": conf})[0] == 409
+    assert ok("POST", "/api/config", {"base": g["gen"], "config": conf, "nonce": a["nonce"]})["gen"] == a["gen"], "a repeated request"
     assert call("POST", "/api/config/confirm", {"nonce": ""})[0] == 422 and call("POST", "/api/config/confirm", {"nonce": "x" * 20})[0] == 422
     assert ok("POST", "/api/config/confirm", {"nonce": a["nonce"]}) == {"gen": a["gen"]}
     code, v = call("POST", "/api/config", {"base": 1, "config": conf}); print(code, v); assert code == 409, "someone else's change was overwritten"

@@ -31,6 +31,8 @@ bash build/in-container.sh go test ./...
 bash build/in-container.sh bash tests/vm/run-all.sh    # needs KVM, about 25 minutes
 ```
 
+For the web interface, see `web/` in the [README](README.md#test). All its texts are in `web/src/texts.ts`.
+
 For network changes, the router lab alone takes 5 minutes:
 
 ```
