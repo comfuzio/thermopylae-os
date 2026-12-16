@@ -119,7 +119,7 @@ export const t = {
     from: 'From', to: 'To', action: 'Action', accept: 'Allow', drop: 'Block',
   },
   forwards: {
-    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
+    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet. Your own devices reach it by the same address, whatever the list says.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
     wan: 'Internet connection', protocol: 'Protocol', port: 'Port from outside', to: 'Send to device', toPort: 'Port of the device', from: 'Who may connect', everyone: 'Everyone', lists: 'Only these address lists',
     everyoneHint: 'Anyone on the internet can try to connect.', noLists: 'There are no address lists yet.', makeList: 'Create one', choose: 'Choose at least one list, or allow everyone.', outside: 'This address is not in one of your networks.', twice: 'This port is already forwarded.',
   },

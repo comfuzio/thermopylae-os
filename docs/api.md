@@ -118,4 +118,5 @@ Rules worth checking in the browser (the router checks all of them again):
 - Changing `rules` or `groups` ends all open connections. Say so before applying.
 - `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
+- Devices in your own networks reach a forward by the WAN's public address too (hairpin), whatever `from` says: the service is reachable from the internet anyway. Such connections reach the device from the router's address in its network.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.

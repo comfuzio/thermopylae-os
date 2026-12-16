@@ -349,7 +349,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c)); err != nil {
 		return err
 	}
 	for name := range d.leases6 {
@@ -807,8 +807,24 @@ func (d *Daemon) lease(port string, l Lease) error {
 	}
 	var s script
 	d.routes(&s, d.cfg, *d.cfg.WAN(port))
+	if w := d.cfg.WAN(port); w.Addressing != "static" {
+		if err := nft(compile.AddressUpdate(d.cfg, port, d.leases[port].Address.Addr())); err != nil {
+			log.Print(err) // only forwards by the public address suffer
+		}
+	}
 	d.refresh()
 	return s.err
+}
+
+// addresses fills in what DHCP and PPPoE have given the WANs so far.
+func (d *Daemon) addresses(c *config.Config) string {
+	s := ""
+	for _, w := range c.WANs {
+		if w.Addressing != "static" {
+			s += compile.AddressUpdate(c, w.Port, d.leases[w.Port].Address.Addr())
+		}
+	}
+	return s
 }
 
 func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
