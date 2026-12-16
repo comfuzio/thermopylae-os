@@ -1,11 +1,12 @@
 // Package rpc carries one JSON request and one JSON answer over a Unix socket
-// that only root can open. SPDX-License-Identifier: AGPL-3.0-or-later
+// that only root can open, or the API where that is said. SPDX-License-Identifier: AGPL-3.0-or-later
 package rpc
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -16,7 +17,21 @@ import (
 const (
 	Netd  = "/run/thermopylae/netd.sock"
 	Guard = "/run/thermopylae/guard.sock"
+
+	// The web interface's process may open these, but not the ones above. The
+	// directory hands its group to everything created in it.
+	NetdAPI  = "/run/thermopylae/api/netd.sock"
+	GuardAPI = "/run/thermopylae/api/guard.sock"
+	Auth     = "/run/thermopylae/api/auth.sock" // opened by systemd
 )
+
+// Error is what the other side refused, as opposed to a broken connection.
+type Error struct {
+	Text string
+	Code int // an HTTP status, or 0
+}
+
+func (e *Error) Error() string { return e.Text }
 
 type request struct {
 	Op   string          `json:"op"`
@@ -25,6 +40,7 @@ type request struct {
 
 type response struct {
 	Error string          `json:"error,omitempty"`
+	Code  int             `json:"code,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
@@ -43,30 +59,53 @@ func Listen(path string) (net.Listener, error) {
 	return l, os.Chmod(path, 0o600)
 }
 
+// ServeAPI answers the web interface's process, in the background. Routing must
+// go on without it, so an error here is only logged.
+func ServeAPI(path string, h Handler) {
+	os.Remove(path)
+	l, err := net.Listen("unix", path)
+	if err == nil {
+		err = os.Chmod(path, 0o660)
+	}
+	if err != nil {
+		log.Printf("no connection for the web interface: %v", err)
+		return
+	}
+	go Serve(l, h)
+}
+
 func Serve(l net.Listener, h Handler) error {
 	for {
 		c, err := l.Accept()
 		if err != nil {
 			return err
 		}
-		go func() {
-			defer c.Close()
-			c.SetReadDeadline(time.Now().Add(10 * time.Second))
-			var q request
-			if err := json.NewDecoder(c).Decode(&q); err != nil {
-				return
-			}
-			var r response
-			data, err := h(q.Op, func(v any) error { return json.Unmarshal(q.Args, v) })
-			if err != nil {
-				r.Error = err.Error()
-			} else if r.Data, err = json.Marshal(data); err != nil {
-				r.Error = err.Error()
-			}
-			if err := json.NewEncoder(c).Encode(r); err != nil {
-				log.Printf("answer to %s: %v", q.Op, err)
-			}
-		}()
+		go Answer(c, h)
+	}
+}
+
+// Answer handles the one request of a connection.
+func Answer(c net.Conn, h Handler) {
+	defer c.Close()
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var q request
+	if err := json.NewDecoder(io.LimitReader(c, 4<<20)).Decode(&q); err != nil {
+		return
+	}
+	var r response
+	data, err := h(q.Op, func(v any) error { return json.Unmarshal(q.Args, v) })
+	if err == nil {
+		r.Data, err = json.Marshal(data)
+	}
+	if err != nil {
+		r.Error = err.Error()
+		var e *Error
+		if errors.As(err, &e) {
+			r.Code = e.Code
+		}
+	}
+	if err := json.NewEncoder(c).Encode(r); err != nil {
+		log.Printf("answer to %s: %v", q.Op, err)
 	}
 }
 
@@ -90,7 +129,7 @@ func Call(path, op string, args, out any, timeout time.Duration) error {
 		return fmt.Errorf("%s: no answer to %s: %w", filepath.Base(path), op, err)
 	}
 	if r.Error != "" {
-		return errors.New(r.Error)
+		return &Error{r.Error, r.Code}
 	}
 	if out == nil {
 		return nil

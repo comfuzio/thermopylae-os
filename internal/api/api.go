@@ -1,0 +1,344 @@
+// Package api is the HTTPS server behind the web interface. It runs without any
+// privileges: it can only ask thermo-netd and thermo-guard for the few things
+// listed here, and cannot read stored keys or the password file.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/store"
+)
+
+const (
+	quick = 30 * time.Second
+	slow  = 6 * time.Minute // applying, and going back if that fails
+)
+
+type Server struct {
+	Web fs.FS // the built web interface
+	// Call reaches the other daemons. Tests replace it.
+	Call func(socket, op string, args, out any, timeout time.Duration) error
+
+	sessions sessions
+	streams  chan struct{} // limits open event streams
+
+	mu       sync.Mutex
+	cached   *Status
+	cachedAt time.Time
+}
+
+// Pending is an open change without its nonce: only whoever made the change
+// gets that, as proof that they still reach the router.
+type Pending struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
+type Status struct {
+	netd.Status
+	Pending *Pending `json:"pending"`
+	Left    float64  `json:"left"`
+}
+
+func New(web fs.FS) *Server {
+	return &Server{Web: web, Call: rpc.Call, streams: make(chan struct{}, 20),
+		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, checking: make(chan struct{}, 2)}}
+}
+
+func (s *Server) Handler() http.Handler {
+	private := http.NewServeMux()
+	private.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.status(0)
+		answer(w, st, err)
+	})
+	private.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) { s.config(w, 0) })
+	private.HandleFunc("GET /api/config/{gen}", func(w http.ResponseWriter, r *http.Request) {
+		gen, err := strconv.Atoi(r.PathValue("gen"))
+		if err != nil || gen < 1 {
+			fail(w, http.StatusNotFound, "there is no such configuration")
+			return
+		}
+		s.config(w, gen)
+	})
+	private.HandleFunc("POST /api/config", s.commit)
+	private.HandleFunc("POST /api/config/check", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Config json.RawMessage `json:"config"`
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "check", q.Config, nil, quick))
+		}
+	})
+	private.HandleFunc("POST /api/config/confirm", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Nonce string `json:"nonce"`
+		}
+		if read(w, r, &q) {
+			var gen int
+			err := s.Call(rpc.GuardAPI, "confirm", q.Nonce, &gen, slow)
+			answer(w, map[string]int{"gen": gen}, err)
+		}
+	})
+	private.HandleFunc("POST /api/config/rollback", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.GuardAPI, "revert", nil, nil, slow))
+	})
+	private.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
+		h := []store.Event{}
+		err := s.Call(rpc.GuardAPI, "history", nil, &h, quick)
+		answer(w, h, err)
+	})
+	private.HandleFunc("GET /api/lists", func(w http.ResponseWriter, r *http.Request) {
+		l := []netd.ListStatus{}
+		err := s.Call(rpc.NetdAPI, "lists", nil, &l, quick)
+		answer(w, l, err)
+	})
+	private.HandleFunc("GET /api/clients", func(w http.ResponseWriter, r *http.Request) {
+		var c netd.Configuration
+		if err := s.Call(rpc.NetdAPI, "config", 0, &c, quick); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		l, err := clients(c.Config)
+		answer(w, l, err)
+	})
+	private.HandleFunc("POST /api/vpn/parse", parseVPN)
+	private.HandleFunc("GET /api/events", s.events)
+	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		fail(w, http.StatusNotFound, "there is no such request")
+	})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.sessions.valid(r) {
+			fail(w, http.StatusUnauthorized, "please log in")
+			return
+		}
+		private.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/", s.page)
+
+	// Other websites open in the same browser must not be able to send requests.
+	origin := http.NewCrossOriginProtection()
+	origin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fail(w, http.StatusForbidden, "this request came from another website")
+	}))
+	inner := origin.Handler(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		inner.ServeHTTP(w, r)
+	})
+}
+
+// ---- answers
+
+func send(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, text string) {
+	send(w, status, map[string]string{"error": text})
+}
+
+// answer sends v, or nothing if v is nil, or the error. What a daemon refused
+// is for the user to read; a daemon that does not answer is our problem.
+func answer(w http.ResponseWriter, v any, err error) {
+	var refused *rpc.Error
+	switch {
+	case errors.As(err, &refused):
+		status := refused.Code
+		if status < 400 || status > 499 {
+			status = http.StatusUnprocessableEntity
+		}
+		fail(w, status, refused.Text)
+	case err != nil:
+		log.Print(err)
+		fail(w, http.StatusServiceUnavailable, "the router is busy or restarting a service, please try again")
+	case v == nil:
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		send(w, http.StatusOK, v)
+	}
+}
+
+func read(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	err := d.Decode(v)
+	if err == nil {
+		if _, e := d.Token(); e != io.EOF {
+			err = errors.New("text after the end")
+		}
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, "the request is not valid: "+err.Error())
+	}
+	return err == nil
+}
+
+// ---- configuration
+
+func (s *Server) config(w http.ResponseWriter, gen int) {
+	var c netd.Configuration
+	err := s.Call(rpc.NetdAPI, "config", gen, &c, quick)
+	answer(w, &c, err)
+}
+
+var nonce = regexp.MustCompile(`^[A-Za-z0-9-]{16,64}$`)
+
+func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Base    *int            `json:"base"`
+		Config  json.RawMessage `json:"config"`
+		Seconds int             `json:"seconds"`
+		Nonce   string          `json:"nonce"`
+	}
+	if !read(w, r, &q) {
+		return
+	}
+	if q.Base == nil || len(q.Config) == 0 {
+		fail(w, http.StatusBadRequest, "base and config are needed")
+		return
+	}
+	if q.Nonce != "" && !nonce.MatchString(q.Nonce) {
+		fail(w, http.StatusBadRequest, "the nonce must be 16 to 64 letters, digits or -")
+		return
+	}
+	if q.Seconds == 0 {
+		q.Seconds = 60
+	}
+	// The guard checks this again. Asking first avoids storing a useless generation.
+	st, err := s.status(0)
+	if err != nil {
+		answer(w, nil, err)
+		return
+	}
+	if st.Pending != nil {
+		fail(w, http.StatusConflict, guard.Waiting)
+		return
+	}
+	if st.Gen != *q.Base {
+		fail(w, http.StatusConflict, guard.Outdated)
+		return
+	}
+	var gen int
+	if err := s.Call(rpc.NetdAPI, "prepare", q.Config, &gen, slow); err != nil {
+		answer(w, nil, err)
+		return
+	}
+	var p store.Pending
+	if err := s.Call(rpc.GuardAPI, "commit", guard.Request{Gen: gen, Seconds: q.Seconds, Base: q.Base, Nonce: q.Nonce}, &p, slow); err != nil {
+		answer(w, nil, err)
+		return
+	}
+	answer(w, map[string]any{"gen": gen, "nonce": p.Nonce, "seconds": q.Seconds}, nil)
+}
+
+func parseVPN(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	}
+	if !read(w, r, &q) {
+		return
+	}
+	v, notes, err := config.ImportWireGuard(q.Name, q.Text)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	b, _ := json.Marshal(v)
+	entry := map[string]any{}
+	json.Unmarshal(b, &entry)
+	delete(entry, "path") // chosen by whoever adds it to a configuration
+	if notes == nil {
+		notes = []string{}
+	}
+	answer(w, map[string]any{"vpn": entry, "notes": notes}, nil)
+}
+
+// ---- status
+
+// status asks the daemons, unless an answer younger than maxAge is at hand.
+func (s *Server) status(maxAge time.Duration) (*Status, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached != nil && time.Since(s.cachedAt) < maxAge {
+		return s.cached, nil
+	}
+	st := new(Status)
+	if err := s.Call(rpc.NetdAPI, "status", nil, &st.Status, quick); err != nil {
+		return nil, err
+	}
+	var g guard.Status
+	if err := s.Call(rpc.GuardAPI, "status", nil, &g, quick); err != nil {
+		return nil, err
+	}
+	if g.Pending != nil {
+		st.Pending, st.Left = &Pending{g.Pending.From, g.Pending.To}, g.Left
+	}
+	s.cached, s.cachedAt = st, time.Now()
+	return st, nil
+}
+
+// ---- pages
+
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		fail(w, http.StatusMethodNotAllowed, "there is nothing to send here")
+		return
+	}
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if i, err := fs.Stat(s.Web, name); name == "" || err != nil || i.IsDir() {
+		name = "index.html" // the pages inside the web interface have addresses, too
+	}
+	data, err := fs.ReadFile(s.Web, name)
+	if err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, "This version of thermopylae-os has no web interface yet. Use the console or SSH: sudo thermo\n")
+		return
+	}
+	if strings.HasPrefix(name, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // their names change with their content
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func address(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}

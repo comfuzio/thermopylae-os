@@ -115,7 +115,8 @@ func (d *Daemon) Status() (*Status, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed()}
+	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
+		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}

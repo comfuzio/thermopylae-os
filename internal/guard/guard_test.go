@@ -76,11 +76,11 @@ func expect(t *testing.T, f *fake, running, confirmed int, result string) {
 func TestConfirmed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		p, err := g.Commit(2, time.Minute)
+		p, err := g.Commit(Request{Gen: 2, Seconds: 60})
 		if err != nil || f.gen != 2 || f.s.Confirmed() != 1 {
 			t.Fatal(err, f.gen)
 		}
-		if _, err := g.Commit(1, time.Minute); err == nil {
+		if _, err := g.Commit(Request{Gen: 1, Seconds: 60}); err == nil {
 			t.Error("a second change was accepted")
 		}
 		if _, err := g.Confirm("wrong"); err == nil {
@@ -98,7 +98,7 @@ func TestConfirmed(t *testing.T) {
 func TestNobodyConfirms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		if _, err := g.Commit(2, time.Minute); err != nil {
+		if _, err := g.Commit(Request{Gen: 2, Seconds: 60}); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(61 * time.Second)
@@ -114,7 +114,7 @@ func TestApplyFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
 		f.fail[2] = true
-		if _, err := g.Commit(2, time.Minute); err == nil {
+		if _, err := g.Commit(Request{Gen: 2, Seconds: 60}); err == nil {
 			t.Fatal("no error")
 		}
 		expect(t, f, 1, 1, "reverted")
@@ -124,7 +124,7 @@ func TestApplyFails(t *testing.T) {
 func TestRevertFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		f.fail[1] = true
 		if err := g.Revert(); err != nil || f.restarts != 1 {
 			t.Fatal(err, f.restarts)
@@ -136,7 +136,7 @@ func TestRevertFails(t *testing.T) {
 func TestNetdCrashedBeforeConfirm(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		f.Restart() // loads the confirmed generation
 		if _, err := g.Confirm(""); err == nil {
 			t.Error("confirmed something that does not run")
@@ -148,7 +148,7 @@ func TestNetdCrashedBeforeConfirm(t *testing.T) {
 func TestGuardRestarts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		time.Sleep(50 * time.Second)
 		g.stop() // killed
 		again := &Guard{Store: f.s, Net: f, BootID: g.BootID, Uptime: g.Uptime}
@@ -166,7 +166,7 @@ func TestGuardRestarts(t *testing.T) {
 func TestPowerLoss(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		g.stop()
 		f.Restart()
 		boot(f, "boot-2").Resume()
@@ -177,7 +177,7 @@ func TestPowerLoss(t *testing.T) {
 func TestPowerLossWhileConfirming(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		g.stop()
 		f.s.SetConfirmed(2) // and then the power fails
 		f.Restart()
@@ -189,7 +189,7 @@ func TestPowerLossWhileConfirming(t *testing.T) {
 func TestDamagedRecord(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, f := lab(t)
-		g.Commit(2, time.Minute)
+		g.Commit(Request{Gen: 2, Seconds: 60})
 		g.stop()
 		os.WriteFile(filepath.Join(f.s.Dir, "pending.json"), []byte(`{"fr`), 0o600)
 		boot(f, "boot-1").Resume()
@@ -200,7 +200,7 @@ func TestDamagedRecord(t *testing.T) {
 func TestDamagedGeneration(t *testing.T) {
 	g, f := lab(t)
 	os.WriteFile(filepath.Join(f.s.Dir, "gen/2/ruleset.nft"), []byte("flush ruleset"), 0o600)
-	if _, err := g.Commit(2, time.Minute); err == nil || f.gen != 1 {
+	if _, err := g.Commit(Request{Gen: 2, Seconds: 60}); err == nil || f.gen != 1 {
 		t.Error("a damaged generation was applied")
 	}
 }

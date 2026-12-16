@@ -145,10 +145,10 @@ var (
 )
 
 // Parse reads, fills in defaults and validates a configuration.
-func Parse(data []byte) (*Config, error) { return ParseWith(data, nil) }
+func Parse(data []byte) (*Config, error) { return ParseWith(data) }
 
-// ParseWith also accepts Hidden in place of secrets that old has.
-func ParseWith(data []byte, old *Config) (*Config, error) {
+// ParseWith also accepts Hidden in place of secrets that one of old has.
+func ParseWith(data []byte, old ...*Config) (*Config, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	c := new(Config)

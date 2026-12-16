@@ -73,6 +73,13 @@ func TestSecrets(t *testing.T) {
 	if err != nil || back.VPNs[0].PrivateKey != c.VPNs[0].PrivateKey {
 		t.Error("the key did not come back", err)
 	}
+	// Going back to an earlier server brings back the key that belonged to it.
+	const other = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	now := example(t)
+	now.VPNs[0].PublicKey, now.VPNs[0].PrivateKey = other, other
+	if back, err = ParseWith(shown, now, nil, c); err != nil || back.VPNs[0].PrivateKey != c.VPNs[0].PrivateKey {
+		t.Error("the key of another server was used", err)
+	}
 	if _, err := Parse(shown); err == nil {
 		t.Error("a hidden key was accepted without knowing it")
 	}

@@ -7,6 +7,7 @@ cp "$SRCDIR"/staged/migrations/*.sql "$r/usr/share/thermopylae/migrations/"
 install -m 644 "$SRCDIR/staged/import-pubring.pgp" "$r/usr/lib/systemd/import-pubring.pgp"
 
 install -m 755 "$SRCDIR/staged/thermo" "$r/usr/bin/thermo"
+if [ -d "$SRCDIR/staged/web" ]; then cp -r "$SRCDIR/staged/web" "$r/usr/share/thermopylae/web"; fi
 
 # Extra initrd files: see image/initrd.
 install -d "$ARTIFACTDIR/io.mkosi.initrd"

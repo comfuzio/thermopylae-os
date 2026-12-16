@@ -1,0 +1,18 @@
+[Unit]
+Description=Password check for the web interface
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/thermo auth
+StandardInput=socket
+StandardOutput=journal
+# To read the password file, and nothing else.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=30

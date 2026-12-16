@@ -1,6 +1,6 @@
 [Unit]
 Description=thermopylae-os boot health check
-After=thermo-firewall-boot.service thermo-db-migrate.service postgresql.service thermo-netd.service thermo-guard.service
+After=thermo-firewall-boot.service thermo-db-migrate.service postgresql.service thermo-netd.service thermo-guard.service thermo-api.service
 Before=boot-complete.target
 # A trial boot that fails is rebooted until its tries run out, then the old slot boots.
 OnFailure=thermo-boot-failed.service

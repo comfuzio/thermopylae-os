@@ -44,23 +44,37 @@ func (c *Config) WithoutSecrets() *Config {
 	return &out
 }
 
-// takeSecrets replaces Hidden with what old has under the same name.
-func (c *Config) takeSecrets(old *Config) {
-	if old == nil {
-		return
-	}
+// takeSecrets replaces Hidden with what old has under the same name. The same
+// server counts more than the order: a configuration that goes back to an
+// earlier server needs the key that belonged to it.
+func (c *Config) takeSecrets(old []*Config) {
 	for i := range c.VPNs {
 		v := &c.VPNs[i]
-		for _, o := range old.VPNs {
-			if o.Name != v.Name {
+		if v.PrivateKey != Hidden && v.PresharedKey != Hidden {
+			continue
+		}
+		var from *VPN
+		for _, o := range old {
+			if o == nil {
 				continue
 			}
-			if v.PrivateKey == Hidden {
-				v.PrivateKey = o.PrivateKey
+			x := o.VPN(v.Name)
+			if x != nil && x.PublicKey == v.PublicKey {
+				from = x
+				break
 			}
-			if v.PresharedKey == Hidden {
-				v.PresharedKey = o.PresharedKey
+			if from == nil {
+				from = x
 			}
+		}
+		if from == nil {
+			continue // reported when the keys are checked
+		}
+		if v.PrivateKey == Hidden {
+			v.PrivateKey = from.PrivateKey
+		}
+		if v.PresharedKey == Hidden {
+			v.PresharedKey = from.PresharedKey
 		}
 	}
 }

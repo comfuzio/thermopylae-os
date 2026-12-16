@@ -1,0 +1,12 @@
+[Unit]
+Description=Password check for the web interface
+
+[Socket]
+ListenStream=/run/thermopylae/api/auth.sock
+SocketGroup=thermo-api
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

@@ -804,6 +804,7 @@ The UI shows a countdown and asks you to keep or revert the change. Reaching the
 | Admin loses access | Timer expires, previous generation restored |
 | Power loss or crash before confirming | Boot always loads `confirmed`, so the change is gone |
 | `thermo-api` or PostgreSQL dies | Guard still reverts; it depends on neither |
+| The browser loses the connection while applying | The browser chose the nonce before, so it can still confirm |
 | `thermo-guard` dies | systemd restarts it and it resumes from `pending.json` |
 | Confirm arrives as the timer fires | The guard handles events one at a time. Exactly one wins |
 | Crash between disk and database update | On start, the database is corrected from disk |

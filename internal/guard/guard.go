@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
 
@@ -35,9 +36,32 @@ type Guard struct {
 	timer *time.Timer
 }
 
+// Request asks for a change.
+type Request struct {
+	Gen     int `json:"gen"`
+	Seconds int `json:"seconds"`
+	// The configuration the author started from. If another one runs by now,
+	// someone else's change would be lost, so it is refused. Nil: do not check.
+	Base *int `json:"base,omitempty"`
+	// Chosen by the author, who may lose the connection before our answer
+	// arrives. Empty: we choose.
+	Nonce string `json:"nonce,omitempty"`
+}
+
+type Status struct {
+	Pending *store.Pending `json:"pending"`
+	Left    float64        `json:"left"`
+}
+
+const (
+	Waiting  = "another change is still waiting for confirmation"
+	Outdated = "someone else changed the configuration in the meantime, please load it again"
+)
+
 // Commit arms the timer and applies a generation. It returns once the
 // generation runs and is waiting for confirmation.
-func (g *Guard) Commit(to int, timeout time.Duration) (*store.Pending, error) {
+func (g *Guard) Commit(r Request) (*store.Pending, error) {
+	to, timeout := r.Gen, time.Duration(r.Seconds)*time.Second
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if timeout < 30*time.Second || timeout > 10*time.Minute {
@@ -46,13 +70,23 @@ func (g *Guard) Commit(to int, timeout time.Duration) (*store.Pending, error) {
 	if p, err := g.Store.Pending(); err != nil {
 		return nil, err
 	} else if p != nil {
-		return nil, errors.New("another change is still waiting for confirmation")
+		return nil, &rpc.Error{Text: Waiting, Code: 409}
+	}
+	if r.Base != nil {
+		if run, err := g.Net.Running(); err != nil {
+			return nil, err
+		} else if run != *r.Base {
+			return nil, &rpc.Error{Text: Outdated, Code: 409}
+		}
+	}
+	if r.Nonce == "" {
+		r.Nonce = rand.Text()
 	}
 	if _, _, err := g.Store.Load(to); err != nil {
 		return nil, err
 	}
 	now := g.Uptime()
-	p := &store.Pending{From: g.Store.Confirmed(), To: to, Armed: now, Deadline: now + timeout.Seconds(), BootID: g.BootID, Nonce: rand.Text()}
+	p := &store.Pending{From: g.Store.Confirmed(), To: to, Armed: now, Deadline: now + timeout.Seconds(), BootID: g.BootID, Nonce: r.Nonce}
 	// On disk first: from here on a crash or power cut leads back to p.From.
 	if err := g.Store.SetPending(p); err != nil {
 		return nil, err
@@ -115,12 +149,12 @@ func (g *Guard) Revert() error {
 }
 
 // Status returns the open change, if any, and the seconds left to confirm it.
-func (g *Guard) Status() (*store.Pending, float64, error) {
+func (g *Guard) Status() (Status, error) {
 	p, err := g.Store.Pending()
 	if p == nil || err != nil {
-		return nil, 0, err
+		return Status{}, err
 	}
-	return p, max(0, p.Deadline-g.Uptime()), nil
+	return Status{p, max(0, p.Deadline-g.Uptime())}, nil
 }
 
 // Resume picks up after a restart of the guard or of the router.

@@ -1,0 +1,110 @@
+# The HTTPS API
+
+This is what the web interface uses. `internal/api` serves it on port 443, only to networks with `management: true`.
+
+It can change without notice until version 1.0.
+
+## Try it
+
+```
+curl -k -c jar -H 'Content-Type: application/json' -d '{"user":"admin","password":"..."}' https://192.168.10.1/api/login
+curl -k -b jar https://192.168.10.1/api/status
+```
+
+## How it is protected
+
+| What | How |
+|---|---|
+| Process | The user `thermo-api`, without privileges. It can ask `thermo-netd` and `thermo-guard` only for what is listed here, and cannot read stored keys or the password file |
+| Passwords | The administrator's own. A separate program, started for each login, checks them with PAM's helper. Only members of `wheel` may log in, never root |
+| Guessing | After 5 wrong passwords an address waits, up to 5 minutes |
+| Sessions | A cookie that scripts cannot read. It ends after 12 hours without use, or 7 days, or when the service restarts |
+| Other websites | Their requests are refused |
+| Certificate | Made by the router itself, so the browser warns at the first visit |
+| Keys | Replaced by `hidden` in every answer |
+| Memory | At most 128 MB, and it is stopped before routing suffers |
+
+Someone who takes over this process can still change the configuration, and see passwords and new keys while they are being entered, because all of that passes through it.
+
+## Requests
+
+JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at login means: too many wrong passwords, wait. 503 means: busy, try again. Applying can take several seconds, so wait at least 60 for the answer. The security policy of the page allows scripts and connections only from the router itself, and no inline scripts. Errors are `{"error": "text for the user"}` with a 4xx/5xx status. A rejected configuration can contain several problems, one per line.
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /api/login` | `{user, password}` | 204, sets the cookie |
+| `POST /api/logout` | | 204 |
+| `GET /api/status` | | status, see below |
+| `GET /api/config` | | `{gen, config}` |
+| `POST /api/config/check` | `{config}` | 204 or 422 |
+| `POST /api/config` | `{base, config, seconds, nonce}`; `base` is the `gen` the draft started from, `seconds` is 30 to 600, `nonce` is yours | `{gen, nonce, seconds}`; 409 if `base` is outdated or another change is pending |
+| `POST /api/config/confirm` | `{nonce}` | `{gen}` |
+| `POST /api/config/rollback` | | 204 |
+| `GET /api/history` | | `[{time, from, to, result, reason}]`, result is `confirmed`, `reverted` or `failed`; newest first, at most 100 |
+| `GET /api/config/{gen}` | | `{gen, config}`, or 404 if it is too old; to go back, post this as a new configuration |
+| `GET /api/lists` | | premade lists: `[{name, title, url, ranges}]`, `ranges` is a count |
+| `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
+| `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen}]`; `hostname` and `port` can be empty |
+| `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
+
+Status:
+
+```json
+{"gen": 2, "confirmed": 1, "mode": "normal",
+ "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "state": "UP", "role": "wan"}],
+ "wans": [{"port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true}],
+ "vpns": [{"name": "sweden", "address": "10.64.0.2", "endpoint": "se1.vpn.example:51820", "up": true}],
+ "pending": {"from": 1, "to": 2}, "left": 41.2}
+```
+
+`mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A port without `role` is a card the configuration does not know yet.
+
+Configuration. This example uses every field; everything after `wans` is optional:
+
+```json
+{
+  "version": 1,
+  "hostname": "pass",
+  "ports": [
+    {"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"},
+    {"name": "wan2", "mac": "02:00:00:00:00:02", "role": "wan"},
+    {"name": "lan1", "mac": "02:00:00:00:00:03", "role": "lan", "network": "lan", "mtu": 1500},
+    {"name": "trunk1", "mac": "02:00:00:00:00:04", "role": "trunk", "network": "lan", "tagged": ["iot"]},
+    {"name": "spare", "mac": "02:00:00:00:00:05", "role": "disabled"}
+  ],
+  "networks": [
+    {"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": true,
+     "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200", "lease_seconds": 43200}},
+    {"name": "iot", "vlan": 20, "address": "10.0.20.1/24"}
+  ],
+  "wans": [
+    {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1",
+     "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000},
+    {"port": "wan2", "path": 2, "addressing": "dhcp"}
+  ],
+  "vpns": [
+    {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "dns": "10.64.0.1",
+     "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "private_key": "hidden", "preshared_key": "hidden", "mtu": 1420, "check": ["9.9.9.9"]}
+  ],
+  "groups": [{"name": "private", "members": [{"wan": "sweden", "tier": 1, "weight": 1}], "when_all_down": "block"}],
+  "rules": [{"network": "iot", "source": "10.0.20.0/24", "dest": "192.0.2.0/24", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"}],
+  "lists": [{"name": "web", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7", "203.0.113.0/24"]}],
+  "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
+  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"}],
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+}
+```
+
+Rules worth checking in the browser (the router checks all of them again):
+
+- `role` is `wan`, `lan`, `trunk` or `disabled`. A `lan` port has exactly one untagged `network`. A `trunk` port has at least one `tagged` network and may have an untagged one.
+- Port names: lower case, at most 12 characters. Network and group names: lower case, digits and `_`, at most 24. IPv4 only for now.
+- At least one WAN. At least one LAN or trunk port must carry a network with `management: true`.
+- `path` is 1 to 250, unique across WANs and VPNs, and must not change for an existing one.
+- The API always sends `private_key` and `preshared_key` as `"hidden"`. Send `"hidden"` back to keep a key. Never show, log or store a key in the browser beyond the import form.
+- VPN names follow the rules for port names and must differ from them. `via` of a VPN is optional and names a WAN; without it the best WAN carries the tunnel.
+- To send a whole network through a VPN, put `{"network": "iot", "via": "sweden"}` **first** in `rules`. Only rules without `dest`, `protocol` and `ports` also take the DNS questions along.
+- Changing `rules` or `groups` ends all open connections. Say so before applying.
+- `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
+- A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
+- Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.

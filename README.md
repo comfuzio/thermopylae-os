@@ -48,6 +48,10 @@ Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a g
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 
+### HTTPS API
+
+The router answers on `https://` at its own address, for networks that may manage it. The web interface will use this; until it is finished, the API is for your own scripts. Log in with the administrator's name and password. [docs/api.md](docs/api.md) describes every request.
+
 ### DNS
 
 The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check.

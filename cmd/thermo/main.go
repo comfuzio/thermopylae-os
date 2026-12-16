@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,7 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
+		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"version": func([]string) error { fmt.Println(version); return nil },
@@ -113,7 +115,7 @@ func runNetd([]string) error {
 		}
 	}()
 	ready()
-	return rpc.Serve(l, func(op string, decode func(any) error) (any, error) {
+	serve := func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "status":
 			return d.Status()
@@ -142,7 +144,29 @@ func runNetd([]string) error {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
+	}
+	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
+		switch op {
+		case "status", "check", "prepare":
+			return serve(op, decode)
+		case "config":
+			var gen int
+			if err := decode(&gen); err != nil {
+				return nil, err
+			}
+			return d.Configuration(gen)
+		case "lists":
+			return d.Lists(), nil
+		case "events":
+			var after int64
+			if err := decode(&after); err != nil {
+				return nil, err
+			}
+			return d.Events(after), nil
+		}
+		return nil, fmt.Errorf("unknown operation %q", op)
 	})
+	return rpc.Serve(l, serve)
 }
 
 // dataplane reaches thermo-netd on behalf of the guard.
@@ -160,16 +184,6 @@ func (dataplane) Restart() error {
 	return exec.Command("systemctl", "restart", "thermo-netd.service").Run()
 }
 
-type commitArgs struct {
-	Gen     int `json:"gen"`
-	Seconds int `json:"seconds"`
-}
-
-type guardStatus struct {
-	Pending *store.Pending `json:"pending"`
-	Left    float64        `json:"left"`
-}
-
 func runGuard([]string) error {
 	id, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
@@ -182,14 +196,14 @@ func runGuard([]string) error {
 		return err
 	}
 	ready()
-	return rpc.Serve(l, func(op string, decode func(any) error) (any, error) {
+	serve := func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "commit":
-			var a commitArgs
+			var a guard.Request
 			if err := decode(&a); err != nil {
 				return nil, err
 			}
-			return g.Commit(a.Gen, time.Duration(a.Seconds)*time.Second)
+			return g.Commit(a)
 		case "confirm":
 			var nonce string
 			if err := decode(&nonce); err != nil {
@@ -199,11 +213,37 @@ func runGuard([]string) error {
 		case "revert":
 			return nil, g.Revert()
 		case "status":
-			p, left, err := g.Status()
-			return guardStatus{p, left}, err
+			return g.Status()
+		}
+		return nil, fmt.Errorf("unknown operation %q", op)
+	}
+	rpc.ServeAPI(rpc.GuardAPI, func(op string, decode func(any) error) (any, error) {
+		switch op {
+		case "commit", "revert":
+			return serve(op, decode)
+		case "confirm":
+			var nonce string
+			if err := decode(&nonce); err != nil {
+				return nil, err
+			}
+			if nonce == "" { // would mean the console
+				return nil, errors.New("the nonce of the change is needed")
+			}
+			return g.Confirm(nonce)
+		case "status":
+			s, err := g.Status()
+			if s.Pending != nil {
+				s.Pending.Nonce = "" // only its author knows it
+			}
+			return s, err
+		case "history":
+			h := disk.History()
+			slices.Reverse(h)
+			return append([]store.Event{}, h[:min(len(h), 100)]...), nil
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	})
+	return rpc.Serve(l, serve)
 }
 
 // dhcpEvent is called by dhcpcd for each change on a WAN.
@@ -257,7 +297,10 @@ func health([]string) error {
 	if s.Mode != "normal" && s.Mode != "factory" {
 		return fmt.Errorf("the configuration is not running, mode is %s", s.Mode)
 	}
-	return rpc.Call(rpc.Guard, "status", nil, nil, 10*time.Second)
+	if err := rpc.Call(rpc.Guard, "status", nil, nil, 10*time.Second); err != nil {
+		return err
+	}
+	return apiHealth()
 }
 
 // ---- commands
@@ -265,14 +308,17 @@ func health([]string) error {
 func status(args []string) error {
 	var s struct {
 		netd.Status
-		guardStatus
+		Pending *store.Pending `json:"pending"`
+		Left    float64        `json:"left"`
 	}
 	if err := rpc.Call(rpc.Netd, "status", nil, &s.Status, 30*time.Second); err != nil {
 		return rootHint(err)
 	}
-	if err := rpc.Call(rpc.Guard, "status", nil, &s.guardStatus, 10*time.Second); err != nil {
+	var g guard.Status
+	if err := rpc.Call(rpc.Guard, "status", nil, &g, 10*time.Second); err != nil {
 		return err
 	}
+	s.Pending, s.Left = g.Pending, g.Left
 	if len(args) > 0 && args[0] == "-json" {
 		return json.NewEncoder(os.Stdout).Encode(s)
 	}
@@ -426,7 +472,7 @@ func check(args []string) error {
 
 func commit(gen, seconds int) error {
 	var p store.Pending
-	if err := rpc.Call(rpc.Guard, "commit", commitArgs{gen, seconds}, &p, 2*slow); err != nil {
+	if err := rpc.Call(rpc.Guard, "commit", guard.Request{Gen: gen, Seconds: seconds}, &p, 2*slow); err != nil {
 		return rootHint(err)
 	}
 	fmt.Printf("Configuration %d is running. It is undone in %d seconds unless you run: thermo confirm\n", gen, seconds)

@@ -40,6 +40,7 @@ g:systemd-resolve:193
 g:systemd-timesync:989
 g:tape:33
 g:tcpdump:72
+g:thermo-api:900
 g:tss:59
 g:tty:5
 g:unbound:998
@@ -71,5 +72,6 @@ u:systemd-oom:996
 u:systemd-resolve:193
 u:systemd-timesync:989
 u:tcpdump:72
+u:thermo-api:900
 u:tss:59
 u:unbound:998

@@ -1,5 +1,6 @@
 enable thermo-*.service
 enable thermo-*.timer
+enable thermo-*.socket
 enable postgresql.service
 enable qemu-guest-agent.service
 enable cloud-init-*.service

@@ -4,6 +4,7 @@
 package netd
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,7 @@ type Daemon struct {
 	endpoints map[string]netip.AddrPort
 
 	down   map[string]bool // WANs and VPNs whose health check fails
+	news   news
 	live   map[string]bool // WANs and VPNs new connections may use, as last told to nftables
 	listed string          // version of the premade lists in use
 	stop   func()          // ends the health checks
@@ -129,7 +131,17 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 	d.mu.Lock()
 	running := d.cfg
 	d.mu.Unlock()
-	c, err := config.ParseWith(raw, running)
+	known := []*config.Config{running}
+	if bytes.Contains(raw, []byte(`"`+config.Hidden+`"`)) {
+		// The secret may belong to a VPN that was removed since.
+		first := d.Store.Confirmed()
+		for _, gen := range append([]int{first}, d.Store.Older(first)...) {
+			if c, _, err := d.Store.Load(gen); err == nil {
+				known = append(known, c)
+			}
+		}
+	}
+	c, err := config.ParseWith(raw, known...)
 	if err != nil {
 		return nil, err
 	}
@@ -340,6 +352,14 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.monitor()
 	log.Printf("generation %d is active (%s), %d port(s) rebuilt", gen, mode, len(changed))
+	switch mode {
+	case "normal":
+		d.news.add("info", "Configuration %d is running", gen)
+	case "recovery":
+		d.news.add("error", "The current configuration does not work, number %d is running instead", gen)
+	case "rescue":
+		d.news.add("error", "No configuration works. Only your own networks are running, without internet")
+	}
 	return nil
 }
 
@@ -629,6 +649,15 @@ func (d *Daemon) refresh() {
 			wans, back = true, back || now[e.Dev]
 		}
 		log.Printf("%s is %s", e.Dev, map[bool]string{true: "up", false: "down"}[now[e.Dev]])
+		what := "Internet connection"
+		if d.cfg.VPN(e.Dev) != nil {
+			what = "VPN"
+		}
+		if now[e.Dev] {
+			d.news.add("info", "%s %s is up", what, e.Dev)
+		} else {
+			d.news.add("warning", "%s %s is down", what, e.Dev)
+		}
 		if !now[e.Dev] {
 			forget(e.Path)
 		}

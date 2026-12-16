@@ -1,0 +1,161 @@
+package api
+
+import (
+	"crypto/rand"
+	"errors"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+)
+
+const (
+	cookie   = "__Host-thermo"
+	idle     = 12 * time.Hour
+	longest  = 7 * 24 * time.Hour
+	tries    = 5 // wrong passwords before an address has to wait
+	maxBlock = 5 * time.Minute
+)
+
+type session struct{ opened, used time.Time }
+
+type failures struct {
+	count int
+	until time.Time // no attempts before this
+	last  time.Time
+}
+
+// sessions live in memory only: a restart logs everyone out.
+type sessions struct {
+	mu       sync.Mutex
+	open     map[string]*session
+	failed   map[string]*failures // by address
+	checking chan struct{}        // password hashing is expensive on purpose, so limit it
+}
+
+func (s *sessions) valid(r *http.Request) bool {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x := s.open[c.Value]
+	if x == nil {
+		return false
+	}
+	now := time.Now()
+	if now.Sub(x.used) > idle || now.Sub(x.opened) > longest {
+		delete(s.open, c.Value)
+		return false
+	}
+	x.used = now
+	return true
+}
+
+func (s *sessions) create() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for t, x := range s.open {
+		if now.Sub(x.used) > idle || now.Sub(x.opened) > longest {
+			delete(s.open, t)
+		}
+	}
+	t := rand.Text()
+	s.open[t] = &session{now, now}
+	return t
+}
+
+// wait tells how long an address has to wait before it may try again.
+func (s *sessions) wait(addr string) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f := s.failed[addr]; f != nil {
+		return time.Until(f.until)
+	}
+	return 0
+}
+
+func (s *sessions) result(addr string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for a, f := range s.failed {
+		if now.Sub(f.last) > time.Hour {
+			delete(s.failed, a)
+		}
+	}
+	if ok {
+		delete(s.failed, addr)
+		return
+	}
+	f := s.failed[addr]
+	if f == nil {
+		f = &failures{}
+		s.failed[addr] = f
+	}
+	f.count++
+	f.last = now
+	if f.count >= tries {
+		f.until = now.Add(min(maxBlock, 10*time.Second<<min(f.count-tries, 10)))
+	}
+}
+
+// Credentials is what thermo-auth checks.
+type Credentials struct {
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var q Credentials
+	if !read(w, r, &q) {
+		return
+	}
+	from := address(r)
+	if s.sessions.wait(from) > 0 {
+		fail(w, http.StatusTooManyRequests, "too many wrong passwords, please wait a few minutes")
+		return
+	}
+	select {
+	case s.sessions.checking <- struct{}{}:
+		defer func() { <-s.sessions.checking }()
+	case <-time.After(5 * time.Second):
+		fail(w, http.StatusServiceUnavailable, "too many logins at the same time, please try again")
+		return
+	}
+	err := s.Call(rpc.Auth, "login", q, nil, quick)
+	var refused *rpc.Error
+	if err != nil && !errors.As(err, &refused) {
+		answer(w, nil, err)
+		return
+	}
+	s.sessions.result(from, err == nil)
+	if err != nil {
+		// Not the name: people type passwords into the wrong field.
+		log.Printf("login from %s failed", from)
+		fail(w, http.StatusUnauthorized, "wrong user name or password")
+		return
+	}
+	log.Printf("login from %s", from)
+	setCookie(w, s.sessions.create(), int(longest.Seconds()))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(cookie); err == nil {
+		s.sessions.mu.Lock()
+		delete(s.sessions.open, c.Value)
+		s.sessions.mu.Unlock()
+	}
+	setCookie(w, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func setCookie(w http.ResponseWriter, value string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", MaxAge: age,
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}

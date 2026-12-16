@@ -1,0 +1,44 @@
+[Unit]
+Description=thermopylae-os web interface
+After=thermo-netd.service thermo-guard.service thermo-auth.socket systemd-sysusers.service
+Wants=thermo-auth.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/thermo api
+User=thermo-api
+# To read the names of devices from the DHCP server's leases.
+SupplementaryGroups=kea
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+StateDirectory=thermopylae-api
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+# If memory runs out, this goes first and routing stays.
+MemoryMax=128M
+OOMScoreAdjust=500
+TasksMax=200
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

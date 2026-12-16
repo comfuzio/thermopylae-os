@@ -1,0 +1,244 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/store"
+)
+
+// router is a pretend router: configuration 2 runs, the password is "correct".
+type router struct {
+	pending  *store.Pending
+	prepared int
+	last     guard.Request
+	broken   bool
+}
+
+func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
+	if f.broken {
+		return errors.New("no answer")
+	}
+	give := func(v any) error {
+		b, _ := json.Marshal(v)
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(b, out)
+	}
+	switch socket[strings.LastIndex(socket, "/")+1:] + " " + op {
+	case "auth.sock login":
+		if args.(Credentials).Password != "correct" {
+			return &rpc.Error{Text: "wrong"}
+		}
+		return nil
+	case "netd.sock status":
+		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
+	case "guard.sock status":
+		return give(guard.Status{Pending: f.pending, Left: 5})
+	case "netd.sock check", "netd.sock prepare":
+		if strings.Contains(string(args.(json.RawMessage)), "bad") {
+			return &rpc.Error{Text: "port x: wrong\nport y: wrong"}
+		}
+		f.prepared++
+		return give(3)
+	case "guard.sock commit":
+		f.last = args.(guard.Request)
+		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
+	}
+	return errors.New("unexpected " + socket + " " + op)
+}
+
+type browser struct {
+	t      *testing.T
+	h      http.Handler
+	cookie *http.Cookie
+	header map[string]string
+}
+
+func (b *browser) do(method, path, body string) (int, string) {
+	b.t.Helper()
+	r := httptest.NewRequest(method, "https://router"+path, strings.NewReader(body))
+	if b.cookie != nil {
+		r.AddCookie(b.cookie)
+	}
+	for k, v := range b.header {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	b.h.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+			b.t.Errorf("weak cookie: %v", c)
+		}
+		b.cookie = c
+	}
+	out, _ := io.ReadAll(w.Result().Body)
+	return w.Code, string(out)
+}
+
+func start(t *testing.T) (*router, *Server, *browser) {
+	f := &router{}
+	s := New(fstest.MapFS{"index.html": {Data: []byte("<h1>hello")}, "assets/a.js": {Data: []byte("1")}})
+	s.Call = f.call
+	return f, s, &browser{t: t, h: s.Handler()}
+}
+
+func (b *browser) want(code int, method, path, body string) string {
+	b.t.Helper()
+	got, text := b.do(method, path, body)
+	if got != code {
+		b.t.Errorf("%s %s: got %d, want %d: %s", method, path, got, code, text)
+	}
+	return text
+}
+
+const right, wrong = `{"user":"admin","password":"correct"}`, `{"user":"admin","password":"x"}`
+
+func TestLogin(t *testing.T) {
+	_, s, b := start(t)
+	for _, p := range []string{"/api/status", "/api/config", "/api/events", "/api/clients", "/api/history", "/api/nothing"} {
+		b.want(401, "GET", p, "")
+	}
+	for _, p := range []string{"/api/config", "/api/config/confirm", "/api/config/rollback", "/api/vpn/parse"} {
+		b.want(401, "POST", p, "{}")
+	}
+	b.want(401, "POST", "/api/login", wrong)
+	b.want(204, "POST", "/api/login", right)
+	b.want(200, "GET", "/api/status", "")
+	b.want(404, "GET", "/api/nothing", "")
+
+	old := b.cookie
+	b.want(204, "POST", "/api/logout", "")
+	b.cookie = old
+	b.want(401, "GET", "/api/status", "")
+
+	b.want(204, "POST", "/api/login", right)
+	for _, x := range s.sessions.open {
+		x.used = time.Now().Add(-idle - time.Second)
+	}
+	b.want(401, "GET", "/api/status", "")
+
+	for range tries {
+		b.want(401, "POST", "/api/login", wrong)
+	}
+	b.want(429, "POST", "/api/login", right) // has to wait, even with the right one
+	for _, f := range s.sessions.failed {
+		f.until = time.Now()
+	}
+	b.want(204, "POST", "/api/login", right)
+}
+
+func TestOtherWebsites(t *testing.T) {
+	_, _, b := start(t)
+	b.want(204, "POST", "/api/login", right)
+	b.header = map[string]string{"Sec-Fetch-Site": "cross-site"}
+	b.want(403, "POST", "/api/config/rollback", "")
+	b.header = map[string]string{"Origin": "https://evil.example"}
+	b.want(403, "POST", "/api/config/rollback", "")
+}
+
+func TestCommit(t *testing.T) {
+	f, _, b := start(t)
+	b.want(204, "POST", "/api/login", right)
+	b.want(400, "POST", "/api/config", `{"config":{}}`)
+	b.want(400, "POST", "/api/config", `{"base":2,"config":{},"nonce":"short"}`)
+	b.want(400, "POST", "/api/config", `{"base":2,"config":{},"typo":1}`)
+	b.want(409, "POST", "/api/config", `{"base":1,"config":{}}`)
+	if text := b.want(422, "POST", "/api/config", `{"base":2,"config":{"bad":1}}`); !strings.Contains(text, `x: wrong\nport y`) {
+		t.Errorf("not every problem is reported: %s", text)
+	}
+	f.pending = &store.Pending{From: 2, To: 3, Nonce: "SECRETSECRETSECRET"}
+	b.want(409, "POST", "/api/config", `{"base":2,"config":{}}`)
+	if text := b.want(200, "GET", "/api/status", ""); strings.Contains(text, "SECRET") || !strings.Contains(text, `"pending":{"from":2,"to":3}`) {
+		t.Errorf("pending change: %s", text)
+	}
+	f.pending = nil
+	if f.prepared != 0 {
+		t.Error("a refused change was stored")
+	}
+	text := b.want(200, "POST", "/api/config", `{"base":2,"config":{},"nonce":"0123456789abcdef"}`)
+	if !strings.Contains(text, `"gen":3`) || !strings.Contains(text, "0123456789abcdef") || f.last.Seconds != 60 || *f.last.Base != 2 {
+		t.Errorf("%s %+v", text, f.last)
+	}
+	f.broken = true
+	if text := b.want(503, "GET", "/api/config", ""); strings.Contains(text, "no answer") {
+		t.Errorf("internal text shown: %s", text)
+	}
+}
+
+func TestPages(t *testing.T) {
+	_, s, b := start(t)
+	for _, p := range []string{"/", "/settings/networks"} {
+		if text := b.want(200, "GET", p, ""); text != "<h1>hello" {
+			t.Errorf("%s: %s", p, text)
+		}
+	}
+	b.want(200, "GET", "/assets/a.js", "")
+	s.Web = fstest.MapFS{}
+	b.want(404, "GET", "/", "")
+}
+
+func TestParseVPN(t *testing.T) {
+	_, _, b := start(t)
+	b.want(204, "POST", "/api/login", right)
+	q, _ := json.Marshal(map[string]string{"name": "sweden", "text": "[Interface]\nPrivateKey=k\nAddress=10.0.0.2/32\nPostUp=x\n[Peer]\nAllowedIPs=0.0.0.0/0\nEndpoint=a.example:1\n"})
+	text := b.want(200, "POST", "/api/vpn/parse", string(q))
+	if strings.Contains(text, `"path"`) || !strings.Contains(text, `"endpoint":"a.example:1"`) || !strings.Contains(text, "postup") {
+		t.Error(text)
+	}
+	b.want(422, "POST", "/api/vpn/parse", `{"name":"x","text":"nonsense"}`)
+}
+
+func TestClients(t *testing.T) {
+	raw, err := os.ReadFile("../config/testdata/full.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n config.Network
+	for _, x := range c.Networks {
+		if x.DHCP != nil {
+			n = x
+		}
+	}
+	now := time.Unix(2000000, 0)
+	a, b := n.DHCP.Start, n.DHCP.Start.Next()
+	known := map[netip.Addr]lease{}
+	leases("address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id\n"+
+		a.String()+",aa:aa:aa:aa:aa:aa,,3600,1999000,1,0,0,old,0,,0\n"+
+		a.String()+",aa:aa:aa:aa:aa:aa,,3600,2003000,1,0,0,laptop.,0,,0\n"+
+		b.String()+",bb:bb:bb:bb:bb:bb,,3600,2003000,1,0,0,phone,0,,0\n"+
+		b.String()+",bb:bb:bb:bb:bb:bb,,3600,0,1,0,0,phone,0,,0\n", now, known)
+	near := []neighbour{{a, n.Dev(), "aa:aa:aa:aa:aa:aa", 10, []string{"STALE"}}, {b, "wan1", "cc:cc:cc:cc:cc:cc", 1, nil}, {b, n.Dev(), "", 1, []string{"FAILED"}}}
+	got := merge(c, near, []bridged{{"aa:aa:aa:aa:aa:aa", "lan1", ""}}, known, now)
+	if len(got) != 1 || got[0].Hostname != "laptop" || got[0].Port != "lan1" || got[0].Network != n.Name || !got[0].LastSeen.Equal(now.Add(-10*time.Second)) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestRates(t *testing.T) {
+	st := new(Status)
+	json.Unmarshal([]byte(`{"ports":[{"name":"wan1"},{"name":"lan1"}]}`), st)
+	old := counters("Inter-| Receive\n face |bytes\n  wan1: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n  lan1: 9000 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n")
+	now := counters("  wan1: 3000 1 0 0 0 0 0 0 1000 1 0 0 0 0 0 0\n  lan1: 5 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n")
+	got := rates(st, old, now, 2)
+	if got["wan1"] != (rate{8000, 2000}) || got["lan1"] != (rate{}) || len(got) != 2 {
+		t.Errorf("%+v", got)
+	}
+}
