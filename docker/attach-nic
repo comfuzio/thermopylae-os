@@ -1,0 +1,36 @@
+#!/bin/bash
+# Moves network cards of the Docker host into a running router container, so
+# the router owns them as it would on bare metal or with PCI passthrough.
+#   sudo docker/attach-nic <container> <interface>...
+# Run it on the Docker host, as root, after the container has started. The
+# router finds new ports within a few seconds; give them a role with thermo
+# apply. When the container stops, the kernel hands the cards back to the host.
+set -euo pipefail
+[ $# -ge 2 ] || { echo "usage: $0 <container> <interface>..." >&2; exit 2; }
+c=$1; shift
+
+# A card and everything it is part of: bridges (Proxmox: vmbr0), bonds, VLANs.
+uses() {
+  local up
+  echo "$1"
+  for up in "/sys/class/net/$1"/upper_*; do if [ -e "$up" ]; then uses "${up##*/upper_}"; fi; done
+}
+# Check every card before moving the first one.
+default=$({ ip -4 route show default table all; ip -6 route show default table all; } | grep -o 'dev [^ ]*' | cut -d' ' -f2 | sort -u)
+for dev in "$@"; do
+  [ -e "/sys/class/net/$dev" ] || { echo "no interface $dev on this host" >&2; exit 1; }
+  for d in $(uses "$dev"); do
+    if grep -Fx -- "$d" <<< "$default" >/dev/null; then
+      echo "$dev carries the host's default route (on $d); moving it would cut the host off" >&2
+      exit 1
+    fi
+  done
+done
+
+pid=$(docker inspect -f '{{.State.Pid}}' "$c")
+[ "$pid" -gt 0 ] || { echo "$c is not running" >&2; exit 1; }
+for dev in "$@"; do
+  ip link set dev "$dev" down
+  ip link set dev "$dev" netns "$pid"
+  echo "$dev moved into $c: $(nsenter -t "$pid" -n ip -br link show dev "$dev")"
+done

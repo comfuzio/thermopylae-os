@@ -1,0 +1,28 @@
+#!/bin/bash
+# First configuration of a container router, from a file. Runs only while the
+# router has no configuration yet: after that, use thermo apply as usual.
+#
+# It goes through the same timed commit as everything else, and confirms only
+# once thermo-netd reports the configuration as running. If it never runs, the
+# guard undoes it and the router stays closed.
+set -euo pipefail
+file=$1
+mode() { thermo status -json | jq -r .mode; }
+
+for _ in $(seq 60); do mode >/dev/null 2>&1 && break; sleep 1; done
+if [ "$(mode)" != factory ]; then
+  echo "already configured, $file is not used"
+  exit 0
+fi
+thermo check "$file"
+thermo apply -t 300 "$file"
+for _ in $(seq 120); do
+  if [ "$(mode)" = normal ]; then
+    thermo confirm
+    exit 0
+  fi
+  sleep 1
+done
+echo "the configuration did not start; it is undone when its timer ends" >&2
+thermo status >&2 || true
+exit 1

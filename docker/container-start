@@ -1,0 +1,14 @@
+#!/bin/sh
+# PID 1 of the container. Docker mounts the container's own cgroup tree
+# read-only unless it runs privileged; systemd needs to write to it. With a
+# private cgroup namespace this tree holds only the container's own groups, so
+# making it writable gives no access to the host's.
+set -e
+if ! touch /sys/fs/cgroup/.rw-test 2>/dev/null; then
+  mount -o remount,rw /sys/fs/cgroup || {
+    echo "thermopylae-os: /sys/fs/cgroup is read-only. Start the container with --cgroupns=private and --cap-add=SYS_ADMIN (see docker/compose.yaml)." >&2
+    exit 1
+  }
+fi
+rm -f /sys/fs/cgroup/.rw-test
+exec /usr/lib/systemd/systemd "$@"

@@ -1,0 +1,15 @@
+# Only what docker/Containerfile copies, without files built on the host.
+*
+!go.mod
+!VERSION
+!cmd
+!internal
+!db
+!docker
+!image
+image/staged
+!web
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report

@@ -1,0 +1,14 @@
+# What runs in the container edition. thermo-netd starts DHCP, DNS and the
+# WAN DHCP clients itself, as on the OS image.
+enable thermo-firewall-boot.service
+enable thermo-netd.service
+enable thermo-guard.service
+enable thermo-db-init.service
+enable thermo-db-migrate.service
+enable thermo-container-init.service
+enable thermo-lists.timer
+enable thermo-api.service
+enable thermo-auth.socket
+enable postgresql.service
+enable dbus-broker.service
+disable *

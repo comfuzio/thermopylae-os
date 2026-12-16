@@ -1,0 +1,15 @@
+[Unit]
+Description=thermopylae-os first configuration from /etc/thermopylae/router.json
+# The container's stand-in for the setup questions on the console.
+After=thermo-netd.service thermo-guard.service
+Requires=thermo-netd.service thermo-guard.service
+ConditionPathExists=/etc/thermopylae/router.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=600
+ExecStart=/usr/libexec/thermopylae/container-init /etc/thermopylae/router.json
+
+[Install]
+WantedBy=multi-user.target

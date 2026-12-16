@@ -55,6 +55,15 @@ try:
     vm.run("rm /var/lib/thermopylae-lists/*; thermo rollback"); assert not reach("192.0.2.7")
     wans("wan1", "wan2", "wan3")
 
+    step("Docker runs next to the router without breaking the LAN")
+    vm.run("mkdir /tmp/i && cp /usr/bin/thermo /tmp/i/ && tar -C /tmp/i -c . | docker import - t:1", timeout=90)
+    vm.run("docker network create x && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)
+    rc, out = vm.run("docker network create -o com.docker.network.bridge.enable_icc=false y", check=False, timeout=60); print(out); assert rc
+    assert vm.run("modprobe br_netfilter", check=False)[0] and "br_netfilter" not in vm.run("lsmod")
+    s = sources("pc"); print("pc", s); assert set(s) == {W1, W2}
+    s = sources("iot"); print("iot", s); assert s == {W1: 40}
+    vm.run("systemctl stop docker.socket docker containerd; rm -rf /tmp/i")
+
     step("a silent provider fault moves the PC, but never the IoT network")
     vm.run("ip -n isp addr del 198.51.100.1/24 dev w1"); t = time.time()
     wans("wan2", "wan3"); print(f"noticed after {time.time()-t:.0f} s")

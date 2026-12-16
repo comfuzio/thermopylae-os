@@ -685,7 +685,7 @@ Each WAN hands out its own prefix, and an ISP drops packets carrying another ISP
 |---|---|---|
 | CrowdSec bouncer | Own tables | Drops banned sources before our chains |
 | XDP filter | Driver level | Same ban list, dropped before a packet buffer is allocated |
-| Docker | `ip docker-bridges`, `ip6 docker-bridges` | Our forward policy also applies |
+| Docker | `ip docker-bridges`, `ip6 docker-bridges` | Our forward policy also applies. The module `br_netfilter` is blocked: it would send LAN frames past path selection. So no networks with `enable_icc=false` |
 | Tailscale, NetBird | Own tables | Their interfaces are assigned to a VPN zone |
 
 XDP defaults to on for bare metal and off for VirtIO. On VirtIO it can disable the large-packet offloads that make VM-to-VM traffic fast. Enable it there only after measuring.
