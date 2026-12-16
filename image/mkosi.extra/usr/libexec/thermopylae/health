@@ -1,0 +1,13 @@
+#!/bin/bash
+# Decides whether this OS version may be marked good. Internet access is not
+# checked on purpose: an ISP outage must not undo a good update.
+set -uo pipefail
+fail=0
+check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok: $what"; else echo "FAILED: $what"; fail=1; fi; }
+two_nics() { [ "$(find /sys/class/net -mindepth 1 -maxdepth 1 -exec test -e {}/device \; -print | wc -l)" -ge 2 ]; }
+check "firewall ruleset is loaded" nft list chain inet thermopylae forward
+check "two network interfaces"     two_nics
+check "/etc is writable"           test -w /etc
+check "database is ready"          setpriv --reuid postgres --regid postgres --clear-groups \
+  psql -qXAt -v ON_ERROR_STOP=1 -d thermopylae -c 'SELECT count(*) FROM cfg.revision'
+exit $fail

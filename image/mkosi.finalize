@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+r=$BUILDROOT
+
+rm -rf "$r/buildroot"   # left behind by the package manager
+
+# Writable locations live on /var.
+for p in "home var/home" "root var/roothome" "usr/local ../var/usrlocal"; do
+  set -- $p; rm -rf "${r:?}/$1"; ln -s "$2" "$r/$1"
+done
+
+# User IDs end up in file ownership on /var, so they must never change between releases.
+lock=$SRCDIR/ids.lock
+current=$({ awk -F: '$3>0 && $3<65000 {print "u:"$1":"$3}' "$r/etc/passwd"; awk -F: '$3>0 && $3<65000 {print "g:"$1":"$3}' "$r/etc/group"; } | sort)
+if ! missing=$(comm -23 "$lock" <(echo "$current")) || [ -n "$missing" ]; then
+  echo "User or group IDs differ from image/ids.lock:" >&2; echo "$missing" >&2; exit 1
+fi
+echo "$current" > "$OUTPUTDIR/ids.current"
+
+# /var starts empty on the router. Recreate what the packages put there.
+out=$r/usr/lib/tmpfiles.d/00-thermopylae-packages.conf; factory=$r/usr/share/thermopylae/var
+{
+  echo "# Generated at build time from the packages' /var content."
+  cd "$r/var"
+  find . -mindepth 1 -type d ! -path './tmp*' ! -path './cache/*dnf*' ! -path './run*' ! -path './lock*' -printf 'd "/var/%P" %m %U %G -\n' | LC_ALL=C sort -k2
+  find . -type f ! -path './cache/*' ! -path './log/*' ! -path './tmp/*' -printf '%P\n' | LC_ALL=C sort | while read -r f; do
+    install -d "$(dirname "$factory/$f")"; cp -p "$f" "$factory/$f"
+    stat -c "C \"/var/$f\" %a %u %g - /usr/share/thermopylae/var/$f" "$f"
+  done
+} > "$out"
+find "$r/var" -mindepth 1 -delete

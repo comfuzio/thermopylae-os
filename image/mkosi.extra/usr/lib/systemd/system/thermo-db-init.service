@@ -1,0 +1,13 @@
+[Unit]
+Description=Create the thermopylae-os database cluster
+ConditionPathExists=!/var/lib/pgsql/data/PG_VERSION
+RequiresMountsFor=/var/lib/pgsql
+Before=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/libexec/thermopylae/db-init
+
+[Install]
+RequiredBy=postgresql.service

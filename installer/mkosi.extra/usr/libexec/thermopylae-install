@@ -1,0 +1,41 @@
+#!/bin/bash
+# Writes the thermopylae-os image to one disk. Everything on that disk is erased.
+set -uo pipefail
+trap '' INT
+stop() { echo; echo "Cannot install: $1"; echo "Press Enter to try again."; read -r _; exit 1; }
+mkdir -p /run/media; mountpoint -q /run/media || mount -o ro /dev/disk/by-label/THERMOPYLAE_OS /run/media 2>/dev/null || stop "the installation medium was not found."
+p=/run/media/payload; size=$(<$p/size)
+echo; echo "thermopylae-os $(<$p/version) installer"; echo
+
+# --- requirements
+[ -d /sys/firmware/efi ] || stop "this computer did not start in UEFI mode."
+if [ "$(uname -m)" = x86_64 ]; then
+  for f in avx2 bmi1 bmi2 fma movbe f16c; do grep -qw "$f" /proc/cpuinfo || stop "the processor lacks '$f' (x86-64-v3 is required). In Proxmox, set the CPU type to x86-64-v3 or host."; done
+fi
+nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
+[ "$nics" -ge 2 ] || stop "at least two network ports are required, found $nics."
+
+# --- choose a disk: never the medium we started from
+src=$(findmnt -no SOURCE /run/media); src=$(lsblk -nso NAME "$src" | tail -1 | tr -dc '[:alnum:]')
+echo "Disks:"; names=()
+while read -r n bytes type model; do
+  [ "$type" = disk ] && [ "$n" != "$src" ] && [ "$bytes" -ge 16000000000 ] || continue
+  names+=("$n"); printf '  %-10s %5s GB  %s\n' "$n" $((bytes / 1000000000)) "$model"
+done < <(lsblk -bdno NAME,SIZE,TYPE,MODEL)
+[ ${#names[@]} -gt 0 ] || stop "no disk of at least 16 GB was found."
+echo; read -rp "Disk to install to: " d
+[[ " ${names[*]} " == *" $d "* ]] && [ -n "$d" ] || stop "'$d' is not in the list."
+echo; echo "Everything on /dev/$d will be ERASED."; read -rp "Type ERASE $d to continue: " answer
+[ "$answer" = "ERASE $d" ] || stop "not confirmed, nothing was changed."
+
+echo "Checking the medium..."
+want=$(</usr/share/thermopylae/image.sha256)
+[ "$(zstd -dc "$p/image.raw.zst" | sha256sum | cut -d' ' -f1)" = "$want" ] || stop "the image on the medium is damaged or was altered."
+echo "Writing..."
+wipefs -qaf "/dev/$d" || stop "the disk is in use."
+zstd -dc "$p/image.raw.zst" | dd of="/dev/$d" bs=4M iflag=fullblock oflag=direct conv=notrunc status=none
+[ "${PIPESTATUS[*]}" = "0 0" ] || stop "writing failed."
+sync; echo "Checking..."; blockdev --flushbufs "/dev/$d"
+[ "$(head -c "$size" "/dev/$d" | sha256sum | cut -d' ' -f1)" = "$want" ] || stop "the disk returned different data than was written. Replace it."
+echo; echo "Installed. Remove the medium, then press Enter to restart."; read -r _
+systemctl reboot --force; sleep 60

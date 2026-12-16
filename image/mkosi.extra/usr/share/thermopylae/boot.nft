@@ -1,0 +1,12 @@
+# Loaded before any interface comes up. thermo-netd later replaces this table.
+table inet thermopylae
+delete table inet thermopylae
+table inet thermopylae {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+  }
+  chain forward { type filter hook forward priority filter; policy drop; }
+}

@@ -1,0 +1,16 @@
+# Build and test environment for thermopylae-os. CI and developer machines use
+# this same image, so nothing has to be installed on the host.
+FROM registry.fedoraproject.org/fedora:45
+
+RUN dnf -y install --setopt=install_weak_deps=False \
+      mkosi distribution-gpg-keys systemd-ukify systemd-repart systemd-boot-unsigned systemd-container \
+      dnf5 createrepo_c rpm-build cpio erofs-utils btrfs-progs dosfstools mtools xorriso \
+      cryptsetup openssl sbsigntools jq zstd xz git-core rsync \
+      qemu-img python3-pexpect socat \
+      gcc make flex bison bc perl openssl-devel elfutils-libelf-devel elfutils-devel dwarves \
+      kmod hostname diffutils findutils patch which \
+      nftables iproute iputils conntrack-tools iperf3 tcpdump nmap-ncat \
+      postgresql-server postgresql-contrib ShellCheck \
+ && if [ "$(uname -m)" = x86_64 ]; then dnf -y install --setopt=install_weak_deps=False qemu-system-x86-core edk2-ovmf; fi \
+ && dnf clean all
+WORKDIR /work

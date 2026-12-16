@@ -1,0 +1,14 @@
+#!/bin/bash
+# Apply every migration that has not run yet, each in one transaction.
+set -euo pipefail
+db=thermopylae
+q() { psql -qXAt -v ON_ERROR_STOP=1 "$@"; }
+[ "$(q -d postgres -c "SELECT 1 FROM pg_database WHERE datname='$db'")" = 1 ] || createdb "$db"
+q -d $db -c 'CREATE TABLE IF NOT EXISTS public.schema_migration
+  (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())' 2>/dev/null
+for f in /usr/share/thermopylae/migrations/*.sql; do
+  v=$(basename "$f" .sql)
+  [ -z "$(q -d $db -c "SELECT 1 FROM public.schema_migration WHERE version='$v'")" ] || continue
+  q -d $db --single-transaction -f "$f" -c "INSERT INTO public.schema_migration (version) VALUES ('$v')"
+  echo "applied $v"
+done

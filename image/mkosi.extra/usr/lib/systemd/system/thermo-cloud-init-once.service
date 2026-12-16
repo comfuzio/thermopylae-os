@@ -1,0 +1,11 @@
+[Unit]
+Description=Disable cloud-init after the first boot
+After=cloud-final.service
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /etc/cloud/cloud-init.disabled
+
+[Install]
+WantedBy=cloud-init.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Update the thermopylae-os database schema
+Requires=postgresql.service
+After=postgresql.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=postgres
+ExecStart=/usr/libexec/thermopylae/db-migrate
+
+[Install]
+WantedBy=multi-user.target

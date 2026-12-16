@@ -1,0 +1,3 @@
+# Mounted by the initrd, so the writable /etc is in place before systemd reads it.
+PARTLABEL=thermopylae-var /var btrfs noatime,compress=zstd:1,x-initrd.mount,x-systemd.growfs 0 0
+overlay /etc overlay lowerdir=/sysroot/etc,upperdir=/sysroot/var/lib/thermopylae/etc/upper,workdir=/sysroot/var/lib/thermopylae/etc/work,x-initrd.mount,x-systemd.requires-mounts-for=/sysroot/var 0 0

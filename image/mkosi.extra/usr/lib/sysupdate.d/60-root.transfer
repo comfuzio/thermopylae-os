@@ -1,0 +1,15 @@
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=https://updates.thermopylae-os.eu/stable/%a/
+MatchPattern=thermopylae-os_@v_@u.root.zst
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=thermopylae-os_@v
+MatchPartitionType=root
+ReadOnly=1

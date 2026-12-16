@@ -1,0 +1,17 @@
+[Unit]
+Description=thermopylae-os closed firewall until the configuration is loaded
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=network-pre.target systemd-networkd.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+# No ruleset means no protection, so do not carry on.
+FailureAction=reboot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /usr/share/thermopylae/boot.nft
+
+[Install]
+WantedBy=sysinit.target

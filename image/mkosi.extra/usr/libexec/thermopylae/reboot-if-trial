@@ -1,0 +1,16 @@
+#!/bin/bash
+# Reboot out of a version that failed while on trial. On a version already marked
+# good, a failure leaves the system up so that someone can look at it.
+shopt -s nullglob
+case $(/usr/lib/systemd/systemd-bless-boot status) in
+  indeterminate) ;;                      # tries left: try again
+  bad|dirty)                             # that was the last try; systemd 262 says "dirty"
+    others=0
+    for f in /boot/EFI/Linux/*.efi; do [[ $f == *+0-*.efi || $f == *+0.efi ]] || others=1; done
+    # With nothing better to boot, rebooting would only loop.
+    [ $others = 1 ] || { echo "thermopylae-os: no working version left to fall back to" >/dev/console; exit 0; };;
+  *) exit 0;;
+esac
+echo "thermopylae-os: this version is on trial and failed, rebooting" >/dev/console
+sleep 5
+systemctl --no-block reboot

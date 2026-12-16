@@ -1,0 +1,12 @@
+[Unit]
+Description=thermopylae-os installer on %I
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+[Service]
+ExecStart=/usr/libexec/thermopylae-install
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/%I
+TTYReset=yes
+Restart=always

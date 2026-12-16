@@ -1,0 +1,11 @@
+#!/bin/bash
+# Create the cluster in a temporary directory, then rename it. A power cut
+# halfway through must not leave a cluster that looks finished.
+set -euo pipefail
+data=/var/lib/pgsql/data
+rm -rf "$data.new"
+initdb -D "$data.new" --auth=peer --encoding=UTF8 --locale=C.UTF-8 --data-checksums
+echo "include '/usr/share/thermopylae/postgresql/thermopylae.conf'" >> "$data.new/postgresql.conf"
+sync -f "$data.new"
+[ ! -d "$data" ] || rmdir "$data"
+mv "$data.new" "$data"

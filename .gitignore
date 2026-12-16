@@ -1,0 +1,6 @@
+image/staged/
+out/
+__pycache__/
+*.key
+installer/staged/
+docs/internal/

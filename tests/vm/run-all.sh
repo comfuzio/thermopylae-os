@@ -1,0 +1,11 @@
+#!/bin/bash
+# Everything that needs a VM. Takes about 25 minutes on 16 cores, without the kernel build.
+set -euo pipefail
+cd "$(dirname "$0")/../.."; mkdir -p /work/vm; o=/work/out/0.1.0-dev
+bash tests/vm/build-fixtures.sh
+VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
+python3 tests/vm/test_boot.py "$o/thermopylae-os_0.1.0.raw" 0.1.0
+python3 tests/vm/test_net.py "$o/thermopylae-os_0.1.0.raw"
+python3 tests/vm/test_iso.py "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
+python3 tests/vm/test_update.py /work/out
+echo ALL VM TESTS PASSED

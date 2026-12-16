@@ -1,0 +1,6 @@
+[Unit]
+Description=All user containers
+
+[Slice]
+MemoryMax=50%
+ManagedOOMMemoryPressure=kill

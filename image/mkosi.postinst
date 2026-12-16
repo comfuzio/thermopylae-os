@@ -1,0 +1,33 @@
+#!/bin/bash
+# Runs on the build host with the image at $BUILDROOT.
+set -euo pipefail
+r=$BUILDROOT
+install -d "$r/usr/share/thermopylae/migrations"
+cp "$SRCDIR"/staged/migrations/*.sql "$r/usr/share/thermopylae/migrations/"
+install -m 644 "$SRCDIR/staged/import-pubring.pgp" "$r/usr/lib/systemd/import-pubring.pgp"
+
+# Extra initrd files: see image/initrd.
+install -d "$ARTIFACTDIR/io.mkosi.initrd"
+(cd "$SRCDIR/initrd" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet) > "$ARTIFACTDIR/io.mkosi.initrd/50-thermopylae.cpio"
+
+# Test images fetch updates from the test host.
+case " ${PROFILES:-} " in *" dev "*)
+  sed -i 's|^Path=https://updates.*|Path=http://10.0.2.2:8000/|' "$r"/usr/lib/sysupdate.d/*.transfer
+  # BREAK=health makes an image that boots but is unhealthy, to test the fallback.
+  if [ "${BREAK:-}" = health ]; then sed -i 's|^exit \$fail|echo "FAILED: broken on purpose"; exit 1|' "$r/usr/libexec/thermopylae/health"; fi
+  # BREAK=early makes one that cannot finish early boot.
+  if [ "${BREAK:-}" = early ]; then echo 'PARTLABEL=does-not-exist /nowhere btrfs x-initrd.mount 0 0' >> "$r/etc/fstab"; fi;;
+esac
+
+# Our own name. Fedora's trademark rules require derived systems to drop theirs.
+v=$(. "$r/usr/lib/os-release"; echo "$VERSION_ID")
+cat > "$r/usr/lib/os-release" <<EOF2
+NAME="thermopylae-os"
+PRETTY_NAME="thermopylae-os $IMAGE_VERSION"
+ID=thermopylae-os
+ID_LIKE=fedora
+VERSION_ID=$v
+HOME_URL="https://thermopylae-os.eu/"
+ANSI_COLOR="0;34"
+DEFAULT_HOSTNAME="thermopylae"
+EOF2

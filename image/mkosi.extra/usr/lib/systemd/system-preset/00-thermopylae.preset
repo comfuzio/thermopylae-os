@@ -1,0 +1,16 @@
+enable thermo-*.service
+enable postgresql.service
+enable qemu-guest-agent.service
+enable cloud-init-*.service
+enable cloud-config.service
+enable cloud-final.service
+enable chronyd.service
+enable sshd.service
+enable docker.socket
+enable dbus-broker.service
+enable systemd-boot-update.service
+enable serial-getty@.service
+enable getty@.service
+enable systemd-pstore.service
+# Everything else stays off until thermo-netd turns it on.
+disable *

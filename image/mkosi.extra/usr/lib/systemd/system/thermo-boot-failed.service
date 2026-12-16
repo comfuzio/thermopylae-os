@@ -1,0 +1,7 @@
+[Unit]
+Description=Leave an OS version that failed its health check
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thermopylae/reboot-if-trial

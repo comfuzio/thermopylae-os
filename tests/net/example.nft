@@ -1,0 +1,96 @@
+table inet thermopylae {
+  map if_path {
+    type ifname : mark
+    elements = { "wan0" : 0x01, "wan1" : 0x02, "wg-mullvad" : 0x10 }
+  }
+  set egress_ifs { type ifname; elements = { "wan0", "wan1", "wg-mullvad" } }
+  set lan_ifs    { type ifname; elements = { "br0.10", "br0.20", "br0.30" } }
+  set path_egress {
+    type mark . ifname
+    elements = { 0x01 . "wan0", 0x02 . "wan1", 0x10 . "wg-mullvad" }
+  }
+  set dns_streaming { type ipv4_addr; flags timeout; }
+  set routed_wan0   { type ipv4_addr; flags interval; elements = { 203.0.113.16/29 } }
+
+  flowtable ft {
+    hook ingress priority 0
+    devices = { "wan0", "wan1", "br0" }
+  }
+
+  # --- 1. Choose and restore the path ---
+  chain prerouting_mark {
+    type filter hook prerouting priority mangle; policy accept;
+    ct state new iifname @egress_ifs ct mark set iifname map @if_path
+    ct state new iifname @lan_ifs jump choose_path
+    meta mark set ct mark & 0x000000ff
+  }
+
+  chain choose_path {
+    iifname "br0.30" ct mark set 0x10 return
+    ip saddr 10.0.20.50 ct mark set 0x02 return
+    ip daddr @dns_streaming ct mark set 0x02 return
+    tcp dport 587 ct mark set 0x01 return
+    jump group_default
+  }
+
+  # Regenerated whenever path health changes.
+  chain group_default {
+    meta nfproto ipv4 ct mark set jhash ip saddr . ip daddr mod 100 map { 0-69 : 0x01, 70-99 : 0x02 }
+    meta nfproto ipv6 ct mark set jhash ip6 saddr . ip6 daddr mod 100 map { 0-69 : 0x01, 70-99 : 0x02 }
+  }
+
+  # Replies from the router itself leave through the WAN the request used.
+  chain output_mark {
+    type route hook output priority mangle; policy accept;
+    meta mark 0 ct mark & 0x000000ff != 0 meta mark set ct mark & 0x000000ff
+  }
+
+  # --- 2. Kill-switch: marked traffic may only leave through its own path ---
+  chain egress_guard {
+    type filter hook forward priority mangle; policy accept;
+    iifname @lan_ifs oifname @egress_ifs meta mark . oifname @path_egress accept
+    iifname @lan_ifs oifname @egress_ifs counter drop
+    iifname @egress_ifs oifname @egress_ifs counter drop
+  }
+
+  # --- 3. Zone policy ---
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state invalid drop
+    tcp flags syn / syn,rst tcp option maxseg size set rt mtu
+    ct state established,related ct mark & 0x01000000 == 0x01000000 meta l4proto { tcp, udp } flow add @ft
+    ct state established,related jump inspect
+    ct status dnat jump inspect
+    iifname @lan_ifs oifname @egress_ifs jump inspect
+  }
+
+  # With IPS off this chain only accepts, and the flowtable rule drops its mark test.
+  chain inspect {
+    ct mark & 0x01000000 == 0x01000000 accept
+    queue flags bypass,fanout to 0-1
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto icmp limit rate 50/second accept
+    meta l4proto ipv6-icmp limit rate 200/second accept
+    iifname @lan_ifs udp dport { 53, 67, 547 } accept
+    iifname @lan_ifs tcp dport { 53, 853 } accept
+    iifname "br0.10" tcp dport { 22, 443 } accept
+  }
+
+  # --- 4. NAT ---
+  chain dstnat {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "wan0" ip daddr 198.51.100.10 tcp dport 8443 dnat ip to 10.0.20.10:443
+  }
+  chain srcnat {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname "wan0" ip saddr @routed_wan0 return
+    oifname "wan0" meta nfproto ipv4 snat ip to 198.51.100.10
+    oifname { "wan1", "wg-mullvad" } meta nfproto ipv4 masquerade
+  }
+}

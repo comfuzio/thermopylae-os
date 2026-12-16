@@ -1,0 +1,6 @@
+{
+  "experimental": true,
+  "firewall-backend": "nftables",
+  "cgroup-parent": "containers.slice",
+  "log-driver": "journald"
+}

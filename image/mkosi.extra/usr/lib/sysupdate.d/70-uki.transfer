@@ -1,0 +1,18 @@
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=https://updates.thermopylae-os.eu/stable/%a/
+MatchPattern=thermopylae-os_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=thermopylae-os_@v+@l-@d.efi thermopylae-os_@v+@l.efi thermopylae-os_@v.efi
+Mode=0644
+TriesLeft=3
+TriesDone=0
+InstancesMax=2
