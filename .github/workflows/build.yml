@@ -77,3 +77,11 @@ jobs:
           docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
       - uses: actions/upload-artifact@v4
         with: { name: "thermopylae-os-${{ matrix.arch }}", path: dist, retention-days: 14 }
+      # After the upload, so that an image that does not boot can still be looked at.
+      # Without KVM on the runner, the VM is emulated and takes much longer.
+      - name: Boot test
+        if: matrix.arch == 'arm64'
+        run: |
+          [ ! -e /dev/kvm ] || sudo chmod 666 /dev/kvm
+          build/in-container.sh bash -c 'mkdir -p /work/vm && VERSION=0.1.0 PROFILE=dev bash build/image.sh > /work/build-dev.log 2>&1 || { tail -30 /work/build-dev.log; exit 1; }
+            python3 tests/vm/test_boot.py /work/out/0.1.0-dev/thermopylae-os_0.1.0.raw 0.1.0'
