@@ -85,4 +85,5 @@ Docker's `macvlan` and `ipvlan` networks do not work as ports: `thermo-netd` onl
 - Real network cards with `attach-nic`: the move into the namespace was only tested with a veth pair.
 - Podman, rootless Docker, arm64, and Docker Desktop on macOS.
 - Hosts whose kernel lacks WireGuard or `nft_fib`.
+- IPv6. The container has radvd and the IPv6 client, but the lab's Docker networks carry no IPv6, so none of it has run here.
 - Proxmox: a VM with the OS image remains the supported way. An LXC container is not tested.

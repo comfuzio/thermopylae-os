@@ -60,7 +60,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "ppp-event": pppEvent, "health": health,
+		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
@@ -147,6 +147,13 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			events <- func() error { return d.DHCP(e.Port, e.Lease) }
+			return nil, nil
+		case "dhcp6":
+			var e netd.Event6
+			if err := decode(&e); err != nil {
+				return nil, err
+			}
+			events <- func() error { return d.DHCP6(e) }
 			return nil, nil
 		case "ppp":
 			var e pppReport
@@ -277,6 +284,47 @@ func dhcpEvent([]string) error {
 		return nil
 	}
 	return rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+}
+
+// dhcp6Event is called by the IPv6 client of a WAN, dhcpcd -6, for router
+// advertisements and for DHCPv6.
+func dhcp6Event([]string) error {
+	env := os.Getenv
+	e := netd.Event6{Dev: env("interface")}
+	switch env("reason") {
+	case "ROUTERADVERT":
+		e.What = "ra"
+		gw, err := netip.ParseAddr(env("nd1_from"))
+		if err != nil || env("nd1_lifetime") == "0" { // the router no longer routes
+			e.Lost = true
+			break
+		}
+		e.Gateway = gw
+		if a, err := netip.ParsePrefix(env("nd1_addr1")); err == nil {
+			e.Address = a
+		}
+	case "BOUND6", "RENEW6", "REBIND6", "REBOOT6":
+		e.What = "dhcp6"
+		p, err1 := netip.ParseAddr(env("new_dhcp6_ia_pd1_prefix1"))
+		bits, err2 := strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_length"))
+		if err1 != nil || err2 != nil || !p.Is6() {
+			e.Lost = true // an address, but no prefix
+		} else {
+			e.Prefix = netip.PrefixFrom(p, bits)
+			e.Valid, _ = strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_vltime"))
+			e.Preferred, _ = strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_pltime"))
+		}
+		if a, err := netip.ParseAddr(env("new_dhcp6_ia_na1_ia_addr1")); err == nil {
+			e.Address = netip.PrefixFrom(a, 128)
+		}
+	case "EXPIRE6", "RELEASE6", "STOP6":
+		e.What, e.Lost = "dhcp6", true
+	case "NOCARRIER", "DEPARTED", "STOPPED":
+		e.What = "down"
+	default:
+		return nil
+	}
+	return rpc.Call(rpc.Netd, "dhcp6", e, nil, 10*time.Second)
 }
 
 // pppEvent is called by pppd when a connection comes up or goes down, and by

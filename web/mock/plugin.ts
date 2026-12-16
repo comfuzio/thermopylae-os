@@ -34,13 +34,13 @@ const start = (): Config => ({
     { name: 'spare', mac: mac(6), role: 'disabled' },
   ],
   networks: [
-    { name: 'home', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 43200 } },
-    { name: 'iot', vlan: 20, address: '10.0.20.1/24', dhcp: { start: '10.0.20.100', end: '10.0.20.200', lease_seconds: 43200 } },
-    { name: 'guest', vlan: 30, address: '10.0.30.1/24', dhcp: { start: '10.0.30.100', end: '10.0.30.200', lease_seconds: 3600 } },
+    { name: 'home', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 43200 }, ipv6: { subnet: 0 } },
+    { name: 'iot', vlan: 20, address: '10.0.20.1/24', dhcp: { start: '10.0.20.100', end: '10.0.20.200', lease_seconds: 43200 }, ipv6: { subnet: 1 } },
+    { name: 'guest', vlan: 30, address: '10.0.30.1/24', dhcp: { start: '10.0.30.100', end: '10.0.30.200', lease_seconds: 3600 }, ipv6: { subnet: 2 } },
   ],
   wans: [
-    { port: 'wan1', path: 1, addressing: 'static', address: '198.51.100.2/24', gateway: '198.51.100.1', tier: 1, weight: 1, check: ['86.54.11.100', '9.9.9.9'], down_kbit: 500000, up_kbit: 100000 },
-    { port: 'wan2', path: 2, addressing: 'dhcp', tier: 2, weight: 1, check: ['86.54.11.100', '9.9.9.9'] },
+    { port: 'wan1', path: 1, addressing: 'static', address: '198.51.100.2/24', gateway: '198.51.100.1', tier: 1, weight: 1, check: ['86.54.11.100', '9.9.9.9'], down_kbit: 500000, up_kbit: 100000, ipv6: 'auto' },
+    { port: 'wan2', path: 2, addressing: 'dhcp', tier: 2, weight: 1, check: ['86.54.11.100', '9.9.9.9'], ipv6: 'auto' },
   ],
   vpns: [{ name: 'sweden', path: 3, endpoint: 'se1.vpn.example:51820', address: '10.64.0.2', dns: '10.64.0.1', public_key: 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=', private_key: 'hidden', mtu: 1420, check: ['86.54.11.100', '9.9.9.9'] }],
   groups: [{ name: 'office', members: [{ wan: 'wan1', tier: 1, weight: 1 }, { wan: 'wan2', tier: 2, weight: 1 }], when_all_down: 'block' }],
@@ -52,6 +52,11 @@ const start = (): Config => ({
 })
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** The tunnel's IPv6 address, if it carries all IPv6. */
+const this6 = (address?: string, allowed?: string) => {
+  const a6 = address?.split(',').map((x) => x.trim().split('/')[0]!).find((x) => x.includes(':'))
+  return a6 && allowed?.split(',').some((x) => ['::/0', '::0/0'].includes(x.trim())) ? { address6: a6 } : {}
+}
 
 class Router {
   stored = new Map<number, Config>()
@@ -100,10 +105,27 @@ class Router {
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }) })),
+      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
+      networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
+  }
+  /** Each WAN with IPv6 delegates a /56: wan1 2001:db8:a00::/56, wan2 2001:db8:b00::/56. */
+  prefix6(c: Config, port: string): string | undefined {
+    const i = c.wans.findIndex((w) => w.port === port)
+    return c.wans[i]?.ipv6 && !this.down.has(port) ? `2001:db8:${(i + 10).toString(16)}00::/56` : undefined
+  }
+  noIPv6(c: Config, network: string): string {
+    if (!c.wans.some((w) => w.ipv6)) return 'no internet connection has IPv6'
+    const r = (c.rules ?? []).find((x) => (!x.network || x.network === network) && !x.dest && !x.protocol && !x.source && (c.vpns ?? []).some((v) => v.name === x.via && !v.address6))
+    return r ? `it uses the VPN ${r.via}, which has no IPv6` : ''
+  }
+  ipv6(c: Config, network: string): string[] {
+    const n = c.networks.find((x) => x.name === network)
+    if (!n?.ipv6 || this.noIPv6(c, network) || n.ipv6.subnet > 255) return []
+    const s = n.ipv6.subnet
+    return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -144,6 +166,13 @@ class Router {
     if (!c.wans.length) out.push('at least one WAN is required')
     const exits = new Set(['default', ...c.wans.map((w) => w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
     for (const [i, r] of (c.rules ?? []).entries()) if (!exits.has(r.via)) out.push(`traffic rule ${i + 1}: "${r.via}" is not a WAN, VPN or group`)
+    const subnets = new Map<number, string>()
+    for (const n of c.networks) {
+      if (!n.ipv6) continue
+      const o = subnets.get(n.ipv6.subnet)
+      if (o) out.push(`networks ${o} and ${n.name} use the same IPv6 subnet ${n.ipv6.subnet}`)
+      subnets.set(n.ipv6.subnet, n.name)
+    }
     return out
   }
   run(gen: number) {
@@ -239,7 +268,7 @@ export function mock(): Plugin {
         const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()
         if (!f('PrivateKey') || !f('PublicKey') || !f('Endpoint')) return fail(422, 'this is not a WireGuard file: the private key, the public key or the endpoint is missing')
         return send(200, {
-          vpn: { name: body.name, endpoint: f('Endpoint'), address: f('Address')?.split(/[/,]/)[0], dns: f('DNS')?.split(',')[0], public_key: f('PublicKey'), private_key: f('PrivateKey'), ...(f('PresharedKey') ? { preshared_key: f('PresharedKey') } : {}) },
+          vpn: { name: body.name, endpoint: f('Endpoint'), address: f('Address')?.split(/[/,]/)[0], ...this6(f('Address'), f('AllowedIPs')), dns: f('DNS')?.split(',')[0], public_key: f('PublicKey'), private_key: f('PrivateKey'), ...(f('PresharedKey') ? { preshared_key: f('PresharedKey') } : {}) },
           notes: f('PostUp') ? ['PostUp is ignored: files from outside must not run programs on the router'] : [],
         })
       }

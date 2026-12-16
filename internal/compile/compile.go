@@ -66,12 +66,21 @@ func Ruleset(c *config.Config) string {
 		p("  set list_%s { type ipv4_addr; flags interval; auto-merge; elements = { %s } }", l.Name, elements(l, lists.Snapshot))
 	}
 	p("  set lan_nets { type ipv4_addr; flags interval; elements = { %s } }", strings.Join(nets, ", "))
+	p("  # IPv6 prefixes come from the providers. thermo-netd fills these sets as they arrive.")
+	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
+	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
+	for _, w := range c.WANs {
+		if w.IPv6 == config.IPv6Auto {
+			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
+		}
+	}
 
 	p("\n  # 1. Choose a path for each new connection, and restore it for every later packet.")
 	p("  chain prerouting_mark {\n    type filter hook prerouting priority mangle; policy accept;")
 	p("    ct state new iifname @egress_ifs ct mark set iifname map @if_path")
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
+	p("    ct state new iifname @lan_ifs ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path")
 	dns := c.DNSRules()
 	if len(dns) > 0 {
 		p("    # Where a network uses a VPN, its DNS questions do, too.")
@@ -108,7 +117,7 @@ func Ruleset(c *config.Config) string {
 	}
 	for _, g := range c.AllGroups() {
 		p("  chain group_%s {", g.Name)
-		for _, r := range GroupRules(c, g, healthy) {
+		for _, r := range GroupRules(c, g, healthy, nil) {
 			p("    %s", r)
 		}
 		p("  }")
@@ -128,6 +137,8 @@ func Ruleset(c *config.Config) string {
 	p("\n  # 3. Who may talk to whom.")
 	p("  chain forward {\n    type filter hook forward priority filter; policy drop;")
 	p("    ct state invalid drop")
+	p("    # IPv6 only from a network's own prefixes. Networks without IPv6 have none.")
+	p("    meta nfproto ipv6 iifname @lan_ifs ip6 saddr . iifname != @lan_src6 counter drop")
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
@@ -151,6 +162,7 @@ func Ruleset(c *config.Config) string {
 	p("    meta l4proto icmp limit rate 50/second accept")
 	p("    meta l4proto ipv6-icmp limit rate 200/second accept")
 	p("    iifname @egress_ifs udp sport 67 udp dport 68 accept")
+	p("    iifname @egress_ifs ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept")
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
@@ -184,7 +196,19 @@ func Ruleset(c *config.Config) string {
 		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
-	p("    oifname @egress_ifs meta nfproto ipv4 masquerade\n  }\n}")
+	p("    oifname @egress_ifs meta nfproto ipv4 masquerade")
+	var tunnels6 []string
+	for _, v := range c.VPNs {
+		if v.Address6.IsValid() {
+			tunnels6 = append(tunnels6, v.Name)
+		}
+	}
+	if len(tunnels6) > 0 {
+		p("    oifname { %s } meta nfproto ipv6 masquerade", quote(tunnels6))
+	}
+	p("    meta nfproto ipv6 oifname @egress_ifs jump npt6\n  }")
+	p("  # Addresses of one provider leaving through another. Filled by thermo-netd.")
+	p("  chain npt6 {\n  }\n}")
 	return b.String()
 }
 
@@ -239,22 +263,25 @@ func ListUpdate(c *config.Config, preset func(string) []netip.Prefix) string {
 	return b.String()
 }
 
-// GroupRules is the body of a group's chain for the given set of working WANs.
-func GroupRules(c *config.Config, g config.Group, healthy map[string]bool) []string {
-	pick := func(all bool) []config.Member {
-		var m []config.Member
-		for _, x := range g.Members {
-			if all || healthy[x.WAN] {
-				m = append(m, x)
-			}
+// best returns the members of the lowest tier among those that ok accepts.
+func best(g config.Group, ok func(string) bool) []config.Member {
+	var m []config.Member
+	for _, x := range g.Members {
+		if ok(x.WAN) {
+			m = append(m, x)
 		}
-		best := 1 << 30
-		for _, x := range m {
-			best = min(best, x.Tier)
-		}
-		return slices.DeleteFunc(m, func(x config.Member) bool { return x.Tier != best })
 	}
-	use := pick(false)
+	low := 1 << 30
+	for _, x := range m {
+		low = min(low, x.Tier)
+	}
+	return slices.DeleteFunc(m, func(x config.Member) bool { return x.Tier != low })
+}
+
+// GroupRules is the body of a group's chain, given the WANs and VPNs that work,
+// and those of them that carry IPv6 right now.
+func GroupRules(c *config.Config, g config.Group, healthy, v6 map[string]bool) []string {
+	use := best(g, func(n string) bool { return healthy[n] })
 	if len(use) == 0 {
 		switch g.WhenAllDown {
 		case "block":
@@ -262,33 +289,67 @@ func GroupRules(c *config.Config, g config.Group, healthy map[string]bool) []str
 		case "default":
 			return []string{"goto group_" + config.DefaultGroup}
 		}
-		use = pick(true) // the default group keeps trying
+		use = best(g, func(string) bool { return true }) // the default group keeps trying
 	}
-	switch len(use) {
-	case 0:
+	if len(use) == 0 {
 		return []string{"counter drop"}
-	case 1:
-		return []string{fmt.Sprintf("ct mark set 0x%02x", c.Path(use[0].WAN))}
 	}
-	total, parts := 0, []string{}
-	for _, m := range use {
-		lo, hi := total, total+m.Weight-1
-		r := fmt.Sprint(lo)
-		if hi > lo {
-			r = fmt.Sprintf("%d-%d", lo, hi)
+	split := func(family string, use []config.Member) string {
+		if len(use) == 1 {
+			return fmt.Sprintf("ct mark set 0x%02x", c.Path(use[0].WAN))
 		}
-		parts = append(parts, fmt.Sprintf("%s : 0x%02x", r, c.Path(m.WAN)))
-		total += m.Weight
+		total, parts := 0, []string{}
+		for _, m := range use {
+			lo, hi := total, total+m.Weight-1
+			r := fmt.Sprint(lo)
+			if hi > lo {
+				r = fmt.Sprintf("%d-%d", lo, hi)
+			}
+			parts = append(parts, fmt.Sprintf("%s : 0x%02x", r, c.Path(m.WAN)))
+			total += m.Weight
+		}
+		addr := map[string]string{"ipv4": "ip", "ipv6": "ip6"}[family]
+		return fmt.Sprintf("meta nfproto %s ct mark set jhash %s saddr . %s daddr mod %d map { %s }", family, addr, addr, total, strings.Join(parts, ", "))
 	}
-	return []string{fmt.Sprintf("meta nfproto ipv4 ct mark set jhash ip saddr . ip daddr mod %d map { %s }", total, strings.Join(parts, ", "))}
+	if !slices.ContainsFunc(c.WANs, func(w config.WAN) bool { return w.IPv6 == config.IPv6Auto }) {
+		return []string{split("ipv4", use)} // IPv6 meets the unreachable end of the path's table
+	}
+	return append(groupIPv6(c, g, use, healthy, v6, split), split("ipv4", use))
+}
+
+// groupIPv6 chooses among the members v4 uses that carry IPv6. A device whose
+// address comes from one of them keeps it: providers drop foreign addresses.
+// Every rule ends the choice, so the IPv4 rule after them never sees IPv6.
+func groupIPv6(c *config.Config, g config.Group, use []config.Member, healthy, v6 map[string]bool, split func(string, []config.Member) string) []string {
+	carries := func(m config.Member) bool { return v6[m.WAN] }
+	use6 := slices.DeleteFunc(slices.Clone(use), func(m config.Member) bool { return !carries(m) })
+	vpn := slices.ContainsFunc(use, func(m config.Member) bool { return c.VPN(m.WAN) != nil })
+	if len(use6) == 0 && !vpn {
+		// Only WANs, none with IPv6 now: another tier may have it. With a VPN in
+		// the tier, never: that traffic must not leave past the tunnel.
+		use6 = best(g, func(n string) bool { return healthy[n] && v6[n] })
+	}
+	if len(use6) == 0 {
+		return []string{"meta nfproto ipv6 counter drop"}
+	}
+	var out []string
+	for _, m := range use6 {
+		if w := c.WAN(m.WAN); w != nil {
+			out = append(out, fmt.Sprintf("meta nfproto ipv6 ip6 saddr @prefix6_%d ct mark set 0x%02x return", w.Path, w.Path))
+		}
+	}
+	if len(use6) == 1 {
+		return append(out, fmt.Sprintf("meta nfproto ipv6 ct mark set 0x%02x return", c.Path(use6[0].WAN)))
+	}
+	return append(out, split("ipv6", use6)+" return")
 }
 
 // GroupUpdate replaces every group chain in one nftables transaction.
-func GroupUpdate(c *config.Config, healthy map[string]bool) string {
+func GroupUpdate(c *config.Config, healthy, v6 map[string]bool) string {
 	var b strings.Builder
 	for _, g := range c.AllGroups() {
 		fmt.Fprintf(&b, "flush chain inet thermopylae group_%s\n", g.Name)
-		for _, r := range GroupRules(c, g, healthy) {
+		for _, r := range GroupRules(c, g, healthy, v6) {
 			fmt.Fprintf(&b, "add rule inet thermopylae group_%s %s\n", g.Name, r)
 		}
 	}

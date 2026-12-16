@@ -10,14 +10,14 @@
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   const d = $derived(app.draft!)
-  let f = $state<{ port: string; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; down: string; up: string; tier: string; weight: string; check: string } | null>(null)
+  let f = $state<{ port: string; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
   let errors = $state<Record<string, string>>({})
   const live = (port: string) => app.status?.wans.find((w) => w.port === port)
   const automatic = '86.54.11.100, 9.9.9.9'
   function open(w: WAN) {
     errors = {}
     const check = (w.check ?? []).join(', ')
-    f = { port: w.port, addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check }
+    f = { port: w.port, addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: w.ipv6 === 'auto' }
   }
   function save(): boolean {
     const x = f!, e: Record<string, string> = {}
@@ -51,6 +51,7 @@
       ...(x.addressing === 'static' ? { address: x.address.trim(), gateway: x.gateway.trim() } : {}),
       ...(x.addressing === 'pppoe' ? { username: x.username.trim(), password } : {}), ...(vlan ? { vlan } : {}),
       tier: Number(x.tier), weight: Number(x.weight), ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up } : {}),
+      ...(x.ipv6 ? { ipv6: 'auto' as const } : {}),
     }
     return true
   }
@@ -62,7 +63,7 @@
       <tr class="open" onclick={() => open(w)}>
         <td><button class="link">{w.port}</button></td>
         <td data-label={t.internet.status}><State up={live(w.port)?.up} /></td>
-        <td data-label={t.internet.addressing} class="numbers">{live(w.port)?.address || w.address || t.dashboard.noAddress}{#if live(w.port)?.problem}<br /><span class="small warn">{t.dashboard.problems[live(w.port)!.problem!] ?? live(w.port)!.problem}</span>{/if}</td>
+        <td data-label={t.internet.addressing} class="numbers">{live(w.port)?.address || w.address || t.dashboard.noAddress}{#if live(w.port)?.problem}<br /><span class="small warn">{t.dashboard.problems[live(w.port)!.problem!] ?? live(w.port)!.problem}</span>{/if}{#if w.ipv6}<br /><span class="small soft" title={t.internet.prefix}>{live(w.port)?.prefix6 ?? t.internet.noIPv6}</span>{/if}</td>
         <td data-label={t.internet.speed} class="numbers">{w.down_kbit ? `↓ ${w.down_kbit / 1000}  ↑ ${(w.up_kbit ?? 0) / 1000} Mbit/s` : t.off}</td>
         <td data-label={t.internet.role}>{t.groups.share(w.tier ?? 1, w.weight ?? 1)}</td>
       </tr>{/each}</tbody>
@@ -81,6 +82,7 @@
       <Field label={t.internet.password} error={errors.password}>{#snippet children(a)}<input {...a} type="password" bind:value={f!.password} autocomplete="new-password" placeholder={d.wans.find((w) => w.port === f!.port)?.password ? t.internet.keep : ''} />{/snippet}</Field>
       <Field label={t.internet.vlan} hint={t.internet.vlanHint} error={errors.vlan}>{#snippet children(a)}<input {...a} bind:value={f!.vlan} inputmode="numeric" placeholder={t.internet.noVlan} />{/snippet}</Field>
     {/if}
+    <Check toggle label={t.internet.ipv6} hint={t.internet.ipv6Hint} bind:checked={f.ipv6} />
     <fieldset><legend>{t.internet.speed}</legend><p class="soft small hint">{t.internet.speedHint}</p>
       <div class="pair">
         <Field label={t.internet.down} error={errors.speed}>{#snippet children(a)}<input {...a} bind:value={f!.down} inputmode="decimal" />{/snippet}</Field>

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 )
@@ -27,6 +28,9 @@ func wanPlan(w *config.WAN) string {
 	if w.Addressing == "pppoe" {
 		s += fmt.Sprintf(" login=%x", sha256.Sum256([]byte(w.Username+"\x00"+w.Password)))
 	}
+	if w.IPv6 != "" {
+		s += " ipv6=" + w.IPv6
+	}
 	return s
 }
 
@@ -38,11 +42,11 @@ func stopWAN(port, plan string) {
 	if !strings.Contains(plan, " wan ") {
 		return
 	}
-	units := []string{"thermo-pppoe@" + port + ".service", "thermo-wan-dhcp@" + port + ".service"}
+	units := []string{"thermo-pppoe@" + port + ".service", "thermo-wan-dhcp@" + port + ".service", v6Unit(port)}
 	var vlans []string
 	for _, m := range planPath.FindAllStringSubmatch(plan, -1) {
 		dev := config.VLANDev(m[1])
-		units, vlans = append(units, "thermo-wan-dhcp@"+dev+".service"), append(vlans, dev)
+		units, vlans = append(units, "thermo-wan-dhcp@"+dev+".service", v6Unit(dev), v6Unit("ppp."+m[1])), append(vlans, dev)
 	}
 	run("", "systemctl", append([]string{"stop"}, units...)...)
 	for _, dev := range vlans {
@@ -72,13 +76,17 @@ func (d *Daemon) startWAN(s *script, p config.Port, w config.WAN, mtu int) {
 		if s.err == nil {
 			s.err = service("restart", "thermo-wan-dhcp@"+base+".service")
 		}
-	case "pppoe": // its queues are set up once the connection exists
+	case "pppoe": // its queues and IPv6 are set up once the connection exists
 		if s.err == nil {
 			s.err = writeSecret(filepath.Join(runDir, "ppp", p.Name), pppOptions(w, min(mtu-8, 1500)))
 		}
 		if s.err == nil {
 			s.err = service("restart", "thermo-pppoe@"+p.Name+".service")
 		}
+		return
+	}
+	if s.err == nil {
+		s.err = startIPv6(w)
 	}
 }
 
@@ -149,14 +157,23 @@ ip-down-script /usr/libexec/thermopylae/ppp-event
 noauth
 noipdefault
 nodefaultroute
-noipv6
+%s
 nodetach
 nolog
 noaccomp
 nopcomp
 novj
 noccp
-`, w.Base(), w.Dev(), w.Port, quote.Replace(w.Username), quote.Replace(w.Password), mtu, mtu)
+`, w.Base(), w.Dev(), w.Port, quote.Replace(w.Username), quote.Replace(w.Password), mtu, mtu, ipv6cp(w))
+}
+
+// ipv6cp gives a PPPoE connection its IPv6 link. Addresses and the prefix come
+// afterwards, from the IPv6 client on the ppp interface.
+func ipv6cp(w config.WAN) string {
+	if w.IPv6 == config.IPv6Auto {
+		return "+ipv6"
+	}
+	return "noipv6"
 }
 
 // writeSecret replaces a file that only root may read.
@@ -246,6 +263,18 @@ func (d *Daemon) ppp(w config.WAN, exit string) error {
 	if d.sessions[w.Port] != now {
 		d.sessions[w.Port] = now
 		delete(d.down, w.Port) // a new connection works until checks say otherwise
+		if w.IPv6 == config.IPv6Auto {
+			// A new connection: what the last one learned is gone, and a new client starts.
+			d.storeLease6(w.Port, d.leases6[w.Port].update(Event6{What: "down"}, time.Now()))
+			if now == "" {
+				service("stop", v6Unit(v6Dev(w)))
+			} else if err := startIPv6(w); err != nil {
+				log.Print(err)
+			}
+			if err := d.apply6(); err != nil {
+				log.Print(err)
+			}
+		}
 	}
 	if now != "" {
 		delete(d.problems, w.Port)

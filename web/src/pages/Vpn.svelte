@@ -101,7 +101,7 @@
     {#if leaving.length}<p class="note warn" role="status">{t.vpn.leaving(leaving.join(', '))}</p>{/if}
     {#if f.nets.length}<p class="note row kill"><Icon name="lock" /> <span>{t.vpn.kill}</span></p>{/if}
     <Advanced open={!!errors.mtu}>
-      <dl><dt>{t.vpn.server}</dt><dd>{f.v.endpoint}</dd><dt>{t.vpn.address}</dt><dd>{f.v.address}</dd><dt>{t.vpn.dns}</dt><dd>{f.v.dns || t.diff.none}</dd></dl>
+      <dl><dt>{t.vpn.server}</dt><dd>{f.v.endpoint}</dd><dt>{t.vpn.address}</dt><dd>{f.v.address}</dd><dt>{t.vpn.address6}</dt><dd>{f.v.address6 || t.vpn.no6}</dd><dt>{t.vpn.dns}</dt><dd>{f.v.dns || t.diff.none}</dd></dl>
       <Field label={t.vpn.via}>{#snippet children(a)}<select {...a} bind:value={f!.v.via}><option value="">{t.vpn.viaAuto}</option>{#each d.wans as w (w.port)}<option>{w.port}</option>{/each}</select>{/snippet}</Field>
       <Field label={t.vpn.mtu} error={errors.mtu}>{#snippet children(a)}<input {...a} bind:value={f!.mtu} inputmode="numeric" />{/snippet}</Field>
     </Advanced>

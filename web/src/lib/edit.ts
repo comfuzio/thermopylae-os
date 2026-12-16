@@ -78,15 +78,23 @@ export function freeName(taken: string[], stem: string): string {
 }
 
 /** A new network that does not collide with anything. */
+/** The lowest IPv6 subnet number no network uses. */
+export function freeSubnet(c: Draft): number {
+  let n = 0
+  while (c.networks.some((x) => x.ipv6?.subnet === n)) n++
+  return n
+}
 export function suggestNetwork(c: Draft): Network {
   const taken = [...c.networks.map((n) => n.address), ...c.wans.map((w) => w.address ?? '')].flatMap((a) => parsePrefix(a) ?? [])
+  // IPv6 too, if the router has it at all.
+  const ipv6 = c.wans.some((w) => w.ipv6) ? { ipv6: { subnet: freeSubnet(c) } } : {}
   for (let vlan = 10; vlan < 255; vlan += 10) {
     const address = `10.0.${vlan}.1/24`
     const p = parsePrefix(address)!
     if (!c.networks.some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
-      return { name: '', vlan, address, dhcp: { start: `10.0.${vlan}.100`, end: `10.0.${vlan}.200` } }
+      return { name: '', vlan, address, dhcp: { start: `10.0.${vlan}.100`, end: `10.0.${vlan}.200` }, ...ipv6 }
   }
-  return { name: '', vlan: 2, address: '' }
+  return { name: '', vlan: 2, address: '', ...ipv6 }
 }
 export function networkProblem(c: Draft, n: Network, self?: Network): string {
   if (!isGateway(n.address)) return t.errors.gateway

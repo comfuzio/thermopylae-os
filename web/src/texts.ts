@@ -67,6 +67,16 @@ export const t = {
     add: 'New network', name: 'Name', nameHint: 'Lower case letters, digits and _', address: 'Router address', addressHint: 'For example 10.0.20.1/24. The part behind the / is the size of the network.',
     dhcp: 'Give addresses to devices (DHCP)', start: 'First address', end: 'Last address', management: 'May manage this router', managementHint: 'Devices in this network can open this page and log in over SSH.',
     vlan: 'VLAN', lease: 'Addresses are valid for (hours)', via: 'Goes out through', ports: 'Ports', noPorts: 'No port carries this network yet. Choose it under Ports.', devices: 'Devices',
+    ipv6: 'IPv6', ipv6Hint: 'Devices get IPv6 addresses from every internet connection that has IPv6.', subnet: 'IPv6 subnet number', subnetHint: 'Which part of each provider\'s IPv6 prefix this network uses. Every network needs its own number. With a prefix of /64, only 0 works.',
+    subnetTaken: (n: string) => `The network ${n} already uses this number.`, waiting: 'Waiting for the provider',
+    // Reasons the router gives for a network without IPv6.
+    noIPv6: {
+      'no internet connection has IPv6': 'No internet connection has IPv6. Turn it on under Internet.',
+      'waiting for a prefix from the provider': 'Waiting for the provider to send an IPv6 prefix.',
+    } as Record<string, string>,
+    noIPv6Vpn: (v: string) => `Off, because this network uses the VPN ${v}, which has no IPv6. Otherwise IPv6 would leave outside the VPN.`,
+    noIPv6Device: (v: string) => `Off, because some of its devices use the VPN ${v} by their IPv4 address. Their IPv6 would leave outside the VPN.`,
+    noIPv6Fit: 'The prefix from the provider is too small for this subnet number. Try 0.',
   },
 
   internet: {
@@ -78,6 +88,7 @@ export const t = {
     status: 'Status', role: 'Use', port: 'Port',
     username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
     vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
+    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet',
   },
 
   vpn: {
@@ -86,7 +97,7 @@ export const t = {
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
     offline: (n: string) => `The VPN is down, so ${n} is offline. This is intended: nothing leaves outside the VPN.`,
-    via: 'Connects through', viaAuto: 'The best connection', server: 'Server', mtu: 'MTU', dns: 'DNS server', address: 'Address in the VPN', none: 'None', status: 'Status', up: 'Up', down: 'Down', fresh: 'Not applied yet',
+    via: 'Connects through', viaAuto: 'The best connection', server: 'Server', mtu: 'MTU', dns: 'DNS server', address: 'Address in the VPN', address6: 'IPv6 address in the VPN', no6: 'This VPN carries no IPv6, so networks that use it get none.', none: 'None', status: 'Status', up: 'Up', down: 'Down', fresh: 'Not applied yet',
     leaving: (n: string) => `${n} will go directly to the internet, without a VPN.`,
     replaces: (n: string, v: string) => `${n} now goes through ${v}. That changes.`,
     tooLarge: 'This is not a WireGuard file.',
@@ -150,7 +161,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
   diff: {
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
     port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,

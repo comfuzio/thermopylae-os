@@ -70,15 +70,16 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.network, (n) => n.name, (n) => n.name, [
       [f.address, (n) => n.address], [f.vlan, (n) => String(n.vlan)], [f.dhcp, (n) => (n.dhcp ? `${n.dhcp.start} – ${n.dhcp.end}` : t.off)],
       [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
+      [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)],
     ], b.networks, a.networks),
     ...named(t.diff.wan, (w) => w.port, (w) => w.port, [
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
-      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)],
+      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.ipv6, (w) => onOff(w.ipv6)],
     ], b.wans, a.wans),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
-      [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
+      [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.address6, (v) => v.address6 || t.diff.none], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
       [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
     ], b.vpns, a.vpns),

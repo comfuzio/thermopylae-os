@@ -1,0 +1,12 @@
+[Unit]
+Description=IPv6 announcements for your networks (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/services/radvd.conf
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/sbin/radvd --nodaemon --logmethod stderr_clean --username radvd --config /run/thermopylae/services/radvd.conf --pidfile /run/radvd/radvd.pid
+# Reads the configuration again, with the prefixes the providers delegate now.
+ExecReload=/bin/kill -HUP $MAINPID
+RuntimeDirectory=radvd
+Restart=always
+RestartSec=2

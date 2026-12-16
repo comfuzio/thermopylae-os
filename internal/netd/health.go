@@ -91,6 +91,17 @@ type WANStatus struct {
 	Gateway string `json:"gateway"`
 	Up      bool   `json:"up"`
 	Problem string `json:"problem,omitempty"` // why there is no connection, if we know
+	// IPv6, if the WAN has it turned on and the provider sent it.
+	Address6 string `json:"address6,omitempty"`
+	Prefix6  string `json:"prefix6,omitempty"`
+	Up6      bool   `json:"up6,omitempty"`
+}
+
+// NetworkStatus tells what IPv6 a network has, or why it has none.
+type NetworkStatus struct {
+	Name   string   `json:"name"`
+	IPv6   []string `json:"ipv6"`
+	NoIPv6 string   `json:"no_ipv6,omitempty"`
 }
 
 type VPNStatus struct {
@@ -101,12 +112,13 @@ type VPNStatus struct {
 }
 
 type Status struct {
-	Gen       int          `json:"gen"`
-	Confirmed int          `json:"confirmed"`
-	Mode      string       `json:"mode"`
-	Ports     []PortStatus `json:"ports"`
-	WANs      []WANStatus  `json:"wans"`
-	VPNs      []VPNStatus  `json:"vpns"`
+	Gen       int             `json:"gen"`
+	Confirmed int             `json:"confirmed"`
+	Mode      string          `json:"mode"`
+	Ports     []PortStatus    `json:"ports"`
+	WANs      []WANStatus     `json:"wans"`
+	VPNs      []VPNStatus     `json:"vpns"`
+	Networks  []NetworkStatus `json:"networks"`
 }
 
 func (d *Daemon) Status() (*Status, error) {
@@ -117,7 +129,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
@@ -139,10 +151,38 @@ func (d *Daemon) Status() (*Status, error) {
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
+			if l := d.leases6[w.Port]; w.IPv6 == config.IPv6Auto {
+				if l.Address.IsValid() {
+					x.Address6 = l.Address.String()
+				}
+				if l.Prefix.IsValid() {
+					x.Prefix6 = l.Prefix.String()
+				}
+				x.Up6 = d.live[w.Port] && d.live6[w.Port]
+			}
 			s.WANs = append(s.WANs, x)
 		}
 		for _, v := range d.cfg.VPNs {
 			s.VPNs = append(s.VPNs, VPNStatus{v.Name, v.Address.String(), v.Endpoint, d.live[v.Name]})
+		}
+		for i := range d.cfg.Networks {
+			n := &d.cfg.Networks[i]
+			x := NetworkStatus{Name: n.Name, IPv6: []string{}}
+			for _, p := range d.nets6[n.Name] {
+				x.IPv6 = append(x.IPv6, p.String())
+			}
+			if n.IPv6 != nil && len(x.IPv6) == 0 {
+				x.NoIPv6 = d.cfg.NoIPv6(n)
+				if x.NoIPv6 == "" {
+					x.NoIPv6 = "waiting for a prefix from the provider"
+					for _, l := range d.leases6 {
+						if l.Prefix.IsValid() {
+							x.NoIPv6 = fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", n.IPv6.Subnet)
+						}
+					}
+				}
+			}
+			s.Networks = append(s.Networks, x)
 		}
 	}
 	return s, nil

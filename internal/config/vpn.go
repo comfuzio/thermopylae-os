@@ -21,7 +21,8 @@ type VPN struct {
 	PrivateKey   string       `json:"private_key"`
 	PresharedKey string       `json:"preshared_key,omitempty"`
 	Address      netip.Addr   `json:"address"`
-	DNS          netip.Addr   `json:"dns,omitzero"` // asked through the tunnel
+	Address6     netip.Addr   `json:"address6,omitzero"` // without it, the tunnel carries no IPv6
+	DNS          netip.Addr   `json:"dns,omitzero"`      // asked through the tunnel
 	MTU          int          `json:"mtu,omitempty"`
 	Check        []netip.Addr `json:"check,omitempty"`
 }
@@ -207,6 +208,8 @@ func ImportWireGuard(name, conf string) (v VPN, notes []string, err error) {
 				x, _, _ = strings.Cut(strings.TrimSpace(x), "/")
 				a, err := netip.ParseAddr(x)
 				switch {
+				case err == nil && key == "address" && a.Is6() && !v.Address6.IsValid():
+					v.Address6 = a // kept only if the tunnel carries IPv6, see below
 				case err != nil || !a.Is4():
 					notes = append(notes, "not used: "+key+" "+x)
 				case key == "address" && !v.Address.IsValid():
@@ -241,6 +244,10 @@ func ImportWireGuard(name, conf string) (v VPN, notes []string, err error) {
 	}
 	if !allowed["0.0.0.0/0"] && !(allowed["0.0.0.0/1"] && allowed["128.0.0.0/1"]) {
 		return v, notes, errors.New("this tunnel does not carry all internet traffic (AllowedIPs has no 0.0.0.0/0); linking private networks is not supported yet")
+	}
+	if v.Address6.IsValid() && !allowed["::/0"] && !allowed["::0/0"] && !(allowed["::/1"] && allowed["8000::/1"]) {
+		notes = append(notes, "not used: address "+v.Address6.String()+", because the tunnel does not carry all IPv6 traffic")
+		v.Address6 = netip.Addr{}
 	}
 	return v, notes, nil
 }

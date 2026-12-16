@@ -253,6 +253,43 @@ test('log in to a provider with PPPoE', async ({ page: p }) => {
   await expect(p.getByText('203.0.113.77/32')).toBeVisible()
 })
 
+test('IPv6 for networks and internet connections', async ({ page: p }) => {
+  await open(p, '/settings/networks')
+  const row = (n: string) => p.getByRole('row').filter({ has: button(p, n) })
+  await expect(row('home')).toContainText('2001:db8:a00::/64, 2001:db8:b00::/64')
+  await expect(row('guest')).toContainText('Off, because this network uses the VPN sweden, which has no IPv6.')
+
+  // A subnet number can only be used once.
+  await button(p, 'iot').click()
+  await p.getByText('Advanced', { exact: true }).click()
+  await p.getByLabel('IPv6 subnet number').fill('0')
+  await button(p, 'Done').click()
+  await expect(p.getByText('The network home already uses this number.')).toBeVisible()
+  await p.getByLabel('IPv6 subnet number').fill('5')
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Network iot: IPv6 subnet 1 → 5')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await expect(row('iot')).toContainText('2001:db8:a00:5::/64, 2001:db8:b00:5::/64')
+
+  // Without IPv6 from the second provider, the networks have only the first one's.
+  await p.getByRole('link', { name: 'Internet' }).click()
+  await expect(p.getByTitle('IPv6 prefix').first()).toHaveText('2001:db8:a00::/56')
+  await button(p, 'wan2').click()
+  await p.getByRole('switch', { name: 'IPv6' }).uncheck()
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Internet connection wan2: IPv6 on → off')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await p.getByRole('link', { name: 'Networks' }).click()
+  await expect(row('home')).toContainText('2001:db8:a00::/64')
+  await expect(row('home')).not.toContainText('2001:db8:b00')
+})
+
 test('go back to an older configuration', async ({ page: p }) => {
   await steer(p, { someoneElse: true })
   await open(p, '/history')
