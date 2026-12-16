@@ -63,6 +63,40 @@ func TestImport(t *testing.T) {
 	}
 }
 
+func TestPPPoE(t *testing.T) {
+	c := example(t)
+	w := c.WAN("wan2")
+	w.Addressing, w.Username, w.Password, w.VLAN = "pppoe", "me@isp", `a "b\c`, 7
+	if err := c.Validate(); err != nil || w.Dev() != "ppp.2" || w.Base() != "isp.2" {
+		t.Error(err, w.Dev(), w.Base())
+	}
+	shown := c.WithoutSecrets()
+	if shown.WAN("wan2").Password != Hidden || w.Password == Hidden {
+		t.Error("the password is shown, or the original was changed")
+	}
+	// The port may get a new name and the login a new user name.
+	shown.WAN("wan2").Username = "you@isp"
+	back, err := ParseWith(shown.JSON(), example(t), nil, c)
+	if err != nil || back.WAN("wan2").Password != w.Password {
+		t.Error("the password did not come back", err)
+	}
+	if _, err := Parse(shown.JSON()); err == nil {
+		t.Error("a hidden password was accepted without knowing it")
+	}
+	for what, spoil := range map[string]func(*WAN){
+		"no user name": func(w *WAN) { w.Username = "" }, "no password": func(w *WAN) { w.Password = "" },
+		"another line": func(w *WAN) { w.Password = "x\nconnect /bin/evil" }, "VLAN": func(w *WAN) { w.VLAN = 4095 },
+		"password without PPPoE": func(w *WAN) { w.Addressing = "dhcp" },
+	} {
+		c := example(t)
+		x := c.WAN("wan2")
+		*x = *w
+		if spoil(x); c.Validate() == nil {
+			t.Errorf("accepted: %s", what)
+		}
+	}
+}
+
 func TestSecrets(t *testing.T) {
 	c := example(t)
 	shown := c.WithoutSecrets().JSON()

@@ -33,6 +33,12 @@ const Hidden = "hidden"
 // WithoutSecrets returns a copy that is safe to show.
 func (c *Config) WithoutSecrets() *Config {
 	out := *c
+	out.WANs = append([]WAN(nil), c.WANs...)
+	for i := range out.WANs {
+		if out.WANs[i].Password != "" {
+			out.WANs[i].Password = Hidden
+		}
+	}
 	out.VPNs = append([]VPN(nil), c.VPNs...)
 	for i := range out.VPNs {
 		v := &out.VPNs[i]
@@ -48,6 +54,9 @@ func (c *Config) WithoutSecrets() *Config {
 // server counts more than the order: a configuration that goes back to an
 // earlier server needs the key that belonged to it.
 func (c *Config) takeSecrets(old []*Config) {
+	for i := range c.WANs {
+		c.WANs[i].takePassword(old)
+	}
 	for i := range c.VPNs {
 		v := &c.VPNs[i]
 		if v.PrivateKey != Hidden && v.PresharedKey != Hidden {
@@ -81,7 +90,8 @@ func (c *Config) takeSecrets(old []*Config) {
 
 // Egress is any way out: a WAN or a VPN.
 type Egress struct {
-	Dev   string
+	Name  string // port name of a WAN, or the VPN's name
+	Dev   string // interface
 	Path  int
 	Check []netip.Addr
 }
@@ -89,18 +99,18 @@ type Egress struct {
 func (c *Config) Egress() []Egress {
 	var out []Egress
 	for _, w := range c.WANs {
-		out = append(out, Egress{w.Port, w.Path, w.Check})
+		out = append(out, Egress{w.Port, w.Dev(), w.Path, w.Check})
 	}
 	for _, v := range c.VPNs {
-		out = append(out, Egress{v.Name, v.Path, v.Check})
+		out = append(out, Egress{v.Name, v.Name, v.Path, v.Check})
 	}
 	return out
 }
 
 // Path is the path number of a WAN or VPN, or 0.
-func (c *Config) Path(dev string) int {
+func (c *Config) Path(name string) int {
 	for _, e := range c.Egress() {
-		if e.Dev == dev {
+		if e.Name == name {
 			return e.Path
 		}
 	}

@@ -45,13 +45,13 @@ The password check differs from the OS image in one way: Docker never grants `CA
 |---|---|
 | `cap_add: NET_ADMIN, NET_RAW` | Ports, routes, nftables, DHCP |
 | `cap_add: SYS_ADMIN`, `apparmor=unconfined`, `cgroup: private` | systemd as PID 1, and the sandboxing in the unit files. The container makes its own cgroup tree writable at start ([container-start](container-start)); with a private cgroup namespace, that tree holds only the container's own groups |
-| `sysctls` | The per-namespace part of the image's `sysctl.d` file, including `bridge-nf-call-*=0` (below) |
+| `sysctls` | The per-namespace part of the image's `sysctl.d` file |
 
 **Treat root in this container like root on the host.** It does not run with `--privileged`, and `/proc/sys` and `/sys` start read-only, which prevents accidents. But `SYS_ADMIN` without AppArmor lets root in the container make them writable again, and from there reach the host. For a router that must be isolated from its host, use the OS image in a VM.
 
 Because those settings are read-only, the image's `sysctl.d` file is left out: some of its settings, such as `kernel.kptr_restrict` and `nf_conntrack_max`, apply to the whole host.
 
-**`br_netfilter`:** Docker loads this module on the host. With it, a frame crossing the router's own bridge passes the IP hooks as `br0` instead of `br0.<vlan>`, misses path selection, and is dropped by the kill-switch. Setting `net.bridge.bridge-nf-call-iptables=0` in the router's namespace fixes that. The OS image ships Docker too, but refuses to load this module: there, Docker loads it only for networks with `enable_icc=false`, which the OS image therefore does not support.
+**`br_netfilter`:** Docker and other software can load this module on the host. With it, a frame crossing the router's own bridge passes the IP hooks as `br0` instead of `br0.<vlan>`, misses path selection, and is dropped by the kill-switch. [container-start](container-start) therefore sets `net.bridge.bridge-nf-call-iptables=0` in the router's namespace. If the host loads the module later, restart the router's container. The OS image ships Docker too, but refuses to load this module: there, Docker loads it only for networks with `enable_icc=false`, which the OS image therefore does not support.
 
 ## Real network cards
 
@@ -76,6 +76,7 @@ Docker's `macvlan` and `ipvlan` networks do not work as ports: `thermo-netd` onl
 | `thermo-health`, `thermo-boot-failed` | Decide whether an update is kept | Left out; the Docker health check runs `thermo health` |
 | Kernel settings | `sysctl.d` | `sysctls` in compose. No BBR or connection table size, since those are host-wide |
 | DNS for the router itself | systemd-resolved, asking Unbound | Docker's resolver |
+| PPPoE | Yes | No: it would need the host's `/dev/ppp` |
 | Console, SSH, cloud-init, Docker | Included | Not included: use `docker exec` |
 | Password check for the web interface | `CAP_DAC_READ_SEARCH` | `CAP_DAC_OVERRIDE`, see above |
 

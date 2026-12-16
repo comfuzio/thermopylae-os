@@ -54,6 +54,19 @@ Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a g
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 
+### PPPoE
+
+Under Settings, Internet, choose "With a user name and password (PPPoE)" and enter what your provider gave you, with the VLAN number if there is one. The console setup asks the same. In the JSON file:
+
+```json
+{"port": "wan1", "path": 1, "addressing": "pppoe", "username": "me@provider", "password": "...", "vlan": 7}
+```
+
+`vlan` also works with DHCP and fixed addresses. Such a connection can be shared, replaced by another and shaped like any other.
+
+- **Speed:** most network cards deliver all PPPoE packets to one core. The router spreads them over all of them. In a virtual machine with 8 cores and 16 downloads, that raised the throughput from 1.9 to 7.3 Gbit/s or more. A single download still mostly uses one core.
+- **Packet size:** the router asks for full 1500-byte packets and uses 1492 if the provider or network card cannot do that. If large transfers stall, set the MTU of the port to 1500, which leads to 1492 for PPPoE.
+
 ### HTTPS API
 
 The router answers on `https://` at its own address, for networks that may manage it. The web interface uses this, and so can your own scripts. Log in with the administrator's name and password. [docs/api.md](docs/api.md) describes every request.
@@ -129,7 +142,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface has been tested in Chrome only. The first setup is on the console only.
-- IPv6, PPPoE, mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
+- PPPoE has only been tested with a simulated provider.
+- IPv6, mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
 - arm64 has never been booted.

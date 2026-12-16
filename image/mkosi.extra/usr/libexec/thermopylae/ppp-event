@@ -1,0 +1,3 @@
+#!/bin/sh
+# Called by pppd with: interface, tty, speed, own address, other end, port.
+exec /usr/bin/thermo ppp-event "$6"

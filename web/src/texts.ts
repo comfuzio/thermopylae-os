@@ -35,6 +35,12 @@ export const t = {
   dashboard: {
     title: 'Dashboard', online: 'Online', offline: 'No internet', part: 'Online, but a connection is down',
     down: 'Down', up: 'Up', noAddress: 'No address yet',
+    // Reasons the router gives for a missing connection.
+    problems: {
+      'the provider refused the user name or password': 'Your provider refused the user name or password.',
+      'the provider stopped answering': 'Your provider stopped answering. The router keeps trying.',
+      'the provider does not answer': 'Your provider does not answer. Check the cable and the VLAN number.',
+    } as Record<string, string>,
     download: 'Download', upload: 'Upload', chart: (name: string) => `Throughput of ${name} during the last 5 minutes`,
     ports: 'Ports', events: 'Recent events', noEvents: 'Nothing has happened yet.',
     devices: 'Devices', allDevices: 'Show all', vpn: 'VPN', connections: 'Internet connections',
@@ -65,11 +71,13 @@ export const t = {
 
   internet: {
     title: 'Internet', intro: 'To add a connection, give a port the role Internet.',
-    addressing: 'Address', dhcp: 'From the provider (DHCP)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
+    addressing: 'Address', dhcp: 'From the provider (DHCP)', pppoe: 'With a user name and password (PPPoE)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
     speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds, or none.',
     tier: 'Priority', tierHint: 'The router uses the working connections with the lowest number. Give a backup a higher number.', weight: 'Share', weightHint: 'How much traffic it gets, compared with others of the same priority.',
     check: 'Test addresses', checkHint: 'The router pings these to see whether the connection works. Leave this empty for the default.',
     status: 'Status', role: 'Use', port: 'Port',
+    username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
+    vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
   },
 
   vpn: {
@@ -142,11 +150,11 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
   diff: {
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
     port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
-    gateway: (g: string) => `gateway ${g}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
+    gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
     rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
     kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },
   },

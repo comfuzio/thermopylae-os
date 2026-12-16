@@ -193,7 +193,7 @@ One static binary runs as separate processes:
 | DNS | Unbound | Lower RAM than Blocky. RPZ blocklists and views give per-VLAN split DNS. Serves DoT/DoH and forwards over DoT |
 | DHCP, router advertisements | Kea, radvd | Kea has an API and lease sync for HA |
 | WAN DHCP and prefix delegation | `dhcpcd` per WAN | Scriptable, so `thermo-netd` owns the routes |
-| PPPoE | `pppd` with the kernel plugin | Standard |
+| PPPoE | `pppd` with the kernel plugin | `pppd` only logs in; the kernel carries the traffic, on all cores (RPS) |
 | Dynamic routing | FRRouting, off by default | BGP/OSPF |
 | HA | `keepalived` + `conntrackd`, off by default | VRRP and state sync |
 

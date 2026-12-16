@@ -37,6 +37,22 @@ func program(t *testing.T, stdin, name string, args ...string) {
 	}
 }
 
+func TestPPPoERules(t *testing.T) {
+	c := load(t)
+	w := c.WAN("wan1")
+	*w = config.WAN{Port: "wan1", Path: 1, Addressing: "pppoe", Username: "u", Password: "topsecret", VLAN: 7, Tier: 1, Weight: 1, Check: w.Check}
+	r := Ruleset(c)
+	for _, want := range []string{`"ppp.1" : 0x01`, `0x01 . "ppp.1"`, `iifname "ppp.1" fib daddr`} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, `"wan1"`) || strings.Contains(r, "topsecret") {
+		t.Error("the port itself carries no addresses, and rules no secrets")
+	}
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}), "unshare", "-n", "nft", "--check", "-f", "-")
+}
+
 func TestNftAcceptsRuleset(t *testing.T) {
 	c := load(t)
 	for _, up := range []map[string]bool{{"wan1": true, "wan2": true}, {"wan2": true}, {}} {

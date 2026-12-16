@@ -1,0 +1,19 @@
+[Unit]
+Description=PPPoE connection on %i (started by thermo-netd)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/pppd file /run/thermopylae/ppp/%i
+# Reports how it ended. Every attempt is a new pppd, so nothing is left behind.
+ExecStopPost=-/usr/bin/thermo ppp-event %i
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+RuntimeDirectory=pppd
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes

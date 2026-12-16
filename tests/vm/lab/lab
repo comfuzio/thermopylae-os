@@ -69,6 +69,27 @@ try:
 except OSError: print("none")
 EOF
   ;;
+pppoe)    # the provider on wan2 speaks PPPoE: $2 = password, $3 = VLAN or 0, $4 = largest packet, $5 = client address
+  "$0" pppoe-stop
+  ip -n isp addr flush dev w2; ip -n isp link set w2 mtu $(($4 + 8)); dev=w2
+  if [ "$3" != 0 ]; then dev=w2v; ip -n isp link add link w2 name w2v type vlan id "$3"; ip -n isp link set w2v up; fi
+  printf '"user@isp" * "%s" *\n' "$(printf %s "$2" | sed 's/[\\"]/\\&/g')" | tee /etc/ppp/pap-secrets > /etc/ppp/chap-secrets
+  printf 'auth\nrequire-chap\nname isp\nmtu %s\nmru %s\nlcp-echo-interval 3\nlcp-echo-failure 3\nnodefaultroute\nnoipv6\n' "$4" "$4" > /root/pppoe-server
+  systemd-run -q --unit pppoe-server ip netns exec isp pppoe-server -F -k -g "$(ls /usr/lib64/pppd/*/pppoe.so)" -I "$dev" -O /root/pppoe-server -L 198.18.5.1 -R "$5" -N 5
+  ;;
+dhcp-vlan)  # the provider on wan2 hands out 198.18.6.50 on VLAN $2
+  ip -n isp link add link w2 name w2v type vlan id "$2"; ip -n isp addr add 198.18.6.1/24 dev w2v; ip -n isp link set w2v up
+  cat > /root/isp-dhcp.json <<'EOF'
+{"Dhcp4": {"interfaces-config": {"interfaces": ["w2v"]}, "lease-database": {"type": "memfile", "persist": false},
+ "subnet4": [{"id": 1, "subnet": "198.18.6.0/24", "pools": [{"pool": "198.18.6.50 - 198.18.6.50"}], "option-data": [{"name": "routers", "data": "198.18.6.1"}]}]}}
+EOF
+  mkdir -p /run/isp-dhcp; chmod 750 /run/isp-dhcp
+  systemd-run -q --unit isp-dhcp -E KEA_PIDFILE_DIR=/run/isp-dhcp -E KEA_LOCKFILE_DIR=/run/isp-dhcp -E KEA_DHCP_DATA_DIR=/run/isp-dhcp ip netns exec isp kea-dhcp4 -c /root/isp-dhcp.json
+  ;;
+pppoe-stop)
+  systemctl stop pppoe-server 2>/dev/null || true; systemctl reset-failed pppoe-server 2>/dev/null || true
+  ip -n isp link del w2v 2>/dev/null || true
+  ;;
 replug)   # pull the PC's network card out of the router and put it back
   ip -n pc link del eth0; sleep "${2:-1}"
   ip link add r-lan2 address 02:00:00:00:00:03 type veth peer name p3

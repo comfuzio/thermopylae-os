@@ -60,9 +60,12 @@ type DHCP struct {
 type WAN struct {
 	Port       string       `json:"port"`
 	Path       int          `json:"path"`
-	Addressing string       `json:"addressing"` // dhcp or static
+	Addressing string       `json:"addressing"` // dhcp, static or pppoe
 	Address    netip.Prefix `json:"address,omitzero"`
 	Gateway    netip.Addr   `json:"gateway,omitzero"`
+	Username   string       `json:"username,omitempty"` // for pppoe
+	Password   string       `json:"password,omitempty"`
+	VLAN       int          `json:"vlan,omitempty"`   // if the provider wants its traffic tagged
 	Tier       int          `json:"tier,omitempty"`   // the lowest healthy tier is used
 	Weight     int          `json:"weight,omitempty"` // share within a tier
 	Check      []netip.Addr `json:"check,omitempty"`  // pinged to see whether the path works
@@ -371,7 +374,15 @@ func (c *Config) Validate() error {
 				bad("WAN %s: check target %s is not IPv4", w.Port, a)
 			}
 		}
+		if w.VLAN < 0 || w.VLAN > 4094 {
+			bad("WAN %s: VLAN %d is out of range", w.Port, w.VLAN)
+		}
+		if w.Addressing != "pppoe" && (w.Username != "" || w.Password != "") {
+			bad("WAN %s: a user name and password are only for PPPoE", w.Port)
+		}
 		switch w.Addressing {
+		case "pppoe":
+			errs = append(errs, w.validateLogin()...)
 		case "dhcp":
 			if w.Address.IsValid() || w.Gateway.IsValid() {
 				bad("WAN %s: DHCP and a fixed address exclude each other", w.Port)

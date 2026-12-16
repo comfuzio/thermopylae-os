@@ -5,7 +5,8 @@ export interface Port { name: string; mac: string; role: Role; network?: string;
 export interface DHCP { start: string; end: string; lease_seconds?: number }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean }
 export interface WAN {
-  port: string; path: number; addressing: 'dhcp' | 'static'; address?: string; gateway?: string
+  port: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
+  username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number
 }
 export interface VPN {
@@ -29,7 +30,7 @@ export interface Config {
 export interface Status {
   gen: number; confirmed: number; mode: 'factory' | 'normal' | 'recovery' | 'rescue'
   ports: { name: string; mac: string; state: string; role?: Role }[]
-  wans: { port: string; address?: string; gateway?: string; up: boolean }[]
+  wans: { port: string; address?: string; gateway?: string; up: boolean; problem?: string }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   pending: { from: number; to: number } | null
   left: number

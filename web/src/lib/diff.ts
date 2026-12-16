@@ -72,7 +72,8 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
     ], b.networks, a.networks),
     ...named(t.diff.wan, (w) => w.port, (w) => w.port, [
-      [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
+      [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
+      [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
       [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)],
     ], b.wans, a.wans),

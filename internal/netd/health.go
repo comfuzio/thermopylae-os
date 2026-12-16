@@ -38,7 +38,7 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 		case <-tick.C:
 		}
 		d.mu.Lock()
-		connected := ctx.Err() == nil && d.connected(w.Dev)
+		connected := ctx.Err() == nil && d.connected(w.Name)
 		d.mu.Unlock()
 		if !connected {
 			count = 0
@@ -50,10 +50,10 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 			d.mu.Unlock()
 			return
 		}
-		if ok != d.down[w.Dev] { // agrees with what we believe
+		if ok != d.down[w.Name] { // agrees with what we believe
 			count = 0
 		} else if count++; (ok && count >= riseAfter) || (!ok && count >= failAfter) {
-			d.down[w.Dev], count = !ok, 0
+			d.down[w.Name], count = !ok, 0
 			d.refresh()
 		}
 		d.mu.Unlock()
@@ -90,6 +90,7 @@ type WANStatus struct {
 	Address string `json:"address"`
 	Gateway string `json:"gateway"`
 	Up      bool   `json:"up"`
+	Problem string `json:"problem,omitempty"` // why there is no connection, if we know
 }
 
 type VPNStatus struct {
@@ -131,10 +132,10 @@ func (d *Daemon) Status() (*Status, error) {
 	if d.cfg != nil {
 		for _, w := range d.cfg.WANs {
 			a := w.Address
-			if w.Addressing == "dhcp" {
+			if w.Addressing != "static" {
 				a = d.leases[w.Port].Address
 			}
-			x := WANStatus{Port: w.Port, Up: d.live[w.Port]}
+			x := WANStatus{Port: w.Port, Up: d.live[w.Port], Problem: d.problems[w.Port]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}

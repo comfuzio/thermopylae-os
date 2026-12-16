@@ -134,13 +134,18 @@ func wizard() error {
 	}
 
 	w := config.WAN{Port: "wan1", Path: 1, Addressing: "dhcp"}
-	if err := ask("Internet address, or auto", "auto", func(a string) error {
+	if err := ask("Internet address, auto, or pppoe", "auto", func(a string) error {
+		w.Address, w.Addressing = netip.Prefix{}, "dhcp"
 		if a == "auto" {
+			return nil
+		}
+		if a == "pppoe" {
+			w.Addressing = "pppoe"
 			return nil
 		}
 		p, err := netip.ParsePrefix(a)
 		if err != nil || !p.Addr().Is4() {
-			return errors.New("type auto, or an address like 203.0.113.10/24")
+			return errors.New("type auto, pppoe, or an address like 203.0.113.10/24")
 		}
 		w.Address, w.Addressing = p, "static"
 		return nil
@@ -154,6 +159,32 @@ func wizard() error {
 		}); err != nil {
 			return err
 		}
+	}
+	if w.Addressing == "pppoe" {
+		if err := ask("User name from your provider", "", func(a string) error {
+			if w.Username = a; a == "" {
+				return errors.New("your provider's letter has it")
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for w.Password == "" {
+			if w.Password, err = hidden("Password from your provider"); err != nil {
+				return err
+			}
+		}
+	}
+	if err := ask("VLAN number of the internet connection, or none", "none", func(a string) (err error) {
+		if w.VLAN = 0; a == "none" {
+			return nil
+		}
+		if w.VLAN, err = strconv.Atoi(a); err != nil || w.VLAN < 1 || w.VLAN > 4094 {
+			return errors.New("type none, or a number from 1 to 4094 if your provider asks for one")
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	lan := config.Network{Name: "lan", VLAN: 1, Management: true}
 	if err := ask("Address of this router in your network", "192.168.10.1/24", func(a string) (err error) {

@@ -60,7 +60,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "health": health,
+		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
@@ -93,6 +93,11 @@ type leaseEvent struct {
 	Lease netd.Lease `json:"lease"`
 }
 
+type pppReport struct {
+	Port string `json:"port"`
+	Exit string `json:"exit"` // how pppd ended, or empty
+}
+
 func runNetd([]string) error {
 	d := netd.New(disk)
 	l, err := rpc.Listen(rpc.Netd)
@@ -100,11 +105,12 @@ func runNetd([]string) error {
 		return err
 	}
 	d.Boot()
-	// In order, and without keeping the DHCP client waiting: we may be waiting for it.
-	events := make(chan leaseEvent, 64)
+	// In order, and without keeping the DHCP or PPPoE client waiting: we may be
+	// waiting for it.
+	events := make(chan func() error, 64)
 	go func() {
 		for e := range events {
-			if err := d.DHCP(e.Port, e.Lease); err != nil {
+			if err := e(); err != nil {
 				log.Print(err)
 			}
 		}
@@ -140,7 +146,14 @@ func runNetd([]string) error {
 			if err := decode(&e); err != nil {
 				return nil, err
 			}
-			events <- e
+			events <- func() error { return d.DHCP(e.Port, e.Lease) }
+			return nil, nil
+		case "ppp":
+			var e pppReport
+			if err := decode(&e); err != nil {
+				return nil, err
+			}
+			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
@@ -266,6 +279,15 @@ func dhcpEvent([]string) error {
 	return rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
 }
 
+// pppEvent is called by pppd when a connection comes up or goes down, and by
+// systemd after pppd ended.
+func pppEvent(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: thermo ppp-event PORT")
+	}
+	return rpc.Call(rpc.Netd, "ppp", pppReport{args[0], os.Getenv("EXIT_STATUS")}, nil, 10*time.Second)
+}
+
 // listsUpdate refreshes the premade lists this router uses, or the given ones.
 func listsUpdate(args []string) error {
 	if len(args) == 0 {
@@ -344,6 +366,9 @@ func status(args []string) error {
 		}
 		if w.Address == "" {
 			w.Address = "no address"
+		}
+		if w.Problem != "" {
+			state += ": " + w.Problem
 		}
 		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
 	}

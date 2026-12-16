@@ -61,7 +61,7 @@ Status:
  "pending": {"from": 1, "to": 2}, "left": 41.2}
 ```
 
-`mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A port without `role` is a card the configuration does not know yet.
+`mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
 
 Configuration. This example uses every field; everything after `wans` is optional:
 
@@ -84,7 +84,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "wans": [
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1",
      "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000},
-    {"port": "wan2", "path": 2, "addressing": "dhcp"}
+    {"port": "wan2", "path": 2, "addressing": "dhcp"},
+    {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7}
   ],
   "vpns": [
     {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "dns": "10.64.0.1",
@@ -105,7 +106,8 @@ Rules worth checking in the browser (the router checks all of them again):
 - Port names: lower case, at most 12 characters. Network and group names: lower case, digits and `_`, at most 24. IPv4 only for now.
 - At least one WAN. At least one LAN or trunk port must carry a network with `management: true`.
 - `path` is 1 to 250, unique across WANs and VPNs, and must not change for an existing one.
-- The API always sends `private_key` and `preshared_key` as `"hidden"`. Send `"hidden"` back to keep a key. Never show, log or store a key in the browser beyond the import form.
+- `addressing` is `dhcp`, `static` (needs `address` and `gateway`) or `pppoe` (needs `username` and `password`). `vlan` is optional for all three.
+- The API always sends `password`, `private_key` and `preshared_key` as `"hidden"`. Send `"hidden"` back to keep one. Never show, log or store one in the browser beyond the import form.
 - VPN names follow the rules for port names and must differ from them. `via` of a VPN is optional and names a WAN; without it the best WAN carries the tunnel.
 - To send a whole network through a VPN, put `{"network": "iot", "via": "sweden"}` **first** in `rules`. Only rules without `dest`, `protocol` and `ports` also take the DNS questions along.
 - Changing `rules` or `groups` ends all open connections. Say so before applying.

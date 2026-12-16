@@ -33,13 +33,7 @@ services:
       net.ipv4.conf.default.accept_redirects: 0
       net.ipv4.conf.all.send_redirects: 0
       net.ipv4.conf.default.send_redirects: 0
-      # Docker loads br_netfilter on the host, which would send frames crossing
-      # the router's own bridge through the IP hooks as "br0" rather than
-      # "br0.<vlan>". They would then miss path selection and be dropped by the
-      # kill-switch. This only affects the router's own network namespace.
-      net.bridge.bridge-nf-call-iptables: 0
-      net.bridge.bridge-nf-call-ip6tables: 0
-      net.bridge.bridge-nf-call-arptables: 0
+      # container-start adds bridge-nf-call-*=0 where the host has br_netfilter.
     volumes:
       - state:/var/lib/thermopylae
       - pgsql:/var/lib/pgsql

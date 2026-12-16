@@ -100,7 +100,7 @@ class Router {
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }) })),
+      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }) })),
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -163,6 +163,11 @@ class Router {
     const to = this.next++
     const hidden = copy(config)
     for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
+    for (const w of hidden.wans) {
+      const refused = w.password === 'wrong'
+      this.set(w.port, !refused)
+      if (w.password) w.password = 'hidden'
+    }
     this.stored.set(to, hidden)
     this.pending = { from: this.confirmed, to, nonce, until: Date.now() + seconds * 1000 }
     this.timer = setTimeout(() => this.revert('not confirmed in time'), seconds * 1000)

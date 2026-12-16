@@ -11,4 +11,15 @@ if ! touch /sys/fs/cgroup/.rw-test 2>/dev/null; then
   }
 fi
 rm -f /sys/fs/cgroup/.rw-test
+
+# If the host has loaded br_netfilter, frames crossing the router's own bridge go
+# through the IP rules as "br0" rather than "br0.<vlan>". They then miss path
+# selection and are dropped by the kill-switch. Switch that off, in our own
+# network namespace only. Not in compose.yaml: Docker refuses to start a
+# container with settings that the host does not have.
+if [ -e /proc/sys/net/bridge/bridge-nf-call-iptables ]; then
+  mount -o remount,bind,rw /proc/sys
+  for f in iptables ip6tables arptables; do echo 0 > "/proc/sys/net/bridge/bridge-nf-call-$f"; done
+  mount -o remount,bind,ro /proc/sys
+fi
 exec /usr/lib/systemd/systemd "$@"

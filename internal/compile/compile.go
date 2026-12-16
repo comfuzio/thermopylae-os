@@ -103,8 +103,8 @@ func Ruleset(c *config.Config) string {
 	}
 	p("    goto group_%s\n  }", config.DefaultGroup)
 	healthy := map[string]bool{}
-	for _, w := range wans {
-		healthy[w] = true
+	for _, e := range c.Egress() {
+		healthy[e.Name] = true
 	}
 	for _, g := range c.AllGroups() {
 		p("  chain group_%s {", g.Name)
@@ -160,12 +160,16 @@ func Ruleset(c *config.Config) string {
 	p("\n  # 4. Address translation.")
 	p("  chain dstnat {\n    type nat hook prerouting priority dstnat; policy accept;")
 	for _, f := range c.Forwards {
+		dev := f.WAN
+		if w := c.WAN(f.WAN); w != nil {
+			dev = w.Dev()
+		}
 		to := fmt.Sprintf("fib daddr type local %s dport %d dnat ip to %s:%d", f.Protocol, f.Port, f.To, f.ToPort)
 		for _, l := range f.From {
-			p("    iifname %q ip saddr @list_%s %s", f.WAN, l, to)
+			p("    iifname %q ip saddr @list_%s %s", dev, l, to)
 		}
 		if len(f.From) == 0 {
-			p("    iifname %q %s", f.WAN, to)
+			p("    iifname %q %s", dev, to)
 		}
 	}
 	if len(dns) > 0 {

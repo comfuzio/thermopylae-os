@@ -38,6 +38,7 @@ step "the first configuration came from router.json and is confirmed"
 r thermo history | grep '0 -> 1  confirmed' >/dev/null || fail "history: $(r thermo history)"
 
 step "kernel settings start read-only"
+if r sh -c 'grep 1 /proc/sys/net/bridge/bridge-nf-call-*' 2>/dev/null; then fail "br_netfilter would cut off the LAN"; fi
 if r sh -c 'cat /proc/sys/kernel/dmesg_restrict > /proc/sys/kernel/dmesg_restrict' 2>/dev/null; then fail "/proc/sys is writable"; fi
 
 step "attach-nic refuses a card the host needs, also inside a bridge"

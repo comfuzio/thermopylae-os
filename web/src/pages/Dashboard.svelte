@@ -24,7 +24,8 @@
     {#each wans as w (w.port)}
       <article class="card pad">
         <div class="spread head"><h2>{w.port}</h2><State up={w.up} /></div>
-        <p class="soft mono address">{w.address ?? t.dashboard.noAddress}</p>
+        <p class="soft mono address">{w.address || t.dashboard.noAddress}</p>
+        {#if w.problem}<p class="small warn">{t.dashboard.problems[w.problem] ?? w.problem}</p>{/if}
         <Throughput name={w.port} />
       </article>
     {/each}

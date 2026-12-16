@@ -26,7 +26,7 @@ import (
 
 const runDir = "/run/thermopylae"
 
-// Lease is what a WAN learned over DHCP.
+// Lease is what a WAN learned over DHCP or PPPoE.
 type Lease struct {
 	Address netip.Prefix `json:"address"`
 	Gateway netip.Addr   `json:"gateway"`
@@ -51,15 +51,18 @@ type Daemon struct {
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 
-	down   map[string]bool // WANs and VPNs whose health check fails
-	news   news
-	live   map[string]bool // WANs and VPNs new connections may use, as last told to nftables
-	listed string          // version of the premade lists in use
-	stop   func()          // ends the health checks
+	down map[string]bool // WANs and VPNs whose health check fails
+	news news
+	live map[string]bool // WANs and VPNs new connections may use, as last told to nftables
+	// For PPPoE: the interface each connection has, and why it has none.
+	sessions, problems map[string]string
+	listed             string // version of the premade lists in use
+	stop               func() // ends the health checks
 }
 
 func New(s store.Store) *Daemon {
-	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{}, stop: func() {}}
+	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{},
+		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)
 	}
@@ -145,6 +148,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := canPPPoE(c); err != nil {
+		return nil, err
+	}
 	ls, err := links()
 	if err != nil {
 		return nil, err
@@ -202,7 +208,7 @@ func plan(c *config.Config, p config.Port) string {
 		s += fmt.Sprintf(" tagged=%d", c.Network(t).VLAN)
 	}
 	if w := c.WAN(p.Name); w != nil {
-		s += fmt.Sprintf(" path=%d %s %s %s sqm=%d/%d", w.Path, w.Addressing, w.Address, w.Gateway, w.DownKbit, w.UpKbit)
+		s += wanPlan(w)
 	}
 	return s
 }
@@ -228,6 +234,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		if d.state.Ports[p.Name] != want[p.Name] || nics[p.Name] != p.Name {
 			changed = append(changed, p)
 			closed = append(closed, p.Name, nics[p.Name])
+			if w := c.WAN(p.Name); w != nil {
+				closed = append(closed, w.Base(), w.Dev())
+			}
 		}
 	}
 	for name := range d.state.Ports {
@@ -268,13 +277,11 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 
 	var s script
 	for _, name := range closed {
-		if strings.Contains(old.Ports[name], " wan ") {
-			// Wait for it, or it might give the port its old address back.
-			run("", "systemctl", "stop", "thermo-wan-dhcp@"+name+".service")
-			os.Remove(filepath.Join(runDir, "wan", name+".json"))
-			delete(d.leases, name)
-		}
+		stopWAN(name, old.Ports[name])
+		delete(d.leases, name)
 		delete(d.down, name)
+		delete(d.sessions, name)
+		delete(d.problems, name)
 		if find(ls, name) == nil {
 			continue
 		}
@@ -306,6 +313,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.rules(&s, c)
 	for _, w := range c.WANs {
+		if w.Addressing == "pppoe" && index(w.Dev()) == "" {
+			delete(d.leases, w.Port) // it ended while this daemon was not looking
+		}
 		d.routes(&s, c, w)
 	}
 	stale := d.tunnels(&s, c, ls, old.VPNs, tunnels)
@@ -422,6 +432,13 @@ func (d *Daemon) Reconcile() {
 	for _, v := range d.cfg.VPNs {
 		found = found || find(ls, v.Name) == nil
 	}
+	for _, w := range d.cfg.WANs {
+		if w.Addressing == "pppoe" {
+			if err := d.ppp(w, ""); err != nil {
+				log.Print(err)
+			}
+		}
+	}
 	if !found {
 		return
 	}
@@ -489,6 +506,13 @@ func (d *Daemon) port(s *script, c *config.Config, p config.Port) {
 	mtu := p.MTU
 	if mtu == 0 {
 		mtu = 1500
+		if w := c.WAN(p.Name); w != nil && w.Addressing == "pppoe" {
+			// Room for the PPPoE header, so that packets can have the usual size. Not
+			// every card can do it, and not every provider: pppd finds out.
+			if _, err := run("", "ip", "link", "set", "dev", p.Name, "mtu", "1508"); err == nil {
+				mtu = 1508
+			}
+		}
 	}
 	s.do("ip", "link set dev", p.Name, "mtu", fmt.Sprint(mtu))
 	switch p.Role {
@@ -502,23 +526,7 @@ func (d *Daemon) port(s *script, c *config.Config, p config.Port) {
 		}
 		s.do("ip", "link set up dev", p.Name)
 	case "wan":
-		w := c.WAN(p.Name)
-		if w.Addressing == "static" {
-			s.do("ip", "addr add", w.Address.String(), "dev", p.Name)
-		}
-		s.do("ip", "link set up dev", p.Name)
-		if w.UpKbit > 0 {
-			ifb := fmt.Sprintf("ifb%d", w.Path)
-			run("", "ip", "link", "add", ifb, "type", "ifb") // may be there already
-			s.do("ip", "link set up dev", ifb)
-			s.do("tc", "qdisc replace dev", p.Name, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.UpKbit*95/100), "diffserv4", "dual-srchost", "nat")
-			s.do("tc", "qdisc add dev", p.Name, "clsact")
-			s.do("tc", "filter add dev", p.Name, "ingress", "matchall", "action", "mirred", "egress", "redirect", "dev", ifb)
-			s.do("tc", "qdisc replace dev", ifb, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.DownKbit*95/100), "besteffort", "dual-dsthost", "nat", "ingress")
-		}
-		if w.Addressing == "dhcp" && s.err == nil {
-			s.err = service("restart", "thermo-wan-dhcp@"+p.Name+".service")
-		}
+		d.startWAN(s, p, *c.WAN(p.Name), mtu)
 	}
 }
 
@@ -570,26 +578,39 @@ func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
 	table := fmt.Sprint(1000 + w.Path)
 	s.do("ip", "route replace unreachable default metric 4294967295 table", table)
 	if gw := d.gateway(w); gw.IsValid() {
-		s.do("ip", "route replace default via", gw.String(), "dev", w.Port, "onlink", "table", table)
+		args := append(strings.Fields("route replace default"), append(nextHop(w, gw), "table", table)...)
+		if w.Addressing != "pppoe" {
+			s.do("ip", "", args...)
+		} else if _, err := run("", "ip", args...); err != nil {
+			log.Print(err) // the connection can end at any moment, and that breaks nothing else
+		}
 	} else {
 		// "unicast", or this would remove the unreachable entry instead.
 		run("", "ip", "route", "del", "unicast", "default", "table", table)
 	}
 }
 
+// nextHop is how a route names the way through a WAN.
+func nextHop(w config.WAN, gw netip.Addr) []string {
+	if w.Addressing == "pppoe" { // only one can be at the other end
+		return []string{"dev", w.Dev()}
+	}
+	return []string{"via", gw.String(), "dev", w.Dev(), "onlink"}
+}
+
 // connected tells whether a WAN has a gateway, or a VPN a server.
-func (d *Daemon) connected(dev string) bool {
-	if w := d.cfg.WAN(dev); w != nil {
+func (d *Daemon) connected(name string) bool {
+	if w := d.cfg.WAN(name); w != nil {
 		return d.gateway(*w).IsValid()
 	}
-	return d.endpoints[dev].IsValid()
+	return d.endpoints[name].IsValid()
 }
 
 // healthy returns the WANs and VPNs that are connected and pass their checks.
 func (d *Daemon) healthy() map[string]bool {
 	h := map[string]bool{}
 	for _, e := range d.cfg.Egress() {
-		h[e.Dev] = d.connected(e.Dev) && !d.down[e.Dev]
+		h[e.Name] = d.connected(e.Name) && !d.down[e.Name]
 	}
 	return h
 }
@@ -614,7 +635,7 @@ func (d *Daemon) mainRoute() {
 	if best == nil {
 		run("", "ip", "route", "del", "unicast", "default")
 	} else {
-		_, err = run("", "ip", "route", "replace", "default", "via", d.gateway(*best).String(), "dev", best.Port, "onlink")
+		_, err = run("", "ip", append([]string{"route", "replace", "default"}, nextHop(*best, d.gateway(*best))...)...)
 	}
 	if err != nil {
 		log.Print(err)
@@ -642,23 +663,23 @@ func (d *Daemon) refresh() {
 	back := false
 	wans := false
 	for _, e := range d.cfg.Egress() {
-		if before[e.Dev] == now[e.Dev] {
+		if before[e.Name] == now[e.Name] {
 			continue
 		}
-		if d.cfg.WAN(e.Dev) != nil {
-			wans, back = true, back || now[e.Dev]
+		if d.cfg.WAN(e.Name) != nil {
+			wans, back = true, back || now[e.Name]
 		}
-		log.Printf("%s is %s", e.Dev, map[bool]string{true: "up", false: "down"}[now[e.Dev]])
+		log.Printf("%s is %s", e.Name, map[bool]string{true: "up", false: "down"}[now[e.Name]])
 		what := "Internet connection"
-		if d.cfg.VPN(e.Dev) != nil {
+		if d.cfg.VPN(e.Name) != nil {
 			what = "VPN"
 		}
-		if now[e.Dev] {
-			d.news.add("info", "%s %s is up", what, e.Dev)
+		if now[e.Name] {
+			d.news.add("info", "%s %s is up", what, e.Name)
 		} else {
-			d.news.add("warning", "%s %s is down", what, e.Dev)
+			d.news.add("warning", "%s %s is down", what, e.Name)
 		}
-		if !now[e.Dev] {
+		if !now[e.Name] {
 			forget(e.Path)
 		}
 	}
@@ -676,12 +697,25 @@ func (d *Daemon) refresh() {
 }
 
 // DHCP takes a report from the DHCP client. An invalid lease means it was lost.
-func (d *Daemon) DHCP(port string, l Lease) error {
+func (d *Daemon) DHCP(dev string, l Lease) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.cfg == nil || d.cfg.WAN(port) == nil || d.cfg.WAN(port).Addressing != "dhcp" {
-		return fmt.Errorf("%s is not a DHCP WAN", port)
+	port := ""
+	if d.cfg != nil {
+		for _, w := range d.cfg.WANs {
+			if w.Addressing == "dhcp" && w.Dev() == dev {
+				port = w.Port
+			}
+		}
 	}
+	if port == "" {
+		return fmt.Errorf("%s is not a DHCP WAN", dev)
+	}
+	return d.lease(port, l)
+}
+
+// lease stores what a WAN learned and routes accordingly. The caller holds the lock.
+func (d *Daemon) lease(port string, l Lease) error {
 	file := filepath.Join(runDir, "wan", port+".json")
 	if l.Gateway.IsValid() {
 		if d.leases[port] != l {
@@ -778,9 +812,7 @@ func (d *Daemon) factory() error {
 		service("stop", u)
 	}
 	for name, p := range d.state.Ports {
-		if strings.Contains(p, " wan ") {
-			run("", "systemctl", "stop", "thermo-wan-dhcp@"+name+".service")
-		}
+		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")
 		run("", "ip", "addr", "flush", "dev", name)
 		run("", "ip", "link", "set", "dev", name, "down")
@@ -794,7 +826,7 @@ func (d *Daemon) factory() error {
 	os.RemoveAll(runDir + "/wan")
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
-	d.endpoints = map[string]netip.AddrPort{}
+	d.endpoints, d.sessions, d.problems = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}
 	d.cfg, d.leases, d.down, d.live = nil, map[string]Lease{}, map[string]bool{}, nil
 	d.state = applied{Mode: "factory"}
 	return nil
