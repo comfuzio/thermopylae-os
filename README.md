@@ -33,6 +33,21 @@ A port forward can be limited to lists of addresses. This one accepts visitors w
 
 `thermo lists` shows the premade lists: bunny.net, Cloudflare, CloudFront, Fastly, Gcore and QUIC.cloud. They are refreshed daily from the provider, but only the ones you use. Leave out `presets` for a list of only your own entries. Keep in mind that other customers of the same provider also arrive from these addresses, so let your web server check that requests really come from your account (Cloudflare calls this Authenticated Origin Pulls).
 
+### VPN with a kill-switch
+
+Download a WireGuard file from your VPN provider, copy it to the router, and choose the network that should use it:
+
+```
+sudo thermo vpn import -for iot sweden provider.conf
+sudo thermo confirm
+```
+
+That network now uses nothing but the VPN, including its DNS questions. If the tunnel fails, its devices are offline until it returns: they never fall back to your normal connection. All other networks stay as they were. If the internet connection under the tunnel fails, the tunnel moves to another one.
+
+Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys, for a backup.
+
+The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
+
 ### DNS
 
 The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check.
@@ -90,7 +105,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 ## Not done or not tested yet
 
-- IPv6, PPPoE, VPNs, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
+- IPv6, PPPoE, mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
 - arm64 has never been booted.

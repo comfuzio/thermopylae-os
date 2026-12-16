@@ -1,81 +1,18 @@
 #!/usr/bin/env python3
 """The daemons as a router: roles, DHCP, several WANs, failover, rollback, crashes, power loss.
 Usage: test_router.py <raw dev image>"""
-import copy, json, sys, time
-from vm import VM, clone, step
+import copy, sys, time
+from router_lab import CONF, W1, W2, Lab
+from vm import step
 
-CONF = {
-    "version": 1, "hostname": "gate",
-    "ports": [
-        {"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"},
-        {"name": "wan2", "mac": "02:00:00:00:00:02", "role": "wan"},
-        {"name": "wan3", "mac": "52:54:00:00:00:01", "role": "wan"},
-        {"name": "lan1", "mac": "02:00:00:00:00:03", "role": "lan", "network": "lan"},
-        {"name": "trunk1", "mac": "02:00:00:00:00:04", "role": "trunk", "network": "lan", "tagged": ["iot"]},
-    ],
-    "networks": [
-        {"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": True, "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200"}},
-        {"name": "iot", "vlan": 20, "address": "10.0.20.1/24", "dhcp": {"start": "10.0.20.100", "end": "10.0.20.200"}},
-    ],
-    "wans": [
-        {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "check": ["192.0.2.1"], "down_kbit": 200000, "up_kbit": 200000},
-        {"port": "wan2", "path": 2, "addressing": "static", "address": "203.0.113.2/24", "gateway": "203.0.113.1", "check": ["192.0.2.1"]},
-        {"port": "wan3", "path": 3, "addressing": "dhcp", "tier": 2, "check": ["10.0.2.2"]},
-    ],
-    "groups": [{"name": "private", "members": [{"wan": "wan1"}]}],
-    "rules": [{"network": "iot", "via": "private"}],
-}
-W1, W2 = "198.51.100.2", "203.0.113.2"
-
-vm = VM(clone(sys.argv[1], "/work/vm/router.qcow2"), "router")
-
-
-def put(path, text):
-    vm.run(f"cat > {path} <<'END_OF_FILE'\n{text}\nEND_OF_FILE\nsync {path}")
-
-
-def write(name, conf):
-    put(f"/root/{name}.json", json.dumps(conf, indent=1))
-    return f"/root/{name}.json"
-
-
-def status():
-    return json.loads(vm.run("thermo status -json").splitlines()[-1])
-
-
-def wait(what, test, seconds=30):
-    end = time.time() + seconds
-    def ok():
-        try: return test()
-        except AssertionError: return False   # a daemon is restarting
-    while not ok():
-        assert time.time() < end, f"gave up waiting: {what}\n" + vm.run("thermo status; journalctl -u 'thermo-*' -n 30 --no-pager")
-        time.sleep(1)
-
-
-def sources(ns):
-    """{source address: connections} as the internet sees a namespace."""
-    out = vm.run(f"/root/lab from {ns}", timeout=90).splitlines()[-1]
-    return {k: int(v) for k, v in (x.split("=") for x in out.split())}
-
-
-def wans(*up):
-    wait(f"WANs {up}", lambda: {w["port"] for w in status()["wans"] if w["up"]} == set(up))
-
-
-def up():
-    vm.start().login(); state = vm.wait_booted(); vm.run("dmesg -n 1")
-    return state
-
+lab = Lab(sys.argv[1], "router")
+vm, up, put, write, status, wait, sources, wans = lab.vm, lab.up, lab.put, lab.write, lab.status, lab.wait, lab.sources, lab.wans
 
 try:
     step("a new router is closed and healthy")
     assert up() == "running", vm.run("systemctl --failed")
     assert status()["mode"] == "factory"
-    put("/root/lab", open(f"{sys.path[0]}/lab/lab").read()); vm.run("chmod +x /root/lab")
-    put("/etc/systemd/system/lab.service", "[Unit]\nBefore=thermo-netd.service\nAfter=systemd-udevd.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/root/lab up\n[Install]\nWantedBy=thermo-netd.service")
-    put("/etc/systemd/system/internet.service", "[Unit]\nRequires=lab.service\nAfter=lab.service\n[Service]\nExecStart=/root/lab serve\n[Install]\nWantedBy=multi-user.target")
-    vm.run("systemctl daemon-reload; systemctl enable lab internet; systemctl start lab internet")
+    lab.install()
 
     step("bad configurations are refused before anything changes")
     bad = copy.deepcopy(CONF); bad["networks"][0]["management"] = False

@@ -661,10 +661,11 @@ Returning paths must pass 5 checks. Only new connections move back, so nothing i
 |---|---|
 | Tunnel goes down | `unreachable` route in the path's table |
 | Interface name disappears | `egress_guard` drops any mismatch of mark and interface |
-| DNS | The VLAN's DNS policy sends queries through the same path |
+| DNS | Questions to the router from a network or address whose whole traffic uses a VPN go to the VPN's DNS server, through the tunnel |
 | IPv6 | Same rules apply. Without IPv6 in the tunnel, IPv6 is rejected |
 | Boot | Forward policy is drop before any interface comes up |
 | Rule reload | nftables swaps rulesets atomically |
+| Rules change while connections are open | Changing rules or groups ends all forwarded connections, because open ones would keep their old path |
 
 A device that uses its own DoH server still sends it through the tunnel, because the whole VLAN is routed there.
 

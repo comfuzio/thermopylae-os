@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -35,7 +36,7 @@ const usage = `thermo: manage this router
 
   thermo setup                  first setup, with questions
   thermo status [-json]         ports, internet connections, pending change
-  thermo show [N]               print configuration N (default: the running one)
+  thermo show [-secrets] [N]    print configuration N (default: the running one)
   thermo check FILE             check a configuration without using it
   thermo apply [-t SECONDS] FILE
                                 use a configuration; it is undone unless confirmed
@@ -43,6 +44,9 @@ const usage = `thermo: manage this router
   thermo rollback               undo the change now
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
+  thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
+                                add a WireGuard provider file (- reads the keyboard);
+                                with -for, that network uses nothing but the VPN
   thermo lists                  premade address lists for port forwards
   thermo version
 `
@@ -56,7 +60,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"version": func([]string) error { fmt.Println(version); return nil },
@@ -297,6 +301,66 @@ func status(args []string) error {
 		}
 		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
 	}
+	for i, v := range s.VPNs {
+		if i == 0 {
+			fmt.Println("\nVPN")
+		}
+		state := "down, blocking its traffic"
+		if v.Up {
+			state = "up"
+		}
+		fmt.Printf("  %-12s %-28s %s\n", v.Name, v.Endpoint, state)
+	}
+	return nil
+}
+
+func vpn(args []string) error {
+	f := flag.NewFlagSet("vpn import", flag.ContinueOnError)
+	seconds := f.Int("t", 60, "seconds to confirm, 30 to 600")
+	network := f.String("for", "", "network that uses nothing but this VPN")
+	via := f.String("via", "", "WAN that carries the tunnel")
+	if len(args) == 0 || args[0] != "import" {
+		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE")
+	}
+	if err := f.Parse(args[1:]); err != nil {
+		return err
+	}
+	if f.NArg() != 2 {
+		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE")
+	}
+	c, _, err := disk.Load(disk.Confirmed())
+	if err != nil {
+		return rootHint(err)
+	}
+	file := f.Arg(1)
+	if file == "-" {
+		file = "/dev/stdin"
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	v, notes, err := config.ImportWireGuard(f.Arg(0), string(raw))
+	for _, n := range notes {
+		fmt.Println("  " + n)
+	}
+	if err != nil {
+		return err
+	}
+	v.Via = *via
+	if err := c.AddVPN(v, *network); err != nil {
+		return err
+	}
+	var gen int
+	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {
+		return err
+	}
+	if err := commit(gen, *seconds); err != nil {
+		return err
+	}
+	if *network == "" {
+		fmt.Printf("Nothing uses %s yet: add a rule with \"via\": \"%s\", or import with -for NETWORK.\n", v.Name, v.Name)
+	}
 	return nil
 }
 
@@ -312,6 +376,10 @@ func show(args []string) error {
 	if p, _ := disk.Pending(); p != nil {
 		n = p.To
 	}
+	secrets := len(args) > 0 && args[0] == "-secrets"
+	if secrets {
+		args = args[1:]
+	}
 	if len(args) > 0 {
 		var err error
 		if n, err = strconv.Atoi(args[0]); err != nil {
@@ -324,6 +392,9 @@ func show(args []string) error {
 	c, _, err := disk.Load(n)
 	if err != nil {
 		return err
+	}
+	if !secrets {
+		c = c.WithoutSecrets()
 	}
 	_, err = os.Stdout.Write(c.JSON())
 	return err

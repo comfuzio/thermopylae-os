@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type applied struct {
 	Gen   int               `json:"gen"`
 	Mode  string            `json:"mode"` // normal, recovery, rescue, factory
 	Ports map[string]string `json:"ports"`
+	VPNs  map[string]string `json:"vpns"`
 }
 
 type Daemon struct {
@@ -45,14 +47,17 @@ type Daemon struct {
 	cfg    *config.Config
 	state  applied
 	leases map[string]Lease
-	down   map[string]bool // WANs whose health check fails
-	live   map[string]bool // WANs new connections may use, as last told to nftables
+	// Addresses of VPN servers, once known.
+	endpoints map[string]netip.AddrPort
+
+	down   map[string]bool // WANs and VPNs whose health check fails
+	live   map[string]bool // WANs and VPNs new connections may use, as last told to nftables
 	listed string          // version of the premade lists in use
 	stop   func()          // ends the health checks
 }
 
 func New(s store.Store) *Daemon {
-	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, stop: func() {}}
+	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{}, stop: func() {}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)
 	}
@@ -121,7 +126,10 @@ func Rescue(c *config.Config) *config.Config {
 
 // Check validates a configuration against its rules, this hardware and nftables.
 func (d *Daemon) Check(raw []byte) (*config.Config, error) {
-	c, err := config.Parse(raw)
+	d.mu.Lock()
+	running := d.cfg
+	d.mu.Unlock()
+	c, err := config.ParseWith(raw, running)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +225,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	slices.Sort(closed)
 	closed = slices.Compact(closed)
+	tunnels := map[string]string{}
+	for _, v := range c.VPNs {
+		tunnels[v.Name] = vpnPlan(c, v)
+	}
 
 	d.stop()
 	if len(closed) > 0 {
@@ -227,7 +239,12 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	// Until we finish, every port counts as half-built. After a failure or a
 	// crash the next attempt therefore rebuilds or clears all of them.
 	old := d.state
-	d.state = applied{Gen: -1, Mode: "changing", Ports: map[string]string{}}
+	d.state = applied{Gen: -1, Mode: "changing", Ports: map[string]string{}, VPNs: map[string]string{}}
+	for _, m := range []map[string]string{old.VPNs, tunnels} {
+		for name := range m {
+			d.state.VPNs[name] = "half-built"
+		}
+	}
 	for _, m := range []map[string]string{old.Ports, want} {
 		for name, p := range m {
 			d.state.Ports[name] += "half-built " + p + "; "
@@ -279,10 +296,19 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	for _, w := range c.WANs {
 		d.routes(&s, c, w)
 	}
+	stale := d.tunnels(&s, c, ls, old.VPNs, tunnels)
 	if s.err != nil {
 		return s.err
 	}
 
+	// Open connections keep their path. After a change of the rules that could
+	// be the wrong one, for example around a new VPN, so end them all.
+	if d.cfg == nil || !reflect.DeepEqual([]any{d.cfg.Rules, d.cfg.Groups}, []any{c.Rules, c.Groups}) {
+		stale = nil
+		for _, e := range c.Egress() {
+			stale = append(stale, e.Path)
+		}
+	}
 	d.cfg = c
 	d.live = d.healthy()
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live) + compile.ListUpdate(c, current)); err != nil {
@@ -292,6 +318,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		if slices.Contains(closed, w.Port) {
 			forget(w.Path)
 		}
+	}
+	for _, path := range stale {
+		forget(path)
 	}
 	d.mainRoute()
 	if err := d.services(c, files); err != nil {
@@ -305,7 +334,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			return err
 		}
 	}
-	d.state = applied{Gen: gen, Mode: mode, Ports: want}
+	d.state = applied{Gen: gen, Mode: mode, Ports: want, VPNs: tunnels}
 	if err := d.record(); err != nil {
 		return err
 	}
@@ -370,11 +399,14 @@ func (d *Daemon) Reconcile() {
 			found = true
 		}
 	}
+	for _, v := range d.cfg.VPNs {
+		found = found || find(ls, v.Name) == nil
+	}
 	if !found {
 		return
 	}
 	gen, mode := d.state.Gen, d.state.Mode
-	log.Print("a network card appeared")
+	log.Print("a network card appeared, or a VPN interface is missing")
 	c, files, err := d.Store.Load(gen)
 	if err == nil {
 		err = d.activate(gen, mode, c, files, false)
@@ -487,8 +519,8 @@ func (d *Daemon) rules(s *script, c *config.Config) {
 		return
 	}
 	want := map[int]bool{200: true}
-	for _, w := range c.WANs {
-		want[1000+w.Path] = true
+	for _, e := range c.Egress() {
+		want[1000+e.Path] = true
 	}
 	for _, r := range have {
 		if ours := r.Priority == 200 || (r.Priority > 1000 && r.Priority <= 1250); ours && !want[r.Priority] {
@@ -525,11 +557,19 @@ func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
 	}
 }
 
-// healthy returns the WANs that have a gateway and pass their checks.
+// connected tells whether a WAN has a gateway, or a VPN a server.
+func (d *Daemon) connected(dev string) bool {
+	if w := d.cfg.WAN(dev); w != nil {
+		return d.gateway(*w).IsValid()
+	}
+	return d.endpoints[dev].IsValid()
+}
+
+// healthy returns the WANs and VPNs that are connected and pass their checks.
 func (d *Daemon) healthy() map[string]bool {
 	h := map[string]bool{}
-	for _, w := range d.cfg.WANs {
-		h[w.Port] = d.gateway(w).IsValid() && !d.down[w.Port]
+	for _, e := range d.cfg.Egress() {
+		h[e.Dev] = d.connected(e.Dev) && !d.down[e.Dev]
 	}
 	return h
 }
@@ -580,13 +620,24 @@ func (d *Daemon) refresh() {
 	d.live = now
 	d.mainRoute()
 	back := false
-	for _, w := range d.cfg.WANs {
-		back = back || (now[w.Port] && !before[w.Port])
-		if before[w.Port] != now[w.Port] {
-			log.Printf("WAN %s is %s", w.Port, map[bool]string{true: "up", false: "down"}[now[w.Port]])
+	wans := false
+	for _, e := range d.cfg.Egress() {
+		if before[e.Dev] == now[e.Dev] {
+			continue
 		}
-		if before[w.Port] && !now[w.Port] {
-			forget(w.Path)
+		if d.cfg.WAN(e.Dev) != nil {
+			wans, back = true, back || now[e.Dev]
+		}
+		log.Printf("%s is %s", e.Dev, map[bool]string{true: "up", false: "down"}[now[e.Dev]])
+		if !now[e.Dev] {
+			forget(e.Path)
+		}
+	}
+	if wans {
+		for _, v := range d.cfg.VPNs {
+			if ep := d.endpoints[v.Name]; ep.IsValid() {
+				d.setEndpoint(v, ep)
+			}
 		}
 	}
 	if back {
@@ -705,12 +756,16 @@ func (d *Daemon) factory() error {
 		run("", "ip", "addr", "flush", "dev", name)
 		run("", "ip", "link", "set", "dev", name, "down")
 	}
+	for name := range d.state.VPNs {
+		run("", "ip", "link", "del", "dev", name, "type", "wireguard")
+	}
 	run("", "ip", "link", "del", "br0")
 	run("", "ip", "route", "del", "unicast", "default")
 	run("", "nft", "delete", "table", "inet", "thermopylae_transition")
 	os.RemoveAll(runDir + "/wan")
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
+	d.endpoints = map[string]netip.AddrPort{}
 	d.cfg, d.leases, d.down, d.live = nil, map[string]Lease{}, map[string]bool{}, nil
 	d.state = applied{Mode: "factory"}
 	return nil

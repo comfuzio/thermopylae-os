@@ -1,10 +1,11 @@
 #!/bin/bash
 # A small world around the router, made of network namespaces: two providers
-# with "the internet" (192.0.2.0/24) behind them, a PC, and an IoT device.
+# with "the internet" (192.0.2.0/24) behind them, a PC, an IoT device, and a VPN
+# provider (vps) with its own way to the same internet.
 set -eu
 case $1 in
 up)
-  for n in isp pc iot; do ip netns add $n; ip -n $n link set lo up; done
+  for n in isp pc iot vps; do ip netns add $n; ip -n $n link set lo up; done
   i=1
   for pair in r-wan1:isp:w1 r-wan2:isp:w2 r-lan:pc:eth0 r-trunk:iot:t0; do
     IFS=: read -r router ns dev <<< "$pair"
@@ -16,6 +17,57 @@ up)
   ip -n isp route add local 192.0.2.0/24 dev lo
   ip -n iot link add link t0 name eth0 type vlan id 20
   ip -n iot link set eth0 up
+  # The VPN provider. Its keys are made once and kept over a restart.
+  cd /root; umask 077
+  [ -e vps.key ] || { wg genkey > vps.key; wg genkey > client.key; wg genpsk > psk.key; }
+  ip link add p8 type veth peer name p9
+  ip link set p8 netns isp name v0; ip -n isp addr add 100.64.9.1/30 dev v0; ip -n isp link set v0 up
+  ip link set p9 netns vps name eth0; ip -n vps addr add 100.64.9.2/30 dev eth0; ip -n vps link set eth0 up
+  ip -n vps route add default via 100.64.9.1
+  ip netns exec isp sysctl -qw net.ipv4.ip_forward=1
+  ip -n vps link add wg0 type wireguard
+  ip netns exec vps wg set wg0 listen-port 51820 private-key vps.key \
+    peer "$(wg pubkey < client.key)" preshared-key psk.key allowed-ips 10.64.0.2/32
+  ip -n vps addr add 10.64.0.1/24 dev wg0; ip -n vps link set wg0 up
+  ip -n vps addr add 9.9.9.9/32 dev lo; ip -n vps route add local 192.0.2.0/24 dev lo
+  cat > provider.conf <<EOF
+[Interface]
+# Device: Calm Fox
+PrivateKey = $(cat client.key)
+Address = 10.64.0.2/32,fc00:bbbb:bbbb:bb01::2/128
+DNS = 10.64.0.1
+PostUp = touch /root/hacked
+
+[Peer]
+PublicKey = $(wg pubkey < vps.key)
+PresharedKey = $(cat psk.key)
+AllowedIPs = 0.0.0.0/0,::0/0
+Endpoint = 100.64.9.2:51820
+EOF
+  "$0" watch-leaks
+  ;;
+watch-leaks)  # count what the IoT network and the PC send past the tunnel
+  ip netns exec isp nft -f - <<'EOF'
+table inet leaks
+delete table inet leaks
+table inet leaks { chain c { type filter hook prerouting priority -300; policy accept;
+  iifname { "w1", "w2" } ip daddr { 192.0.2.0/24, 10.64.0.0/24 } meta l4proto { tcp, udp } counter
+  }
+}
+EOF
+  ;;
+leaks)
+  ip netns exec isp nft -j list table inet leaks | jq -M '[.. | .counter? // empty | .packets] | add'
+  ;;
+ask)      # ask DNS server $3 from namespace $2; prints the address or "none"
+  ip netns exec "$2" python3 - "$3" <<'EOF'
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
+try:
+    s.sendto(bytes.fromhex("123401000001000000000000") + b"\4test\7example\0\0\1\0\1", (sys.argv[1], 53))
+    d = s.recv(999); print(socket.inet_ntoa(d[-4:]) if d[7] else "no such name")
+except OSError: print("none")
+EOF
   ;;
 replug)   # pull the PC's network card out of the router and put it back
   ip -n pc link del eth0; sleep "${2:-1}"
@@ -26,11 +78,16 @@ dhcp)     # ask the router for an address
   ip netns exec "$2" dhcpcd -4 -1 -q -c /bin/true -t 30 eth0
   ;;
 serve)    # every "internet" address answers with the address it was asked from
-  exec ip netns exec isp python3 - <<'EOF'
-import socketserver
+  exec ip netns exec "$2" python3 - "$2" <<'EOF'
+import socketserver, sys, threading
 class H(socketserver.BaseRequestHandler):
     def handle(self): self.request.sendall(self.client_address[0].encode())
 class S(socketserver.ThreadingTCPServer): allow_reuse_address = True
+class D(socketserver.BaseRequestHandler):   # a DNS server that always says 198.18.0.1
+    def handle(self):
+        q, s = self.request
+        s.sendto(q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:q.index(b"\0", 12) + 5] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4\xc6\x12\0\1", self.client_address)
+threading.Thread(target=socketserver.ThreadingUDPServer(("10.64.0.1", 53), D).serve_forever, daemon=True).start() if sys.argv[1] == "vps" else None
 S(("", 80), H).serve_forever()
 EOF
   ;;

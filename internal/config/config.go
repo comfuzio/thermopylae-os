@@ -22,6 +22,7 @@ type Config struct {
 	Ports    []Port         `json:"ports"`
 	Networks []Network      `json:"networks"`
 	WANs     []WAN          `json:"wans"`
+	VPNs     []VPN          `json:"vpns,omitempty"`
 	Groups   []Group        `json:"groups,omitempty"`
 	Rules    []TrafficRule  `json:"rules,omitempty"`
 	Lists    []List         `json:"lists,omitempty"`
@@ -69,7 +70,7 @@ type WAN struct {
 	UpKbit     int          `json:"up_kbit,omitempty"`
 }
 
-// Group is a named choice of WANs for traffic rules.
+// Group is a named choice of WANs and VPNs for traffic rules.
 type Group struct {
 	Name        string   `json:"name"`
 	Members     []Member `json:"members"`
@@ -144,7 +145,10 @@ var (
 )
 
 // Parse reads, fills in defaults and validates a configuration.
-func Parse(data []byte) (*Config, error) {
+func Parse(data []byte) (*Config, error) { return ParseWith(data, nil) }
+
+// ParseWith also accepts Hidden in place of secrets that old has.
+func ParseWith(data []byte, old *Config) (*Config, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	c := new(Config)
@@ -154,6 +158,7 @@ func Parse(data []byte) (*Config, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, errors.New("configuration: unexpected data after the document")
 	}
+	c.takeSecrets(old)
 	c.defaults()
 	return c, c.Validate()
 }
@@ -183,6 +188,15 @@ func (c *Config) defaults() {
 		w.Tier, w.Weight = max(w.Tier, 1), max(w.Weight, 1)
 		if len(w.Check) == 0 {
 			w.Check = DefaultChecks
+		}
+	}
+	for i := range c.VPNs {
+		v := &c.VPNs[i]
+		if v.MTU == 0 {
+			v.MTU = 1420
+		}
+		if len(v.Check) == 0 {
+			v.Check = DefaultChecks
 		}
 	}
 	for i := range c.Groups {
@@ -385,6 +399,18 @@ func (c *Config) Validate() error {
 		bad("at least one WAN is required")
 	}
 
+	for i := range c.VPNs {
+		v := &c.VPNs[i]
+		errs = append(errs, v.validate(c)...)
+		if _, dup := ports[v.Name]; dup || withWAN[v.Name] {
+			bad("VPN %s: this name is already used", v.Name)
+		}
+		if v.Path < 1 || v.Path > 250 || paths[v.Path] {
+			bad("VPN %s: path %d is out of range or used twice", v.Name, v.Path)
+		}
+		paths[v.Path], withWAN[v.Name] = true, true // from here on, a way out like any other
+	}
+
 	via := map[string]bool{DefaultGroup: true}
 	for w := range withWAN {
 		via[w] = true
@@ -407,7 +433,7 @@ func (c *Config) Validate() error {
 	}
 	for i, r := range c.Rules {
 		if !via[r.Via] {
-			bad("traffic rule %d: %q is not a WAN or group", i+1, r.Via)
+			bad("traffic rule %d: %q is not a WAN, VPN or group", i+1, r.Via)
 		}
 		if r.Network != "" && !nets[r.Network] {
 			bad("traffic rule %d: network %q does not exist", i+1, r.Network)

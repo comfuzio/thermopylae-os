@@ -15,16 +15,19 @@ const (
 	riseAfter  = 5
 )
 
-// monitor starts one health check per WAN. The caller holds the lock.
+// monitor starts one health check per WAN and VPN. The caller holds the lock.
 func (d *Daemon) monitor() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.stop = cancel
-	for _, w := range d.cfg.WANs {
-		go d.watch(ctx, w)
+	for _, e := range d.cfg.Egress() {
+		go d.watch(ctx, e)
+	}
+	for _, v := range d.cfg.VPNs {
+		go d.resolve(ctx, v)
 	}
 }
 
-func (d *Daemon) watch(ctx context.Context, w config.WAN) {
+func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	count := 0 // consecutive results that contradict the current state
@@ -35,7 +38,7 @@ func (d *Daemon) watch(ctx context.Context, w config.WAN) {
 		case <-tick.C:
 		}
 		d.mu.Lock()
-		connected := d.gateway(w).IsValid()
+		connected := ctx.Err() == nil && d.connected(w.Dev)
 		d.mu.Unlock()
 		if !connected {
 			count = 0
@@ -47,23 +50,23 @@ func (d *Daemon) watch(ctx context.Context, w config.WAN) {
 			d.mu.Unlock()
 			return
 		}
-		if ok != d.down[w.Port] { // agrees with what we believe
+		if ok != d.down[w.Dev] { // agrees with what we believe
 			count = 0
 		} else if count++; (ok && count >= riseAfter) || (!ok && count >= failAfter) {
-			d.down[w.Port], count = !ok, 0
+			d.down[w.Dev], count = !ok, 0
 			d.refresh()
 		}
 		d.mu.Unlock()
 	}
 }
 
-// probe pings the targets through this WAN only: the mark selects its routing
+// probe pings the targets through this path only: the mark selects its routing
 // table, so a dead WAN cannot look healthy through another one.
-func probe(w config.WAN) bool {
+func probe(w config.Egress) bool {
 	got := make(chan bool, len(w.Check))
 	for _, t := range w.Check {
 		go func(t netip.Addr) {
-			_, err := run("", "ping", "-n", "-q", "-c", "1", "-W", "1", "-I", w.Port, "-m", fmt.Sprint(w.Path), t.String())
+			_, err := run("", "ping", "-n", "-q", "-c", "1", "-W", "1", "-I", w.Dev, "-m", fmt.Sprint(w.Path), t.String())
 			got <- err == nil
 		}(t)
 	}
@@ -89,12 +92,20 @@ type WANStatus struct {
 	Up      bool   `json:"up"`
 }
 
+type VPNStatus struct {
+	Name     string `json:"name"`
+	Address  string `json:"address"`
+	Endpoint string `json:"endpoint"`
+	Up       bool   `json:"up"`
+}
+
 type Status struct {
 	Gen       int          `json:"gen"`
 	Confirmed int          `json:"confirmed"`
 	Mode      string       `json:"mode"`
 	Ports     []PortStatus `json:"ports"`
 	WANs      []WANStatus  `json:"wans"`
+	VPNs      []VPNStatus  `json:"vpns"`
 }
 
 func (d *Daemon) Status() (*Status, error) {
@@ -127,6 +138,9 @@ func (d *Daemon) Status() (*Status, error) {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
 			s.WANs = append(s.WANs, x)
+		}
+		for _, v := range d.cfg.VPNs {
+			s.VPNs = append(s.VPNs, VPNStatus{v.Name, v.Address.String(), v.Endpoint, d.live[v.Name]})
 		}
 	}
 	return s, nil

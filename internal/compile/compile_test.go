@@ -44,7 +44,7 @@ func TestNftAcceptsRuleset(t *testing.T) {
 	}
 	program(t, Ruleset(c)+ListUpdate(c, lists.Snapshot), "unshare", "-n", "nft", "--check", "-f", "-")
 	none := *c
-	none.WANs, none.Rules, none.Groups, none.Forwards = nil, nil, nil, nil // the rescue configuration
+	none.WANs, none.VPNs, none.Rules, none.Groups, none.Forwards = nil, nil, nil, nil, nil // the rescue configuration
 	program(t, Ruleset(&none)+GroupUpdate(&none, nil), "unshare", "-n", "nft", "--check", "-f", "-")
 }
 
@@ -65,7 +65,9 @@ func TestGroups(t *testing.T) {
 		{"default", one, "ct mark set 0x02"},
 		{"default", none, split}, // keeps trying
 		{"private", both, "ct mark set 0x01"},
-		{"private", one, "counter drop"}, // kill-switch: never another way
+		{"private", one, "counter drop"},     // kill-switch: never another way
+		{"hidden_net", both, "counter drop"}, // its VPN is down
+		{"hidden_net", map[string]bool{"mullvad": true}, "ct mark set 0x0a"},
 		{"backup", both, "ct mark set 0x01"},
 		{"backup", one, "ct mark set 0x02"},
 		{"backup", none, "goto group_default"},

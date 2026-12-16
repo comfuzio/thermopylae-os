@@ -15,11 +15,17 @@
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "weight": 2, "down_kbit": 100000, "up_kbit": 20000},
     {"port": "wan2", "path": 2, "addressing": "dhcp"}
   ],
+  "vpns": [
+    {"name": "mullvad", "path": 10, "via": "wan1", "endpoint": "vpn.example.com:51820", "address": "10.64.0.2", "dns": "10.64.0.1",
+     "private_key": "YNXtAzepDqRv9H52osJVDQnznT5AM11eCC3ESpwSt04=", "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4="}
+  ],
   "groups": [
+    {"name": "hidden_net", "members": [{"wan": "mullvad"}]},
     {"name": "private", "members": [{"wan": "wan1"}]},
     {"name": "backup", "members": [{"wan": "wan1", "tier": 1}, {"wan": "wan2", "tier": 2}], "when_all_down": "default"}
   ],
   "rules": [
+    {"source": "10.0.10.60/32", "via": "hidden_net"},
     {"network": "iot", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"},
     {"source": "10.0.10.50/32", "dest": "192.0.2.0/24", "protocol": "udp", "via": "wan2"},
     {"protocol": "icmp", "via": "backup"}

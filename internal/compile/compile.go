@@ -37,10 +37,10 @@ func Ruleset(c *config.Config) string {
 	var b strings.Builder
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	var wans, lans, nets, mgmt, paths, egress []string
-	for _, w := range c.WANs {
-		wans = append(wans, w.Port)
-		paths = append(paths, fmt.Sprintf(`"%s" : 0x%02x`, w.Port, w.Path))
-		egress = append(egress, fmt.Sprintf(`0x%02x . "%s"`, w.Path, w.Port))
+	for _, e := range c.Egress() {
+		wans = append(wans, e.Dev)
+		paths = append(paths, fmt.Sprintf(`"%s" : 0x%02x`, e.Dev, e.Path))
+		egress = append(egress, fmt.Sprintf(`0x%02x . "%s"`, e.Path, e.Dev))
 	}
 	for _, n := range c.Networks {
 		lans = append(lans, n.Dev())
@@ -72,22 +72,31 @@ func Ruleset(c *config.Config) string {
 	p("    ct state new iifname @egress_ifs ct mark set iifname map @if_path")
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
+	dns := c.DNSRules()
+	if len(dns) > 0 {
+		p("    # Where a network uses a VPN, its DNS questions do, too.")
+		p("    ct state new iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path")
+	}
 	p("    meta mark set ct mark & 0x000000ff\n  }")
+	if len(dns) > 0 {
+		p("  chain choose_dns_path {")
+		for _, r := range dns {
+			switch m := match(c, r); {
+			case !c.UsesVPN(r.Via):
+				p("    %sreturn", m)
+			case c.Path(r.Via) > 0:
+				p("    %sct mark set 0x%02x return", m, c.Path(r.Via))
+			default:
+				p("    %sgoto group_%s", m, r.Via)
+			}
+		}
+		p("  }")
+	}
 	p("  chain choose_path {")
 	for _, r := range c.Rules {
-		m := ""
-		if r.Network != "" {
-			m += fmt.Sprintf("iifname %q ", c.Network(r.Network).Dev())
-		}
-		if r.Source.IsValid() {
-			m += fmt.Sprintf("ip saddr %s ", r.Source.Masked())
-		}
-		if r.Dest.IsValid() {
-			m += fmt.Sprintf("ip daddr %s ", r.Dest.Masked())
-		}
-		m += l4(r.Protocol, r.Ports)
-		if w := c.WAN(r.Via); w != nil {
-			p("    %sct mark set 0x%02x return", m, w.Path)
+		m := match(c, r)
+		if n := c.Path(r.Via); n > 0 {
+			p("    %sct mark set 0x%02x return", m, n)
 		} else {
 			p("    %sgoto group_%s", m, r.Via)
 		}
@@ -159,9 +168,35 @@ func Ruleset(c *config.Config) string {
 			p("    iifname %q %s", f.WAN, to)
 		}
 	}
+	if len(dns) > 0 {
+		var servers []string
+		for _, v := range c.VPNs {
+			server := v.DNS
+			if !server.IsValid() {
+				server = config.DefaultChecks[0] // a public one, but asked through the tunnel
+			}
+			servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
+		}
+		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
+	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
 	p("    oifname @egress_ifs meta nfproto ipv4 masquerade\n  }\n}")
 	return b.String()
+}
+
+// match is the condition of a traffic rule.
+func match(c *config.Config, r config.TrafficRule) string {
+	m := ""
+	if r.Network != "" {
+		m += fmt.Sprintf("iifname %q ", c.Network(r.Network).Dev())
+	}
+	if r.Source.IsValid() {
+		m += fmt.Sprintf("ip saddr %s ", r.Source.Masked())
+	}
+	if r.Dest.IsValid() {
+		m += fmt.Sprintf("ip daddr %s ", r.Dest.Masked())
+	}
+	return m + l4(r.Protocol, r.Ports)
 }
 
 func l4(proto string, ports []string) string {
@@ -229,7 +264,7 @@ func GroupRules(c *config.Config, g config.Group, healthy map[string]bool) []str
 	case 0:
 		return []string{"counter drop"}
 	case 1:
-		return []string{fmt.Sprintf("ct mark set 0x%02x", c.WAN(use[0].WAN).Path)}
+		return []string{fmt.Sprintf("ct mark set 0x%02x", c.Path(use[0].WAN))}
 	}
 	total, parts := 0, []string{}
 	for _, m := range use {
@@ -238,7 +273,7 @@ func GroupRules(c *config.Config, g config.Group, healthy map[string]bool) []str
 		if hi > lo {
 			r = fmt.Sprintf("%d-%d", lo, hi)
 		}
-		parts = append(parts, fmt.Sprintf("%s : 0x%02x", r, c.WAN(m.WAN).Path))
+		parts = append(parts, fmt.Sprintf("%s : 0x%02x", r, c.Path(m.WAN)))
 		total += m.Weight
 	}
 	return []string{fmt.Sprintf("meta nfproto ipv4 ct mark set jhash ip saddr . ip daddr mod %d map { %s }", total, strings.Join(parts, ", "))}
