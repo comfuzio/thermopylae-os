@@ -67,7 +67,7 @@ Status:
 
 IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
-Configuration. This example uses every field; everything after `wans` is optional:
+Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 
 ```json
 {
