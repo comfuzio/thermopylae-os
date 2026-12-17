@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """First boot, second boot, and idle memory. Usage: test_boot.py <raw image> <version>"""
 import sys
-from vm import VM, clone, step
+from vm import ARCH, VM, clone, step
 
 raw, version = sys.argv[1:3]
 disk = clone(raw, "/work/vm/boot.qcow2")
@@ -14,7 +14,11 @@ try:
     print(state, failed)
     assert state == "running", why()
     step("secure boot, verity, read-only root")
-    print(vm.run("bootctl status 2>/dev/null | grep -iE 'secure boot|current entry'"))
+    sb = vm.run("bootctl status 2>/dev/null | grep -iE 'secure boot|current entry'"); print(sb)
+    # Blank firmware variables: systemd-boot enrolls our keys, then the firmware
+    # checks every boot file. Fedora's arm64 firmware has no Secure Boot.
+    if ARCH == "x86_64":
+        assert "Secure Boot: enabled" in sb, "the boot files are not signed with the enrolled key"
     assert f"IMAGE_VERSION={version}" in vm.run("cat /etc/os-release").replace('"', "")
     assert "verity" in vm.run("dmsetup status root || veritysetup status root")
     assert vm.run("touch /usr/x", check=False)[0] != 0

@@ -29,7 +29,9 @@ echo; echo "Everything on /dev/$d will be ERASED."; read -rp "Type ERASE $d to c
 [ "$answer" = "ERASE $d" ] || stop "not confirmed, nothing was changed."
 
 echo "Checking the medium..."
-want=$(</usr/share/thermopylae/image.sha256)
+# On the command line of this signed boot file: the checksum of the only disk it installs.
+want=$(sed -n 's/.*thermopylae\.image_sha256=\([0-9a-f]\{64\}\).*/\1/p' /proc/cmdline)
+[ -n "$want" ] && [ "$want" != "$(printf '0%.0s' $(seq 64))" ] || stop "this installer was never signed."
 [ "$(zstd -dc "$p/image.raw.zst" | sha256sum | cut -d' ' -f1)" = "$want" ] || stop "the image on the medium is damaged or was altered."
 echo "Writing..."
 wipefs -qaf "/dev/$d" || stop "the disk is in use."

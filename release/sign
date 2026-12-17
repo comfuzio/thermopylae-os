@@ -1,0 +1,55 @@
+#!/bin/bash
+# Sign an unsigned build, in place: the boot files, the disk's boot partition,
+# the update payload and the installer.
+#   release/sign BUILD-DIR KEY-DIR [primary|backup]
+# BUILD-DIR  what SIGN=no build/image.sh made (and packaging/package.sh installer),
+#            with BUNDLE.SHA256SUMS; on the offline computer, a copy from the stick
+# KEY-DIR    see release/lib.sh; the backup keys only if the primary ones are lost
+# Afterwards, packaging/package.sh makes the downloads. See release/README.md.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=release/lib.sh
+. "$here/lib.sh"
+dir=$(cd "$1" && pwd); keys=$(cd "$2" && pwd); which=${3:-primary}
+sb_files "$keys" "$which" >/dev/null
+cd "$dir"
+
+# 1. Exactly what CI built, and nothing signed yet.
+[ -s BUNDLE.SHA256SUMS ] || { echo "$dir has no BUNDLE.SHA256SUMS" >&2; exit 1; }
+sha256sum --quiet --strict -c BUNDLE.SHA256SUMS || { echo "the build does not match BUNDLE.SHA256SUMS: not signed" >&2; exit 1; }
+[ ! -e SIGNED ] || { echo "$dir is signed already: $(cat SIGNED)" >&2; exit 1; }
+uki=$(echo thermopylae-os_*.efi); version=${uki#thermopylae-os_}; version=${version%.efi}
+raw=thermopylae-os_$version.raw
+[ -f "$uki" ] && [ -f "$raw" ] || { echo "$dir has no boot file or disk image" >&2; exit 1; }
+unsigned "$uki" || { echo "$uki carries a signature already" >&2; exit 1; }
+
+# 2. The boot files, and the disk's boot partition with them.
+sign_efi "$keys" "$which" "$uki"
+esp_mtools "$raw"
+t=$(mktemp -d); trap 'rm -rf "$t" "$MTOOLSRC"' EXIT
+loader=$(mdir -/ -b e:/EFI/systemd/ | grep -io 'systemd-boot[a-z0-9]*\.efi$' | head -1)
+boot=$(mdir -/ -b e:/EFI/BOOT/ | grep -io 'BOOT[A-Z0-9]*\.EFI$' | head -1)
+mcopy -n e:/EFI/systemd/"$loader" "$t/loader.efi"
+unsigned "$t/loader.efi" || { echo "systemd-boot carries a signature already" >&2; exit 1; }
+sign_efi "$keys" "$which" "$t/loader.efi"
+mcopy -o "$t/loader.efi" e:/EFI/systemd/"$loader"
+mcopy -o "$t/loader.efi" e:/EFI/BOOT/"$boot"
+mcopy -o "$uki" e:/EFI/Linux/"$uki"
+for d in e:/loader/keys e:/loader/keys/auto; do mmd "$d" 2>/dev/null || true; done
+for var in PK KEK db; do mcopy -o "$keys/auto/$var.auth" e:/loader/keys/auto/"$var.auth"; done
+
+# 3. The update payload, named as sysupdate.d expects.
+rm -rf update; mkdir update; cp "$uki" update/
+for kind in root verity; do
+	f=$(echo ./*."$kind".raw); uuid=$(basename "$f" ".$kind.raw"); uuid=${uuid##*.}
+	zstd -q -T0 -10 -f "$f" -o "update/thermopylae-os_${version}_$uuid.$kind.zst"
+done
+(cd update && sha256sum -- * > SHA256SUMS)
+sign_file "$keys" "$which" update/SHA256SUMS
+
+# 4. The installer, last: it carries the checksum of the signed disk.
+if compgen -G "installer/thermopylae-installer*.efi" >/dev/null; then
+	sign_installer "$keys" "$which" installer/thermopylae-installer*.efi "$raw"
+fi
+echo "signed with the $which keys on $(date -u +%Y-%m-%dT%H:%MZ)" | tee SIGNED
