@@ -6,12 +6,13 @@ from vm import VM, clone, step
 raw, version = sys.argv[1:3]
 disk = clone(raw, "/work/vm/boot.qcow2")
 vm = VM(disk, "boot").start()
+why = lambda: vm.run("systemctl --failed --no-legend; for u in $(systemctl --failed --no-legend --plain | cut -d' ' -f1); do journalctl -b -u $u -o short-monotonic --no-pager | tail -25; done", check=False)[1]
 try:
     step("first boot"); vm.login()
     state = vm.wait_booted()
     failed = vm.run("systemctl --failed --plain --no-legend || true")
     print(state, failed)
-    assert state == "running", failed
+    assert state == "running", why()
     step("secure boot, verity, read-only root")
     print(vm.run("bootctl status 2>/dev/null | grep -iE 'secure boot|current entry'"))
     assert f"IMAGE_VERSION={version}" in vm.run("cat /etc/os-release").replace('"', "")
@@ -29,8 +30,8 @@ try:
     used = int(vm.run("awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int((t-a)/1024)}' /proc/meminfo"))
     print(f"used {used} MB of {vm.run('free -m | awk /Mem:/{print\\$2}')} MB")
     assert used <= 700
-    step("second boot"); vm.p.sendline(b"reboot"); vm.login()
-    assert vm.wait_booted() == "running", vm.run("systemctl --failed")
+    step("second boot"); vm.reboot(); vm.login()
+    assert vm.wait_booted() == "running", why()
     assert vm.run("cat /etc/test-file /etc/machine-id").split() == ["persisted", mid]
     print("secure boot:", vm.run("bootctl status 2>/dev/null | grep -i 'secure boot:'"))
     print("BOOT TEST PASSED")
