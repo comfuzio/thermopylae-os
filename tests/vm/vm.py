@@ -74,11 +74,11 @@ class VM:
 
     def power_cycle(self, why):
         """Start again after a hang, at most ATTEMPTS times in all, and say so."""
-        self.attempt += 1
         last = (self.p.before or b"")[-160:].decode(errors="replace").replace("\r", "")
-        print(f"vm {self.name}: RETRY: {why} (attempt {self.attempt} of {ATTEMPTS}). Last output: {last!r}", flush=True)
         if self.attempt >= ATTEMPTS:
-            raise AssertionError(f"vm {self.name}: still stuck after {ATTEMPTS} attempts: {why}")
+            raise AssertionError(f"vm {self.name}: still stuck after {ATTEMPTS} attempts: {why}. Last output: {last!r}")
+        self.attempt += 1
+        print(f"vm {self.name}: RETRY: {why} (attempt {self.attempt} of {ATTEMPTS}). Last output: {last!r}", flush=True)
         self.kill()
         self.spawn()
 
