@@ -1,0 +1,23 @@
+# The update server. Start on the host that answers for updates.thermopylae-os.eu:
+#   docker compose -f server/updates/compose.yaml up -d
+# Releases arrive with ./publish; this container only reads them.
+name: thermopylae-updates
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      UPDATES_SITE: ${UPDATES_SITE:-updates.thermopylae-os.eu}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${UPDATES_ROOT:-/srv/updates}:/srv/updates:ro
+      - certificates:/data
+      - config:/config
+volumes:
+  certificates:
+  config:

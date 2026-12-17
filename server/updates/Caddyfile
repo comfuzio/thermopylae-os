@@ -1,0 +1,23 @@
+# The update server: static files only. Routers check every file against
+# SHA256SUMS and its signature, so this server needs no trust and holds no key.
+{
+	admin off
+	# No visitor logs: each request reveals a router's address.
+	log default {
+		output stderr
+		level ERROR
+	}
+}
+
+{$UPDATES_SITE:updates.thermopylae-os.eu} {
+	root * {$UPDATES_ROOT:/srv/updates}
+	# Only what routers fetch: no directory listings, nothing outside the channels.
+	@channels path /stable/* /pool/*
+	handle @channels {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+	header -Server
+}

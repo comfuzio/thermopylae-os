@@ -15,7 +15,8 @@ install -d "$ARTIFACTDIR/io.mkosi.initrd"
 
 # Test images fetch updates from the test host.
 case " ${PROFILES:-} " in *" dev "*)
-  sed -i 's|^Path=https://updates.*|Path=http://10.0.2.2:8000/|' "$r"/usr/lib/sysupdate.d/*.transfer
+  # The same layout as the real server, see server/updates.
+  sed -i 's|^Path=https://updates.thermopylae-os.eu/|Path=http://10.0.2.2:8000/|' "$r"/usr/lib/sysupdate.d/*.transfer
   # BREAK=health makes an image that boots but is unhealthy, to test the fallback.
   if [ "${BREAK:-}" = health ]; then sed -i 's|^exit \$fail|echo "FAILED: broken on purpose"; exit 1|' "$r/usr/libexec/thermopylae/health"; fi
   # BREAK=early makes one that cannot finish early boot.
