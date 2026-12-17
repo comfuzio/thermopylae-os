@@ -1,7 +1,8 @@
 #!/bin/bash
 # A small world around the router, made of network namespaces: two providers
-# with "the internet" (192.0.2.0/24) behind them, a PC, an IoT device, and a VPN
-# provider (vps) with its own way to the same internet.
+# with "the internet" (192.0.2.0/24, and 2001:db8:ffff::/48 for IPv6) behind
+# them, a PC, an IoT device, and a VPN provider (vps) with its own way to the
+# same internet.
 set -eu
 case $1 in
 up)
@@ -27,9 +28,10 @@ up)
   ip netns exec isp sysctl -qw net.ipv4.ip_forward=1
   ip -n vps link add wg0 type wireguard
   ip netns exec vps wg set wg0 listen-port 51820 private-key vps.key \
-    peer "$(wg pubkey < client.key)" preshared-key psk.key allowed-ips 10.64.0.2/32
-  ip -n vps addr add 10.64.0.1/24 dev wg0; ip -n vps link set wg0 up
+    peer "$(wg pubkey < client.key)" preshared-key psk.key allowed-ips 10.64.0.2/32,fc00:bbbb:bbbb:bb01::2/128
+  ip -n vps addr add 10.64.0.1/24 dev wg0; ip -n vps addr add fc00:bbbb:bbbb:bb01::1/64 dev wg0 nodad; ip -n vps link set wg0 up
   ip -n vps addr add 9.9.9.9/32 dev lo; ip -n vps route add local 192.0.2.0/24 dev lo
+  ip -n vps -6 route add local 2001:db8:ffff::/48 dev lo
   cat > provider.conf <<EOF
 [Interface]
 # Device: Calm Fox
@@ -59,6 +61,59 @@ EOF
 leaks)
   ip netns exec isp nft -j list table inet leaks | jq -M '[.. | .counter? // empty | .packets] | add'
   ;;
+v6)       # both providers speak IPv6: $2 = interface of the second, w2 or w2v for its VLAN
+  dev2=${2:-w2}
+  # The IoT device is in its own network only: its trunk's untagged side is the LAN.
+  ip netns exec iot sysctl -qw net.ipv6.conf.t0.disable_ipv6=1
+  for d in w1 "$dev2"; do ip netns exec isp sysctl -qw "net.ipv6.conf.$d.accept_dad=0"; done
+  ip netns exec isp sysctl -qw net.ipv6.conf.all.forwarding=1
+  [ "$dev2" = w2 ] || ip -n isp addr del 2001:db8:f2::1/64 dev w2 2>/dev/null || true
+  ip -n isp addr replace 2001:db8:f1::1/64 dev w1; ip -n isp addr replace 2001:db8:f2::1/64 dev "$dev2"
+  ip -n isp -6 route replace local 2001:db8:ffff::/48 dev lo
+  # The delegated prefixes are routed to the router's WAN ports (their MACs end in :01 and :02).
+  ip -n isp -6 route replace 2001:db8:a00::/40 via fe80::ff:fe00:1 dev w1
+  ip -n isp -6 route replace 2001:db8:b00::/40 via fe80::ff:fe00:2 dev "$dev2"
+  "$0" v6-servers w1 "$dev2" 2001:db8:a00:: 2001:db8:b00::
+  # Providers drop what carries another provider's addresses. Counted, to find
+  # leaks and missing translation; the last counter is IPv6 that reached the internet.
+  ip netns exec isp nft -f - <<EOF
+table inet foreign
+flush table inet foreign
+table inet foreign { set who { type ipv6_addr; flags dynamic; }
+  chain c { type filter hook prerouting priority -310; policy accept;
+  # :: is where duplicate address detection comes from.
+  iifname "w1" ip6 saddr != { 2001:db8:a00::/40, 2001:db8:f1::/64, fe80::/10, ::/128 } add @who { ip6 saddr } counter drop
+  iifname "$dev2" ip6 saddr != { 2001:db8:b00::/40, 2001:db8:f2::/64, fe80::/10, ::/128 } add @who { ip6 saddr } counter drop
+  iifname { "w1", "$dev2" } ip6 daddr 2001:db8:ffff::/48 meta l4proto { tcp, udp } counter
+  }
+}
+EOF
+  ;;
+v6-servers)  # radvd and a DHCPv6 server with prefixes: $2 $3 interfaces, $4 $5 where each one's prefixes start, $6 the second one's length (56)
+  cat > /root/isp-radvd.conf <<EOF
+interface $2 { AdvSendAdvert on; AdvManagedFlag on; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; prefix 2001:db8:f1::/64 {}; };
+interface $3 { AdvSendAdvert on; AdvManagedFlag on; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; prefix 2001:db8:f2::/64 {}; };
+EOF
+  cat > /root/isp-dhcp6.json <<EOF
+{"Dhcp6": {"interfaces-config": {"interfaces": ["$2", "$3"], "service-sockets-max-retries": 1000000, "service-sockets-retry-wait-time": 1000}, "lease-database": {"type": "memfile", "persist": false},
+ "preferred-lifetime": 3000, "valid-lifetime": 4000,
+ "subnet6": [
+  {"id": 1, "subnet": "2001:db8:f1::/64", "interface": "$2", "pools": [{"pool": "2001:db8:f1::100-2001:db8:f1::1ff"}],
+   "pd-pools": [{"prefix": "$4", "prefix-len": 48, "delegated-len": 56}]},
+  {"id": 2, "subnet": "2001:db8:f2::/64", "interface": "$3", "pools": [{"pool": "2001:db8:f2::100-2001:db8:f2::1ff"}],
+   "pd-pools": [{"prefix": "$5", "prefix-len": 48, "delegated-len": ${6:-56}}]}]}}
+EOF
+  for u in isp-ra isp-dhcp6; do systemctl stop $u 2>/dev/null || true; systemctl reset-failed $u 2>/dev/null || true; done
+  mkdir -p /run/isp-dhcp6; chmod 750 /run/isp-dhcp6
+  systemd-run -q --unit isp-ra ip netns exec isp radvd -n -m stderr -C /root/isp-radvd.conf -p /run/isp-radvd.pid
+  systemd-run -q --unit isp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-dhcp6.json
+  ;;
+foreign)  # counters: dropped as foreign at provider 1, at provider 2, and IPv6 that reached the internet
+  ip netns exec isp nft -j list table inet foreign | jq -r '[.. | .counter? // empty | .packets | tostring] | join(" ")'
+  ;;
+foreign-who)  # the foreign source addresses
+  ip netns exec isp nft -j list set inet foreign who | jq -r '[.. | .elem? // empty | .[]] | join(" ")'
+  ;;
 ask)      # ask DNS server $3 from namespace $2; prints the address or "none"
   ip netns exec "$2" python3 - "$3" <<'EOF'
 import socket, sys
@@ -69,12 +124,36 @@ try:
 except OSError: print("none")
 EOF
   ;;
-pppoe)    # the provider on wan2 speaks PPPoE: $2 = password, $3 = VLAN or 0, $4 = largest packet, $5 = client address
+pppoe)    # the provider on wan2 speaks PPPoE: $2 = password, $3 = VLAN or 0, $4 = largest packet, $5 = client address, $6 = v6 for IPv6
   "$0" pppoe-stop
   ip -n isp addr flush dev w2; ip -n isp link set w2 mtu $(($4 + 8)); dev=w2
   if [ "$3" != 0 ]; then dev=w2v; ip -n isp link add link w2 name w2v type vlan id "$3"; ip -n isp link set w2v up; fi
   printf '"user@isp" * "%s" *\n' "$(printf %s "$2" | sed 's/[\\"]/\\&/g')" | tee /etc/ppp/pap-secrets > /etc/ppp/chap-secrets
-  printf 'auth\nrequire-chap\nname isp\nmtu %s\nmru %s\nlcp-echo-interval 3\nlcp-echo-failure 3\nnodefaultroute\nnoipv6\n' "$4" "$4" > /root/pppoe-server
+  ipv6=noipv6
+  if [ "${6:-}" = v6 ]; then
+    ipv6='+ipv6\nipv6 ::1,::2'
+    # Each session announces itself and delegates 2001:db8:c00::/56 to the router.
+    # pppd runs this on both sides; only the provider's side acts.
+    cat > /etc/ppp/ipv6-up <<'EOF'
+#!/bin/sh
+[ "$(ip netns identify $$)" = isp ] || exit 0
+printf 'interface %s { AdvSendAdvert on; AdvManagedFlag on; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; };\n' "$1" > /root/isp-ppp-ra.conf
+cat > /root/isp-ppp-dhcp6.json <<K
+{"Dhcp6": {"interfaces-config": {"interfaces": ["$1"], "service-sockets-max-retries": 1000000, "service-sockets-retry-wait-time": 1000}, "lease-database": {"type": "memfile", "persist": false},
+ "subnet6": [{"id": 3, "subnet": "2001:db8:f3::/64", "interface": "$1", "pools": [{"pool": "2001:db8:f3::100-2001:db8:f3::1ff"}],
+   "pd-pools": [{"prefix": "2001:db8:c00::", "prefix-len": 48, "delegated-len": 56}]}]}}
+K
+ip -6 route replace 2001:db8:c00::/40 dev "$1"
+# Kea takes the far end of a point-to-point link for its own address: give it one it can use.
+ip -6 addr add fe80::1:1/64 dev "$1" nodad
+for u in isp-ppp-ra isp-ppp-dhcp6; do systemctl stop $u 2>/dev/null; systemctl reset-failed $u 2>/dev/null; done
+mkdir -p /run/isp-ppp-dhcp6; chmod 750 /run/isp-ppp-dhcp6
+systemd-run -q --unit isp-ppp-ra ip netns exec isp radvd -n -m stderr -C /root/isp-ppp-ra.conf -p /run/isp-ppp-ra.pid
+systemd-run -q --unit isp-ppp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-ppp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-ppp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-ppp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-ppp-dhcp6.json
+EOF
+    chmod +x /etc/ppp/ipv6-up
+  fi
+  printf "auth\nrequire-chap\nname isp\nmtu %s\nmru %s\nlcp-echo-interval 3\nlcp-echo-failure 3\nnodefaultroute\n$ipv6\n" "$4" "$4" > /root/pppoe-server
   systemd-run -q --unit pppoe-server ip netns exec isp pppoe-server -F -k -g "$(ls /usr/lib64/pppd/*/pppoe.so)" -I "$dev" -O /root/pppoe-server -L 198.18.5.1 -R "$5" -N 5
   ;;
 dhcp-vlan)  # the provider on wan2 hands out 198.18.6.50 on VLAN $2
@@ -100,15 +179,20 @@ dhcp)     # ask the router for an address
   ;;
 serve)    # every "internet" address answers with the address it was asked from
   exec ip netns exec "$2" python3 - "$2" <<'EOF'
-import socketserver, sys, threading
+import socket, socketserver, sys, threading
 class H(socketserver.BaseRequestHandler):
     def handle(self): self.request.sendall(self.client_address[0].encode())
 class S(socketserver.ThreadingTCPServer): allow_reuse_address = True
+class S6(S):
+    address_family = socket.AF_INET6
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1); super().server_bind()
 class D(socketserver.BaseRequestHandler):   # a DNS server that always says 198.18.0.1
     def handle(self):
         q, s = self.request
         s.sendto(q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:q.index(b"\0", 12) + 5] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4\xc6\x12\0\1", self.client_address)
 threading.Thread(target=socketserver.ThreadingUDPServer(("10.64.0.1", 53), D).serve_forever, daemon=True).start() if sys.argv[1] == "vps" else None
+threading.Thread(target=S6(("::", 80), H).serve_forever, daemon=True).start()
 S(("", 80), H).serve_forever()
 EOF
   ;;
@@ -118,6 +202,17 @@ import collections, concurrent.futures, socket
 def get(i):
     try:
         with socket.create_connection((f"192.0.2.{i}", 80), 2) as s: return s.recv(99).decode()
+    except OSError: return "none"
+with concurrent.futures.ThreadPoolExecutor(40) as x: c = collections.Counter(x.map(get, range(1, 41)))
+print(" ".join(f"{k}={v}" for k, v in sorted(c.items())))
+EOF
+  ;;
+from6)    # the same over IPv6, from source address $3 if given
+  ip netns exec "$2" python3 - "${3:-}" <<'EOF'
+import collections, concurrent.futures, socket, sys
+def get(i):
+    try:
+        with socket.create_connection((f"2001:db8:ffff::{i}", 80), 2, (sys.argv[1], 0) if sys.argv[1] else None) as s: return s.recv(99).decode()
     except OSError: return "none"
 with concurrent.futures.ThreadPoolExecutor(40) as x: c = collections.Counter(x.map(get, range(1, 41)))
 print(" ".join(f"{k}={v}" for k, v in sorted(c.items())))

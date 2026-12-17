@@ -133,7 +133,8 @@ func wizard() error {
 		return err
 	}
 
-	w := config.WAN{Port: "wan1", Path: 1, Addressing: "dhcp"}
+	// IPv6 waits for the provider, and stays unused if it has none.
+	w := config.WAN{Port: "wan1", Path: 1, Addressing: "dhcp", IPv6: config.IPv6Auto}
 	if err := ask("Internet address, auto, or pppoe", "auto", func(a string) error {
 		w.Address, w.Addressing = netip.Prefix{}, "dhcp"
 		if a == "auto" {
@@ -186,7 +187,7 @@ func wizard() error {
 	}); err != nil {
 		return err
 	}
-	lan := config.Network{Name: "lan", VLAN: 1, Management: true}
+	lan := config.Network{Name: "lan", VLAN: 1, Management: true, IPv6: &config.NetIPv6{Subnet: 0}}
 	if err := ask("Address of this router in your network", "192.168.10.1/24", func(a string) (err error) {
 		lan.Address, err = netip.ParsePrefix(a)
 		if err != nil || !lan.Address.Addr().Is4() || lan.Address.Bits() > 24 || lan.Address.Bits() < 16 {

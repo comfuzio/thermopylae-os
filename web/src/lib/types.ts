@@ -3,14 +3,14 @@ export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number }
 export interface DHCP { start: string; end: string; lease_seconds?: number }
-export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean }
+export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number } }
 export interface WAN {
   port: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   username?: string; password?: string; vlan?: number
-  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number
+  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
 }
 export interface VPN {
-  name: string; path: number; via?: string; endpoint: string; address: string; dns?: string
+  name: string; path: number; via?: string; endpoint: string; address: string; address6?: string; dns?: string
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
 }
 export interface Member { wan: string; tier?: number; weight?: number }
@@ -30,8 +30,9 @@ export interface Config {
 export interface Status {
   gen: number; confirmed: number; mode: 'factory' | 'normal' | 'recovery' | 'rescue'
   ports: { name: string; mac: string; state: string; role?: Role }[]
-  wans: { port: string; address?: string; gateway?: string; up: boolean; problem?: string }[]
+  wans: { port: string; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
+  networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   pending: { from: number; to: number } | null
   left: number
 }

@@ -1,0 +1,8 @@
+[Unit]
+Description=Internet IPv6 address and prefix for %i (started by thermo-netd)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/dhcpcd -6 -B -q -f /usr/share/thermopylae/dhcpcd-wan6.conf %i
+Restart=always
+RestartSec=2

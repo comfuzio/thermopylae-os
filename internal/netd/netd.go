@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/compile"
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -48,6 +49,12 @@ type Daemon struct {
 	cfg    *config.Config
 	state  applied
 	leases map[string]Lease
+	// IPv6, by WAN port: what each learned, which carry it now, and the /64s
+	// each network has.
+	leases6 map[string]Lease6
+	live6   map[string]bool
+	nets6   map[string][]netip.Prefix
+	retry6  bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 
@@ -62,7 +69,8 @@ type Daemon struct {
 
 func New(s store.Store) *Daemon {
 	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{},
-		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}}
+		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {},
+		leases6: map[string]Lease6{}, live6: map[string]bool{}, nets6: map[string][]netip.Prefix{}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)
 	}
@@ -72,6 +80,13 @@ func New(s store.Store) *Daemon {
 		var l Lease
 		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &l) == nil {
 			d.leases[strings.TrimSuffix(filepath.Base(f), ".json")] = l
+		}
+	}
+	files, _ = filepath.Glob(runDir + "/wan6/*.json")
+	for _, f := range files {
+		var l Lease6
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &l) == nil {
+			d.leases6[strings.TrimSuffix(filepath.Base(f), ".json")] = l
 		}
 	}
 	return d
@@ -279,6 +294,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	for _, name := range closed {
 		stopWAN(name, old.Ports[name])
 		delete(d.leases, name)
+		d.storeLease6(name, Lease6{}) // its prefix is gone with it
 		delete(d.down, name)
 		delete(d.sessions, name)
 		delete(d.problems, name)
@@ -333,9 +349,15 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live) + compile.ListUpdate(c, current)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current)); err != nil {
 		return err
 	}
+	for name := range d.leases6 {
+		if w := c.WAN(name); w == nil || w.IPv6 != config.IPv6Auto {
+			d.storeLease6(name, Lease6{})
+		}
+	}
+	d.sync6() // never a reason to undo the configuration
 	for _, w := range c.WANs {
 		if slices.Contains(closed, w.Port) {
 			forget(w.Path)
@@ -408,6 +430,14 @@ func (d *Daemon) Reconcile() {
 	defer d.mu.Unlock()
 	if d.cfg == nil || d.state.Gen <= 0 {
 		return
+	}
+	again := d.retry6
+	for _, l := range d.leases6 {
+		// An old prefix has had its time.
+		again = again || slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) })
+	}
+	if again {
+		d.sync6()
 	}
 	if now := listState(); now != d.listed {
 		if err := nft(compile.ListUpdate(d.cfg, current)); err != nil {
@@ -564,6 +594,45 @@ func (d *Daemon) rules(s *script, c *config.Config) {
 			s.do("ip", fmt.Sprintf("rule add pref %d fwmark %d/0xff lookup %d", pref, pref-1000, pref))
 		}
 	}
+	rules6(s, c)
+}
+
+// rules6 does the same for IPv6. Every path gets them, with or without IPv6:
+// its table then rejects what would otherwise take the main table.
+func rules6(s *script, c *config.Config) {
+	if s.err != nil {
+		return
+	}
+	out, err := run("", "ip", "-6", "-j", "rule")
+	if err != nil {
+		s.err = err
+		return
+	}
+	var have []struct {
+		Priority int `json:"priority"`
+	}
+	if s.err = json.Unmarshal(out, &have); s.err != nil {
+		return
+	}
+	want := map[int]bool{200: true}
+	for _, e := range c.Egress() {
+		want[1000+e.Path] = true
+	}
+	for _, r := range have {
+		if ours := r.Priority == 200 || (r.Priority > 1000 && r.Priority <= 1250); ours && !want[r.Priority] {
+			s.do("ip", fmt.Sprintf("-6 rule del pref %d", r.Priority))
+			run("", "ip", "-6", "route", "flush", "table", fmt.Sprint(r.Priority))
+		}
+		delete(want, r.Priority)
+	}
+	for pref := range want {
+		if pref == 200 {
+			s.do("ip", "-6 rule add pref 200 lookup main suppress_prefixlength 0")
+		} else {
+			s.do("ip", fmt.Sprintf("-6 rule add pref %d fwmark %d/0xff lookup %d", pref, pref-1000, pref))
+			s.do("ip", "-6 route replace unreachable default metric 4294967295 table", fmt.Sprint(pref))
+		}
+	}
 }
 
 func (d *Daemon) gateway(w config.WAN) netip.Addr {
@@ -644,7 +713,9 @@ func (d *Daemon) mainRoute() {
 
 // forget drops the connections of a path, so that clients reconnect at once.
 func forget(path int) {
-	run("", "conntrack", "-D", "--mark", fmt.Sprintf("%d/0xff", path)) // fails when there are none
+	for _, family := range []string{"ipv4", "ipv6"} {
+		run("", "conntrack", "-D", "-f", family, "--mark", fmt.Sprintf("%d/0xff", path)) // fails when there are none
+	}
 }
 
 // refresh tells nftables and the main table which WANs work.
@@ -653,13 +724,17 @@ func (d *Daemon) refresh() {
 		return
 	}
 	now := d.healthy()
-	if err := nft(compile.GroupUpdate(d.cfg, now)); err != nil {
+	if err := nft(compile.GroupUpdate(d.cfg, now, d.carries6())); err != nil {
 		log.Print(err)
 		return
 	}
 	before := d.live
 	d.live = now
 	d.mainRoute()
+	if !reflect.DeepEqual(before, now) {
+		// Which prefixes devices should prefer follows the working WANs.
+		d.sync6()
+	}
 	back := false
 	wans := false
 	for _, e := range d.cfg.Egress() {
@@ -808,7 +883,7 @@ func (d *Daemon) factory() error {
 	if _, err := run("", "nft", "-f", "/usr/share/thermopylae/boot.nft"); err != nil {
 		return err
 	}
-	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service"} {
+	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service", "thermo-ra.service"} {
 		service("stop", u)
 	}
 	for name, p := range d.state.Ports {
@@ -822,8 +897,11 @@ func (d *Daemon) factory() error {
 	}
 	run("", "ip", "link", "del", "br0")
 	run("", "ip", "route", "del", "unicast", "default")
+	run("", "ip", "-6", "route", "del", "unicast", "default")
 	run("", "nft", "delete", "table", "inet", "thermopylae_transition")
 	os.RemoveAll(runDir + "/wan")
+	os.RemoveAll(runDir + "/wan6")
+	d.leases6, d.live6, d.nets6, d.retry6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}, false
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
 	d.endpoints, d.sessions, d.problems = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}

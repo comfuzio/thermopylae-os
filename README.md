@@ -2,7 +2,7 @@
 
 An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
-**Status:** early development, for testing only. It routes IPv4, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
+**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
@@ -143,7 +143,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface has been tested in Chrome only. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- IPv6, mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built. Only IPv4 is routed.
+- Mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
+- IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
 - arm64 has never been booted.

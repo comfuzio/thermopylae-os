@@ -27,7 +27,11 @@ func wgConf(c *config.Config, v config.VPN) string {
 		// The encrypted packets themselves are bound to one WAN.
 		s += fmt.Sprintf("FwMark = %d\n", c.Path(v.Via))
 	}
-	s += fmt.Sprintf("[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0\n", v.PublicKey)
+	allowed := "0.0.0.0/0"
+	if v.Address6.IsValid() {
+		allowed += ", ::/0"
+	}
+	s += fmt.Sprintf("[Peer]\nPublicKey = %s\nAllowedIPs = %s\n", v.PublicKey, allowed)
 	if v.PresharedKey != "" {
 		s += fmt.Sprintf("PresharedKey = %s\n", v.PresharedKey)
 	}
@@ -56,6 +60,9 @@ func (d *Daemon) tunnels(s *script, c *config.Config, ls []link, old, want map[s
 				_, s.err = run(wgConf(c, v), "wg", "setconf", v.Name, "/dev/stdin")
 			}
 			s.do("ip", "addr add", v.Address.String()+"/32", "dev", v.Name)
+			if v.Address6.IsValid() {
+				s.do("ip", "-6 addr add", v.Address6.String()+"/128", "dev", v.Name, "nodad")
+			}
 			s.do("ip", "link set up mtu", fmt.Sprint(v.MTU), "dev", v.Name)
 		}
 		if s.err != nil {
@@ -74,6 +81,13 @@ func (d *Daemon) tunnels(s *script, c *config.Config, ls []link, old, want map[s
 		}
 		s.do("ip", "route replace unreachable default metric 4294967295 table", fmt.Sprint(1000+v.Path))
 		s.do("ip", "route replace default dev", v.Name, "table", fmt.Sprint(1000+v.Path))
+		// Without IPv6 in the tunnel, the table rejects it: it must not take another way.
+		s.do("ip", "-6 route replace unreachable default metric 4294967295 table", fmt.Sprint(1000+v.Path))
+		if v.Address6.IsValid() {
+			s.do("ip", "-6 route replace default dev", v.Name, "table", fmt.Sprint(1000+v.Path))
+		} else {
+			run("", "ip", "-6", "route", "del", "unicast", "default", "table", fmt.Sprint(1000+v.Path))
+		}
 	}
 	return changed
 }

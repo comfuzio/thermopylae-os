@@ -23,7 +23,7 @@ FROM registry.fedoraproject.org/fedora:45
 # The network and database part of image/mkosi.conf. No kernel, boot loader,
 # updater, cloud-init or Docker: the host provides those.
 RUN dnf -y install --setopt=install_weak_deps=False \
-      systemd dbus-broker sudo less vim-minimal jq curl shadow-utils procps-ng \
+      systemd dbus-broker sudo less vim-minimal jq curl shadow-utils procps-ng radvd \
       iproute iproute-tc nftables conntrack-tools iputils ethtool tcpdump wireguard-tools \
       unbound kea dhcpcd postgresql-server postgresql-contrib \
  && dnf clean all && rm -rf /var/cache/dnf /var/log/*

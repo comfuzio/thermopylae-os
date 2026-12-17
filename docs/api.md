@@ -56,12 +56,16 @@ Status:
 ```json
 {"gen": 2, "confirmed": 1, "mode": "normal",
  "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "state": "UP", "role": "wan"}],
- "wans": [{"port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true}],
+ "wans": [{"port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
+           "address6": "2001:db8:f1::100/128", "prefix6": "2001:db8:a00::/56", "up6": true}],
  "vpns": [{"name": "sweden", "address": "10.64.0.2", "endpoint": "se1.vpn.example:51820", "up": true}],
+ "networks": [{"name": "lan", "ipv6": ["2001:db8:a00:a::/64"]}, {"name": "iot", "ipv6": [], "no_ipv6": "it uses the VPN sweden, which has no IPv6"}],
  "pending": {"from": 1, "to": 2}, "left": 41.2}
 ```
 
 `mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
+
+IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
 Configuration. This example uses every field; everything after `wans` is optional:
 
@@ -78,17 +82,17 @@ Configuration. This example uses every field; everything after `wans` is optiona
   ],
   "networks": [
     {"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": true,
-     "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200", "lease_seconds": 43200}},
+     "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200", "lease_seconds": 43200}, "ipv6": {"subnet": 10}},
     {"name": "iot", "vlan": 20, "address": "10.0.20.1/24"}
   ],
   "wans": [
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1",
-     "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000},
+     "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000, "ipv6": "auto"},
     {"port": "wan2", "path": 2, "addressing": "dhcp"},
     {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7}
   ],
   "vpns": [
-    {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "dns": "10.64.0.1",
+    {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "address6": "fc00:bbbb::2", "dns": "10.64.0.1",
      "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "private_key": "hidden", "preshared_key": "hidden", "mtu": 1420, "check": ["9.9.9.9"]}
   ],
   "groups": [{"name": "private", "members": [{"wan": "sweden", "tier": 1, "weight": 1}], "when_all_down": "block"}],
@@ -103,7 +107,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
 Rules worth checking in the browser (the router checks all of them again):
 
 - `role` is `wan`, `lan`, `trunk` or `disabled`. A `lan` port has exactly one untagged `network`. A `trunk` port has at least one `tagged` network and may have an untagged one.
-- Port names: lower case, at most 12 characters. Network and group names: lower case, digits and `_`, at most 24. IPv4 only for now.
+- Port names: lower case, at most 12 characters. Network and group names: lower case, digits and `_`, at most 24. Addresses in networks, rules, lists and forwards are IPv4.
+- IPv6: `"ipv6": "auto"` on a WAN asks the provider for an address and a prefix (DHCPv6 with prefix delegation, and router advertisements). `"ipv6": {"subnet": N}` on a network gives it subnet N, 0 to 65535, of every delegated prefix; each network needs its own number, and a provider that delegates a /64 only serves subnet 0. Devices configure themselves (SLAAC). A VPN carries IPv6 only with `address6`; a network that uses a VPN without it gets no IPv6 at all, and neither does a network whose devices use a VPN by IPv4 `source`. Inbound IPv6 is closed, and port forwards are IPv4 only.
 - At least one WAN. At least one LAN or trunk port must carry a network with `management: true`.
 - `path` is 1 to 250, unique across WANs and VPNs, and must not change for an existing one.
 - `addressing` is `dhcp`, `static` (needs `address` and `gateway`) or `pppoe` (needs `username` and `password`). `vlan` is optional for all three.

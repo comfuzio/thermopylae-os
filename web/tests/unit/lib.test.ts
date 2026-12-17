@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { clone, complete, exitOf, freePath, networkProblem, renameExit, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -81,6 +81,22 @@ describe('changes in words', () => {
     ])
   })
   it('never shows a key', () => expect(texts(base(), (c) => { c.vpns[0]!.private_key = 'SECRET' }).join()).toBe('VPN sweden: private key unchanged → new'))
+  it('mentions IPv6', () => {
+    expect(texts(base(), (c) => { c.wans[0]!.ipv6 = 'auto'; c.networks[0]!.ipv6 = { subnet: 3 }; c.vpns[0]!.address6 = 'fc00::2' })).toEqual([
+      'Network lan: IPv6 subnet off → 3', 'Internet connection wan1: IPv6 off → on', 'VPN sweden: IPv6 address none → fc00::2',
+    ])
+  })
+})
+
+describe('IPv6', () => {
+  it('gives a new network the next free subnet, once the router has IPv6', () => {
+    expect(suggestNetwork(base()).ipv6).toBeUndefined()
+    const c = base()
+    c.wans[0]!.ipv6 = 'auto'
+    c.networks[0]!.ipv6 = { subnet: 0 }
+    c.networks[1]!.ipv6 = { subnet: 2 }
+    expect([suggestNetwork(c).ipv6, freeSubnet(c)]).toEqual([{ subnet: 1 }, 1])
+  })
 })
 
 describe('what a change means for its author', () => {

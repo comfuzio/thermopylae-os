@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/thermo dhcp6-event

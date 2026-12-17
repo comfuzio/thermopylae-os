@@ -50,18 +50,18 @@ func TestPPPoERules(t *testing.T) {
 	if strings.Contains(r, `"wan1"`) || strings.Contains(r, "topsecret") {
 		t.Error("the port itself carries no addresses, and rules no secrets")
 	}
-	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}), "unshare", "-n", "nft", "--check", "-f", "-")
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
 }
 
 func TestNftAcceptsRuleset(t *testing.T) {
 	c := load(t)
 	for _, up := range []map[string]bool{{"wan1": true, "wan2": true}, {"wan2": true}, {}} {
-		program(t, Ruleset(c)+GroupUpdate(c, up), "unshare", "-n", "nft", "--check", "-f", "-")
+		program(t, Ruleset(c)+GroupUpdate(c, up, nil), "unshare", "-n", "nft", "--check", "-f", "-")
 	}
 	program(t, Ruleset(c)+ListUpdate(c, lists.Snapshot), "unshare", "-n", "nft", "--check", "-f", "-")
 	none := *c
 	none.WANs, none.VPNs, none.Rules, none.Groups, none.Forwards = nil, nil, nil, nil, nil // the rescue configuration
-	program(t, Ruleset(&none)+GroupUpdate(&none, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+	program(t, Ruleset(&none)+GroupUpdate(&none, nil, nil), "unshare", "-n", "nft", "--check", "-f", "-")
 }
 
 func TestGroups(t *testing.T) {
@@ -88,7 +88,7 @@ func TestGroups(t *testing.T) {
 		{"backup", one, "ct mark set 0x02"},
 		{"backup", none, "goto group_default"},
 	} {
-		if got := GroupRules(c, groups[x.group], x.up); len(got) != 1 || got[0] != x.want {
+		if got := GroupRules(c, groups[x.group], x.up, nil); len(got) != 1 || got[0] != x.want {
 			t.Errorf("%s %v: got %q, want %q", x.group, x.up, got, x.want)
 		}
 	}

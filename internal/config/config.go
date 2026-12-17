@@ -48,6 +48,7 @@ type Network struct {
 	Address    netip.Prefix `json:"address"` // gateway address, e.g. 10.0.10.1/24
 	DHCP       *DHCP        `json:"dhcp,omitempty"`
 	Management bool         `json:"management,omitempty"` // may reach SSH and the web interface
+	IPv6       *NetIPv6     `json:"ipv6,omitempty"`       // see ipv6.go
 }
 
 type DHCP struct {
@@ -71,6 +72,7 @@ type WAN struct {
 	Check      []netip.Addr `json:"check,omitempty"`  // pinged to see whether the path works
 	DownKbit   int          `json:"down_kbit,omitempty"`
 	UpKbit     int          `json:"up_kbit,omitempty"`
+	IPv6       string       `json:"ipv6,omitempty"` // "auto", or empty for none
 }
 
 // Group is a named choice of WANs and VPNs for traffic rules.
@@ -409,6 +411,7 @@ func (c *Config) Validate() error {
 	if len(c.WANs) == 0 {
 		bad("at least one WAN is required")
 	}
+	errs = append(errs, c.validateIPv6()...)
 
 	for i := range c.VPNs {
 		v := &c.VPNs[i]
