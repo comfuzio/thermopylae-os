@@ -36,11 +36,11 @@ LOGIN = re.compile(rb"\[root@[^\]]*\][#] |(?:ba)?sh-5[^#\n]*# |root@[^#\n]*# ")
 class VM:
     def __init__(self, disk, name, mem=2048, cpus=1, nics=2, cpu="host", extra=()):
         if not NATIVE and cpu == "host":  # "host" needs KVM
-            # Emulated boots are slow, and the image gives its disk 90 s to
-            # appear. QEMU's own pointer authentication is much cheaper than the
-            # architected one, and a second processor lets QEMU use a second
-            # host thread.
-            cpu = "max,pauth-impdef=on" if ARCH == "aarch64" else "max"
+            # arm64 runs on a Cortex-A72, an ARMv8.0 processor, so that a kernel
+            # or program built for newer ones fails here. It also has no pointer
+            # authentication, which is slow to emulate. A second processor lets
+            # QEMU use a second host thread.
+            cpu = "cortex-a72" if ARCH == "aarch64" else "max"
             cpus = max(cpus, 2)
         self.disk, self.name, self.mem, self.cpus, self.nics, self.cpu = disk, name, mem, cpus, nics, cpu
         self.extra, self.p, self.vars, self.attempt = list(extra), None, f"{disk}.vars", 1

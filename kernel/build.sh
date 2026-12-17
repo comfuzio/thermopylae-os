@@ -45,7 +45,9 @@ done < <(cat "$here/common.config" "$here/$arch.config")
 
 case $arch in
   x86_64)  march=x86-64-v3;;
-  aarch64) march=armv8.2-a+crypto;;
+  # The oldest 64-bit ARM, such as the Cortex-A72. The kernel picks its faster
+  # atomics and crypto code at run time, where the processor has them.
+  aarch64) march=armv8-a;;
 esac
 rm -rf "$work/rpmbuild/RPMS"
 make -j"$(nproc)" KCFLAGS="-march=$march" INSTALL_MOD_STRIP=1 KBUILD_BUILD_USER=thermopylae KBUILD_BUILD_HOST=build \
