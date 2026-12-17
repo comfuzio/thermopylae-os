@@ -44,13 +44,14 @@ done < <(cat "$here/common.config" "$here/$arch.config")
 [ "${CONFIG_ONLY:-0}" = 0 ] || exit 0
 
 case $arch in
-  x86_64)  march=x86-64-v3;;
-  # The oldest 64-bit ARM, such as the Cortex-A72. The kernel picks its faster
-  # atomics and crypto code at run time, where the processor has them.
-  aarch64) march=armv8-a;;
+  x86_64)  flags=-march=x86-64-v3;;
+  # None: the kernel builds for ARMv8.0 itself, such as the Cortex-A72, and
+  # allows newer instructions only in files it uses after checking for them.
+  # A -march here comes last, and would override those files' own.
+  aarch64) flags=;;
 esac
 rm -rf "$work/rpmbuild/RPMS"
-make -j"$(nproc)" KCFLAGS="-march=$march" INSTALL_MOD_STRIP=1 KBUILD_BUILD_USER=thermopylae KBUILD_BUILD_HOST=build \
+make -j"$(nproc)" KCFLAGS="$flags" INSTALL_MOD_STRIP=1 KBUILD_BUILD_USER=thermopylae KBUILD_BUILD_HOST=build \
   RPMOPTS="--define '_topdir $work/rpmbuild' --without debuginfo --without devel" binrpm-pkg
 rm -f "$out"/kernel-*.rpm
 find "$work/rpmbuild/RPMS" -name "kernel-$(tr - _ <<<"$KERNEL_VERSION")*.rpm" ! -name '*headers*' ! -name '*debug*' -exec cp -v {} "$out/" \;
