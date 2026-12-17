@@ -49,6 +49,8 @@ const usage = `thermo: manage this router
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
   thermo lists                  premade address lists for port forwards
+  thermo etc diff [PATH]        what you changed in /etc, compared with the image
+  thermo etc reset PATH...      at the next start, use the image's version again
   thermo version
 `
 
@@ -61,7 +63,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,

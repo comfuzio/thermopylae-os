@@ -1,0 +1,13 @@
+[Unit]
+Description=Give files in /etc the image's version again, as thermo etc reset asked
+DefaultDependencies=no
+# Between /var and /etc: the overlay's upper layer is on /var, and must not
+# change while it is part of /etc.
+After=sysroot-var.mount
+Requires=sysroot-var.mount
+Before=sysroot-etc.mount
+ConditionPathExists=/sysroot/var/lib/thermopylae/etc/reset
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thermopylae/etc-reset
