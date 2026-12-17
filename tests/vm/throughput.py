@@ -15,8 +15,10 @@ the router's processors. vhost-net is used when the host has it.
 
 Every scenario is measured three ways, from the PC: TCP to the far end and back
 (4 streams each), and UDP with 64-byte payloads, which counts packets rather
-than bytes. During the steady middle of each run, the router's own counters
-give the packets it received on its ports per second and its processor use.
+than bytes. Over each test, the host counts the packets it delivers to the
+router's ports, and the router's kernel accounts its processor time. That is
+read before and after the test, never during it: a saturated router runs its
+own programs late, so it can't report while it is busy.
 Results: a table on stdout, and every number in /work/throughput.json."""
 import json, os, platform, subprocess, sys, time
 from vm import NATIVE, VM, clone, step
@@ -130,20 +132,25 @@ def put(vm, path, text):
     vm.run(f"cat > {path} <<'END_OF_FILE'\n{text}\nEND_OF_FILE")
 
 
-def snapshot(router):
-    """Processor time (all processors together) and packets received on each port."""
-    out = router.run("head -1 /proc/stat; for p in /sys/class/net/*/statistics/rx_packets; do echo $p $(cat $p); done")
-    cpu = [int(x) for x in out.splitlines()[0].split()[1:]]
-    rx = {l.split("/")[4]: int(l.split()[1]) for l in out.splitlines()[1:] if l.split("/")[4] in ("wan1", "lan1", "lan2")}
-    return time.time(), cpu, rx
+def guest_cpu(router):
+    """The router's processor time, in ticks of 1/100 s, from its kernel's own
+    accounts. Read before and after a test: during one, a saturated router
+    runs its programs late, but its kernel keeps counting."""
+    return [int(x) for x in router.run("head -1 /proc/stat").split()[1:]]
 
 
-def measure(router, traffic, target, args):
+def host_rx():
+    """Packets the host has delivered to the router's ports, from the router's taps."""
+    rx = 0
+    for l in LINKS:
+        with open(f"/sys/class/net/tpr-{l}/statistics/tx_packets") as f:
+            rx += int(f.read())
+    return rx
+
+
+def measure(router, traffic, target, args, cpus):
+    c0, r0 = guest_cpu(router), host_rx()
     traffic.run(f"rm -f /tmp/r.json; (ip netns exec pc iperf3 -c {target} -t {SECONDS} -J {args} > /tmp/r.json 2>&1 &)")
-    time.sleep(2)                                   # past the start
-    t0, c0, r0 = snapshot(router)
-    time.sleep(max(1, SECONDS - 4))                 # before the end
-    t1, c1, r1 = snapshot(router)
     out = traffic.run(f"for i in $(seq {SECONDS + 30}); do jq -eM '.error // .end.sum_received // .end.sum' >/dev/null 2>&1 < /tmp/r.json && break; sleep 1; done; "
                       "jq -cM '{error, received: .end.sum_received, sum: .end.sum}' < /tmp/r.json || tail -c 600 /tmp/r.json",
                       timeout=SECONDS + 60)
@@ -153,16 +160,18 @@ def measure(router, traffic, target, args):
         raise AssertionError(f"iperf3 gave no result:\n{out}")
     if r.get("error"):
         raise AssertionError(f"iperf3: {r['error']}")
-    total = sum(c1) - sum(c0)
-    idle = (c1[3] + c1[4]) - (c0[3] + c0[4])        # idle and iowait
-    m = {"cpu_percent": round(100 * (total - idle) / total, 1),
-         "softirq_percent": round(100 * (c1[6] - c0[6]) / total, 1),
-         "router_pps": round(sum(r1[p] - r0[p] for p in r1) / (t1 - t0))}
+    r1, c1 = host_rx(), guest_cpu(router)
     received = r["received"] or r["sum"]            # newer iperf3 reports UDP under sum_received too
+    ticks = cpus * received["seconds"] * 100        # what all processors had, during the test
+    idle = (c1[3] + c1[4]) - (c0[3] + c0[4])        # idle and iowait
+    m = {"cpu_percent": round(min(100, 100 * (sum(c1) - sum(c0) - idle) / ticks), 1),
+         "softirq_percent": round(min(100, 100 * (c1[6] - c0[6]) / ticks), 1),
+         "router_pps": round((r1 - r0) / received["seconds"])}
     m["gbit"] = round(received["bits_per_second"] / 1e9, 3)
     if "-u" in args.split():
-        # The receiver's count: what was sent, less what never arrived.
-        u = next(x for x in (r["sum"], r["received"]) if x and "lost_packets" in x)
+        # The receiver's record ("sender": false): the highest sequence number it
+        # saw, less the gaps. The sender's record counts what was sent.
+        u = next(x for x in (r["received"], r["sum"]) if x and "lost_packets" in x and not x.get("sender"))
         got = u["packets"] - u["lost_packets"]
         m.update(received_pps=round(got / u["seconds"]), loss_percent=round(100 * u["lost_packets"] / max(1, u["packets"]), 1))
     return m
@@ -204,7 +213,7 @@ try:
             for test, args in TESTS:
                 for attempt in range(1, 4):
                     try:
-                        m = measure(router, traffic, target, args)
+                        m = measure(router, traffic, target, args, n)
                         break
                     except AssertionError as e:
                         # A flood can starve iperf3's own control connection.
@@ -225,12 +234,13 @@ finally:
         json.dump({"host": host, "results": results}, f, indent=1)
 
 print(f"\nRouter: KVM, virtio-net over taps, vhost-net {'on' if VHOST else 'off'}; {SECONDS} s per test.")
-print("Gbit/s: what arrived at the far end. Router pps: packets received on its ports, both directions.")
-print("CPU: busy share of all the router's processors; softirq: the part spent in packet processing.\n")
-print(f"| CPUs | Scenario | Test | Gbit/s | Router pps | UDP received pps | UDP loss | CPU | softirq |")
-print(f"|---|---|---|---|---|---|---|---|---|")
+print("Gbit/s: what arrived at the far end. Router pps: packets the host delivered to its ports, both directions.")
+print("CPU: busy share of all the router's processors over the test; softirq: the part spent in packet processing.\n")
+print("| CPUs | Scenario | Test | Gbit/s | Router pps | UDP received pps | UDP loss | CPU | softirq |")
+print("|---|---|---|---|---|---|---|---|---|")
 for m in results:
+    udp = "received_pps" in m
     print(f"| {m['cpus']} | {m['scenario']} | {m['test']} | {m['gbit']:.2f} | {m['router_pps']:,} | "
-          f"{m.get('received_pps', 0):,} | {m.get('loss_percent', '')}{'%' if 'loss_percent' in m else ''} | "
-          f"{m['cpu_percent']}% | {m['softirq_percent']}% |".replace("| 0 |", "| |"))
+          f"{format(m['received_pps'], ',') if udp else ''} | {str(m['loss_percent']) + '%' if udp else ''} | "
+          f"{m['cpu_percent']}% | {m['softirq_percent']}% |")
 print("\nTHROUGHPUT MEASURED")
