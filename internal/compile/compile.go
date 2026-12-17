@@ -191,9 +191,21 @@ func Ruleset(c *config.Config) string {
 		if len(f.From) == 0 {
 			p("    iifname %q %s", dev, to)
 		}
-		// From your own networks, by the public address (hairpin). Always allowed:
-		// the service can be reached from the internet anyway.
-		p("    iifname @lan_ifs ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		// From your own networks, by the public address (hairpin). A forward
+		// limited by lists stays limited: only networks that may manage the
+		// router, or addresses in its lists, so that a guest or IoT network
+		// cannot get around it.
+		hairpin := fmt.Sprintf("ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		if len(f.From) == 0 {
+			p("    iifname @lan_ifs %s", hairpin)
+			continue
+		}
+		if len(mgmt) > 0 {
+			p("    iifname { %s } %s", quote(mgmt), hairpin)
+		}
+		for _, l := range f.From {
+			p("    iifname @lan_ifs ip saddr @list_%s %s", l, hairpin)
+		}
 	}
 	if len(dns) > 0 {
 		var servers []string

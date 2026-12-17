@@ -104,8 +104,8 @@ func TestKea(t *testing.T) {
 	}
 }
 
-// Your own devices reach a forward by the public address, also one limited to
-// lists. The router's own address in the LAN stays its own.
+// Your own devices reach a forward by the public address. One limited to lists
+// stays limited. The router's own address in the LAN stays its own.
 func TestHairpin(t *testing.T) {
 	c := load(t)
 	r := Ruleset(c)
@@ -113,13 +113,20 @@ func TestHairpin(t *testing.T) {
 		"set addr_1 { type ipv4_addr; elements = { 198.51.100.2 } }", // static
 		"set addr_2 { type ipv4_addr; }",                             // DHCP: filled at run time
 		"set addr_10 { type ipv4_addr; elements = { 10.64.0.2 } }",   // a VPN
-		"iifname @lan_ifs ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		// Limited to lists: the network that manages the router, and the listed addresses.
+		`iifname { "br0.10" } ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443`,
+		"iifname @lan_ifs ip saddr @list_web_visitors ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		"iifname @lan_ifs ip saddr @list_office ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		// Open to everyone: every network.
 		"iifname @lan_ifs ip daddr @addr_1 tcp dport 8443 dnat ip to 10.0.10.5:443",
 		"oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade",
 	} {
 		if !strings.Contains(r, want) {
 			t.Errorf("missing: %s", want)
 		}
+	}
+	if strings.Contains(r, "iifname @lan_ifs ip daddr @addr_1 tcp dport 443 dnat") {
+		t.Error("a guest or IoT network would get around the lists of the forward")
 	}
 	if strings.Contains(r, "iifname @lan_ifs fib daddr type local tcp dport 443 dnat") {
 		t.Error("the router's own web interface on its LAN address would be forwarded away")
