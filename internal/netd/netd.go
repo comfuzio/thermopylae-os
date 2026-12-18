@@ -63,8 +63,10 @@ type Daemon struct {
 	live map[string]bool // WANs and VPNs new connections may use, as last told to nftables
 	// For PPPoE: the interface each connection has, and why it has none.
 	sessions, problems map[string]string
-	listed             string // version of the premade lists in use
-	stop               func() // ends the health checks
+	listed             string            // version of the premade lists in use
+	stop               func()            // ends the health checks
+	missing            map[string]string // why packages do not run
+	tailnet            *TailscaleStatus  // nil: not installed
 }
 
 func New(s store.Store) *Daemon {
@@ -164,6 +166,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 		return nil, err
 	}
 	if err := canPPPoE(c); err != nil {
+		return nil, err
+	}
+	if err := havePackages(c); err != nil {
 		return nil, err
 	}
 	ls, err := links()
@@ -367,6 +372,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		forget(path)
 	}
 	d.mainRoute()
+	d.packages(c)
 	if err := d.services(c, files); err != nil {
 		return err
 	}
@@ -902,6 +908,8 @@ func (d *Daemon) factory() error {
 	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service", "thermo-ra.service"} {
 		service("stop", u)
 	}
+	d.packages(new(config.Config))
+	d.tailnet = nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

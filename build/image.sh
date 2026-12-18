@@ -8,10 +8,10 @@ version=${VERSION:-$(cat VERSION)}; keys=${KEYS_DIR:-/work/keys}; rpms=${RPMS_DI
 out=${OUT:-/work/out}/$version${PROFILE:+-$PROFILE}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "bad version: $version" >&2; exit 1; }
 [ -n "${CI_RELEASE:-}" ] || bash build/genkeys.sh
-for f in secureboot.key secureboot.crt import-pubring.pgp; do [ -s "$keys/$f" ] || { echo "missing $keys/$f" >&2; exit 1; }; done
+for f in secureboot.key secureboot.crt import-pubring.pgp packages.crt; do [ -s "$keys/$f" ] || { echo "missing $keys/$f" >&2; exit 1; }; done
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
-rm -rf image/staged; mkdir -p image/staged/migrations /work/cache /work/mkosi-cache "$rpms"
-cp "$keys/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d} /work/cache /work/mkosi-cache "$rpms"
+cp "$keys/import-pubring.pgp" image/staged/; cp "$keys"/packages*.crt image/staged/verity.d/; cp db/migrations/*.sql image/staged/migrations/
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
 cp -r web/dist image/staged/web

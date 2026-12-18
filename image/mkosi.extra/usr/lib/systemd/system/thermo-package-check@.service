@@ -1,0 +1,17 @@
+[Unit]
+Description=Check the signature and the content of the package %i
+
+[Service]
+Type=oneshot
+# systemd refuses the image unless it is signed with a key in /usr/lib/verity.d.
+ExtensionImages=/var/lib/thermopylae/packages/.new/%i/%i.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+ExecStart=/usr/bin/thermo package-unit check %i
+DynamicUser=yes
+# Opened by systemd: the check itself can write nowhere.
+StandardOutput=truncate:/run/thermopylae/packages/%i.release
+StandardError=journal
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateNetwork=yes

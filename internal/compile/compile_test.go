@@ -2,6 +2,7 @@ package compile
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -144,5 +145,23 @@ func TestFirewallLists(t *testing.T) {
 		if !strings.Contains(r, want) {
 			t.Errorf("missing: %s", want)
 		}
+	}
+}
+
+func TestTailscaleRules(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), config.TailscaleDev) {
+		t.Error("rules for Tailscale without Tailscale")
+	}
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "tailscale", Version: "1"}}
+	c.Tailscale = &config.Tailscale{Networks: []string{lan.Name}}
+	r := Ruleset(c)
+	if !strings.Contains(r, fmt.Sprintf("iifname \"tailscale0\" oifname %q accept", lan.Dev())) || strings.Count(r, config.TailscaleDev) != 1 {
+		t.Error("only the named network should be open")
+	}
+	c.Tailscale.Manage = true
+	if r = Ruleset(c); !strings.Contains(r, `iifname "tailscale0" tcp dport { 22, 443 } accept`) || strings.Count(r, config.TailscaleDev) != 2 {
+		t.Error("managing opens SSH and the web interface only")
 	}
 }

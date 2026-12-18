@@ -9,6 +9,7 @@ The server is not trusted. A router installs nothing unless `SHA256SUMS` carries
 | `compose.yaml` | Caddy, serving static files only: read-only, no capabilities beyond the web ports |
 | `Caddyfile` | `/stable/` and `/pool/` only, no directory listings, no access log |
 | `publish` | Uploads a signed release from the machine where it was signed |
+| `publish-packages` | The same for optional packages, into `stable/packages/`: see [packages](../../packages/README.md) |
 
 ## Run the server
 

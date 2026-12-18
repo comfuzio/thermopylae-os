@@ -49,6 +49,16 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
+  thermo package                optional programs, installed or not
+  thermo package install [-t SECONDS] NAME [FILE]
+                                install or update one, from our server or a file;
+                                needs confirming
+  thermo package remove [-t SECONDS] NAME
+                                remove one, and keep its data; needs confirming
+  thermo package wipe NAME      delete the data of a removed one
+  thermo tailscale login [-key FILE]
+                                join a tailnet, with a link or an auth key
+  thermo tailscale logout
   thermo lists                  premade address lists for port forwards
   thermo version
 `
@@ -63,6 +73,7 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -166,13 +177,17 @@ func runNetd([]string) error {
 			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	}
 	rpc.ServeAPI(rpc.NetdView, func(op string, decode func(any) error) (any, error) {
 		if op != "status" {
 			return nil, fmt.Errorf("only the status can be read here")
 		}
-		return d.Status()
+		s, err := d.Status()
+		if err != nil {
+			return nil, err
+		}
+		return s.WithoutSecrets(), nil
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
@@ -193,7 +208,7 @@ func runNetd([]string) error {
 			}
 			return d.Events(after), nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	})
 	return rpc.Serve(l, serve)
 }
@@ -462,6 +477,22 @@ func status(args []string) error {
 			fmt.Printf("  %-12s none: %s. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.\n", n.Name, n.NoIPv6)
 		} else {
 			fmt.Printf("  %-12s none: %s\n", n.Name, n.NoIPv6)
+		}
+	}
+	if t := s.Tailscale; t != nil {
+		fmt.Println("\nTailscale")
+		switch t.State {
+		case "up":
+			fmt.Printf("  up, as %s, %s, other devices online: %d\n", t.Name, strings.Join(t.Address, " "), t.Devices)
+		case "login":
+			fmt.Println("  not logged in: thermo tailscale login")
+		case "approval":
+			fmt.Println("  waiting until an administrator of the tailnet approves this router")
+		default:
+			fmt.Println("  " + t.State)
+		}
+		if t.Health != "" {
+			fmt.Println("  " + t.Health)
 		}
 	}
 	for i, v := range s.VPNs {

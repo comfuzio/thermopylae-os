@@ -25,6 +25,14 @@ func (d *Daemon) monitor() {
 	for _, v := range d.cfg.VPNs {
 		go d.resolve(ctx, v)
 	}
+	if d.cfg.Package("tailscale") == "" || d.missing["tailscale"] != "" {
+		d.tailnet = nil
+	} else {
+		if d.tailnet == nil {
+			d.tailnet = &TailscaleStatus{State: "starting", Address: []string{}}
+		}
+		go d.tailscale(ctx, tailscalePrefs(d.cfg))
+	}
 }
 
 func (d *Daemon) watch(ctx context.Context, w config.Egress) {
@@ -112,13 +120,24 @@ type VPNStatus struct {
 }
 
 type Status struct {
-	Gen       int             `json:"gen"`
-	Confirmed int             `json:"confirmed"`
-	Mode      string          `json:"mode"`
-	Ports     []PortStatus    `json:"ports"`
-	WANs      []WANStatus     `json:"wans"`
-	VPNs      []VPNStatus     `json:"vpns"`
-	Networks  []NetworkStatus `json:"networks"`
+	Gen       int              `json:"gen"`
+	Confirmed int              `json:"confirmed"`
+	Mode      string           `json:"mode"`
+	Ports     []PortStatus     `json:"ports"`
+	WANs      []WANStatus      `json:"wans"`
+	VPNs      []VPNStatus      `json:"vpns"`
+	Networks  []NetworkStatus  `json:"networks"`
+	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
+}
+
+// WithoutSecrets returns a copy for programs that may only look.
+func (s Status) WithoutSecrets() *Status {
+	if s.Tailscale != nil {
+		t := *s.Tailscale
+		t.LoginURL = ""
+		s.Tailscale = &t
+	}
+	return &s
 }
 
 func (d *Daemon) Status() (*Status, error) {
@@ -129,7 +148,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
