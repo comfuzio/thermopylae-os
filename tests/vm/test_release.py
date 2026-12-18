@@ -14,7 +14,7 @@ try:
     say(rb"Press Enter[^\n]* ", b""); say(rb"User name[^\n]*: ", b"")
     say(rb"at least 10 characters: ", b"short"); say(rb"at least 10 characters: ", PASSWORD); say(rb"Password again: ", PASSWORD)
     say(rb"SSH public key[^\n]*: ", b""); say(rb"goes to the internet[^\n]*: ", b"1"); say(rb"or auto[^\n]*: ", b"")
-    say(rb"Address of this router[^\n]*: ", b""); vm.p.expect([rb"online. Keep", rb"anyway"], timeout=180); print(vm.p.after.decode())
+    say(rb"LAN address of this router[^\n]*: ", b""); vm.p.expect([rb"online. Keep", rb"anyway"], timeout=180); print(vm.p.after.decode())
     vm.p.sendline(b"y"); vm.p.expect(rb"Done. Devices", timeout=60)
     step("the administrator can log in and use sudo")
     vm.p.sendline(b""); say(rb"thermopylae login: ", b"admin"); say(rb"assword: ", PASSWORD)
