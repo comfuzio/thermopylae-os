@@ -85,7 +85,7 @@ A remote router that cannot boot is the worst failure this product can have, so 
 - The previous image stays in the other slot, so a regression means booting the last version, not an old series.
 - A router that stops updating also stops getting kernel security fixes. The UI warns after 30 days without an update.
 
-**Compiler flags:** `-march=x86-64-v3` through `KCFLAGS` on amd64, `-march=armv8.2-a+crypto` on arm64. The arm64 floor includes Raspberry Pi 5 and Ampere Altra. It excludes Raspberry Pi 4. Use 4 KiB pages on arm64, since 64 KiB pages waste RAM at this size.
+**Compiler flags:** `-march=x86-64-v3` through `KCFLAGS` on amd64, none on arm64, where the kernel itself builds for ARMv8.0. The arm64 floor is the oldest 64-bit ARM, so it includes processors such as the Cortex-A72 (NXP LS1046A, Raspberry Pi 4). Newer ones lose little, because the kernel picks faster atomics and crypto code at run time. Use 4 KiB pages on arm64, since 64 KiB pages waste RAM at this size.
 
 | Fragment | Key options |
 |---|---|

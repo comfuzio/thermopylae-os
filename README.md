@@ -180,7 +180,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
-- arm64 has never been booted.
+- arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
 - The `.vma` passes Proxmox's own `vma verify`, but has not been restored on a Proxmox server.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
