@@ -1,0 +1,44 @@
+# No visitor logs, for any name: requests to updates would reveal routers' addresses.
+{
+	admin off
+	log default {
+		output stderr
+		level ERROR
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+}
+
+# Signed files only. Routers check every one, so nothing here has to be trusted.
+updates.thermopylae-os.eu {
+	import common
+	root * /srv/updates
+	@channels path /stable/* /pool/*
+	handle @channels {
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
+
+download.thermopylae-os.eu {
+	import common
+	root * /srv/download
+	file_server
+}
+
+git.thermopylae-os.eu {
+	import common
+	reverse_proxy 127.0.0.1:3000
+}
+
+# The website and its names are in their own file, added once the site is ready.
+import site*.caddy

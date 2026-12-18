@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>thermopylae-os: a router OS made in Europe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A free, open-source router and firewall system for Proxmox VE and bare metal. It undoes changes nobody confirms and updates itself safely. Early development.">
+<link rel="icon" href="/icon.svg">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
+  --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --field: light-dark(#e6eff9, #14233a);
+  --s1: light-dark(#8fc3ea, #0b1a33); --s2: light-dark(#f7dcb8, #2c4a78); --far: light-dark(#a9c3dd, #24406a); --mid: light-dark(#5f87b5, #1b3355);
+  --rock: light-dark(#2b5f9f, #13294a); --rock2: light-dark(#1d4f91, #0e2140); --edge: light-dark(#7fa9d8, #35598c);
+  --sea: light-dark(#3f86c4, #11305a); --sea2: light-dark(#2a68a8, #0b2244); --wall: light-dark(#f2e3c9, #8ea4c2); --shade: light-dark(#cfb88f, #5f7697); --go: #f2662b; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; overflow-x: clip; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+h1 { font-size: clamp(34px, 5.4vw, 52px); line-height: 1.05; font-weight: 700; letter-spacing: -.02em; max-width: 17ch; text-wrap: balance; }
+h2 { font-size: clamp(26px, 3.4vw, 36px); line-height: 1.1; font-weight: 700; letter-spacing: -.015em; max-width: 24ch; text-wrap: balance; }
+h3 { font-size: 18px; } a { color: var(--blue); } p { max-width: 66ch; }
+.band { padding: clamp(36px, 5vw, 72px) max(5vw, 16px); } .band > * { max-width: 1240px; margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px max(5vw, 16px); }
+header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } .brand { gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+.hero { padding-block: clamp(20px, 3vw, 40px) clamp(24px, 3vw, 40px); } .hero p { margin-top: 16px; font-size: 19px; color: var(--soft); }
+.row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 24px; }
+.button { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 8px; background: #1d4f91; color: #fff; font-weight: 600; text-decoration: none; }
+a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
+.pass { display: block; width: 100%; height: clamp(230px, 34vw, 440px); }
+.status { background: var(--rock2); color: #fff; } .status p { font-size: 19px; max-width: 80ch; } .status b { font-weight: 700; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 30px 44px; margin-top: 34px; } .grid p { color: var(--soft); margin-top: 6px; }
+.grid > div { border-top: 1px solid var(--line); padding-top: 16px; }
+.shot { background: var(--field); } .shot img { display: block; width: 100%; height: auto; margin-top: 28px; border-radius: 10px; border: 1px solid var(--line); } .shot p { margin-top: 12px; color: var(--soft); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 40px 64px; } ul { padding-left: 1.1em; margin-top: 18px; } li { margin-top: 8px; }
+footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); } footer p + p { margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
+  <a href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a>
+</header>
+<main>
+<section class="band hero"><div>
+  <h1>A router you can’t lock yourself out of</h1>
+  <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC.</p>
+  <div class="row"><a class="button" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#status">What works today</a></div>
+</div></section>
+<svg class="pass" viewBox="0 0 1600 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A narrow pass between steep cliffs and the sea, closed by a wall with one gate. A road runs through the gate.">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)"/><stop offset="1" stop-color="var(--s2)"/></linearGradient>
+  <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sea)"/><stop offset="1" stop-color="var(--sea2)"/></linearGradient></defs>
+  <rect width="1600" height="440" fill="url(#sky)"/>
+  <path d="M520 290C640 250 700 190 790 205S930 170 1010 150 1130 215 1230 200 1420 240 1600 215V440H520Z" fill="var(--far)"/>
+  <path d="M400 310C560 290 660 235 760 250S960 285 1080 290H400Z" fill="var(--mid)"/>
+  <path d="M900 290H1600V440H900Z" fill="url(#sea)"/>
+  <path d="M1080 318h150M1300 306h190M1190 350h230M1400 384h170" stroke="var(--edge)" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M0 0H330C380 40 372 78 420 104S486 170 540 188 604 250 660 270 720 306 780 312L800 440H0Z" fill="var(--rock)"/>
+  <path d="M0 0H210C250 70 232 130 290 180S340 280 420 310 520 400 560 440H0Z" fill="var(--rock2)"/>
+  <path d="M330 0C380 40 372 78 420 104S486 170 540 188 604 250 660 270 720 306 780 312" stroke="var(--edge)" stroke-width="5" fill="none"/>
+  <path d="M560 440C640 380 700 330 780 312 880 296 990 300 1060 318 1130 340 1180 390 1200 440Z" fill="var(--shade)"/>
+  <path d="M800 440C820 400 846 372 862 340H914C922 372 950 400 980 440Z" fill="var(--wall)"/>
+  <path d="M690 250H1090V352H690Z" fill="var(--wall)"/><path d="M690 322H1090V352H690Z" fill="var(--shade)"/>
+  <path d="M690 250v-20h34v20h34v-20h34v20h196v-20h34v20h34v-20h34v20Z" fill="var(--wall)"/>
+  <path d="M806 196H970V352H806Z" fill="var(--wall)"/><path d="M806 196H842V352H806Z" fill="var(--shade)"/>
+  <path d="M806 196v-22h32v22h34v-22h32v22h34v-22h32v22Z" fill="var(--wall)"/>
+  <path d="M852 352V276a36 36 0 0 1 72 0V352Z" fill="var(--rock2)"/>
+  <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
+</svg>
+<section class="band status" id="status"><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests. It has not run on real router hardware yet, and there is no release to download. Don’t put it in front of anything you depend on.</p></section>
+<section class="band"><div>
+  <h2>Mistakes undo themselves</h2>
+  <div class="grid">
+    <div><h3>Changes need a yes</h3><p>After you apply a change, you confirm that you can still reach the router. If nobody does within 60 seconds, it goes back to the way it was.</p></div>
+    <div><h3>Updates that can’t strand you</h3><p>A new version goes beside the running one. If it doesn’t start properly, the old one comes back by itself.</p></div>
+    <div><h3>A system that stays itself</h3><p>The system is read-only and checked while it runs. Your settings live apart from it.</p></div>
+    <div><h3>More than one way out</h3><p>Share several internet connections, or keep one as backup. DHCP, fixed addresses and PPPoE, over IPv4 and IPv6.</p></div>
+    <div><h3>A VPN that doesn’t leak</h3><p>Send a whole network through WireGuard. If the VPN fails, that network’s traffic stops and doesn’t take another way.</p></div>
+    <div><h3>Networks kept apart</h3><p>Guests and gadgets get their own network, and reach your computers only if a rule says so.</p></div>
+  </div>
+</div></section>
+<section class="band shot"><div>
+  <h2>Everything at a glance, in your browser</h2>
+  <img src="/dashboard.png" alt="The dashboard: internet connections, throughput, devices and recent events." loading="lazy">
+  <p>The dashboard, with made-up data.</p>
+</div></section>
+<section class="band"><div class="two">
+  <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
+  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul></div>
+</div></section>
+</main>
+<footer class="band"><div><p>This site sets no cookies, has no trackers, and its server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>
+</body>
+</html>
