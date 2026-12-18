@@ -147,7 +147,8 @@ func (d *Daemon) Status() (*Status, error) {
 			if w.Addressing != "static" {
 				a = d.leases[w.Port].Address
 			}
-			x := WANStatus{Port: w.Port, Up: d.live[w.Port], Problem: d.problems[w.Port]}
+			// When a line drops, its address goes a moment before we call it down.
+			x := WANStatus{Port: w.Port, Up: d.live[w.Port] && a.IsValid(), Problem: d.problems[w.Port]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
@@ -158,7 +159,7 @@ func (d *Daemon) Status() (*Status, error) {
 				if l.Prefix.IsValid() {
 					x.Prefix6 = l.Prefix.String()
 				}
-				x.Up6 = d.live[w.Port] && d.live6[w.Port]
+				x.Up6 = x.Up && d.live6[w.Port]
 			}
 			s.WANs = append(s.WANs, x)
 		}
