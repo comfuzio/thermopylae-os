@@ -11,6 +11,38 @@ An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
 | [Phase 2](docs/phase-2-architecture.md) | Architecture, including the interface (section 13) |
 
+## What works
+
+Everything here passes automated tests in virtual machines, with simulated providers. None of it has run on a real Proxmox server, real hardware or a real provider yet.
+
+| Area | What it does |
+|---|---|
+| Setup | Questions on the console at first boot, then the web interface in Chrome |
+| Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
+| Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
+| VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
+| Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
+| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's |
+| Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
+| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start |
+| Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
+
+## Being worked on
+
+| What | Where |
+|---|---|
+| Reaching your own port forwards from inside, by the public address | [#23](https://github.com/comfuzio/thermopylae-os/pull/23) |
+| Address lists in firewall rules | [#22](https://github.com/comfuzio/thermopylae-os/pull/22) |
+| Signing releases offline, with keys that CI never has | [#26](https://github.com/comfuzio/thermopylae-os/pull/26) |
+| Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
+| The update server behind a reverse proxy | [#28](https://github.com/comfuzio/thermopylae-os/pull/28) |
+| A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
+| arm64 on older processors, such as the Raspberry Pi 4 | [#31](https://github.com/comfuzio/thermopylae-os/pull/31) |
+| Measuring speed | [#32](https://github.com/comfuzio/thermopylae-os/pull/32) |
+| The first test on a real Proxmox server | [#3](https://github.com/comfuzio/thermopylae-os/issues/3) |
+
+Planned next: alerts (web interface, Discord, Telegram, email), a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
+
 ## Use
 
 On first boot, the console (screen or serial) asks for an administrator account, the internet port and your network address. After that, open `https://` and the router's address in a browser, and log in with that account. The browser warns once, because the router makes its own certificate.
