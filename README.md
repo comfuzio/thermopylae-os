@@ -15,7 +15,7 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 
 ## What works
 
-Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: restored from the backup file, online by DHCP behind another router, and serving a Linux VM. Nothing has run on real hardware or with a real PPPoE provider yet.
+Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. Nothing has run on real hardware or with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
@@ -182,7 +182,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
-- Proxmox: restored and used on one server only, with DHCP for the internet and Secure Boot not checked yet.
+- Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
 - CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
