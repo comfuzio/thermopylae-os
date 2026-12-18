@@ -37,6 +37,20 @@ try:
     assert vm.wait_booted() == "running", why()
     assert vm.run("cat /etc/test-file /etc/machine-id").split() == ["persisted", mid]
     print("secure boot:", vm.run("bootctl status 2>/dev/null | grep -i 'secure boot:'"))
+
+    step("a quiet boot")
+    noise = vm.run("journalctl -b -p warning -o cat --no-pager | grep -E 'already exists and is not a directory|non-existent unit dev-virtio' || true")
+    assert noise == "", f"warnings that should be gone:\n{noise}"
+    # The filter for dhcpcd's repeated MTU line must match what dhcpcd really says.
+    assert vm.run("grep -ac 'advertised MTU %[du] is greater than link MTU' /usr/bin/dhcpcd || true") != "0", "dhcpcd words it differently now"
+    vm.kill()
+
+    step("the QEMU guest agent starts when its channel is there, without being enabled")
+    sock = "/work/vm/boot-qga.sock"
+    vm = VM(disk, "boot", extra=["-device", "virtio-serial", "-chardev", f"socket,id=qga0,path={sock},server=on,wait=off",
+                                 "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0"]).start()
+    vm.login(); vm.wait_booted()
+    assert vm.run("systemctl is-active qemu-guest-agent || true") == "active", vm.run("systemctl status qemu-guest-agent --no-pager | head -8", check=False)[1]
     print("BOOT TEST PASSED")
 finally:
     vm.kill()
