@@ -74,6 +74,14 @@ func Ruleset(c *config.Config) string {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
 	}
+	p("  # The router's own address on each way out. DHCP and PPPoE fill theirs as they get one.")
+	for _, e := range c.Egress() {
+		if a := ownAddress(c, e.Name); a.IsValid() {
+			p("  set addr_%d { type ipv4_addr; elements = { %s } }", e.Path, a)
+		} else {
+			p("  set addr_%d { type ipv4_addr; }", e.Path)
+		}
+	}
 
 	p("\n  # 1. Choose a path for each new connection, and restore it for every later packet.")
 	p("  chain prerouting_mark {\n    type filter hook prerouting priority mangle; policy accept;")
@@ -183,6 +191,21 @@ func Ruleset(c *config.Config) string {
 		if len(f.From) == 0 {
 			p("    iifname %q %s", dev, to)
 		}
+		// From your own networks, by the public address (hairpin). A forward
+		// limited by lists stays limited: only networks that may manage the
+		// router, or addresses in its lists, so that a guest or IoT network
+		// cannot get around it.
+		hairpin := fmt.Sprintf("ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		if len(f.From) == 0 {
+			p("    iifname @lan_ifs %s", hairpin)
+			continue
+		}
+		if len(mgmt) > 0 {
+			p("    iifname { %s } %s", quote(mgmt), hairpin)
+		}
+		for _, l := range f.From {
+			p("    iifname @lan_ifs ip saddr @list_%s %s", l, hairpin)
+		}
 	}
 	if len(dns) > 0 {
 		var servers []string
@@ -196,6 +219,10 @@ func Ruleset(c *config.Config) string {
 		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
+	if len(c.Forwards) > 0 {
+		p("    # A device that reached a forward by the public address gets its answer through the router.")
+		p("    oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade")
+	}
 	p("    oifname @egress_ifs meta nfproto ipv4 masquerade")
 	var tunnels6 []string
 	for _, v := range c.VPNs {
@@ -210,6 +237,27 @@ func Ruleset(c *config.Config) string {
 	p("  # Addresses of one provider leaving through another. Filled by thermo-netd.")
 	p("  chain npt6 {\n  }\n}")
 	return b.String()
+}
+
+// ownAddress is the router's address on a way out, if the configuration
+// fixes it: a static WAN, or a VPN.
+func ownAddress(c *config.Config, name string) netip.Addr {
+	if w := c.WAN(name); w != nil && w.Addressing == "static" {
+		return w.Address.Addr()
+	}
+	if v := c.VPN(name); v != nil {
+		return v.Address
+	}
+	return netip.Addr{}
+}
+
+// AddressUpdate tells the ruleset the address a WAN has now, or that it has none.
+func AddressUpdate(c *config.Config, port string, a netip.Addr) string {
+	s := fmt.Sprintf("flush set inet thermopylae addr_%d\n", c.Path(port))
+	if a.IsValid() {
+		s += fmt.Sprintf("add element inet thermopylae addr_%d { %s }\n", c.Path(port), a)
+	}
+	return s
 }
 
 // match is the condition of a traffic rule.

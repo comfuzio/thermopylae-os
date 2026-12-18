@@ -42,9 +42,21 @@ try:
     step("a port forward that only accepts an address list")
     pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
     vm.run("ip netns exec pc ncat -lk 443 </dev/null >/dev/null 2>&1 &")
-    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "cdn", "presets": ["cloudflare"], "entries": ["192.0.2.7"]}]
-    conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": pc, "to_port": 443, "from": ["cdn"]}]
+    iot_ip = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
+    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "cdn", "presets": ["cloudflare"], "entries": ["192.0.2.7"]}, {"name": "sensor", "entries": [iot_ip]}]
+    conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": pc, "to_port": 443, "from": ["cdn"]},
+                        {"wan": "wan1", "protocol": "tcp", "port": 9443, "to": pc, "to_port": 443, "from": ["sensor"]},
+                        {"wan": "wan3", "protocol": "tcp", "port": 8443, "to": pc, "to_port": 443}]
     vm.run(f"thermo apply {write('lists', conf)}")
+    # Your own devices use the public address too (hairpin). A forward limited to lists
+    # stays limited: the managing network may, and devices in its lists; others not.
+    wan3 = next(w for w in status()["wans"] if w["port"] == "wan3")["address"].split("/")[0]
+    for ns, addr, port, want in (("pc", W1, 443, "yes"), ("pc", W1, 9443, "yes"), ("pc", wan3, 8443, "yes"),
+                                 ("iot", wan3, 8443, "yes"), ("iot", W1, 9443, "yes"), ("iot", W1, 443, "no")):
+        assert vm.run(f"/root/lab open {ns} {addr} {port}") == want, f"{ns} to the forward at {addr}:{port} should be {want}"
+    ask = "import ssl, urllib.request as u, urllib.error as e\ntry: u.urlopen('https://10.0.10.1/api/status', context=ssl._create_unverified_context()); print(200)\nexcept e.HTTPError as x: print(x.code)"
+    put("/root/ask.py", ask)
+    assert vm.run("ip netns exec pc python3 /root/ask.py") == "401", "the router's own web interface stays at its LAN address"
     reach = lambda src: vm.run(f"ip netns exec isp timeout 2 ncat -z -s {src} 198.51.100.2 443", check=False)[0] == 0
     vm.run("ip -n isp route add local 104.16.0.0/16 dev lo; ip -n isp route add local 151.101.0.0/16 dev lo")
     got = {s: reach(s) for s in ("104.16.1.1", "192.0.2.7", "192.0.2.8", "151.101.1.1")}; print(got)
