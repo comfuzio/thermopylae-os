@@ -91,6 +91,10 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
     ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
     ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
+    // The webhook is a secret: the review says only whether it changes.
+    ...named(t.diff.channel, (c) => c.name, (c) => c.name, [
+      [f.webhook, (c) => (c.url === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
+    ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
   ]
 }

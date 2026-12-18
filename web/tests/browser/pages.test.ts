@@ -344,3 +344,38 @@ test('a phone', async ({ page: p }) => {
   const s: Status = await (await p.request.get('/api/status')).json()
   expect(s.pending).toBeNull()
 })
+
+test('alerts are listed, counted until seen', async ({ page: p }) => {
+  await open(p, '/devices')
+  await steer(p, { down: ['wan2'] })
+  const bell = p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: /Alerts/ })
+  await expect(bell.getByLabel('1 new')).toBeVisible({ timeout: 15_000 }) // the page asks every 10 seconds
+  await bell.click()
+  await expect(p.getByRole('cell', { name: /Internet connection wan2 is down/ })).toBeVisible()
+  await expect(bell.getByLabel('1 new')).toBeHidden()
+  await expect(p.getByText('Working')).toBeVisible() // the channel "team"
+})
+
+test('an alert channel: checked, applied, refused, and a test says why', async ({ page: p }) => {
+  await open(p, '/settings/channels')
+  await button(p, 'New channel').click()
+  await p.getByLabel('Name', { exact: true }).fill('ops')
+  await p.getByLabel('Webhook').fill('http://discord.com/api/webhooks/2/x')
+  await button(p, 'Done').click()
+  await expect(p.getByText('A webhook starts with https://')).toBeVisible()
+  await p.getByLabel('Webhook').fill('https://discord.com/api/webhooks/2/bad')
+  await button(p, 'Done').click()
+  await expect(p.getByRole('cell', { name: 'Apply the change first, then send a test.' })).toBeVisible()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Alert channel ops: new, webhook new')).toBeVisible()
+  await expect(p.getByText('/api/webhooks/2/bad')).toBeHidden() // the webhook is a secret, also here
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  const row = p.getByRole('row', { name: /^ops/ })
+  await expect(row.getByText('Refused')).toBeVisible({ timeout: 15_000 })
+  await row.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'Unknown Webhook' })).toBeVisible()
+  await p.getByRole('row', { name: /^team/ }).getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'A test message went to team' })).toBeVisible()
+})
