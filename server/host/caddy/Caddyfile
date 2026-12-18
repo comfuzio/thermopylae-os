@@ -40,5 +40,5 @@ git.thermopylae-os.eu {
 	reverse_proxy 127.0.0.1:3000
 }
 
-# The website and its names are in their own file, added once the site is ready.
-import site*.caddy
+# The website is in its own file.
+import site.caddy

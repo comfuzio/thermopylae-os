@@ -18,7 +18,7 @@ On Ubuntu 26.04, as root:
 1. SSH with keys only: `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/00-keys-only.conf`.
 2. `ufw`: allow 22, 80 and 443 (TCP), and 443 (UDP). Deny everything else that comes in.
 3. `apt install docker.io docker-compose-v2`
-4. Copy this directory to `/opt/thermopylae`, then `cd /opt/thermopylae && docker compose up -d`.
+4. Copy this directory to `/opt/thermopylae`, and `server/site` to `/srv/site`. Then `cd /opt/thermopylae && docker compose up -d`.
 5. Copy the two `thermopylae-update.*` files to `/etc/systemd/system`, then `systemctl enable --now thermopylae-update.timer`. It fetches fixed container versions every Sunday.
 6. Make the Forgejo administrator with `docker compose exec forgejo forgejo admin user create --admin ...`, then a pull mirror of the GitHub repository.
 
