@@ -9,7 +9,7 @@
   --shadow: 0 8px 30px rgb(20 30 45 / 0.18);
   --chassis: #e9ecf0; --socket: #3a4048;
   /* Network tags use a stable hue derived from the network name. */
-  --network-text: 30%; --network-bg: 94%;
+  --network-text: 28%; --network-bg: 94%;
   font: 14px/1.5 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 :root[data-theme='dark'] {
