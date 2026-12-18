@@ -58,6 +58,8 @@ sudo thermo apply router.json      # undone after 60 seconds...
 sudo thermo confirm                # ...unless you confirm
 ```
 
+To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
+
 `thermo help` lists the other commands. [full.json](internal/config/testdata/full.json) shows most settings. Ports belong to their network card by MAC address, so cards can change slots.
 
 ### Only accept some addresses
