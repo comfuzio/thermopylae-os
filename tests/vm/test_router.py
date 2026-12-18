@@ -77,8 +77,13 @@ try:
 
     step("Docker runs next to the router without breaking the LAN")
     vm.run("mkdir /tmp/i && cp /usr/bin/thermo /tmp/i/ && tar -C /tmp/i -c . | docker import - t:1", timeout=90)
-    vm.run("docker network create x && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)
-    rc, out = vm.run("docker network create -o com.docker.network.bridge.enable_icc=false y", check=False, timeout=60); print(out); assert rc
+    ran = vm.run("docker network create x >/dev/null && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)
+    print("a container ran:", ran); assert ran == vm.run("thermo version"), ran
+    # Docker can only keep containers apart with br_netfilter, which would send the
+    # router's bridged traffic through iptables. It stays unloaded, so Docker must refuse.
+    rc, out = vm.run("docker network create -o com.docker.network.bridge.enable_icc=false y", check=False, timeout=60)
+    assert rc and "bridge-nf-call-iptables" in out, out
+    print("refused, as it must be: a network that keeps containers apart")
     assert vm.run("modprobe br_netfilter", check=False)[0] and "br_netfilter" not in vm.run("lsmod")
     s = sources("pc"); print("pc", s); assert set(s) == {W1, W2}
     s = sources("iot"); print("iot", s); assert s == {W1: 40}
