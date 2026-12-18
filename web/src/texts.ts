@@ -73,6 +73,7 @@ export const t = {
     noIPv6: {
       'no internet connection has IPv6': 'No internet connection has IPv6. Turn it on under Internet.',
       'waiting for a prefix from the provider': 'Waiting for the provider to send an IPv6 prefix.',
+      'the provider gave an address but no prefix': 'The provider gave this router an IPv6 address, but no prefix for your networks. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.',
     } as Record<string, string>,
     noIPv6Vpn: (v: string) => `Off, because this network uses the VPN ${v}, which has no IPv6. Otherwise IPv6 would leave outside the VPN.`,
     noIPv6Device: (v: string) => `Off, because some of its devices use the VPN ${v} by their IPv4 address. Their IPv6 would leave outside the VPN.`,
@@ -88,7 +89,7 @@ export const t = {
     status: 'Status', role: 'Use', port: 'Port',
     username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
     vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
-    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet',
+    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet', noPrefix: 'IPv6 address, but no prefix for your networks',
   },
 
   vpn: {
@@ -117,14 +118,15 @@ export const t = {
   firewall: {
     title: 'Firewall', one: 'Firewall', intro: 'Networks can reach the internet, but not each other. Rules change that. The first rule that matches decides.', add: 'New rule', empty: 'No rules. Networks reach the internet, but not each other.',
     from: 'From', to: 'To', action: 'Action', accept: 'Allow', drop: 'Block',
+    lists: 'Only to addresses in these lists', listsHint: 'For example, block a list of known bad addresses, or allow a network only a few services. Lists hold IPv4 addresses, so such a rule does not apply to IPv6.',
   },
   forwards: {
-    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
+    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet. Your own devices reach it by the same address. If only some lists may connect, that is also true inside: only networks that may manage the router, and the addresses in those lists.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
     wan: 'Internet connection', protocol: 'Protocol', port: 'Port from outside', to: 'Send to device', toPort: 'Port of the device', from: 'Who may connect', everyone: 'Everyone', lists: 'Only these address lists',
     everyoneHint: 'Anyone on the internet can try to connect.', noLists: 'There are no address lists yet.', makeList: 'Create one', choose: 'Choose at least one list, or allow everyone.', outside: 'This address is not in one of your networks.', twice: 'This port is already forwarded.',
   },
   lists: {
-    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward. For example, only accept visitors who come through Cloudflare.', add: 'New list', empty: 'No lists yet.',
+    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward, or what a firewall rule applies to. For example, only accept visitors who come through Cloudflare, or block known bad addresses.', add: 'New list', empty: 'No lists yet.',
     name: 'Name', presets: 'Premade lists', presetsHint: 'The router updates these by itself.', ranges: (n: number) => (n ? s(n, 'range', 'ranges') : 'not loaded yet'), entries: 'Your own addresses', entriesHint: 'One per line, for example 192.0.2.7 or 203.0.113.0/24',
     needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
   },

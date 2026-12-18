@@ -108,6 +108,12 @@ EOF
   systemd-run -q --unit isp-ra ip netns exec isp radvd -n -m stderr -C /root/isp-radvd.conf -p /run/isp-radvd.pid
   systemd-run -q --unit isp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-dhcp6.json
   ;;
+v6-noprefix)  # the same providers on $2 and $3, with addresses but no prefixes for the networks, as many routers in front of a router do
+  "$0" v6-servers "$2" "$3" 2001:db8:a00:: 2001:db8:b01::
+  jq 'del(.Dhcp6.subnet6[]."pd-pools")' /root/isp-dhcp6.json > /root/isp-dhcp6.new && mv /root/isp-dhcp6.new /root/isp-dhcp6.json
+  systemctl stop isp-dhcp6; systemctl reset-failed isp-dhcp6 2>/dev/null || true
+  systemd-run -q --unit isp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-dhcp6.json
+  ;;
 foreign)  # counters: dropped as foreign at provider 1, at provider 2, and IPv6 that reached the internet
   ip netns exec isp nft -j list table inet foreign | jq -r '[.. | .counter? // empty | .packets | tostring] | join(" ")'
   ;;

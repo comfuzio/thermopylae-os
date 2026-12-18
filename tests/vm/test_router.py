@@ -25,7 +25,27 @@ try:
     good = write("good", CONF); vm.run(f"thermo check {good}")
     t = time.time(); print(vm.run(f"thermo apply {good}")); print(f"applied in {time.time()-t:.1f} s")
     print(vm.run("thermo confirm")); wans("wan1", "wan2", "wan3"); print(vm.run("thermo status"))
+
+    step("members of thermo-view read the status, and nothing else")
+    vm.run(f"useradd -M -G thermo-view viewer && useradd -M stranger && install -m 644 {good} /tmp/viewer.json")
+    as_ = lambda user, cmd: vm.run(f"runuser -u {user} -- {cmd} 2>&1", check=False)
+    rc, out = as_("viewer", "thermo status"); print(out)
+    assert rc == 0 and "Configuration" in out and "wan1" in out
+    rc, out = as_("viewer", "thermo status -json")
+    assert rc == 0 and '"nonce"' not in out.replace('"nonce":""', "")
+    for cmd in ("thermo show", "thermo apply /tmp/viewer.json", "thermo confirm"):
+        rc, out = as_("viewer", cmd); assert rc != 0 and "needs root" in out, f"a viewer could run {cmd}: {out}"
+    rc, out = as_("stranger", "thermo status"); print(out)
+    assert rc != 0 and "thermo-view" in out
     wait("DNS and DHCP servers", lambda: vm.run("systemctl is-active thermo-dns thermo-dhcp || true").split() == ["active"] * 2)
+
+    step("the screen before login shows the networks and the web address, and agetty was told")
+    screen = lambda: vm.run(r"agetty --show-issue 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'")
+    wait("the screen", lambda: "Web       https://10.0.10.1" in screen())
+    print(screen())
+    assert "Network   lan    10.0.10.1/24" in screen() and "Internet  wan1   198.51.100.2/24" in screen()
+    assert "Setup" not in screen()
+    assert vm.run("journalctl -b -u thermo-netd --no-pager | grep -c 'console screen\\|agetty --reload' || true") == "0"
 
     step("devices get addresses; traffic is shared between the first two WANs")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
@@ -42,9 +62,21 @@ try:
     step("a port forward that only accepts an address list")
     pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
     vm.run("ip netns exec pc ncat -lk 443 </dev/null >/dev/null 2>&1 &")
-    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "cdn", "presets": ["cloudflare"], "entries": ["192.0.2.7"]}]
-    conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": pc, "to_port": 443, "from": ["cdn"]}]
+    iot_ip = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
+    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "cdn", "presets": ["cloudflare"], "entries": ["192.0.2.7"]}, {"name": "sensor", "entries": [iot_ip]}]
+    conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": pc, "to_port": 443, "from": ["cdn"]},
+                        {"wan": "wan1", "protocol": "tcp", "port": 9443, "to": pc, "to_port": 443, "from": ["sensor"]},
+                        {"wan": "wan3", "protocol": "tcp", "port": 8443, "to": pc, "to_port": 443}]
     vm.run(f"thermo apply {write('lists', conf)}")
+    # Your own devices use the public address too (hairpin). A forward limited to lists
+    # stays limited: the managing network may, and devices in its lists; others not.
+    wan3 = next(w for w in status()["wans"] if w["port"] == "wan3")["address"].split("/")[0]
+    for ns, addr, port, want in (("pc", W1, 443, "yes"), ("pc", W1, 9443, "yes"), ("pc", wan3, 8443, "yes"),
+                                 ("iot", wan3, 8443, "yes"), ("iot", W1, 9443, "yes"), ("iot", W1, 443, "no")):
+        assert vm.run(f"/root/lab open {ns} {addr} {port}") == want, f"{ns} to the forward at {addr}:{port} should be {want}"
+    ask = "import ssl, urllib.request as u, urllib.error as e\ntry: u.urlopen('https://10.0.10.1/api/status', context=ssl._create_unverified_context()); print(200)\nexcept e.HTTPError as x: print(x.code)"
+    put("/root/ask.py", ask)
+    assert vm.run("ip netns exec pc python3 /root/ask.py") == "401", "the router's own web interface stays at its LAN address"
     reach = lambda src: vm.run(f"ip netns exec isp timeout 2 ncat -z -s {src} 198.51.100.2 443", check=False)[0] == 0
     vm.run("ip -n isp route add local 104.16.0.0/16 dev lo; ip -n isp route add local 151.101.0.0/16 dev lo")
     got = {s: reach(s) for s in ("104.16.1.1", "192.0.2.7", "192.0.2.8", "151.101.1.1")}; print(got)
@@ -54,6 +86,14 @@ try:
     wait("the new list", lambda: reach("151.101.1.1"), 12); assert reach("192.0.2.7") and not reach("104.16.1.1")
     vm.run("rm /var/lib/thermopylae-lists/*; thermo rollback"); assert not reach("192.0.2.7")
     wans("wan1", "wan2", "wan3")
+
+    step("a firewall rule that blocks an address list, for one network")
+    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "bad", "entries": ["192.0.2.7", "192.0.2.32/30"]}]
+    conf["firewall"] = [{"from": "lan", "to": "internet", "to_lists": ["bad"], "action": "drop"}]
+    vm.run(f"thermo apply {write('blocklist', conf)}")
+    s = sources("pc"); print("pc", s); assert s.get("none") == 5 and sum(s.values()) == 40, "the 5 listed addresses are blocked, the others not"
+    s = sources("iot"); print("iot", s); assert s == {W1: 40}, "another network is not affected"
+    vm.run("thermo rollback"); wans("wan1", "wan2", "wan3")
 
     step("Docker runs next to the router without breaking the LAN")
     vm.run("mkdir /tmp/i && cp /usr/bin/thermo /tmp/i/ && tar -C /tmp/i -c . | docker import - t:1", timeout=90)

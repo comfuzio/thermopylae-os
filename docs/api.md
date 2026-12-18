@@ -65,7 +65,7 @@ Status:
 
 `mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
 
-IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
+IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
 Configuration. This example uses every field; everything after `wans` is optional:
 
@@ -99,7 +99,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "rules": [{"network": "iot", "source": "10.0.20.0/24", "dest": "192.0.2.0/24", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"}],
   "lists": [{"name": "web", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7", "203.0.113.0/24"]}],
   "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
-  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"}],
+  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
+               {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
   "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
 }
 ```
@@ -118,4 +119,6 @@ Rules worth checking in the browser (the router checks all of them again):
 - Changing `rules` or `groups` ends all open connections. Say so before applying.
 - `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
+- Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
+- `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.

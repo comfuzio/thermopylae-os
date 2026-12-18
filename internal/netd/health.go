@@ -174,16 +174,27 @@ func (d *Daemon) Status() (*Status, error) {
 			if n.IPv6 != nil && len(x.IPv6) == 0 {
 				x.NoIPv6 = d.cfg.NoIPv6(n)
 				if x.NoIPv6 == "" {
-					x.NoIPv6 = "waiting for a prefix from the provider"
-					for _, l := range d.leases6 {
-						if l.Prefix.IsValid() {
-							x.NoIPv6 = fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", n.IPv6.Subnet)
-						}
-					}
+					x.NoIPv6 = noPrefix(d.leases6, n.IPv6.Subnet)
 				}
 			}
 			s.Networks = append(s.Networks, x)
 		}
 	}
 	return s, nil
+}
+
+// noPrefix says why a network that wants IPv6 got no /64, when the
+// configuration allows it: what the WANs learned decides.
+func noPrefix(leases map[string]Lease6, subnet int) string {
+	why := "waiting for a prefix from the provider"
+	for _, l := range leases {
+		if l.Prefix.IsValid() {
+			return fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", subnet)
+		}
+		if l.Address.IsValid() {
+			// Common behind another router that does not delegate prefixes.
+			why = "the provider gave an address but no prefix"
+		}
+	}
+	return why
 }

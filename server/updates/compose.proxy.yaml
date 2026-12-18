@@ -1,0 +1,11 @@
+# Behind a reverse proxy that already has ports 80 and 443, as on many home
+# servers. The proxy does TLS and forwards updates.thermopylae-os.eu here:
+#   docker compose -f compose.yaml -f compose.proxy.yaml up -d
+# UPDATES_PORT changes the port on 127.0.0.1 (default 8080).
+services:
+  caddy:
+    ports: !override ["127.0.0.1:${UPDATES_PORT:-8080}:8080"]
+    # Port 8080 needs no capability at all.
+    cap_add: !reset []
+    environment:
+      UPDATES_SITE: http://:8080
