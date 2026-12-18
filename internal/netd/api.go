@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/alerts"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
@@ -17,6 +18,10 @@ type Event struct {
 	Time  time.Time `json:"time"`
 	Level string    `json:"level"` // info, warning, error
 	Text  string    `json:"text"`
+	// For alerts: what happened, and to which WAN or VPN. Empty for events
+	// that are only shown.
+	Kind    alerts.Kind `json:"kind,omitempty"`
+	Subject string      `json:"subject,omitempty"`
 }
 
 // news keeps the latest events, for the web interface.
@@ -25,11 +30,14 @@ type news struct {
 	list []Event
 }
 
-func (n *news) add(level, format string, a ...any) {
+func (n *news) add(level, format string, a ...any) { n.alert(level, "", "", format, a...) }
+
+// alert adds an event that alert channels may choose.
+func (n *news) alert(level string, kind alerts.Kind, subject, format string, a ...any) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now := time.Now().UTC()
-	e := Event{ID: now.UnixMilli(), Time: now.Truncate(time.Second), Level: level, Text: fmt.Sprintf(format, a...)}
+	e := Event{ID: now.UnixMilli(), Time: now.Truncate(time.Second), Level: level, Text: fmt.Sprintf(format, a...), Kind: kind, Subject: subject}
 	if l := len(n.list); l > 0 && e.ID <= n.list[l-1].ID {
 		e.ID = n.list[l-1].ID + 1
 	}
