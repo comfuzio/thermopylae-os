@@ -23,6 +23,16 @@ case " ${PROFILES:-} " in *" dev "*)
   if [ "${BREAK:-}" = early ]; then echo 'PARTLABEL=does-not-exist /nowhere btrfs x-initrd.mount 0 0' >> "$r/etc/fstab"; fi;;
 esac
 
+# /home and /root are links into /var here. systemd's tmpfiles.d wants them to be
+# directories and warns at every boot: the same files without those lines, in
+# /etc so that they replace systemd's.
+install -d "$r/etc/tmpfiles.d"
+for f in home.conf:'^Q /home ' provision.conf:'^d- /root '; do
+  name=${f%%:*} line=${f#*:}
+  grep -q "$line" "$r/usr/lib/tmpfiles.d/$name" || echo "warning: $name has no line $line any more" >&2
+  grep -v "$line" "$r/usr/lib/tmpfiles.d/$name" > "$r/etc/tmpfiles.d/$name"
+done
+
 # Our own name. Fedora's trademark rules require derived systems to drop theirs.
 v=$(. "$r/usr/lib/os-release"; echo "$VERSION_ID")
 cat > "$r/usr/lib/os-release" <<EOF2
