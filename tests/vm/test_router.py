@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The daemons as a router: roles, DHCP, several WANs, failover, rollback, crashes, power loss.
 Usage: test_router.py <raw dev image>"""
-import copy, sys, time
+import copy, json, sys, time
 from router_lab import CONF, W1, W2, Lab
 from vm import step
 
@@ -92,6 +92,9 @@ try:
     assert vm.run("/root/lab open iot 10.0.20.1 53") == "yes", "DNS must survive a blocked path"
     vm.run("ip -n isp addr add 198.51.100.1/24 dev w1"); wans("wan1", "wan2", "wan3")
     s = sources("iot"); print("back:", s); assert s == {W1: 40}
+    alerted = lambda: {(a["kind"], a.get("subject", "")) for a in json.loads(vm.run("thermo alerts -json"))["alerts"]}
+    wait("alerts for wan1", lambda: {("wan.down", "wan1"), ("wan.up", "wan1")} <= alerted())
+    print(vm.run("thermo alerts"))
 
     step("a change that locks you out is undone")
     lockout = copy.deepcopy(CONF); lockout["ports"][3] = {"name": "lan1", "mac": "02:00:00:00:00:03", "role": "disabled"}
@@ -101,6 +104,7 @@ try:
     assert vm.run(f"thermo apply {good}", check=False)[0], "two changes at once"
     wait("rollback", lambda: status()["gen"] == 1 and not status()["pending"], 45); print(f"back after {time.time()-t:.0f} s")
     wans("wan1", "wan2", "wan3"); s = sources("pc"); print("pc", s); assert set(s) == {W1, W2}
+    wait("an alert for the undone change", lambda: ("change.undone", "") in alerted())
 
     step("a port moves from WAN to LAN and back")
     moved = copy.deepcopy(CONF); moved["wans"].pop(1); moved["ports"][1] = {"name": "wan2", "mac": "02:00:00:00:00:02", "role": "lan", "network": "iot"}

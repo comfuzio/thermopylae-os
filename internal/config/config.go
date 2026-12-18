@@ -29,6 +29,7 @@ type Config struct {
 	Forwards []Forward      `json:"forwards,omitempty"`
 	Firewall []FirewallRule `json:"firewall,omitempty"`
 	DNS      DNS            `json:"dns,omitzero"`
+	Alerts   Alerts         `json:"alerts,omitzero"`
 }
 
 // Port is one network interface, bound to its NIC by MAC address.
@@ -526,6 +527,7 @@ func (c *Config) Validate() error {
 			bad("DNS upstream %q must look like 9.9.9.9@dns.quad9.net", u)
 		}
 	}
+	errs = append(errs, c.validateAlerts()...)
 	return errors.Join(errs...)
 }
 

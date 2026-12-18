@@ -45,6 +45,7 @@ const usage = `thermo: manage this router
   thermo rollback               undo the change now
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
+  thermo alerts [-json]         alert channels and the latest alerts
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
@@ -60,7 +61,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
+		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
