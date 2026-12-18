@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>thermopylae-os: a router OS made in Europe</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A free, open-source router and firewall system for Proxmox VE and bare metal. It undoes changes nobody confirms and updates itself safely. Early development.">
+<meta name="description" content="A free, open-source router and firewall system for Proxmox VE and bare metal. It undoes changes nobody confirms, shares several internet connections, and keeps VPN traffic from leaking. Early development.">
 <link rel="icon" href="/icon.svg">
 <style>
 :root { color-scheme: light dark;
@@ -38,13 +38,13 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <a href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a>
+  <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a>
 </header>
 <main>
 <section class="band hero"><div>
   <h1>A router you can’t lock yourself out of</h1>
   <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC.</p>
-  <div class="row"><a class="button" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#status">What works today</a></div>
+  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#today">What works today</a></div>
 </div></section>
 <svg class="pass" viewBox="0 0 1600 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A narrow pass between steep cliffs and the sea, closed by a wall with one gate. A road runs through the gate.">
   <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)"/><stop offset="1" stop-color="var(--s2)"/></linearGradient>
@@ -66,7 +66,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <path d="M852 352V276a36 36 0 0 1 72 0V352Z" fill="var(--rock2)"/>
   <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
 </svg>
-<section class="band status" id="status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests. It has not run on real router hardware yet, and there is no release to download. Don’t put it in front of anything you depend on.</p></div></section>
+<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests, but not on real router hardware yet. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on.</p></div></section>
 <section class="band"><div>
   <h2>Mistakes undo themselves</h2>
   <div class="grid">
@@ -84,7 +84,24 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <p>The dashboard, with made-up data.</p>
 </div></section>
 <section class="band"><div class="two">
-  <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
+  <div id="today"><h2>Working today</h2><ul>
+    <li>Setup on the console, then a web interface</li>
+    <li>Firewall rules, port forwards and address lists, such as Cloudflare’s</li>
+    <li>VLANs, DHCP and DNS for your networks</li>
+    <li>WireGuard to your VPN provider, from the provider’s own file</li>
+    <li>Secure Boot on Proxmox VE</li>
+    <li>14 to 19 Gbit/s on one processor core, measured with large packets in virtual machines on a laptop</li>
+  </ul></div>
+  <div><h2>Being built now</h2><ul>
+    <li>The first early-access release, signed on a computer that is never online</li>
+    <li>Tailscale as an optional package, also with your own Headscale server. It works in our tests</li>
+    <li>NetBird, then CrowdSec and ZeroTier, in the same way</li>
+    <li>Alerts in the browser and on Discord</li>
+    <li>A WireGuard server, to reach home from outside</li>
+  </ul><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#being-worked-on">Follow the work on GitHub</a></p></div>
+</div></section>
+<section class="band"><div class="two">
+  <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
   <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul></div>
 </div></section>
 </main>
