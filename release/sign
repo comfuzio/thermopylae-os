@@ -18,6 +18,29 @@ cd "$dir"
 # 1. Exactly what CI built, and nothing signed yet.
 [ -s BUNDLE.SHA256SUMS ] || { echo "$dir has no BUNDLE.SHA256SUMS" >&2; exit 1; }
 sha256sum --quiet --strict -c BUNDLE.SHA256SUMS || { echo "the build does not match BUNDLE.SHA256SUMS: not signed" >&2; exit 1; }
+# sha256sum -c checks only what is listed. Everything that would be signed or
+# shipped must be listed, and there must be one of each.
+shopt -s nullglob
+listed=$(sed -E 's/^[0-9a-f]{64} [ *](\.\/)?//' BUNDLE.SHA256SUMS)
+for f in thermopylae-os_*.efi ./*.raw installer/*.efi; do
+	f=${f#./}
+	grep -qxF -- "$f" <<<"$listed" || { echo "$f is not in BUNDLE.SHA256SUMS: not signed" >&2; exit 1; }
+done
+for g in 'thermopylae-os_*.efi' '*.root.raw' '*.verity.raw'; do
+	n=$(compgen -G "$g" | wc -l)
+	[ "$n" = 1 ] || { echo "the build has $n files $g, not one: not signed" >&2; exit 1; }
+done
+shopt -u nullglob
+# The same list that CI made: compare its hash with the one in the CI log. Tests,
+# and an owner who pastes the hash, set BUNDLE_SHA256 instead of answering.
+hash=$(sha256sum BUNDLE.SHA256SUMS | cut -d' ' -f1)
+echo "SHA-256 of BUNDLE.SHA256SUMS: $hash"
+if [ -n "${BUNDLE_SHA256:-}" ]; then
+	[ "$BUNDLE_SHA256" = "$hash" ] || { echo "that is not the hash in BUNDLE_SHA256 ($BUNDLE_SHA256): not signed" >&2; exit 1; }
+else
+	read -rp "Is it the same as \"check before signing\" in the CI log? Type yes: " answer
+	[ "$answer" = yes ] || { echo "not confirmed: not signed" >&2; exit 1; }
+fi
 [ ! -e SIGNED ] || { echo "$dir is signed already: $(cat SIGNED)" >&2; exit 1; }
 uki=$(echo thermopylae-os_*.efi); version=${uki#thermopylae-os_}; version=${version%.efi}
 raw=thermopylae-os_$version.raw

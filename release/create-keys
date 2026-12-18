@@ -49,7 +49,9 @@ for which in primary backup; do
 done
 gpg --batch --export "$(cat "$dir/gnupg/primary.fpr")" "$(cat "$dir/gnupg/backup.fpr")" > "$dir/import-pubring.pgp"
 
-# Enrollment on first boot: our primary certificate is PK and KEK, both are in db.
+# Enrollment on first boot: our primary certificate is PK; both are in KEK and in db.
+# With the backup in KEK too, a router can still get a new db if the primary key
+# is lost: the backup key signs that update.
 # Signed once here; the files are public and go onto every image.
 if [ ! -s "$dir/auto/db.auth" ]; then
 	t=$(mktemp -d)
@@ -58,9 +60,9 @@ if [ ! -s "$dir/auto/db.auth" ]; then
 		openssl x509 -in "$dir/$name.crt" -outform DER -out "$t/$which.der"
 		sbsiglist --owner 00000000-0000-0000-0000-000000000000 --type x509 --output "$t/$which.esl" "$t/$which.der"
 	done
-	cat "$t/primary.esl" "$t/backup.esl" > "$t/db.esl"
+	cat "$t/primary.esl" "$t/backup.esl" > "$t/both.esl"
 	for var in PK KEK db; do
-		esl=$t/primary.esl; [ $var = db ] && esl=$t/db.esl
+		esl=$t/both.esl; [ $var = PK ] && esl=$t/primary.esl
 		sbvarsign --attr NON_VOLATILE,BOOTSERVICE_ACCESS,RUNTIME_ACCESS,TIME_BASED_AUTHENTICATED_WRITE_ACCESS \
 			--key "$dir/secureboot.key" --cert "$dir/secureboot.crt" --output "$dir/auto/$var.auth" "$var" "$esl" >/dev/null
 	done

@@ -18,6 +18,15 @@ There are two keys of each kind, a **primary** and a **backup**. Both certificat
 - **One sheet of paper:** the passphrase, the fingerprints and the date. Keep it with neither stick.
 - **Two more sticks** to carry builds to the offline computer and signed releases back. Format them before every use.
 
+## Every time: prepare the offline computer
+
+Before keys are made or used:
+
+1. **Unplug the network cable and turn Wi-Fi off** (and Bluetooth). Don't rely on software for this: inside a container started with `--network none` there's never a route, whatever the computer itself is connected to.
+2. **Turn swap off**, so that nothing in memory, keys included, is ever written to its disk: `sudo swapoff -a`, then `swapon --show` prints nothing.
+3. **Check the clock** against a phone or a watch: `date -u`. Certificates and OpenPGP keys carry the date they were made, and a wrong clock makes keys that look expired, or not yet valid. Set it with `sudo date -u -s 'YYYY-MM-DD HH:MM'` if needed.
+4. **Bring the repository over, and check it.** On the build machine: `git bundle create thermopylae.bundle v0.2.0` (the release tag, or `main` the first time), onto a transfer stick. On the offline computer: `git clone thermopylae.bundle thermopylae && cd thermopylae && git log -1 --format=%H`. That commit must be the one CI built (it prints it next to the build's hash), and the one on GitHub for the tag. Write it on the paper.
+
 ## Once: make the keys
 
 On the offline computer, with stick A opened at `/mnt/keys-a`:
@@ -27,7 +36,7 @@ docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src t
   bash release/create-keys /keys/thermopylae
 ```
 
-`--network none`: the container has no network either, and `release/create-keys` refuses to make release keys if it finds a route. It refuses an existing directory too: release keys are made exactly once.
+`--network none`: the container has no network either. `release/create-keys` refuses to make release keys if it finds a route, but in such a container it never does, so that check proves nothing: the unplugged cable does. It refuses an existing directory too: release keys are made exactly once. The keys are written straight onto the encrypted stick.
 
 1. **Write down what it prints**, the four fingerprints, on the paper.
 2. **Copy the whole directory to stick B**, then compare: `diff -r /mnt/keys-a/thermopylae /mnt/keys-b/thermopylae` prints nothing. Close both sticks.
@@ -50,15 +59,18 @@ Copy the directory onto a freshly formatted transfer stick.
 
 ```
 mkdir -p /tmp/release && cp -r /media/transfer/0.2.0 /tmp/release/
-docker run --rm -it --network none -v /mnt/keys-a/thermopylae:/keys:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
-  thermopylae-builder:f45 bash -c 'cp -a /keys /tmp/keys &&
+docker run --rm -it --network none --tmpfs /tmp/keys:rw,size=16m,mode=0700 \
+  -v /mnt/keys-a/thermopylae:/stick:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
+  thermopylae-builder:f45 bash -c 'cp -a /stick/. /tmp/keys/ &&
     release/sign /out/0.2.0 /tmp/keys && OUT=/out VERSION=0.2.0 KEYS_DIR=/tmp/keys packaging/package.sh'
 ```
 
-The keys are mounted read-only and copied into the container's own temporary storage, which disappears with it: OpenPGP needs to write next to its keys.
+The keys are mounted read-only and copied into `/tmp/keys`, a tmpfs: memory only, never the container's layer on the computer's disk, where deleted files can often be found again. OpenPGP needs to write next to its keys, which is why they're copied at all. With swap off, they never touch a disk unencrypted, and they're gone when the container ends.
+
+`release/sign` shows the SHA-256 of `BUNDLE.SHA256SUMS` and asks whether it's the one in the CI log ("check before signing"). Compare it character by character, and answer `yes`. (Or set `BUNDLE_SHA256=<the hash from the log>`, and it compares for you.)
 
 `release/sign`:
-1. refuses anything that doesn't match `BUNDLE.SHA256SUMS`, or that is signed already;
+1. refuses anything that doesn't match `BUNDLE.SHA256SUMS`, any boot, disk, root, verity or installer file that isn't listed in it, more than one boot file, root or verity image, a list whose hash isn't the one you confirm, and a build that is signed already;
 2. signs the boot files and writes them into the disk's boot partition, with the enrollment files;
 3. makes and signs the update payload;
 4. signs the installer last, after putting the signed disk's SHA-256 into it.
@@ -66,6 +78,8 @@ The keys are mounted read-only and copied into the container's own temporary sto
 `packaging/package.sh` makes the qcow2, the Proxmox vma and the ISO, and signs their `SHA256SUMS`.
 
 Close stick A **before** copying `/tmp/release/0.2.0/update` and `/tmp/release/0.2.0/dist` to the transfer stick. Then delete `/tmp/release`.
+
+**Boot it before publishing.** On the build machine, restore the signed `vzdump-qemu-*.vma.zst` from `dist/` into a new Proxmox VM (or start the qcow2 under QEMU with OVMF's Secure Boot firmware) with **blank** firmware variables, the way a new router starts. It must enroll our keys on the first boot, start, and show `Secure Boot: enabled (user)` in `bootctl status`. If it doesn't, don't publish.
 
 **4. Publish**, from the build machine. `server/updates/publish` checks the signature again with the public key before anything goes online:
 
