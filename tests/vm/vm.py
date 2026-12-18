@@ -138,7 +138,16 @@ class VM:
 
     def kill(self):
         if self.p and self.p.isalive():
-            self.p.close(force=True)
+            try:
+                self.p.close(force=True)
+            except pexpect.ExceptionPexpect:
+                # After SIGKILL, pexpect waits a tenth of a second. A VM with
+                # gigabytes of memory, on a busy host, can take longer to go.
+                for _ in range(300):
+                    if not self.p.isalive():
+                        return
+                    time.sleep(0.1)
+                raise
 
 
 def wait_wan(vm):
