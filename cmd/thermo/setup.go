@@ -188,7 +188,7 @@ func wizard() error {
 		return err
 	}
 	lan := config.Network{Name: "lan", VLAN: 1, Management: true, IPv6: &config.NetIPv6{Subnet: 0}}
-	if err := ask("Address of this router in your network", "192.168.10.1/24", func(a string) (err error) {
+	if err := ask("LAN address of this router, for the new network it gives your devices", "192.168.10.1/24", func(a string) (err error) {
 		lan.Address, err = netip.ParsePrefix(a)
 		if err != nil || !lan.Address.Addr().Is4() || lan.Address.Bits() > 24 || lan.Address.Bits() < 16 {
 			return errors.New("type an IPv4 address with a prefix from /16 to /24, like 192.168.10.1/24")

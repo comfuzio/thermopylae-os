@@ -2,6 +2,8 @@
 
 An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
+Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
+
 **Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
@@ -13,7 +15,7 @@ An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
 ## What works
 
-Everything here passes automated tests in virtual machines, with simulated providers. None of it has run on a real Proxmox server, real hardware or a real provider yet.
+Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: restored from the backup file, online by DHCP behind another router, and serving a Linux VM. Nothing has run on real hardware or with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
@@ -39,7 +41,6 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
 | arm64 on older processors, such as the Raspberry Pi 4 | [#31](https://github.com/comfuzio/thermopylae-os/pull/31) |
 | Measuring speed | [#32](https://github.com/comfuzio/thermopylae-os/pull/32) |
-| The first test on a real Proxmox server | [#3](https://github.com/comfuzio/thermopylae-os/issues/3) |
 
 Planned next: alerts (web interface, Discord, Telegram, email), a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
 
@@ -181,7 +182,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
-- The `.vma` passes Proxmox's own `vma verify`, but has not been restored on a Proxmox server.
+- Proxmox: restored and used on one server only, with DHCP for the internet and Secure Boot not checked yet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
 - CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
