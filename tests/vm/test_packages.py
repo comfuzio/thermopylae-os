@@ -28,12 +28,13 @@ sign(f"{WORK}/stranger", f"{WORK}/s.key", f"{WORK}/s.crt")
 VERSION = json.load(open(f"{WORK}/good/index.json"))["packages"][0]["version"]
 FILE = f"tailscale_{VERSION}_{arch}.raw"
 # The same programs as an older and a newer version, to update and go back.
+# The newer one is signed with the backup key, as if the first had been lost.
 OLD, NEW = "1.0.1", "99.0.1"
 for v in (OLD, NEW):
     shutil.copytree(f"{WORK}/tree/{FILE[:-4]}", f"{WORK}/{v}/tailscale_{v}_{arch}")
     sh("sed", "-i", f"s/PACKAGE_VERSION=.*/PACKAGE_VERSION={v}/", f"{WORK}/{v}/tailscale_{v}_{arch}/usr/lib/extension-release.d/extension-release.tailscale")
     sh("bash", "-c", "find . -mindepth 2 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > CONTENT", cwd=f"{WORK}/{v}")
-    time.sleep(1); sign(f"{WORK}/s{v}", f"{KEYS}/packages.key", f"{KEYS}/packages.crt", f"{WORK}/{v}")
+    time.sleep(1); k = "packages-backup" if v == NEW else "packages"; sign(f"{WORK}/s{v}", f"{KEYS}/{k}.key", f"{KEYS}/{k}.crt", f"{WORK}/{v}")
 # An image without a signature, and a good one with one changed byte.
 sh("mkfs.erofs", "--quiet", f"{ROOT}/unsigned.raw", f"{WORK}/tree/{FILE[:-4]}", stdout=subprocess.DEVNULL)
 shutil.copy(f"{WORK}/good/{FILE}", f"{ROOT}/changed.raw")
