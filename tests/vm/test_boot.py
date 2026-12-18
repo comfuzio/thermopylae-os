@@ -23,7 +23,9 @@ try:
     step("disk layout"); print(vm.run("lsblk -o NAME,SIZE,PARTLABEL,FSTYPE,MOUNTPOINTS"))
     assert vm.run("lsblk -no PARTLABEL | grep -c _empty") == "2"
     step("health check"); print(vm.run("systemctl --no-pager status thermo-health | grep -E 'ok:|FAILED'"))
-    step("the screen before login"); screen = vm.run("agetty --show-issue 2>/dev/null"); print(screen)
+    step("the screen before login, in colour"); screen = vm.run("agetty --show-issue 2>/dev/null"); print(screen)
+    assert "\x1b[" in screen, "no colours"
+    screen = vm.run(r"agetty --show-issue 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'")
     assert f"thermopylae-os {version} (slot A), up less than an hour" in screen, "version and slot are missing"
     assert "Setup     not done yet" in screen, "a new router should say that setup is not done"
     step("firewall closed"); assert "policy drop" in vm.run("nft list chain inet thermopylae input")
