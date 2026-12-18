@@ -20,9 +20,10 @@ const (
 
 	// The web interface's process may open these, but not the ones above. The
 	// directory hands its group to everything created in it.
-	NetdAPI  = "/run/thermopylae/api/netd.sock"
-	GuardAPI = "/run/thermopylae/api/guard.sock"
-	Auth     = "/run/thermopylae/api/auth.sock" // opened by systemd
+	NetdAPI   = "/run/thermopylae/api/netd.sock"
+	GuardAPI  = "/run/thermopylae/api/guard.sock"
+	Auth      = "/run/thermopylae/api/auth.sock" // opened by systemd
+	AlertsAPI = "/run/thermopylae/api/alerts.sock"
 )
 
 // Error is what the other side refused, as opposed to a broken connection.
