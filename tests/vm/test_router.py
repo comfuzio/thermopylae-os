@@ -25,6 +25,18 @@ try:
     good = write("good", CONF); vm.run(f"thermo check {good}")
     t = time.time(); print(vm.run(f"thermo apply {good}")); print(f"applied in {time.time()-t:.1f} s")
     print(vm.run("thermo confirm")); wans("wan1", "wan2", "wan3"); print(vm.run("thermo status"))
+
+    step("members of thermo-view read the status, and nothing else")
+    vm.run(f"useradd -M -G thermo-view viewer && useradd -M stranger && install -m 644 {good} /tmp/viewer.json")
+    as_ = lambda user, cmd: vm.run(f"runuser -u {user} -- {cmd} 2>&1", check=False)
+    rc, out = as_("viewer", "thermo status"); print(out)
+    assert rc == 0 and "Configuration" in out and "wan1" in out
+    rc, out = as_("viewer", "thermo status -json")
+    assert rc == 0 and '"nonce"' not in out.replace('"nonce":""', "")
+    for cmd in ("thermo show", "thermo apply /tmp/viewer.json", "thermo confirm"):
+        rc, out = as_("viewer", cmd); assert rc != 0 and "needs root" in out, f"a viewer could run {cmd}: {out}"
+    rc, out = as_("stranger", "thermo status"); print(out)
+    assert rc != 0 and "thermo-view" in out
     wait("DNS and DHCP servers", lambda: vm.run("systemctl is-active thermo-dns thermo-dhcp || true").split() == ["active"] * 2)
 
     step("the screen before login shows the networks and the web address, and agetty was told")

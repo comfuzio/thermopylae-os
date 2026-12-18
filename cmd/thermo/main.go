@@ -167,6 +167,12 @@ func runNetd([]string) error {
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	}
+	rpc.ServeAPI(rpc.NetdView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		return d.Status()
+	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "status", "check", "prepare":
@@ -239,6 +245,16 @@ func runGuard([]string) error {
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	}
+	rpc.ServeAPI(rpc.GuardView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		s, err := g.Status()
+		if s.Pending != nil {
+			s.Pending.Nonce = "" // only its author knows it
+		}
+		return s, err
+	})
 	rpc.ServeAPI(rpc.GuardAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "commit", "revert":
@@ -383,12 +399,17 @@ func status(args []string) error {
 		Pending *store.Pending `json:"pending"`
 		Left    float64        `json:"left"`
 	}
-	if err := rpc.Call(rpc.Netd, "status", nil, &s.Status, 30*time.Second); err != nil {
-		return rootHint(err)
+	// Without root, through the sockets for the group thermo-view.
+	netdSock, guardSock := rpc.Netd, rpc.Guard
+	if os.Geteuid() != 0 {
+		netdSock, guardSock = rpc.NetdView, rpc.GuardView
+	}
+	if err := rpc.Call(netdSock, "status", nil, &s.Status, 30*time.Second); err != nil {
+		return viewHint(err)
 	}
 	var g guard.Status
-	if err := rpc.Call(rpc.Guard, "status", nil, &g, 10*time.Second); err != nil {
-		return err
+	if err := rpc.Call(guardSock, "status", nil, &g, 10*time.Second); err != nil {
+		return viewHint(err)
 	}
 	s.Pending, s.Left = g.Pending, g.Left
 	if len(args) > 0 && args[0] == "-json" {
@@ -485,6 +506,13 @@ func vpn(args []string) error {
 	return nil
 }
 
+func viewHint(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("this needs root, or membership in the group thermo-view: usermod -aG thermo-view NAME")
+	}
+	return err
+}
+
 func rootHint(err error) error {
 	if errors.Is(err, os.ErrPermission) {
 		return errors.New("this needs root: use sudo thermo")
@@ -512,7 +540,7 @@ func show(args []string) error {
 	}
 	c, _, err := disk.Load(n)
 	if err != nil {
-		return err
+		return rootHint(err)
 	}
 	if !secrets {
 		c = c.WithoutSecrets()
