@@ -13,3 +13,6 @@ export function ago(time: string, now = Date.now()): string {
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 export const exact = (time: string) => new Date(time).toLocaleString()
+
+/** Stable hue for a network tag (0–359 degrees), shared across the interface. */
+export const netHue = (name: string): number => [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 360

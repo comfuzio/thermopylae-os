@@ -10,6 +10,7 @@
   import Check from '../ui/Check.svelte'
   import Editor from '../ui/Editor.svelte'
   import Field from '../ui/Field.svelte'
+  import Net from '../ui/Net.svelte'
   import Page from '../ui/Page.svelte'
   const d = $derived(app.draft!)
   interface Form { name: string; address: string; vlan: string; dhcp: boolean; start: string; end: string; lease: string; management: boolean; ipv6: boolean; subnet: string; was: string }
@@ -85,7 +86,7 @@
     <thead><tr><th>{t.networks.name}</th><th>{t.networks.address}</th><th>{t.networks.vlan}</th><th>{t.networks.ports}</th><th>{t.networks.via}</th><th>{t.networks.ipv6}</th><th>{t.networks.devices}</th></tr></thead>
     <tbody>{#each d.networks as n (n.name)}{@const ports = portsOf(n.name)}
       <tr class="open" onclick={() => open(n)}>
-        <td><span class="row"><button class="link">{n.name}</button>{#if n.management}<span class="tag">{t.networks.management}</span>{/if}</span></td>
+        <td><span class="row"><button class="link"><Net name={n.name} /></button>{#if n.management}<span class="tag">{t.networks.management}</span>{/if}</span></td>
         <td data-label={t.networks.address} class="numbers">{n.address}</td><td data-label={t.networks.vlan} class="numbers">{n.vlan}</td>
         <td data-label={t.networks.ports}>{#if ports.length}{ports.join(', ')}{:else}<span class="tag warn" title={t.networks.noPorts}>{t.diff.none}</span>{/if}</td>
         <td data-label={t.networks.via}>{sayExit(exitOf(d, n.name))}</td><td data-label={t.networks.ipv6} class="numbers small">{ipv6(n)}</td><td data-label={t.networks.devices} class="numbers">{devices(n.name)}</td>

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
+import { netHue } from '../../src/lib/format.ts'
 import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameList, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
@@ -266,5 +267,16 @@ describe('apply and confirm', () => {
     await w.until((s) => s.proven)
     await c.keep()
     expect(w.state.phase).toBe('kept')
+  })
+})
+
+describe('network colours', () => {
+  it('maps valid network names to stable hues across the full colour wheel', () => {
+    const names = ['home', 'iot', 'guest', 'lan', 'a', 'network_long_name_123', 'servers', 'management']
+    const hues = names.map(netHue)
+    expect(hues).toEqual([222, 159, 169, 82, 314, 121, 41, 282])
+    expect(hues.every((h) => Number.isInteger(h) && h >= 0 && h < 360)).toBe(true)
+    expect(new Set(hues).size).toBe(names.length)
+    expect(names.map(netHue)).toEqual(hues)
   })
 })
