@@ -105,6 +105,7 @@ func runNetd([]string) error {
 		return err
 	}
 	d.Boot()
+	d.Console()
 	// In order, and without keeping the DHCP or PPPoE client waiting: we may be
 	// waiting for it.
 	events := make(chan func() error, 64)
@@ -118,6 +119,7 @@ func runNetd([]string) error {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			d.Reconcile()
+			d.Console()
 		}
 	}()
 	ready()

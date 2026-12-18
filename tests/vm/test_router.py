@@ -27,6 +27,14 @@ try:
     print(vm.run("thermo confirm")); wans("wan1", "wan2", "wan3"); print(vm.run("thermo status"))
     wait("DNS and DHCP servers", lambda: vm.run("systemctl is-active thermo-dns thermo-dhcp || true").split() == ["active"] * 2)
 
+    step("the screen before login shows the networks and the web address, and agetty was told")
+    screen = lambda: vm.run("agetty --show-issue 2>/dev/null")
+    wait("the screen", lambda: "Web       https://10.0.10.1" in screen())
+    print(screen())
+    assert "Network   lan    10.0.10.1/24" in screen() and "Internet  wan1   198.51.100.2/24" in screen()
+    assert "Setup" not in screen()
+    assert vm.run("journalctl -b -u thermo-netd --no-pager | grep -c 'console screen\\|agetty --reload' || true") == "0"
+
     step("devices get addresses; traffic is shared between the first two WANs")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
     print(vm.run("ip -c=never -n pc -br -4 a; ip -c=never -n iot -br -4 a"))
