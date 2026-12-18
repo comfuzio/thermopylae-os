@@ -161,6 +161,8 @@ A list needs at least one preset or entry. A list in use cannot be deleted.
 
 Forwards are IPv4 only.
 
+Devices in your own networks reach a forward by the WAN's public address too (hairpin), and the device sees such connections come from the router's address in its network. A forward without `from` is open to every network. One with `from` is open, from inside, only to networks with `management: true` and to addresses in its lists, so that a guest or IoT network can't get around the limit by using the public address.
+
 ## Firewall
 
 Networks can reach the internet, but not each other. Rules change that; the first matching rule wins. Traffic from the internet only gets in through port forwards.
@@ -172,6 +174,9 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 | `action` | `accept` or `drop`. |
 | `protocol` | *Optional.* `tcp`, `udp` or `icmp`. |
 | `ports` | *Optional*, with `tcp` or `udp` only. As for routing rules. |
+| `to_lists` | *Optional.* Names of address lists: the rule then matches only destinations in one of them. For example, drop traffic to known bad addresses, or let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule doesn't match IPv6. |
+
+A list in use by a rule cannot be deleted.
 
 ## DNS
 
