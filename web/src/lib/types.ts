@@ -20,11 +20,17 @@ export interface List { name: string; presets?: string[]; entries?: string[] }
 export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
+export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'config.failed' | 'change.undone'
+export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'config.failed', 'change.undone']
+/** A place alerts are sent to. Its url is a secret: "hidden" when it comes from the router. */
+export interface AlertChannel { name: string; type: 'discord'; url: string; events: AlertKind[]; details?: boolean }
+
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
+  alerts?: { channels?: AlertChannel[] }
 }
 
 export interface Status {
@@ -41,3 +47,6 @@ export interface Client { mac: string; ip: string; hostname: string; network: st
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
+export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }
+export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number }
+export interface Alerts { alerts: Alert[]; channels: ChannelStatus[] }

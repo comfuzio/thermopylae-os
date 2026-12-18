@@ -10,8 +10,9 @@ export const t = {
   loading: 'Loading…',
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
-    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', system: 'System',
+    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History',
+    unread: (n: number) => `${n} new`,
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', channels: 'Alerts', system: 'System',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -139,6 +140,30 @@ export const t = {
 
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
 
+  alerts: {
+    title: 'Alerts', intro: 'When an internet connection or a VPN goes down or comes back, when a configuration does not start, and when a change is undone. The router keeps the last 500.',
+    empty: 'Nothing has happened yet.', when: 'When', what: 'What',
+    // What a channel can be sent, in the words of the settings.
+    kinds: {
+      'wan.down': 'An internet connection goes down', 'wan.up': 'An internet connection is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back',
+      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it',
+    } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
+    channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them on Discord, add a channel.',
+    state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
+    waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
+  },
+  channels: {
+    title: 'Alert channels', intro: 'Where the router sends alerts. Nothing leaves the router until you add a channel. Repeats about the same connection within 10 minutes become one message, and a channel gets at most 20 an hour.',
+    add: 'New channel', one: (n: string) => `Alert channel ${n}`, empty: 'No channels yet: alerts are only listed under Alerts.',
+    name: 'Name', service: 'Service', discord: 'Discord', sends: 'Sends', state: 'State',
+    url: 'Webhook', urlHint: 'In Discord: the channel\'s settings, Integrations, Webhooks, New Webhook, Copy Webhook URL. Whoever has it can post to the channel, so the router keeps it secret.',
+    urlKeep: 'Leave it empty to keep the current webhook.', urlBad: 'A webhook starts with https://', urlNeeded: 'Paste the webhook here.',
+    events: 'Send', eventsNeeded: 'Choose at least one.',
+    details: 'Include addresses and device names', detailsHint: 'Off: messages name only your internet connections and VPNs, as you named them. Device names are chosen by the devices themselves.',
+    test: 'Send test', testing: 'Sending…', sent: (n: string) => `A test message went to ${n}. Look in the channel.`, applyFirst: 'Apply the change first, then send a test.',
+    kinds: (n: number) => (n === 6 ? 'everything' : `${n} of 6 kinds`),
+  },
   history: {
     title: 'History', intro: 'Every change that was applied. You can go back to any configuration that is still stored.', empty: 'No changes yet.',
     result: { confirmed: 'Kept', reverted: 'Undone', failed: 'Could not be undone' }, number: 'Configuration', when: 'When', outcome: 'Result', running: 'Running now', back: 'Go back to this',
@@ -162,10 +187,10 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', webhook: 'webhook', sends: 'sends', details: 'addresses and device names' },
   diff: {
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
-    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
+    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`, channel: (n: string) => `Alert channel ${n}`,
     gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
     rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
     kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },
