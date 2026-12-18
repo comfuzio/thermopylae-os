@@ -34,6 +34,14 @@ try:
     assert vm.wait_booted() == "running", why()
     assert vm.run("cat /etc/test-file /etc/machine-id").split() == ["persisted", mid]
     print("secure boot:", vm.run("bootctl status 2>/dev/null | grep -i 'secure boot:'"))
+    vm.kill()
+
+    step("an image written to a disk that is too small says so, and stops")
+    vm = VM(clone(raw, "/work/vm/boot-small.qcow2", size="8G"), "small").start()
+    vm.p.expect(rb"thermopylae-os cannot start: the disk /dev/\S+ is [0-9.]+ GB, and it needs at least [0-9.]+ GB", timeout=300)
+    print(vm.p.after.decode())
+    i = vm.p.expect([rb"System halted", rb"early boot failed"], timeout=120)
+    assert i == 0, "it should halt with the message on the screen, not reboot"
     print("BOOT TEST PASSED")
 finally:
     vm.kill()
