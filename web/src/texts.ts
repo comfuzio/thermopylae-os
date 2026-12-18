@@ -136,7 +136,8 @@ export const t = {
     generation: 'Running configuration',
   },
 
-  devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
+  devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status',
+    summary: (n: number, active: number) => `${s(n, 'device', 'devices')}, ${active} active now` },
 
   history: {
     title: 'History', intro: 'Every change that was applied. You can go back to any configuration that is still stored.', empty: 'No changes yet.',

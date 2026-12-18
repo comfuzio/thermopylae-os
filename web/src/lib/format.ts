@@ -13,3 +13,7 @@ export function ago(time: string, now = Date.now()): string {
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 export const exact = (time: string) => new Date(time).toLocaleString()
+
+/** The colour of a network, 0 to 7: it follows from the name, so a network
+ *  looks the same on every page. The classes n0 to n7 set it. */
+export const netHue = (name: string): number => [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 8

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
+import { netHue } from '../../src/lib/format.ts'
 import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
@@ -253,5 +254,16 @@ describe('apply and confirm', () => {
     await w.until((s) => s.proven)
     await c.keep()
     expect(w.state.phase).toBe('kept')
+  })
+})
+
+describe('network colours', () => {
+  it('give every name one of eight colours, always the same one', () => {
+    for (const name of ['home', 'iot', 'guest', 'lan', 'a', 'a-very-long-network-name']) {
+      expect(netHue(name)).toBeGreaterThanOrEqual(0)
+      expect(netHue(name)).toBeLessThan(8)
+      expect(netHue(name)).toBe(netHue(name))
+    }
+    expect(new Set(['home', 'iot', 'guest'].map(netHue)).size).toBe(3) // the usual three look different
   })
 })

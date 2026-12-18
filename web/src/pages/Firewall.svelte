@@ -8,6 +8,7 @@
   import Check from '../ui/Check.svelte'
   import Editor from '../ui/Editor.svelte'
   import Field from '../ui/Field.svelte'
+  import Net from '../ui/Net.svelte'
   import Order from '../ui/Order.svelte'
   import Page from '../ui/Page.svelte'
   const d = $derived(app.draft!)
@@ -35,7 +36,8 @@
     <thead><tr><th>{t.firewall.action}</th><th>{t.firewall.from}</th><th>{t.firewall.to}</th><th>{t.rules.match}</th><th>{t.rules.order}</th></tr></thead>
     <tbody>{#each d.firewall as x, i (i)}<tr class="open" onclick={() => open(i)}>
       <td><button class="link"><span class="state"><span class="dot" class:up={x.action === 'accept'} class:down={x.action === 'drop'}></span>{i + 1}. {t.firewall[x.action]}</span></button></td>
-      <td data-label={t.firewall.from}>{sayPlace(x.from)}</td><td data-label={t.firewall.to}>{sayPlace(x.to)}</td>
+      <td data-label={t.firewall.from}>{#if d.networks.some((n) => n.name === x.from)}<Net name={x.from} />{:else}{sayPlace(x.from)}{/if}</td>
+      <td data-label={t.firewall.to}>{#if d.networks.some((n) => n.name === x.to)}<Net name={x.to} />{:else}{sayPlace(x.to)}{/if}</td>
       <td data-label={t.rules.match}>{x.protocol ? `${x.protocol.toUpperCase()} ${x.ports?.join(', ') ?? ''}` : t.rules.everything}</td><td data-label={t.rules.order}><Order list={d.firewall} {i} /></td>
     </tr>{/each}</tbody></table>{:else}<p class="empty">{t.firewall.empty}</p>{/if}</div>
 </Page>
