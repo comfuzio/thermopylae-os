@@ -99,7 +99,7 @@
   .sub a { padding: 10px 8px 8px; border-bottom: 2px solid transparent; color: var(--soft); text-decoration: none; white-space: nowrap; }
   .sub a:hover { color: var(--ink); }
   .sub a[aria-current] { color: var(--accent); border-color: var(--accent); font-weight: 500; }
-  main { width: 100%; max-width: 1240px; padding: 24px; display: grid; gap: 16px; align-content: start; outline: none; }
+  main { width: 100%; max-width: 1680px; padding: 24px; display: grid; gap: 16px; align-content: start; outline: none; }
   .padded { padding-bottom: 100px; }
   .note { margin: 0; }
   @media (max-width: 640px) {
