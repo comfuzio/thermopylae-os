@@ -1,10 +1,11 @@
 <script lang="ts">
   import { app, place } from '../lib/app.svelte.ts'
   import { networksVia } from '../lib/edit.ts'
-  import { ago, bits, exact } from '../lib/format.ts'
+  import { ago, bits, exact, netHue } from '../lib/format.ts'
   import { t } from '../texts.ts'
   import Front from '../ui/Front.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Net from '../ui/Net.svelte'
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   import Throughput from '../ui/Throughput.svelte'
@@ -35,7 +36,7 @@
     <section class="card pad">
       <div class="spread title"><h2>{t.dashboard.devices} <span class="soft numbers">{active.length}</span></h2><a href="/devices">{t.dashboard.allDevices}</a></div>
       <ul class="bars">
-        {#each networks as n (n.name)}<li><span>{n.name}</span><span class="track"><span class="fill" style="width: {(n.count / most) * 100}%"></span></span><span class="numbers">{n.count}</span></li>{/each}
+        {#each networks as n (n.name)}<li><span><Net name={n.name} /></span><span class="track"><span class="fill" style="--net-hue: {netHue(n.name)}; width: {(n.count / most) * 100}%"></span></span><span class="numbers">{n.count}</span></li>{/each}
       </ul>
       {#if vpns.length}
         <h2 class="title second">{t.dashboard.vpn}</h2>
@@ -63,8 +64,8 @@
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
   .address { margin-bottom: 12px; } .title { margin-bottom: 12px; } .second { margin-top: 22px; }
   ul { list-style: none; display: grid; gap: 10px; }
-  .bars li { display: grid; grid-template-columns: 90px 1fr 28px; gap: 10px; align-items: center; } .bars .numbers { text-align: right; }
-  .track { height: 8px; border-radius: 4px; background: var(--hover); } .fill { display: block; height: 100%; border-radius: 4px; background: var(--download); }
+  .bars li { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 28px; gap: 10px; align-items: center; } .bars .numbers { text-align: right; } .bars li > span:first-child { min-width: 0; }
+  .track { height: 8px; border-radius: 4px; background: var(--hover); } .fill { display: block; height: 100%; border-radius: 4px; background: hsl(var(--net-hue, 210) 65% 42%); }
   .events li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: start; } .events span:first-child { margin-top: 2px; display: flex; }
   .events time { white-space: nowrap; }
 </style>
