@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -442,6 +443,26 @@ func status(args []string) error {
 			state += ": " + w.Problem
 		}
 		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
+		if w.Address6 != "" || w.Prefix6 != "" {
+			fmt.Printf("  %-12s IPv6 %s, prefix %s\n", "", cmp.Or(w.Address6, "no address"), cmp.Or(w.Prefix6, "none"))
+		}
+	}
+	shown := false
+	for _, n := range s.Networks {
+		if n.NoIPv6 == "IPv6 is off for this network" || (len(n.IPv6) == 0 && n.NoIPv6 == "") {
+			continue
+		}
+		if !shown {
+			fmt.Println("\nIPv6 in the networks")
+			shown = true
+		}
+		if len(n.IPv6) > 0 {
+			fmt.Printf("  %-12s %s\n", n.Name, strings.Join(n.IPv6, ", "))
+		} else if n.NoIPv6 == "the provider gave an address but no prefix" {
+			fmt.Printf("  %-12s none: %s. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.\n", n.Name, n.NoIPv6)
+		} else {
+			fmt.Printf("  %-12s none: %s\n", n.Name, n.NoIPv6)
+		}
 	}
 	for i, v := range s.VPNs {
 		if i == 0 {

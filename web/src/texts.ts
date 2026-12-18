@@ -73,6 +73,7 @@ export const t = {
     noIPv6: {
       'no internet connection has IPv6': 'No internet connection has IPv6. Turn it on under Internet.',
       'waiting for a prefix from the provider': 'Waiting for the provider to send an IPv6 prefix.',
+      'the provider gave an address but no prefix': 'The provider gave this router an IPv6 address, but no prefix for your networks. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.',
     } as Record<string, string>,
     noIPv6Vpn: (v: string) => `Off, because this network uses the VPN ${v}, which has no IPv6. Otherwise IPv6 would leave outside the VPN.`,
     noIPv6Device: (v: string) => `Off, because some of its devices use the VPN ${v} by their IPv4 address. Their IPv6 would leave outside the VPN.`,
@@ -88,7 +89,7 @@ export const t = {
     status: 'Status', role: 'Use', port: 'Port',
     username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
     vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
-    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet',
+    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet', noPrefix: 'IPv6 address, but no prefix for your networks',
   },
 
   vpn: {
