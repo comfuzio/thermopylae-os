@@ -167,6 +167,7 @@ ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far add
 
     step("the same over the web interface's requests")
     PW = "correct horse"; vm.run(f"useradd -m -G wheel admin; echo 'admin:{PW}' | chpasswd")
+    vm.run("/root/lab dhcp pc", timeout=60)  # the restarts took its address
     api = lambda m, path, body=None: vm.run(f"ip netns exec pc curl -sk -m 60 -b /root/jar -c /root/jar -X {m} -H 'Content-Type: application/json' " + (f"-d '{json.dumps(body)}' " if body is not None else "") + f"-w '\\n%{{http_code}}' https://10.0.10.1{path}", timeout=90).splitlines()
     assert api("GET", "/api/packages")[-1] == "401" and api("POST", "/api/login", {"user": "admin", "password": PW})[-1] == "204"
     publish(f"{WORK}/s{NEW}"); assert api("POST", "/api/packages/fetch", {"name": "tailscale"})[-1] == "204"
