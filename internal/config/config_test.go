@@ -52,6 +52,7 @@ func TestFull(t *testing.T) {
 		{`"via": "wan1", "endpoint"`, `"via": "home", "endpoint"`, "via must be a WAN"},
 		{`"hostname"`, `"hostnam"`, "unknown field"},
 		{`"to": "iot", "action"`, `"to": "iot", "protocol": "tcp; drop", "action"`, "unknown protocol"},
+		{`"to_lists": ["office"`, `"to_lists": ["nobody"`, "does not exist"},
 	} {
 		changed := strings.Replace(string(raw), x.old, x.new, 1)
 		if changed == string(raw) {

@@ -40,7 +40,8 @@
   ],
   "firewall": [
     {"from": "lan", "to": "iot", "action": "accept"},
-    {"from": "iot", "to": "internet", "protocol": "tcp", "ports": ["25"], "action": "drop"}
+    {"from": "iot", "to": "internet", "protocol": "tcp", "ports": ["25"], "action": "drop"},
+    {"from": "lan", "to": "internet", "to_lists": ["office", "web_visitors"], "protocol": "tcp", "ports": ["443"], "action": "accept"}
   ],
   "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
 }

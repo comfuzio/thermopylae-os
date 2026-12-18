@@ -67,6 +67,14 @@ try:
     vm.run("rm /var/lib/thermopylae-lists/*; thermo rollback"); assert not reach("192.0.2.7")
     wans("wan1", "wan2", "wan3")
 
+    step("a firewall rule that blocks an address list, for one network")
+    conf = copy.deepcopy(CONF); conf["lists"] = [{"name": "bad", "entries": ["192.0.2.7", "192.0.2.32/30"]}]
+    conf["firewall"] = [{"from": "lan", "to": "internet", "to_lists": ["bad"], "action": "drop"}]
+    vm.run(f"thermo apply {write('blocklist', conf)}")
+    s = sources("pc"); print("pc", s); assert s.get("none") == 5 and sum(s.values()) == 40, "the 5 listed addresses are blocked, the others not"
+    s = sources("iot"); print("iot", s); assert s == {W1: 40}, "another network is not affected"
+    vm.run("thermo rollback"); wans("wan1", "wan2", "wan3")
+
     step("Docker runs next to the router without breaking the LAN")
     vm.run("mkdir /tmp/i && cp /usr/bin/thermo /tmp/i/ && tar -C /tmp/i -c . | docker import - t:1", timeout=90)
     vm.run("docker network create x && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)

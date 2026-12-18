@@ -99,7 +99,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "rules": [{"network": "iot", "source": "10.0.20.0/24", "dest": "192.0.2.0/24", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"}],
   "lists": [{"name": "web", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7", "203.0.113.0/24"]}],
   "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
-  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"}],
+  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
+               {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
   "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
 }
 ```
@@ -120,3 +121,4 @@ Rules worth checking in the browser (the router checks all of them again):
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
 - Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
+- `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.
