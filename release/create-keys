@@ -1,0 +1,81 @@
+#!/bin/bash
+# Make the signing keys: for Secure Boot and for updates, each a primary and a
+# backup, in the layout release/lib.sh describes.
+#   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
+#   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
+# Release keys are never made anywhere else, and this script refuses to make
+# them on a computer with a network route. See release/README.md.
+set -euo pipefail
+test=no
+[ "${1:-}" = --test ] && { test=yes; shift; }
+[ $# = 1 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+dir=$1
+if [ $test = yes ]; then
+	label="TEST, NOT FOR RELEASES"
+else
+	label="release"
+	if [ -n "$(ip route show default 2>/dev/null)$(ip -6 route show default 2>/dev/null)" ]; then
+		echo "This computer has a route to a network. Make release keys only on one that has never been online." >&2
+		exit 1
+	fi
+	if [ -e "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
+		echo "$dir is not empty: release keys are made once, into an empty directory." >&2
+		exit 1
+	fi
+fi
+umask 077
+mkdir -p "$dir/gnupg" "$dir/auto"
+export GNUPGHOME=$dir/gnupg
+
+# Secure Boot. The firmware ignores the expiry date; 100 years keeps tools quiet.
+for which in primary backup; do
+	name=secureboot; [ $which = primary ] || name=secureboot-$which
+	[ -e "$dir/$name.key" ] && continue
+	openssl req -new -x509 -newkey rsa:4096 -nodes -sha256 -days 36500 \
+		-subj "/CN=thermopylae-os Secure Boot $which ($label)/" \
+		-keyout "$dir/$name.key" -out "$dir/$name.crt" 2>/dev/null
+done
+
+# Updates. Development keys from before the backup existed become the primary.
+for which in primary backup; do
+	[ -s "$dir/gnupg/$which.fpr" ] && continue
+	existing=$(gpg --batch --with-colons --list-secret-keys 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')
+	if [ $which = primary ] && [ -n "$existing" ]; then
+		echo "$existing" > "$dir/gnupg/primary.fpr"
+		continue
+	fi
+	gpg --batch --quiet --passphrase '' --quick-generate-key "thermopylae-os updates $which ($label)" ed25519 sign never 2>/dev/null
+	gpg --batch --with-colons --list-secret-keys "thermopylae-os updates $which ($label)" | awk -F: '$1 == "fpr" {print $10; exit}' > "$dir/gnupg/$which.fpr"
+done
+gpg --batch --export "$(cat "$dir/gnupg/primary.fpr")" "$(cat "$dir/gnupg/backup.fpr")" > "$dir/import-pubring.pgp"
+
+# Enrollment on first boot: our primary certificate is PK; both are in KEK and in db.
+# With the backup in KEK too, a router can still get a new db if the primary key
+# is lost: the backup key signs that update.
+# Signed once here; the files are public and go onto every image.
+if [ ! -s "$dir/auto/db.auth" ]; then
+	t=$(mktemp -d)
+	for which in primary backup; do
+		name=secureboot; [ $which = primary ] || name=secureboot-$which
+		openssl x509 -in "$dir/$name.crt" -outform DER -out "$t/$which.der"
+		sbsiglist --owner 00000000-0000-0000-0000-000000000000 --type x509 --output "$t/$which.esl" "$t/$which.der"
+	done
+	cat "$t/primary.esl" "$t/backup.esl" > "$t/both.esl"
+	for var in PK KEK db; do
+		esl=$t/both.esl; [ $var = PK ] && esl=$t/primary.esl
+		sbvarsign --attr NON_VOLATILE,BOOTSERVICE_ACCESS,RUNTIME_ACCESS,TIME_BASED_AUTHENTICATED_WRITE_ACCESS \
+			--key "$dir/secureboot.key" --cert "$dir/secureboot.crt" --output "$dir/auto/$var.auth" "$var" "$esl" >/dev/null
+	done
+	rm -rf "$t"
+fi
+
+# What to write on paper, and to compare later.
+{
+	echo "thermopylae-os signing keys ($label), made $(date -u +%Y-%m-%d)"
+	for c in secureboot secureboot-backup; do
+		echo "$c: $(openssl x509 -in "$dir/$c.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
+	done
+	echo "updates primary: $(cat "$dir/gnupg/primary.fpr")"
+	echo "updates backup:  $(cat "$dir/gnupg/backup.fpr")"
+} > "$dir/FINGERPRINTS"
+[ $test = yes ] || { cat "$dir/FINGERPRINTS"; echo; echo "Write these down. Then copy $dir to the second stick: see release/README.md."; }
