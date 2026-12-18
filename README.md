@@ -1,10 +1,12 @@
 # thermopylae-os
 
-An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
+An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm64. Made in Europe.
+
+**Website: [thermopylae-os.eu](https://thermopylae-os.eu)** · Source, also hosted in the EU: [git.thermopylae-os.eu](https://git.thermopylae-os.eu/comfuzio/thermopylae-os), a read-only copy updated every hour
 
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
-**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
+**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. There is no signed release yet. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
@@ -25,8 +27,10 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
+| Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
-| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start |
+| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start. The update server is online, but empty until the first signed release |
+| Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
 
 ## Being worked on
@@ -38,9 +42,17 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
 | A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
-| Alerts: in the web interface and on Discord | [#51](https://github.com/comfuzio/thermopylae-os/pull/51) |
+| Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
+| The website and the server behind it | [#54](https://github.com/comfuzio/thermopylae-os/pull/54) |
 
-Planned next: alerts by Telegram and email, a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
+Planned next:
+
+- alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
+- a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
+- CrowdSec, Tailscale and other mesh VPNs ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
+- latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
+- Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
+- the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
 
 ## Use
 
@@ -184,10 +196,10 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
-- `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
+- `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
 - CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
 - SELinux is off, because no policy is installed.
-- Flowtable offload, Suricata queues and throughput are not measured.
+- Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 
 ## Contributing
 
