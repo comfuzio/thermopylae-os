@@ -3,6 +3,7 @@ package netd
 import (
 	"encoding/json"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,11 @@ func consoleConfig(t *testing.T) *config.Config {
 	return &c
 }
 
+var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// words is the screen without its colours.
+func words(s consoleState) string { return ansi.ReplaceAllString(consoleText(s), "") }
+
 func TestConsoleScreen(t *testing.T) {
 	c := consoleConfig(t)
 	s := consoleState{Version: "0.2.0", Slot: "A", Up: 75 * time.Hour, Config: c,
@@ -33,7 +39,7 @@ func TestConsoleScreen(t *testing.T) {
 			VPNs:     []VPNStatus{{Name: "sweden", Address: "10.64.0.2", Up: true}},
 			Networks: []NetworkStatus{{Name: "lan", IPv6: []string{"2001:db8:100::/64"}}}},
 		Devices: map[string]int{"lan": 23, "iot": 1}}
-	got := consoleText(s)
+	got := words(s)
 	t.Log("\n" + got)
 	for _, want := range []string{
 		"thermopylae-os 0.2.0 (slot A), up 3 days\n",
@@ -57,11 +63,32 @@ func TestConsoleScreen(t *testing.T) {
 	}
 }
 
+func TestConsoleColours(t *testing.T) {
+	s := consoleState{Version: "0.2.0", Config: consoleConfig(t), Status: &Status{Mode: "normal",
+		WANs: []WANStatus{{Port: "wan1", Address: "192.168.50.150/24", Up: true}, {Port: "wan2", Problem: "refused \x1b[2J\x1b[31m\nWeb https://evil"}}}}
+	got := consoleText(s)
+	t.Log("\n" + got)
+	for _, want := range []string{"\x1b[1;32mup\x1b[0m", "\x1b[1;31mdown\x1b[0m", "\x1b[1;36mInternet\x1b[0m  ", "\x1b[1;34mNetwork\x1b[0m   "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	// A provider's answer can hold anything: it must not move, clear or colour the screen.
+	if strings.Contains(got, "\x1b[2J") || strings.Contains(got, "\nWeb https://evil") {
+		t.Errorf("control characters from data reached the screen: %q", got)
+	}
+	for _, l := range strings.Split(strings.TrimSpace(got), "\n") {
+		if strings.Count(l, "\x1b[")%2 != 0 || !strings.Contains(l, "\x1b[0m") {
+			t.Errorf("a colour is left on: %q", l)
+		}
+	}
+}
+
 func TestConsoleWarnings(t *testing.T) {
 	at := time.Date(2026, 12, 18, 14, 2, 37, 0, time.Local)
 	s := consoleState{Version: "0.2.0", Up: 30 * time.Minute, Config: consoleConfig(t),
 		Status: &Status{Mode: "rescue"}, Pending: &at, FailedUpdate: "0.3.0"}
-	got := consoleText(s)
+	got := words(s)
 	t.Log("\n" + got)
 	for _, want := range []string{
 		"thermopylae-os 0.2.0, up less than an hour\n",
@@ -74,13 +101,13 @@ func TestConsoleWarnings(t *testing.T) {
 		}
 	}
 	s.Status.Mode = "recovery"
-	if !strings.Contains(consoleText(s), "Warning   the newest configuration did not start") {
+	if !strings.Contains(words(s), "Warning   the newest configuration did not start") {
 		t.Error("recovery mode is not shown")
 	}
 }
 
 func TestConsoleBeforeSetup(t *testing.T) {
-	got := consoleText(consoleState{Up: 3 * time.Hour, Status: &Status{Mode: "factory"}})
+	got := words(consoleState{Up: 3 * time.Hour, Status: &Status{Mode: "factory"}})
 	want := "thermopylae-os (version unknown), up 3 hours\nSetup     not done yet: log in here and run thermo setup\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

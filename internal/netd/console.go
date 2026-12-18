@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 )
@@ -35,37 +36,70 @@ type consoleState struct {
 	FailedUpdate  string         // a newer version that did not start
 }
 
+// The 16 basic colours, which the Linux console, xterm.js and serial terminals
+// all have. They only help the eye: the words say everything without them.
+const (
+	bold    = "1"
+	red     = "1;31"
+	green   = "1;32"
+	yellow  = "1;33"
+	blue    = "1;34"
+	magenta = "1;35"
+	cyan    = "1;36"
+)
+
+// painted is text with a colour around it. Only paint makes it: plain strings
+// on the screen lose their control characters, so no data can colour anything.
+type painted string
+
+func paint(colour, s string) painted { return painted("\x1b[" + colour + "m" + plain(s) + "\x1b[0m") }
+
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// upDown is a state in its colour, and spaces up to a width after it.
+func upDown(up bool, width int) painted {
+	s, c := "down", red
+	if up {
+		s, c = "up", green
+	}
+	return paint(c, s) + painted(strings.Repeat(" ", width-len(s)))
+}
+
 // consoleText renders the screen. agetty reads backslashes as escapes, so
 // none may come from the data.
 func consoleText(s consoleState) string {
 	var b strings.Builder
-	line := func(label, format string, a ...any) {
+	line := func(colour, label, format string, a ...any) {
+		for i, x := range a {
+			if s, ok := x.(string); ok {
+				a[i] = plain(s)
+			}
+		}
 		text := strings.ReplaceAll(fmt.Sprintf(format, a...), `\`, `\\`)
-		fmt.Fprintf(&b, "%-10s%s\n", label, strings.TrimRight(text, " "))
+		fmt.Fprintf(&b, "%s%s%s\n", paint(colour, label), strings.Repeat(" ", 10-len(label)), strings.TrimRight(text, " "))
 	}
 	head := "thermopylae-os " + cmp.Or(s.Version, "(version unknown)")
 	if s.Slot != "" {
 		head += " (slot " + s.Slot + ")"
 	}
-	b.WriteString(strings.ReplaceAll(head+", up "+uptime(s.Up), `\`, `\\`) + "\n")
+	b.WriteString(strings.ReplaceAll(string(paint(bold, head))+", up "+uptime(s.Up), `\`, `\\`) + "\n")
 
 	if s.Config == nil {
-		line("Setup", "not done yet: log in here and run thermo setup")
+		line(yellow, "Setup", "not done yet: log in here and run thermo setup")
 		return b.String()
 	}
 	for _, w := range s.Status.WANs {
-		state := "down"
-		if w.Up {
-			state = "up"
-		}
-		line("Internet", "%-6s %-20s %-5s %s", w.Port, cmp.Or(w.Address, "no address"), state, cmp.Or(w.Prefix6, w.Address6))
+		line(cyan, "Internet", "%-6s %-20s %s %s", w.Port, cmp.Or(w.Address, "no address"), upDown(w.Up, 5), cmp.Or(w.Prefix6, w.Address6))
 	}
 	for _, v := range s.Status.VPNs {
-		state := "down"
-		if v.Up {
-			state = "up"
-		}
-		line("VPN", "%-6s %-20s %s", v.Name, v.Address, state)
+		line(magenta, "VPN", "%-6s %-20s %s", v.Name, v.Address, upDown(v.Up, 4))
 	}
 	var web []string
 	for _, n := range s.Config.Networks {
@@ -79,30 +113,30 @@ func consoleText(s consoleState) string {
 				v6 = st.IPv6[0]
 			}
 		}
-		line("Network", "%-6s %-20s %-16s %s", n.Name, n.Address.String(), dhcp, v6)
+		line(blue, "Network", "%-6s %-20s %-16s %s", n.Name, n.Address.String(), dhcp, v6)
 		if n.Management {
 			web = append(web, "https://"+n.Address.Addr().String())
 		}
 	}
 	if len(web) > 0 {
-		line("Web", "%s", strings.Join(web, "  "))
+		line(green, "Web", "%s", paint(bold, strings.Join(web, "  ")))
 	}
 	if s.Pending != nil {
-		line("Pending", "a change waits for confirmation, and is undone at %s", s.Pending.Format("15:04:05"))
+		line(yellow, "Pending", "a change waits for confirmation, and is undone at %s", s.Pending.Format("15:04:05"))
 	}
 	switch s.Status.Mode {
 	case "recovery":
-		line("Warning", "the newest configuration did not start; an older one runs")
+		line(yellow, "Warning", "the newest configuration did not start; an older one runs")
 	case "rescue":
-		line("Warning", "safe mode: no configuration started, only the networks run")
+		line(red, "Warning", "safe mode: no configuration started, only the networks run")
 	}
 	for _, w := range s.Status.WANs {
 		if !w.Up {
-			line("Warning", "%s is down: %s", w.Port, cmp.Or(w.Problem, "no answer from the internet"))
+			line(yellow, "Warning", "%s is down: %s", w.Port, cmp.Or(w.Problem, "no answer from the internet"))
 		}
 	}
 	if s.FailedUpdate != "" {
-		line("Warning", "version %s did not start, so this one runs again", s.FailedUpdate)
+		line(yellow, "Warning", "version %s did not start, so this one runs again", s.FailedUpdate)
 	}
 	return b.String()
 }
