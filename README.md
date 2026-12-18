@@ -19,12 +19,12 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | Area | What it does |
 |---|---|
-| Setup | Questions on the console at first boot, then the web interface in Chrome |
+| Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
-| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's |
+| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
 | Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
@@ -33,16 +33,14 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | What | Where |
 |---|---|
-| Reaching your own port forwards from inside, by the public address | [#23](https://github.com/comfuzio/thermopylae-os/pull/23) |
-| Address lists in firewall rules | [#22](https://github.com/comfuzio/thermopylae-os/pull/22) |
 | Signing releases offline, with keys that CI never has | [#26](https://github.com/comfuzio/thermopylae-os/pull/26) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| The update server behind a reverse proxy | [#28](https://github.com/comfuzio/thermopylae-os/pull/28) |
 | A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
-| arm64 on older processors, such as the Raspberry Pi 4 | [#31](https://github.com/comfuzio/thermopylae-os/pull/31) |
-| Measuring speed | [#32](https://github.com/comfuzio/thermopylae-os/pull/32) |
+| A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
+| A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
+| Alerts: in the web interface and on Discord | [#51](https://github.com/comfuzio/thermopylae-os/pull/51) |
 
-Planned next: alerts (web interface, Discord, Telegram, email), a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
+Planned next: alerts by Telegram and email, a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
 
 ## Use
 
@@ -177,7 +175,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 ## Not done or not tested yet
 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
-- The web interface has been tested in Chrome only. The first setup is on the console only.
+- The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
 - Mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
