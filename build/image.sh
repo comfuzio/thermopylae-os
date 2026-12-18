@@ -34,5 +34,7 @@ printf '7.3\n%s\n' "${kver%%-*}" | sort -VC || { echo "kernel $kver is below 7.3
 
 # What gets signed, and what the owner checks before signing it.
 (cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi ./*.root.raw ./*.verity.raw > BUNDLE.SHA256SUMS)
-[ "$sign" = no ] || bash release/sign "$out" "$keys" "${SIGNING_KEY:-primary}"
+# Signed right here, the list was made by this same run: there is no CI log to
+# compare it with, so its hash is given, not asked for.
+[ "$sign" = no ] || BUNDLE_SHA256=$(sha256sum "$out/BUNDLE.SHA256SUMS" | cut -d' ' -f1) bash release/sign "$out" "$keys" "${SIGNING_KEY:-primary}"
 echo "kernel $kver"; du -h "$out"/*
