@@ -3,7 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic } from '../src/lib/types.ts'
+import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -18,6 +18,8 @@ export interface Control {
   /** Sessions end. */
   logout?: boolean
   mode?: Status['mode']
+  /** A version that did not start. */
+  failed?: string
   down?: string[]
   still?: boolean // nothing goes down by itself
 }
@@ -78,6 +80,10 @@ class Router {
     tailscale: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
+  // The system: what runs, what waits for a restart, and how the installation goes.
+  version = '0.1.0'
+  ready = ''
+  installing = 0
 
   constructor() {
     this.stored.set(1, start())
@@ -115,6 +121,7 @@ class Router {
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
       ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
+      system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
   }
@@ -155,6 +162,19 @@ class Router {
       return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
     })
     return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
+  }
+  system() {
+    const { version, ready } = this, failed = this.control.failed ?? ''
+    return { version, ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
+  }
+  update(): Update {
+    let install: Progress = { busy: false }
+    if (this.installing) {
+      const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))
+      if (done < 100) install = { busy: true, done, size: 100 }
+      else { this.installing = 0; this.ready = '0.2.0' }
+    }
+    return { supported: true, ...this.system(), latest: '0.2.0', notes: '- The router shows new versions and installs them.\n- Tailscale can be installed.', checked: new Date().toISOString(), check: { busy: false }, install }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -302,6 +322,14 @@ export function mock(): Plugin {
         if (!r.pk[body.name]) return fail(404, `there is no package "${body.name}"`)
         if (r.installed(body.name)) return fail(409, 'this package is installed, please remove it first')
         Object.assign(r.pk[body.name]!, { data: false, state: 'login' })
+        return send(204)
+      case 'GET /api/update': return send(200, r.update())
+      case 'POST /api/update/check': return send(204)
+      case 'POST /api/update/install': r.installing = Date.now(); return send(204)
+      case 'POST /api/restart':
+        if (r.pending) return fail(409, 'a change is still waiting for confirmation, and a restart would undo it. Please confirm or undo it first')
+        if (r.ready) { r.version = r.ready; r.ready = '' }
+        r.sessions.clear()
         return send(204)
       case 'POST /api/tailscale/login':
         if (body.key === 'wrong') return fail(422, 'Tailscale refused this: invalid key')

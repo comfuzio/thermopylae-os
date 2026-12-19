@@ -39,6 +39,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
+| `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
@@ -188,6 +189,14 @@ A list in use by a rule cannot be deleted.
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
 
 Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+
+## Updates
+
+| Field | What it is |
+|---|---|
+| `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. |
+
+Installing a version, and restarting into it, is always up to you: see "Updates of the system" in the [README](../README.md).
 
 ## Packages
 

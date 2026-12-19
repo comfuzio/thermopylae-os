@@ -140,7 +140,14 @@ func unknownPackage(name string) error {
 // FetchPackage downloads the latest version in the background; "index" only
 // asks what there is. Neither changes what runs.
 func (d *Daemon) FetchPackage(name string) error {
-	if name != "index" && packages.Find(name) == nil {
+	if name == packages.System {
+		return unknownPackage(name)
+	}
+	return d.fetch(name)
+}
+
+func (d *Daemon) fetch(name string) error {
+	if name != "index" && name != packages.System && packages.Find(name) == nil {
 		return unknownPackage(name)
 	}
 	if !packages.Supported() {

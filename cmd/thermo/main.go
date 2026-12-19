@@ -63,6 +63,9 @@ const usage = `thermo: manage this router
                                 join a NetBird network, with a link or a setup key
   thermo netbird logout
   thermo lists                  premade address lists for port forwards
+  thermo update                 look for a new version of the system
+  thermo update install         install it; it starts at the next restart
+  thermo restart                restart the router
   thermo version
 `
 
@@ -77,6 +80,7 @@ func main() {
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
+		"update": update, "restart": restart,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -120,6 +124,7 @@ func runNetd([]string) error {
 		return err
 	}
 	d.Boot()
+	d.Updates()
 	d.Console()
 	// In order, and without keeping the DHCP or PPPoE client waiting: we may be
 	// waiting for it.
@@ -134,6 +139,7 @@ func runNetd([]string) error {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			d.Reconcile()
+			d.Updates()
 			d.Console()
 		}
 	}()
@@ -437,6 +443,16 @@ func status(args []string) error {
 	fmt.Printf("Configuration %d (%s)\n", s.Gen, s.Mode)
 	if s.Pending != nil {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
+	}
+	if u := s.System; u != nil {
+		if u.Failed != "" {
+			fmt.Printf("Version %s of the system did not start, so %s runs again\n", u.Failed, u.Version)
+		}
+		if u.Ready != "" {
+			fmt.Printf("Version %s of the system is installed and starts with: thermo restart\n", u.Ready)
+		} else if u.Update != "" {
+			fmt.Printf("Version %s of the system is available: thermo update\n", u.Update)
+		}
 	}
 	fmt.Println("\nPorts")
 	for _, p := range s.Ports {

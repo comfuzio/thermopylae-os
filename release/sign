@@ -22,7 +22,7 @@ sha256sum --quiet --strict -c BUNDLE.SHA256SUMS || { echo "the build does not ma
 # shipped must be listed, and there must be one of each.
 shopt -s nullglob
 listed=$(sed -E 's/^[0-9a-f]{64} [ *](\.\/)?//' BUNDLE.SHA256SUMS)
-for f in thermopylae-os_*.efi ./*.raw installer/*.efi; do
+for f in thermopylae-os_*.efi thermopylae-os_*.txt ./*.raw installer/*.efi; do
 	f=${f#./}
 	grep -qxF -- "$f" <<<"$listed" || { echo "$f is not in BUNDLE.SHA256SUMS: not signed" >&2; exit 1; }
 done
@@ -64,6 +64,7 @@ for var in PK KEK db; do mcopy -o "$keys/auto/$var.auth" e:/loader/keys/auto/"$v
 
 # 3. The update payload, named as sysupdate.d expects.
 rm -rf update; mkdir update; cp "$uki" update/
+[ ! -f "thermopylae-os_$version.txt" ] || cp "thermopylae-os_$version.txt" update/ # what is new
 for kind in root verity; do
 	f=$(echo ./*."$kind".raw); uuid=$(basename "$f" ".$kind.raw"); uuid=${uuid##*.}
 	zstd -q -T0 -10 -f "$f" -o "update/thermopylae-os_${version}_$uuid.$kind.zst"

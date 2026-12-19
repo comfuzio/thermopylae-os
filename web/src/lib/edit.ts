@@ -4,9 +4,9 @@ import { isGateway, overlap, parsePrefix } from './ip.ts'
 import type { Config, Network, Rule } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages'>>
+export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], ...clone(c) })
+export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/

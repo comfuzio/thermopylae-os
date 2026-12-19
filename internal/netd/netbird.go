@@ -414,7 +414,9 @@ func (d *Daemon) NetBirdLogin(key string) error {
 	d.mu.Lock()
 	d.netbirdLink = link
 	if d.mesh != nil && d.mesh.State == "login" {
-		d.mesh.LoginURL = link
+		s := *d.mesh // a copy: someone may be reading the old one
+		s.LoginURL = link
+		d.mesh = &s
 	}
 	d.mu.Unlock()
 	code := got.str(2)

@@ -29,6 +29,7 @@ export interface Config {
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird
+  updates?: { check?: 'daily' | 'never' }
 }
 
 export interface Status {
@@ -39,9 +40,13 @@ export interface Status {
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
+  system?: System
   pending: { from: number; to: number } | null
   left: number
 }
+/** Versions of the router itself: what runs, could be installed, starts at the next restart, and did not start. */
+export interface System { version: string; update?: string; ready?: string; failed?: string }
+export interface Update extends System { supported: boolean; latest: string; notes: string; checked: string | null; check: Progress; install: Progress }
 export interface Progress { busy: boolean; done?: number; size?: number; error?: string }
 export interface Package {
   name: string; title: string; about: string; service: string; license: string; memory_mb: number

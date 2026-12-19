@@ -69,6 +69,8 @@ type Daemon struct {
 	tailnet            *TailscaleStatus  // nil: not installed
 	mesh               *NetBirdStatus    // nil: not installed
 	netbirdLink        string            // the login link, while someone may use it
+	system             *SystemStatus     // nil: not updated from here
+	asked              time.Time         // when we last looked for an update by ourselves
 }
 
 func New(s store.Store) *Daemon {

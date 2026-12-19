@@ -14,12 +14,16 @@
   const active = $derived(app.clients.filter((c) => c.port))
   const networks = $derived((app.base?.networks ?? []).map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
   const most = $derived(Math.max(1, ...networks.map((n) => n.count)))
+  const system = $derived(app.status?.system)
   const uses = (vpn: string) => (app.base ? networksVia(app.base, vpn) : [])
 </script>
 <Page title={t.dashboard.title}>
   {#snippet action()}
     <span class="state big"><span class="dot" class:up={up > 0} class:down={!up}></span><strong>{!up ? t.dashboard.offline : up < wans.length ? t.dashboard.part : t.dashboard.online}</strong></span>
   {/snippet}
+  {#if system?.failed}<p class="note warn" role="status">{t.updates.failed(system.failed, system.version)}</p>{/if}
+  {#if system?.ready}<p class="note spread" role="status"><span>{t.updates.ready(system.ready)}</span> <a href="/settings/updates">{t.updates.toRestart}</a></p>
+  {:else if system?.update}<p class="note spread" role="status"><span>{t.updates.available(system.update)}</span> <a href="/settings/updates">{t.updates.show}</a></p>{/if}
   <div class="wans" role="group" aria-label={t.dashboard.connections}>
     {#each wans as w (w.port)}
       <article class="card pad">

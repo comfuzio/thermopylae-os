@@ -4,6 +4,8 @@ Routers fetch updates from `https://updates.thermopylae-os.eu/stable/<architectu
 
 The server is not trusted. A router installs nothing unless `SHA256SUMS` carries a valid signature, and every file matches it. So the server holds **no signing key**, and nothing is signed on it. It also keeps **no visitor logs**, because each request reveals a router's address.
 
+Routers ask once a day, unless the owner turned that off, and show a notice with `thermopylae-os_<version>.txt`, which says what is new. They install a version only when someone tells them to.
+
 | File | What it does |
 |---|---|
 | `compose.yaml` | Caddy, serving static files only: read-only, no capabilities beyond the web ports |

@@ -29,7 +29,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
-| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start. The update server is online, but empty until the first signed release |
+| Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
 | Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale is the first, also with your own Headscale server. None is published yet: that needs the release keys |
 | Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
@@ -42,11 +42,8 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
 | NetBird, as the second package | [#63](https://github.com/comfuzio/thermopylae-os/pull/63) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
-| A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
-| The website and the server behind it | [#54](https://github.com/comfuzio/thermopylae-os/pull/54) |
 
 Planned next:
 
@@ -119,6 +116,18 @@ A package is one image with our signature, which the router checks every time th
 At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
 
 NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Tailscale and NetBird cannot run together yet, as both use 100.64.0.0/10.
+
+### Updates of the system
+
+Once a day, the router asks our server which version is the newest. If there is a new one, the web interface and the console say so. Under Settings, Updates, you see what is new, install it and restart, or on the console:
+
+```
+thermo update            # look now, and show what is new
+thermo update install    # put it into the other slot; the router keeps working
+thermo restart           # start it, when it suits you
+```
+
+Nothing is installed, and the router never restarts, unless you say so. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
 
 ### PPPoE
 

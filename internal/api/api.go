@@ -145,6 +145,16 @@ func (s *Server) Handler() http.Handler {
 			}
 		})
 	}
+	private.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
+		var u netd.UpdateStatus
+		err := s.Call(rpc.NetdAPI, "update", nil, &u, quick)
+		answer(w, &u, err)
+	})
+	for path, op := range map[string]string{"update/check": "update-check", "update/install": "update-install", "restart": "restart"} {
+		private.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
+			answer(w, nil, s.Call(rpc.NetdAPI, op, nil, nil, time.Minute))
+		})
+	}
 	private.HandleFunc("POST /api/tailscale/login", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Key string `json:"key"` // an auth key; empty: the status gets a link

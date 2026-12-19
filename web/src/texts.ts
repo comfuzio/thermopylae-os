@@ -11,7 +11,7 @@ export const t = {
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', system: 'System',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', updates: 'Updates', system: 'System',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -151,6 +151,17 @@ export const t = {
     data: 'The data of this package is still on the router, for example its keys. It is used again if you install it again.', wipe: 'Delete its data', wipeAsk: (n: string) => `Delete everything ${n} has stored on this router? This cannot be undone.`,
     unsupported: 'This edition of thermopylae-os cannot install packages.',
   },
+  updates: {
+    title: 'Updates', intro: 'New versions of the router itself. Nothing is installed, and the router never restarts, unless you say so.', system: 'The system', progress: 'Installation',
+    available: (v: string) => `Version ${v} is available.`, newest: 'This is the newest version.', ready: (v: string) => `Version ${v} is installed. It starts at the next restart.`,
+    install: (v: string) => `Install ${v}`, installing: (n: number) => `Installing… ${n} %. The router keeps working.`, news: (v: string) => `What is new in ${v}`,
+    restart: 'Restart the router', restartInto: 'Restart now', restartAsk: (v: string) => `Restart now and start version ${v}? There is no internet for about a minute. If the new version does not start, the router goes back to this one by itself.`,
+    restartOnlyAsk: 'Restart the router? There is no internet for about a minute.', restarting: 'The router restarts. This takes about a minute. Then log in here again.',
+    failed: (v: string, now: string) => `Version ${v} did not start, so version ${now} runs again. Your settings are unchanged.`,
+    noNews: 'The router could not ask for updates:', checked: (d: string) => `Last looked on ${d}.`, never: 'The router has not looked for updates yet.',
+    daily: 'Look for updates every day', dailyHint: 'The router asks our server in the EU which version is the newest. The server keeps no record of who asks.',
+    unsupported: 'This edition of thermopylae-os is updated with Docker, not here.', show: 'Show what is new', toRestart: 'Go to the restart',
+  },
   tailscale: {
     title: 'Tailscale', status: 'Status', states: { starting: 'Starting…', login: 'Not logged in', approval: 'Waiting for approval', up: 'Connected', down: 'Not connected' },
     approval: 'An administrator of your tailnet still has to approve this router.', tailnet: 'Tailnet', name: 'Name', address: 'Addresses', devices: 'Other devices online',
@@ -206,7 +217,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
     package: (n: string) => `Package ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',

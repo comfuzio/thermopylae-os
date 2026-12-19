@@ -87,7 +87,7 @@ func TestConsoleColours(t *testing.T) {
 func TestConsoleWarnings(t *testing.T) {
 	at := time.Date(2026, 12, 18, 14, 2, 37, 0, time.Local)
 	s := consoleState{Version: "0.2.0", Up: 30 * time.Minute, Config: consoleConfig(t),
-		Status: &Status{Mode: "rescue"}, Pending: &at, FailedUpdate: "0.3.0"}
+		Status: &Status{Mode: "rescue", System: &SystemStatus{Failed: "0.3.0", Update: "0.4.0"}}, Pending: &at}
 	got := words(s)
 	t.Log("\n" + got)
 	for _, want := range []string{
