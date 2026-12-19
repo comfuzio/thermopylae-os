@@ -1,0 +1,209 @@
+# Configuration reference
+
+The router's whole configuration is one JSON document. `thermo show` prints the running one, `thermo apply FILE` uses a new one with the timed undo, and the web interface edits the same document through the API (see [api.md](api.md)). The router checks everything below before anything changes. A document with several problems gets all of them back at once, one per line.
+
+The definitions are in [`internal/config`](../internal/config). [`internal/config/testdata/full.json`](../internal/config/testdata/full.json) is a complete example that the tests use.
+
+Unknown fields are refused, so a typo cannot be silently ignored. Fields marked *optional* may be left out, and then take the default shown.
+
+```json
+{
+  "version": 1,
+  "hostname": "gate",
+  "ports": [
+    {"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"},
+    {"name": "lan1", "mac": "02:00:00:00:00:02", "role": "lan", "network": "lan"}
+  ],
+  "networks": [
+    {"name": "lan", "vlan": 1, "address": "192.168.10.1/24", "management": true,
+     "dhcp": {"start": "192.168.10.100", "end": "192.168.10.249"}, "ipv6": {"subnet": 0}}
+  ],
+  "wans": [{"port": "wan1", "path": 1, "addressing": "dhcp", "ipv6": "auto"}],
+  "dns": {"tls_upstreams": ["86.54.11.100@unfiltered.joindns4.eu"]}
+}
+```
+
+## Top level
+
+| Field | What it is |
+|---|---|
+| `version` | Always `1`. |
+| `hostname` | *Optional*, default `thermopylae`. Lower-case letters, digits and `-`, at most 63, not starting or ending with `-`. |
+| `ports` | The network cards, see [Ports](#ports). |
+| `networks` | Your networks, see [Networks](#networks). |
+| `wans` | Internet connections, see [WANs](#wans). At least one. |
+| `vpns` | *Optional.* WireGuard tunnels to a provider, see [VPNs](#vpns). |
+| `groups` | *Optional.* Choices of WANs and VPNs, see [Groups](#groups). |
+| `rules` | *Optional.* Which way traffic takes, see [Routing rules](#routing-rules). |
+| `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
+| `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
+| `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
+| `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
+| `packages` | *Optional.* Optional programs, see [Packages](#packages). |
+| `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
+
+Names are one of two kinds:
+- **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
+- **Network, group and list names:** lower-case letter first, then letters, digits or `_`; at most 24. Not allowed for networks: `any`, `internet`.
+
+## Ports
+
+One entry per network card, bound to it by its MAC address, so that the name stays when the kernel numbers cards differently.
+
+| Field | What it is |
+|---|---|
+| `name` | The port's name, which becomes the interface name. See the name rules above. Unique. |
+| `mac` | The card's permanent MAC address, `02:00:00:00:00:01`. Unique. Upper case is accepted and stored in lower case. |
+| `role` | `wan`, `lan`, `trunk` or `disabled`. |
+| `network` | For `lan`: the one network on this port, untagged. For `trunk`: *optional*, its untagged network. |
+| `tagged` | For `trunk`: the networks it carries with their VLAN tag, at least one. Not the untagged one again. |
+| `mtu` | *Optional*, default 1500 (1508 for PPPoE if the card allows it). 1280 to 9216. |
+
+- `wan` ports carry no networks, and each needs an entry in `wans`.
+- `disabled` ports are down.
+- At least one `lan` or `trunk` port must carry a network with `management: true`, or you would lock yourself out.
+
+## Networks
+
+| Field | What it is |
+|---|---|
+| `name` | See the name rules above. Unique. |
+| `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. |
+| `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. Networks must not overlap each other or a fixed WAN address. |
+| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
+| `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
+| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
+
+Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
+
+## WANs
+
+One per port with the role `wan`.
+
+| Field | What it is |
+|---|---|
+| `port` | The port's name. |
+| `path` | 1 to 250, unique among WANs and VPNs. Its packet mark and routing table (1000 + path). **Keep it** when you edit a WAN: open connections are remembered by it. |
+| `addressing` | `dhcp`, `static` or `pppoe`. |
+| `address`, `gateway` | For `static` only: `198.51.100.2/24` and `198.51.100.1`. IPv4, the gateway is not the address itself. |
+| `username`, `password` | For `pppoe` only, both needed. Printable text, up to 200 characters. Shown as `"hidden"`; send `"hidden"` back to keep the password. |
+| `vlan` | *Optional.* 1 to 4094, if the provider wants the internet tagged. Works with all three kinds of `addressing`. |
+| `tier` | *Optional*, default 1, up to 100. The working WANs with the lowest tier carry the traffic, the others wait as backup. |
+| `weight` | *Optional*, default 1, up to 100. The share of new connections among WANs of the same tier. |
+| `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
+| `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
+| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+
+## VPNs
+
+WireGuard tunnels to a provider. A VPN is a way out like a WAN, but only [rules](#routing-rules) send traffic into it, and when it is down, that traffic stops. `thermo vpn import` and the web interface make these entries from a provider's file.
+
+| Field | What it is |
+|---|---|
+| `name` | Also the interface name. Port name rules, and different from every port. |
+| `path` | As for WANs. |
+| `via` | *Optional.* The WAN that carries the tunnel. Left out: the best working one. |
+| `endpoint` | The server, `vpn.example.com:51820` or `203.0.113.5:51820`. IPv4 or a name. |
+| `public_key` | The server's key, as the provider gives it. |
+| `private_key` | Yours. Shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `preshared_key` | *Optional.* As `private_key`. |
+| `address` | Your IPv4 address inside the tunnel, without size: `10.64.0.2`. Not inside one of your networks. |
+| `address6` | *Optional.* Your IPv6 address inside the tunnel. Without it, the tunnel carries no IPv6, and networks that use it get none. |
+| `dns` | *Optional.* The provider's DNS server, asked through the tunnel. IPv4, not inside one of your networks. Without it, DNS4EU is asked through the tunnel. |
+| `mtu` | *Optional*, default 1420, from 1280 to 9000. |
+| `check` | *Optional*, as for WANs, pinged through the tunnel. |
+
+## Groups
+
+A named choice among WANs and VPNs, for rules.
+
+| Field | What it is |
+|---|---|
+| `name` | Group name rules. Not the name of a WAN, VPN or `default`. |
+| `members` | At least one, each `{"wan": NAME, "tier": 1, "weight": 1}`. `wan` names a WAN port or a VPN. `tier` and `weight` work as for WANs, defaults 1. |
+| `when_all_down` | *Optional.* `block` (default): the traffic stops, a kill-switch. `default`: it uses the default group. |
+
+The **default group**, named `default`, always exists. It holds every WAN with its own tier and weight, and keeps trying when all of them are down.
+
+## Routing rules
+
+The first rule that matches a **new** connection decides its way out. Connections that no rule matches use the default group. Changing `rules` or `groups` ends all open forwarded connections, because they would keep their old way.
+
+| Field | What it is |
+|---|---|
+| `via` | A WAN port, a VPN, a group, or `default`. |
+| `network` | *Optional.* Only traffic from this network. |
+| `source` | *Optional.* Only from these IPv4 addresses, `10.0.20.5/32`. |
+| `dest` | *Optional.* Only to these IPv4 addresses, `192.0.2.0/24`. |
+| `protocol` | *Optional.* `tcp`, `udp` or `icmp`. |
+| `ports` | *Optional*, with `tcp` or `udp` only. Destination ports, `["443", "8000-8100"]`. |
+
+A rule without `dest`, `protocol` and `ports` covers all traffic of its devices: their DNS questions to the router then follow it too, into a VPN for example. To send a whole network through a VPN, put `{"network": "iot", "via": "sweden"}` first.
+
+## Address lists
+
+| Field | What it is |
+|---|---|
+| `name` | List name rules, unique. |
+| `presets` | *Optional.* Premade lists, refreshed daily: `bunny`, `cloudflare`, `cloudfront`, `fastly`, `gcore`, `quiccloud`. Only those in use are fetched. |
+| `entries` | *Optional.* Your own IPv4 addresses and ranges, `"192.0.2.7"` or `"203.0.113.0/24"`. |
+
+A list needs at least one preset or entry. A list in use cannot be deleted.
+
+## Port forwards
+
+| Field | What it is |
+|---|---|
+| `wan` | The WAN or VPN whose address is used. |
+| `protocol` | `tcp` or `udp`. |
+| `port` | The port from outside, 1 to 65535. Once per WAN and protocol. |
+| `to` | A device in one of your networks, not the router itself: `10.0.10.5`. |
+| `to_port` | Its port, 1 to 65535. |
+| `from` | *Optional.* Names of address lists that may connect. Left out: everyone. |
+
+Forwards are IPv4 only.
+
+Devices in your own networks reach a forward by the WAN's public address too (hairpin), and the device sees such connections come from the router's address in its network. A forward without `from` is open to every network. One with `from` is open, from inside, only to networks with `management: true` and to addresses in its lists, so that a guest or IoT network can't get around the limit by using the public address.
+
+## Firewall
+
+Networks can reach the internet, but not each other. Rules change that; the first matching rule wins. Traffic from the internet only gets in through port forwards.
+
+| Field | What it is |
+|---|---|
+| `from` | A network, or `any` for all of them. |
+| `to` | A network, `internet`, or `any`. |
+| `action` | `accept` or `drop`. |
+| `protocol` | *Optional.* `tcp`, `udp` or `icmp`. |
+| `ports` | *Optional*, with `tcp` or `udp` only. As for routing rules. |
+| `to_lists` | *Optional.* Names of address lists: the rule then matches only destinations in one of them. For example, drop traffic to known bad addresses, or let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule doesn't match IPv6. |
+
+A list in use by a rule cannot be deleted.
+
+## DNS
+
+| Field | What it is |
+|---|---|
+| `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
+
+Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+
+## Packages
+
+| Field | What it is |
+|---|---|
+| `name` | The program. So far only `tailscale`. Once each. |
+| `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
+
+Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
+
+## Tailscale
+
+| Field | What it is |
+|---|---|
+| `control_url` | *Optional.* Your own Headscale server, `https://headscale.example.eu`. Left out: Tailscale's. |
+| `hostname` | *Optional.* This router's name in the tailnet. Left out: its own `hostname`. |
+| `manage` | *Optional*, default `false`. The tailnet may reach SSH and the web interface of the router. |
+| `networks` | *Optional.* Names of your networks that the tailnet may reach. Left out: none. |
+
+Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet.
