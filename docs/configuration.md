@@ -39,6 +39,8 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
+| `packages` | *Optional.* Optional programs, see [Packages](#packages). |
+| `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
@@ -185,3 +187,23 @@ A list in use by a rule cannot be deleted.
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
 
 Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+
+## Packages
+
+| Field | What it is |
+|---|---|
+| `name` | The program. So far only `tailscale`. Once each. |
+| `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
+
+Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
+
+## Tailscale
+
+| Field | What it is |
+|---|---|
+| `control_url` | *Optional.* Your own Headscale server, `https://headscale.example.eu`. Left out: Tailscale's. |
+| `hostname` | *Optional.* This router's name in the tailnet. Left out: its own `hostname`. |
+| `manage` | *Optional*, default `false`. The tailnet may reach SSH and the web interface of the router. |
+| `networks` | *Optional.* Names of your networks that the tailnet may reach. Left out: none. |
+
+Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet.
