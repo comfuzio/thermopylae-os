@@ -6,7 +6,7 @@ An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm
 
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
-**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. There is no signed release yet. You set it up on the console, and then use the web interface.
+**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, with Tailscale as the first, can be added as packages. There is no signed release yet: we are preparing the first one, as early access. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
@@ -30,6 +30,8 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
 | Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start. The update server is online, but empty until the first signed release |
+| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale is the first, also with your own Headscale server. None is published yet: that needs the release keys |
+| Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
 
@@ -37,7 +39,8 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | What | Where |
 |---|---|
-| Signing releases offline, with keys that CI never has | [#26](https://github.com/comfuzio/thermopylae-os/pull/26) |
+| The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
+| NetBird, as the second package | [#14](https://github.com/comfuzio/thermopylae-os/issues/14) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
 | A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
 | A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
@@ -49,7 +52,7 @@ Planned next:
 
 - alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
 - a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
-- CrowdSec, NetBird and ZeroTier as packages ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
+- CrowdSec and ZeroTier as packages ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
 - latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
 - the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
