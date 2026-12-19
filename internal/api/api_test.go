@@ -25,6 +25,7 @@ type router struct {
 	prepared int
 	last     guard.Request
 	broken   bool
+	asked    string
 }
 
 func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
@@ -63,6 +64,10 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(f.pending)
 		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
+	}
+	if op == "package-fetch" || op == "tailscale-login" {
+		f.asked = op + " " + args.(string)
+		return nil
 	}
 	return errors.New("unexpected " + socket + " " + op)
 }
@@ -201,6 +206,21 @@ func TestPages(t *testing.T) {
 	b.want(404, "GET", "/assets/old.js", "")
 	s.Web = fstest.MapFS{}
 	b.want(404, "GET", "/", "")
+}
+
+func TestPackages(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/packages/fetch", `{"name":"tailscale"}`)
+	b.want(401, "POST", "/api/tailscale/login", `{"key":"k"}`)
+	b.want(204, "POST", "/api/login", `{"user":"admin","password":"correct"}`)
+	b.want(204, "POST", "/api/packages/fetch", `{"name":"tailscale"}`)
+	if f.asked != "package-fetch tailscale" {
+		t.Error(f.asked)
+	}
+	b.want(204, "POST", "/api/tailscale/login", `{"key":"k"}`)
+	if f.asked != "tailscale-login k" {
+		t.Error(f.asked)
+	}
 }
 
 func TestParseVPN(t *testing.T) {

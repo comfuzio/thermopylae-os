@@ -2,6 +2,8 @@ package compile
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -100,5 +102,66 @@ func TestKea(t *testing.T) {
 	}
 	if HasDHCP(&config.Config{}) || !HasDHCP(load(t)) {
 		t.Error("HasDHCP")
+	}
+}
+
+// Your own devices reach a forward by the public address. One limited to lists
+// stays limited. The router's own address in the LAN stays its own.
+func TestHairpin(t *testing.T) {
+	c := load(t)
+	r := Ruleset(c)
+	for _, want := range []string{
+		"set addr_1 { type ipv4_addr; elements = { 198.51.100.2 } }", // static
+		"set addr_2 { type ipv4_addr; }",                             // DHCP: filled at run time
+		"set addr_10 { type ipv4_addr; elements = { 10.64.0.2 } }",   // a VPN
+		// Limited to lists: the network that manages the router, and the listed addresses.
+		`iifname { "br0.10" } ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443`,
+		"iifname @lan_ifs ip saddr @list_web_visitors ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		"iifname @lan_ifs ip saddr @list_office ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		// Open to everyone: every network.
+		"iifname @lan_ifs ip daddr @addr_1 tcp dport 8443 dnat ip to 10.0.10.5:443",
+		"oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade",
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "iifname @lan_ifs ip daddr @addr_1 tcp dport 443 dnat") {
+		t.Error("a guest or IoT network would get around the lists of the forward")
+	}
+	if strings.Contains(r, "iifname @lan_ifs fib daddr type local tcp dport 443 dnat") {
+		t.Error("the router's own web interface on its LAN address would be forwarded away")
+	}
+	u := AddressUpdate(c, "wan2", netip.MustParseAddr("203.0.113.40")) + AddressUpdate(c, "wan2", netip.Addr{})
+	program(t, r+u, "unshare", "-n", "nft", "--check", "-f", "-")
+}
+
+func TestFirewallLists(t *testing.T) {
+	r := Ruleset(load(t))
+	for _, want := range []string{
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_office tcp dport { 443 } accept`,
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_web_visitors tcp dport { 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+}
+
+func TestTailscaleRules(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), config.TailscaleDev) {
+		t.Error("rules for Tailscale without Tailscale")
+	}
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "tailscale", Version: "1"}}
+	c.Tailscale = &config.Tailscale{Networks: []string{lan.Name}}
+	r := Ruleset(c)
+	if !strings.Contains(r, fmt.Sprintf("iifname \"tailscale0\" oifname %q accept", lan.Dev())) || strings.Count(r, config.TailscaleDev) != 1 {
+		t.Error("only the named network should be open")
+	}
+	c.Tailscale.Manage = true
+	if r = Ruleset(c); !strings.Contains(r, `iifname "tailscale0" tcp dport { 22, 443 } accept`) || strings.Count(r, config.TailscaleDev) != 2 {
+		t.Error("managing opens SSH and the web interface only")
 	}
 }

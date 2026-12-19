@@ -63,8 +63,10 @@ type Daemon struct {
 	live map[string]bool // WANs and VPNs new connections may use, as last told to nftables
 	// For PPPoE: the interface each connection has, and why it has none.
 	sessions, problems map[string]string
-	listed             string // version of the premade lists in use
-	stop               func() // ends the health checks
+	listed             string            // version of the premade lists in use
+	stop               func()            // ends the health checks
+	missing            map[string]string // why packages do not run
+	tailnet            *TailscaleStatus  // nil: not installed
 }
 
 func New(s store.Store) *Daemon {
@@ -164,6 +166,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 		return nil, err
 	}
 	if err := canPPPoE(c); err != nil {
+		return nil, err
+	}
+	if err := havePackages(c); err != nil {
 		return nil, err
 	}
 	ls, err := links()
@@ -291,8 +296,14 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 
 	var s script
+	// Stop the connections first: the interfaces of PPPoE come and go with them.
 	for _, name := range closed {
 		stopWAN(name, old.Ports[name])
+	}
+	if ls, err = links(); err != nil {
+		return err
+	}
+	for _, name := range closed {
 		delete(d.leases, name)
 		d.storeLease6(name, Lease6{}) // its prefix is gone with it
 		delete(d.down, name)
@@ -349,7 +360,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c)); err != nil {
 		return err
 	}
 	for name := range d.leases6 {
@@ -367,6 +378,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		forget(path)
 	}
 	d.mainRoute()
+	d.packages(c)
 	if err := d.services(c, files); err != nil {
 		return err
 	}
@@ -807,8 +819,24 @@ func (d *Daemon) lease(port string, l Lease) error {
 	}
 	var s script
 	d.routes(&s, d.cfg, *d.cfg.WAN(port))
+	if w := d.cfg.WAN(port); w.Addressing != "static" {
+		if err := nft(compile.AddressUpdate(d.cfg, port, d.leases[port].Address.Addr())); err != nil {
+			log.Print(err) // only forwards by the public address suffer
+		}
+	}
 	d.refresh()
 	return s.err
+}
+
+// addresses fills in what DHCP and PPPoE have given the WANs so far.
+func (d *Daemon) addresses(c *config.Config) string {
+	s := ""
+	for _, w := range c.WANs {
+		if w.Addressing != "static" {
+			s += compile.AddressUpdate(c, w.Port, d.leases[w.Port].Address.Addr())
+		}
+	}
+	return s
 }
 
 func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
@@ -886,6 +914,8 @@ func (d *Daemon) factory() error {
 	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service", "thermo-ra.service"} {
 		service("stop", u)
 	}
+	d.packages(new(config.Config))
+	d.tailnet = nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

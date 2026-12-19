@@ -1,0 +1,53 @@
+# Runs the optional package "tailscale". thermo-netd starts and stops it, and
+# tells it what to do. The program comes from a signed image that only this
+# service sees; systemd checks the signature at every start.
+[Unit]
+Description=Tailscale
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExtensionImages=/run/thermopylae/packages/tailscale/tailscale.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+# Otherwise it asks iptables, which would load old kernel modules.
+Environment=TS_DEBUG_FIREWALL_MODE=nftables
+# It sends no logs to its makers.
+ExecStart=/usr/lib/thermopylae-packages/tailscale/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41641 --no-logs-no-support
+ExecStopPost=/usr/lib/thermopylae-packages/tailscale/tailscaled --cleanup
+Restart=on-failure
+RestartSec=5
+StateDirectory=tailscale
+StateDirectoryMode=0700
+# Whoever reaches the socket controls it.
+RuntimeDirectory=tailscale
+RuntimeDirectoryMode=0700
+CacheDirectory=tailscale
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Tailscale sees only the tunnel device. systemd itself opens the image under
+# the same rules, so they also name what it needs for that.
+PrivateDevices=yes
+BindPaths=/dev/net/tun
+DeviceAllow=/dev/net/tun rw
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+# If memory runs out, this goes first and routing stays.
+MemoryMax=512M
+OOMScoreAdjust=500

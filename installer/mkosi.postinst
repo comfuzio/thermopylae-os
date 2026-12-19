@@ -5,4 +5,3 @@ w=$BUILDROOT/usr/lib/systemd/system/multi-user.target.wants; mkdir -p "$w"
 for t in tty1 ttyS0; do ln -sf /usr/lib/systemd/system/thermopylae-installer@.service "$w/thermopylae-installer@$t.service"; done
 for u in getty@.service serial-getty@.service; do ln -sf /dev/null "$BUILDROOT/etc/systemd/system/$u"; done
 ln -sf multi-user.target "$BUILDROOT/usr/lib/systemd/system/default.target"
-install -Dm644 "$SRCDIR/staged/image.sha256" "$BUILDROOT/usr/share/thermopylae/image.sha256"

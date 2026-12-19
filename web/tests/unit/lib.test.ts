@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, older, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -69,6 +69,16 @@ describe('editing', () => {
   })
 })
 
+describe('address lists in firewall rules', () => {
+  it('count as a use, and follow a new name', () => {
+    const c = base()
+    c.firewall.push({ from: 'iot', to: 'internet', to_lists: ['web'], action: 'drop' })
+    expect(usesOfList(c, 'web')).toEqual(['port forward 443', 'firewall rule 2'])
+    renameList(c, 'web', 'cdn')
+    expect(c.firewall[1]!.to_lists).toEqual(['cdn'])
+  })
+})
+
 describe('changes in words', () => {
   it('says nothing about nothing', () => expect(texts()).toEqual([]))
   it('recognises a renamed port', () => expect(texts(base(), (c) => renameExit(c, 'wan1', 'fibre'))).toEqual(['Port wan1: name wan1 → fibre']))
@@ -80,6 +90,9 @@ describe('changes in words', () => {
       'Port forward: TCP 443 on wan1 to 10.0.10.5:443, for web', 'Port forward: TCP 443 on wan1 to 10.0.10.5:443, for everyone', 'Firewall: allow lan to iot, everything',
     ])
   })
+  it('names the lists of a firewall rule', () => expect(texts(base(), (c) => { c.firewall[0]!.to_lists = ['web'] })).toEqual([
+    'Firewall: allow lan to iot, everything', 'Firewall: allow lan to iot, everything to web',
+  ]))
   it('never shows a key', () => expect(texts(base(), (c) => { c.vpns[0]!.private_key = 'SECRET' }).join()).toBe('VPN sweden: private key unchanged → new'))
   it('mentions IPv6', () => {
     expect(texts(base(), (c) => { c.wans[0]!.ipv6 = 'auto'; c.networks[0]!.ipv6 = { subnet: 3 }; c.vpns[0]!.address6 = 'fc00::2' })).toEqual([
@@ -253,5 +266,20 @@ describe('apply and confirm', () => {
     await w.until((s) => s.proven)
     await c.keep()
     expect(w.state.phase).toBe('kept')
+  })
+})
+
+describe('packages', () => {
+  it('are said in words, and follow a renamed network', () => {
+    expect(texts(base(), (c) => { setPackage(c, 'tailscale', '1.106.6'); c.tailscale = { manage: true, networks: [c.networks[0]!.name] } })).toEqual([
+      'Package tailscale: new, version 1.106.6', 'Tailscale: manage the router off → on', `Tailscale: reachable networks none → ${base().networks[0]!.name}`])
+    const c = base(), old = c.networks[0]!.name
+    setPackage(c, 'tailscale', '1'); c.tailscale = { networks: [old] }
+    renameNetwork(c, old, 'fresh')
+    expect(c.tailscale.networks).toEqual(['fresh'])
+    expect(usesOfNetwork(c, 'fresh')).toContain('Tailscale')
+    removePackage(c, 'tailscale')
+    expect([c.packages, c.tailscale]).toEqual([[], undefined])
+    expect([older('1.9', '1.10'), older('2.0', '1.99')]).toEqual([true, false])
   })
 })

@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, FirewallRule, Forward, Rule } from './types.ts'
+import type { Client, FirewallRule, Forward, Rule, Tailscale } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -50,7 +50,7 @@ const traffic = (protocol?: string, ports?: string[]) => (protocol ? protocol.to
 export const sayExit = (via: string) => (via === 'default' ? t.rules.automatic : via)
 export const sayRule = (r: Rule) => t.diff.rule(r.network ?? r.source ?? t.rules.anyone, [r.network && r.source ? r.source : '', traffic(r.protocol, r.ports), r.dest ? t.rules.to(r.dest) : ''].filter(Boolean).join(' '), sayExit(r.via))
 export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === 'internet' ? t.rules.internet : p)
-export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports))
+export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
 export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
 
 export function diff(before: Draft, after: Draft): Line[] {
@@ -91,6 +91,10 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
     ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
     ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
+    ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
+    ...named(() => 'Tailscale', () => 'x', () => 'x', [
+      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
+    ], [b.tailscale ?? {}], [a.tailscale ?? {}] as Tailscale[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
   ]
 }

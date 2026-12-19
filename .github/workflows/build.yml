@@ -2,7 +2,7 @@
 # development keys. Releases are signed offline and never by CI.
 name: build
 on:
-  push: { branches: [main] }
+  push: { branches: [main], tags: ["v*"] }
   pull_request:
 permissions: { contents: read }
 
@@ -77,6 +77,20 @@ jobs:
           docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
       - uses: actions/upload-artifact@v4
         with: { name: "thermopylae-os-${{ matrix.arch }}", path: dist, retention-days: 14 }
+      # A release tag: the same build, unsigned, with the public release keys.
+      # The owner signs it offline, see release/README.md.
+      - name: Unsigned release build
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          [ -s release/keys/import-pubring.pgp ] || { echo "release/keys/ has no public keys yet, see release/README.md"; exit 1; }
+          v=${GITHUB_REF_NAME#v}
+          build/in-container.sh bash -c "rm -rf /work/release && OUT=/work/release VERSION=$v SIGN=no PUBLIC_KEYS=release/keys bash build/image.sh &&
+            OUT=/work/release VERSION=$v bash packaging/package.sh installer"
+          docker cp "thermopylae-build:/work/release/$v" unsigned
+          echo "commit $GITHUB_SHA"; echo "check before signing: $(sha256sum unsigned/BUNDLE.SHA256SUMS)"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-unsigned", path: unsigned, retention-days: 30 }
       # After the upload, so that an image that does not boot can still be looked at.
       # Without KVM on the runner, the VM is emulated and takes much longer.
       # BOOT_RUNS repeats it, to find out how reliable the emulated boot is.

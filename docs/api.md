@@ -43,6 +43,11 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/history` | | `[{time, from, to, result, reason}]`, result is `confirmed`, `reverted` or `failed`; newest first, at most 100 |
 | `GET /api/config/{gen}` | | `{gen, config}`, or 404 if it is too old; to go back, post this as a new configuration |
 | `GET /api/lists` | | premade lists: `[{name, title, url, ranges}]`, `ranges` is a count |
+| `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
+| `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
+| `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
+| `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
+| `POST /api/tailscale/logout` | | 204 |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
@@ -65,7 +70,11 @@ Status:
 
 `mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
 
-IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
+IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
+
+Packages. Installing one takes two steps: fetch it, then apply a configuration that names its version in `packages`, with the usual time to confirm. Each package has `name`, `title`, `about`, `service` (whom it talks to), `license`, `memory_mb`, `version` (installed, or empty), `versions` (on the router, newest first), `latest` and its `size`, `unsafe` (versions with a known security problem), `data` (it has stored something), `fetch` (`{busy, done, size, error}`), and `problem` if it can't run.
+
+With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 
@@ -99,7 +108,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "rules": [{"network": "iot", "source": "10.0.20.0/24", "dest": "192.0.2.0/24", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"}],
   "lists": [{"name": "web", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7", "203.0.113.0/24"]}],
   "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
-  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"}],
+  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
+               {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
   "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
 }
 ```
@@ -118,4 +128,6 @@ Rules worth checking in the browser (the router checks all of them again):
 - Changing `rules` or `groups` ends all open connections. Say so before applying.
 - `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
+- Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
+- `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.

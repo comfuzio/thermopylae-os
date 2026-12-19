@@ -18,13 +18,16 @@ export interface Group { name: string; members: Member[]; when_all_down?: 'block
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
 export interface List { name: string; presets?: string[]; entries?: string[] }
 export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
-export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop' }
+export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
+
+export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale
 }
 
 export interface Status {
@@ -33,9 +36,16 @@ export interface Status {
   wans: { port: string; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
+  tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   pending: { from: number; to: number } | null
   left: number
 }
+export interface Progress { busy: boolean; done?: number; size?: number; error?: string }
+export interface Package {
+  name: string; title: string; about: string; service: string; license: string; memory_mb: number
+  version: string; versions: string[]; latest: string; size: number; unsafe: string[]; data: boolean; problem?: string; fetch: Progress
+}
+export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 export interface Preset { name: string; title: string; url: string; ranges: number }
