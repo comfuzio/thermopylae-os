@@ -50,6 +50,7 @@ iso)
   mmd -i "$tmp/esp.img" ::/EFI ::/EFI/BOOT; mcopy -i "$tmp/esp.img" "$uki" "::/EFI/BOOT/$efi"
   zstd -q -T0 -10 -f "$raw" -o "$iso/payload/image.raw.zst"
   echo "$version" > "$iso/payload/version"; stat -c %s "$raw" > "$iso/payload/size"
+  sha256sum "$raw" | cut -d' ' -f1 > "$iso/payload/sha256" # finds the right ISO on a Ventoy stick; the signed one counts
   # One file that boots from a DVD drive and, written to a stick, from USB. UEFI only.
   # The boot partition is a file inside the ISO: firmware ignores one appended after its end.
   mv "$tmp/esp.img" "$iso/efi.img"
