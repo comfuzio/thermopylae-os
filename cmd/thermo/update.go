@@ -62,6 +62,8 @@ func updateCheck() error {
 		if u.Notes != "" {
 			fmt.Printf("\nWhat is new:\n\n%s\n\n", printable(u.Notes))
 		}
+	case u.Failed != "" && u.Failed == u.Latest:
+		fmt.Println("There is nothing newer than that yet.")
 	case u.Ready == "":
 		fmt.Println("There is no newer version.")
 	}

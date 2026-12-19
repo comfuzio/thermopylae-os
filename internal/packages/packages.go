@@ -259,7 +259,7 @@ func Report(name string, p Progress) { write(RunDir, name+".json", p) }
 // Current is how the download of a package stands, or how the last one ended.
 func Current(name string) Progress {
 	p := readProgress(filepath.Join(RunDir, name+".json"))
-	if p.Busy {
+	if p.Busy && name != SystemInstall { // which reports for itself
 		f := readProgress(filepath.Join(fetchRun+name, "progress"))
 		p.Done, p.Size = f.Done, f.Size
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A/B updates from the real update server (server/updates): good, forged, unhealthy, and unbootable.
 Usage: test_update.py <out dir>   Needs dev builds 0.1.0, 0.1.1 (good), 0.1.2 (BREAK=health), 0.1.3 (BREAK=early)."""
-import glob, json, os, shutil, subprocess, sys, time
+import glob, json, os, re, shutil, subprocess, sys, time
 from vm import ARCH, VM, clone, online, step, wait_wan
 
 out, root = sys.argv[1], "/work/vm/updates"
@@ -86,6 +86,7 @@ try:
     assert ukis() == ["thermopylae-os_0.1.0.efi"], "looking must not install"
     txt = vm.run("thermo update"); print(txt); assert "- Test build 0.1.1" in txt
     rc, txt = vm.run("thermo update install", timeout=300, check=False); print(txt[-600:]); assert rc == 0, txt + why()
+    assert len(re.findall(r"installing: [1-9]\d* %", txt)) > 2, "no progress was shown"
     print(ukis()); wait_system("ready", "0.1.1"); assert "update" not in system() and version() == "0.1.0"
     # Nothing else may be lost by the restart.
     vm.run("sed 's/\"version\":1,/\"version\":1,\"hostname\":\"other\",/' /root/c.json > /root/o.json; thermo apply -t 120 /root/o.json")
@@ -112,7 +113,7 @@ try:
         vm.run("systemctl is-active thermo-health postgresql")
         wait_system("failed", bad); wait_wan(vm)
         txt = vm.run("thermo update"); print(txt)
-        assert f"Version {bad} did not start" in txt and "is available" not in txt, "a version that failed here must not be offered again"
+        assert f"Version {bad} did not start" in txt and "nothing newer" in txt, "a version that failed here must not be offered again"
 
     step("older versions stay on the server, and it keeps no visitor logs")
     pool = sorted(os.path.basename(f) for f in glob.glob(f"{root}/pool/*")); print(pool)
