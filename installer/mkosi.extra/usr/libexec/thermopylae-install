@@ -17,13 +17,16 @@ nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
 
 # --- choose a disk: never the medium we started from
 src=$(findmnt -no SOURCE /run/media); src=$(lsblk -nso NAME "$src" | tail -1 | tr -dc '[:alnum:]')
-echo "Disks:"; names=()
+# Smaller disks are listed too, so that nobody wonders where theirs went.
+echo "Disks:"; names=(); small=()
 while read -r n bytes type model; do
-  [ "$type" = disk ] && [ "$n" != "$src" ] && [ "$bytes" -ge 16000000000 ] || continue
-  names+=("$n"); printf '  %-10s %5s GB  %s\n' "$n" $((bytes / 1000000000)) "$model"
+  [ "$type" = disk ] && [ "$n" != "$src" ] || continue
+  if [ "$bytes" -ge 16000000000 ]; then names+=("$n"); note=""; else small+=("$n"); note="  (too small: at least 16 GB are needed)"; fi
+  printf '  %-10s %5s GB  %s%s\n' "$n" $((bytes / 1000000000)) "$model" "$note"
 done < <(lsblk -bdno NAME,SIZE,TYPE,MODEL)
 [ ${#names[@]} -gt 0 ] || stop "no disk of at least 16 GB was found."
 echo; read -rp "Disk to install to: " d
+[[ " ${small[*]} " == *" $d "* ]] && [ -n "$d" ] && stop "$d is too small: thermopylae-os needs a disk of at least 16 GB."
 [[ " ${names[*]} " == *" $d "* ]] && [ -n "$d" ] || stop "'$d' is not in the list."
 echo; echo "Everything on /dev/$d will be ERASED."; read -rp "Type ERASE $d to continue: " answer
 [ "$answer" = "ERASE $d" ] || stop "not confirmed, nothing was changed."
