@@ -3,7 +3,39 @@
 set -uo pipefail
 trap '' INT
 stop() { echo; echo "Cannot install: $1"; echo "Press Enter to try again."; read -r _; exit 1; }
-mkdir -p /run/media; mountpoint -q /run/media || mount -o ro /dev/disk/by-label/THERMOPYLAE_OS /run/media 2>/dev/null || stop "the installation medium was not found."
+# On the command line of this signed boot file: the checksum of the only disk it installs.
+want=$(sed -n 's/.*thermopylae\.image_sha256=\([0-9a-f]\{64\}\).*/\1/p' /proc/cmdline)
+
+# --- find the medium: a DVD or a stick with nothing else on it, or our ISO as a
+# file on a Ventoy stick. Nothing found here is trusted: see the checksum below.
+medium() {
+  mkdir -p /run/media /run/ventoy
+  mountpoint -q /run/media && return
+  mount -o ro /dev/disk/by-label/THERMOPYLAE_OS /run/media 2>/dev/null && return
+  local disk part type label iso
+  shopt -s globstar nocaseglob nullglob
+  # Every Ventoy stick has a small partition with this label, and the files on another one.
+  while read -r disk label; do
+    [ "$label" = VTOYEFI ] || continue
+    while read -r part type label; do
+      [ "$type" = part ] && [ "$label" != VTOYEFI ] || continue
+      mount -o ro "$part" /run/ventoy 2>/dev/null || continue
+      for iso in /run/ventoy/**/*.iso; do
+        [ "$(dd if="$iso" bs=1 skip=32808 count=14 status=none 2>/dev/null | tr -d '\0')" = THERMOPYLAE_OS ] || continue
+        mount -o ro,loop "$iso" /run/media 2>/dev/null || continue
+        # Of several versions, the one that this installer belongs to.
+        if [ "$(cat /run/media/payload/sha256 2>/dev/null)" = "$want" ]; then echo "$disk" > /run/ventoy-disk; return 0; fi
+        umount /run/media
+      done
+      umount /run/ventoy
+    done < <(lsblk -nrpo NAME,TYPE,LABEL "$disk")
+  done < <(lsblk -nrpo PKNAME,LABEL)
+  return 1
+}
+exec 9>/run/medium.lock; flock 9 # the monitor and the serial port each run this
+medium; found=$?
+exec 9>&-
+[ $found = 0 ] || stop "the installation medium was not found. If it is on a stick that starts several systems, write it to a stick of its own."
 p=/run/media/payload; size=$(<$p/size)
 echo; echo "thermopylae-os $(<$p/version) installer"; echo
 
@@ -16,7 +48,7 @@ nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
 [ "$nics" -ge 2 ] || stop "at least two network ports are required, found $nics."
 
 # --- choose a disk: never the medium we started from
-src=$(findmnt -no SOURCE /run/media); src=$(lsblk -nso NAME "$src" | tail -1 | tr -dc '[:alnum:]')
+src=$(cat /run/ventoy-disk 2>/dev/null || findmnt -no SOURCE /run/media); src=$(lsblk -nso NAME "$src" | tail -1 | tr -dc '[:alnum:]')
 echo "Disks:"; names=()
 while read -r n bytes type model; do
   [ "$type" = disk ] && [ "$n" != "$src" ] && [ "$bytes" -ge 16000000000 ] || continue
@@ -29,8 +61,6 @@ echo; echo "Everything on /dev/$d will be ERASED."; read -rp "Type ERASE $d to c
 [ "$answer" = "ERASE $d" ] || stop "not confirmed, nothing was changed."
 
 echo "Checking the medium..."
-# On the command line of this signed boot file: the checksum of the only disk it installs.
-want=$(sed -n 's/.*thermopylae\.image_sha256=\([0-9a-f]\{64\}\).*/\1/p' /proc/cmdline)
 [ -n "$want" ] && [ "$want" != "$(printf '0%.0s' $(seq 64))" ] || stop "this installer was never signed."
 [ "$(zstd -dc "$p/image.raw.zst" | sha256sum | cut -d' ' -f1)" = "$want" ] || stop "the image on the medium is damaged or was altered."
 echo "Writing..."
