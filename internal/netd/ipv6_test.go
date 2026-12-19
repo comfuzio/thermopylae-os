@@ -94,3 +94,20 @@ func TestPreferred6(t *testing.T) {
 		}
 	}
 }
+
+func TestNoPrefix(t *testing.T) {
+	addr, pfx := netip.MustParsePrefix("2001:db8:1::5/128"), netip.MustParsePrefix("2001:db8:100::/56")
+	for _, c := range []struct {
+		leases map[string]Lease6
+		want   string
+	}{
+		{map[string]Lease6{}, "waiting for a prefix from the provider"},
+		{map[string]Lease6{"wan1": {}}, "waiting for a prefix from the provider"},
+		{map[string]Lease6{"wan1": {Address: addr}}, "the provider gave an address but no prefix"},
+		{map[string]Lease6{"wan1": {Address: addr}, "wan2": {Prefix: pfx}}, "subnet 3 does not fit into the prefix the provider gave"},
+	} {
+		if got := noPrefix(c.leases, 3); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.leases, got, c.want)
+		}
+	}
+}

@@ -49,6 +49,17 @@ try:
         if vm.run("resolvectl query -4 --cache=no nlnetlabs.nl", timeout=90, check=False)[0] == 0: break
     print("DNS:", vm.run("resolvectl query -4 --cache=no nlnetlabs.nl 2>&1 | head -5; dmesg | grep -ci oom", timeout=90, check=False)[1])
 
+    step("an optional package, to see that updates and fallbacks leave it alone")
+    good = "/work/vm/packages/good"  # made by test_packages.py
+    if not os.path.exists(f"{good}/index.json"):
+        subprocess.run(["bash", "packages/build", "/work/vm/packages/tree"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["bash", "packages/sign", "/work/vm/packages/tree", good, "/work/keys/packages.key", "/work/keys/packages.crt"], check=True, stdout=subprocess.DEVNULL)
+    print(subprocess.run(["bash", "server/updates/publish-packages", good, root], check=True, capture_output=True, text=True).stdout.strip())
+    vm.run("thermo package install tailscale && thermo confirm", timeout=240)
+    def packaged():
+        vm.run("for i in $(seq 30); do thermo status | grep -q 'not logged in' && ok=1 && break; sleep 1; done; [ -n \"$ok\" ] && systemctl is-active thermo-tailscale", timeout=90)
+    packaged()
+
     step("forged manifest is refused")
     serve("0.1.1", forge=True)
     rc, txt = update(check=False); print(txt[-300:])
@@ -60,7 +71,7 @@ try:
     assert "thermopylae-os_0.1.1+3-0.efi" in ukis()
     assert reboot() == "running", vm.run("systemctl --failed")
     assert version() == "0.1.1" and vm.run("cat /etc/keep") == "keep"
-    assert "wan1" in vm.run("thermo status")
+    assert "wan1" in vm.run("thermo status"); packaged()
     vm.run("systemctl start systemd-bless-boot; sync"); print(ukis())
     assert "thermopylae-os_0.1.1.efi" in ukis()
 
@@ -74,7 +85,7 @@ try:
         vm.login(); vm.wait_booted()
         print("back on", version(), ukis())
         assert version() == "0.1.1" and f"thermopylae-os_{bad}+0-3.efi" in ukis()
-        assert vm.run("cat /etc/keep") == "keep"
+        assert vm.run("cat /etc/keep") == "keep"; packaged()
         vm.run("systemctl is-active thermo-health postgresql")
 
     step("older versions stay on the server, and it keeps no visitor logs")

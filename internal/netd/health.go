@@ -25,6 +25,14 @@ func (d *Daemon) monitor() {
 	for _, v := range d.cfg.VPNs {
 		go d.resolve(ctx, v)
 	}
+	if d.cfg.Package("tailscale") == "" || d.missing["tailscale"] != "" {
+		d.tailnet = nil
+	} else {
+		if d.tailnet == nil {
+			d.tailnet = &TailscaleStatus{State: "starting", Address: []string{}}
+		}
+		go d.tailscale(ctx, tailscalePrefs(d.cfg))
+	}
 }
 
 func (d *Daemon) watch(ctx context.Context, w config.Egress) {
@@ -112,13 +120,24 @@ type VPNStatus struct {
 }
 
 type Status struct {
-	Gen       int             `json:"gen"`
-	Confirmed int             `json:"confirmed"`
-	Mode      string          `json:"mode"`
-	Ports     []PortStatus    `json:"ports"`
-	WANs      []WANStatus     `json:"wans"`
-	VPNs      []VPNStatus     `json:"vpns"`
-	Networks  []NetworkStatus `json:"networks"`
+	Gen       int              `json:"gen"`
+	Confirmed int              `json:"confirmed"`
+	Mode      string           `json:"mode"`
+	Ports     []PortStatus     `json:"ports"`
+	WANs      []WANStatus      `json:"wans"`
+	VPNs      []VPNStatus      `json:"vpns"`
+	Networks  []NetworkStatus  `json:"networks"`
+	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
+}
+
+// WithoutSecrets returns a copy for programs that may only look.
+func (s Status) WithoutSecrets() *Status {
+	if s.Tailscale != nil {
+		t := *s.Tailscale
+		t.LoginURL = ""
+		s.Tailscale = &t
+	}
+	return &s
 }
 
 func (d *Daemon) Status() (*Status, error) {
@@ -129,7 +148,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
@@ -147,7 +166,8 @@ func (d *Daemon) Status() (*Status, error) {
 			if w.Addressing != "static" {
 				a = d.leases[w.Port].Address
 			}
-			x := WANStatus{Port: w.Port, Up: d.live[w.Port], Problem: d.problems[w.Port]}
+			// When a line drops, its address goes a moment before we call it down.
+			x := WANStatus{Port: w.Port, Up: d.live[w.Port] && a.IsValid(), Problem: d.problems[w.Port]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
@@ -158,7 +178,7 @@ func (d *Daemon) Status() (*Status, error) {
 				if l.Prefix.IsValid() {
 					x.Prefix6 = l.Prefix.String()
 				}
-				x.Up6 = d.live[w.Port] && d.live6[w.Port]
+				x.Up6 = x.Up && d.live6[w.Port]
 			}
 			s.WANs = append(s.WANs, x)
 		}
@@ -174,16 +194,27 @@ func (d *Daemon) Status() (*Status, error) {
 			if n.IPv6 != nil && len(x.IPv6) == 0 {
 				x.NoIPv6 = d.cfg.NoIPv6(n)
 				if x.NoIPv6 == "" {
-					x.NoIPv6 = "waiting for a prefix from the provider"
-					for _, l := range d.leases6 {
-						if l.Prefix.IsValid() {
-							x.NoIPv6 = fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", n.IPv6.Subnet)
-						}
-					}
+					x.NoIPv6 = noPrefix(d.leases6, n.IPv6.Subnet)
 				}
 			}
 			s.Networks = append(s.Networks, x)
 		}
 	}
 	return s, nil
+}
+
+// noPrefix says why a network that wants IPv6 got no /64, when the
+// configuration allows it: what the WANs learned decides.
+func noPrefix(leases map[string]Lease6, subnet int) string {
+	why := "waiting for a prefix from the provider"
+	for _, l := range leases {
+		if l.Prefix.IsValid() {
+			return fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", subnet)
+		}
+		if l.Address.IsValid() {
+			// Common behind another router that does not delegate prefixes.
+			why = "the provider gave an address but no prefix"
+		}
+	}
+	return why
 }

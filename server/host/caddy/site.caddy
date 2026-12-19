@@ -1,0 +1,11 @@
+www.thermopylae-os.eu {
+	redir https://thermopylae-os.eu{uri} permanent
+}
+
+thermopylae-os.eu {
+	import common
+	root * /srv/site
+	header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	header Referrer-Policy no-referrer
+	file_server
+}

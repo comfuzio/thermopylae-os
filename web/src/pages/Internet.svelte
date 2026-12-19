@@ -63,7 +63,7 @@
       <tr class="open" onclick={() => open(w)}>
         <td><button class="link">{w.port}</button></td>
         <td data-label={t.internet.status}><State up={live(w.port)?.up} /></td>
-        <td data-label={t.internet.addressing} class="numbers">{live(w.port)?.address || w.address || t.dashboard.noAddress}{#if live(w.port)?.problem}<br /><span class="small warn">{t.dashboard.problems[live(w.port)!.problem!] ?? live(w.port)!.problem}</span>{/if}{#if w.ipv6}<br /><span class="small soft" title={t.internet.prefix}>{live(w.port)?.prefix6 ?? t.internet.noIPv6}</span>{/if}</td>
+        <td data-label={t.internet.addressing} class="numbers">{live(w.port)?.address || w.address || t.dashboard.noAddress}{#if live(w.port)?.problem}<br /><span class="small warn">{t.dashboard.problems[live(w.port)!.problem!] ?? live(w.port)!.problem}</span>{/if}{#if w.ipv6}<br /><span class="small soft" title={t.internet.prefix}>{live(w.port)?.prefix6 ?? (live(w.port)?.address6 ? t.internet.noPrefix : t.internet.noIPv6)}</span>{/if}</td>
         <td data-label={t.internet.speed} class="numbers">{w.down_kbit ? `↓ ${w.down_kbit / 1000}  ↑ ${(w.up_kbit ?? 0) / 1000} Mbit/s` : t.off}</td>
         <td data-label={t.internet.role}>{t.groups.share(w.tier ?? 1, w.weight ?? 1)}</td>
       </tr>{/each}</tbody>

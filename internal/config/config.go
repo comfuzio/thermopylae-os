@@ -29,6 +29,9 @@ type Config struct {
 	Forwards []Forward      `json:"forwards,omitempty"`
 	Firewall []FirewallRule `json:"firewall,omitempty"`
 	DNS      DNS            `json:"dns,omitzero"`
+
+	Packages  []Package  `json:"packages,omitempty"` // see packages.go
+	Tailscale *Tailscale `json:"tailscale,omitempty"`
 }
 
 // Port is one network interface, bound to its NIC by MAC address.
@@ -123,6 +126,9 @@ type FirewallRule struct {
 	Protocol string   `json:"protocol,omitempty"`
 	Ports    []string `json:"ports,omitempty"`
 	Action   string   `json:"action"` // accept or drop
+	// ToLists limits the rule to destinations in one of these address lists.
+	// Lists are IPv4, so such a rule does not match IPv6.
+	ToLists []string `json:"to_lists,omitempty"`
 }
 
 type DNS struct {
@@ -412,6 +418,7 @@ func (c *Config) Validate() error {
 		bad("at least one WAN is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
+	errs = append(errs, c.validatePackages()...)
 
 	for i := range c.VPNs {
 		v := &c.VPNs[i]
@@ -509,6 +516,11 @@ func (c *Config) Validate() error {
 		}
 		if err := match(r.Protocol, r.Ports); err != nil {
 			bad("firewall rule %d: %w", i+1, err)
+		}
+		for _, l := range r.ToLists {
+			if !known[l] {
+				bad("firewall rule %d: list %q does not exist", i+1, l)
+			}
 		}
 	}
 	for _, u := range c.DNS.TLSUpstreams {

@@ -11,7 +11,7 @@ export const t = {
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', system: 'System',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', system: 'System',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -73,6 +73,7 @@ export const t = {
     noIPv6: {
       'no internet connection has IPv6': 'No internet connection has IPv6. Turn it on under Internet.',
       'waiting for a prefix from the provider': 'Waiting for the provider to send an IPv6 prefix.',
+      'the provider gave an address but no prefix': 'The provider gave this router an IPv6 address, but no prefix for your networks. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.',
     } as Record<string, string>,
     noIPv6Vpn: (v: string) => `Off, because this network uses the VPN ${v}, which has no IPv6. Otherwise IPv6 would leave outside the VPN.`,
     noIPv6Device: (v: string) => `Off, because some of its devices use the VPN ${v} by their IPv4 address. Their IPv6 would leave outside the VPN.`,
@@ -88,7 +89,7 @@ export const t = {
     status: 'Status', role: 'Use', port: 'Port',
     username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
     vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
-    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet',
+    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet', noPrefix: 'IPv6 address, but no prefix for your networks',
   },
 
   vpn: {
@@ -117,14 +118,15 @@ export const t = {
   firewall: {
     title: 'Firewall', one: 'Firewall', intro: 'Networks can reach the internet, but not each other. Rules change that. The first rule that matches decides.', add: 'New rule', empty: 'No rules. Networks reach the internet, but not each other.',
     from: 'From', to: 'To', action: 'Action', accept: 'Allow', drop: 'Block',
+    lists: 'Only to addresses in these lists', listsHint: 'For example, block a list of known bad addresses, or allow a network only a few services. Lists hold IPv4 addresses, so such a rule does not apply to IPv6.',
   },
   forwards: {
-    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
+    title: 'Port forwards', one: 'Port forward', intro: 'Makes a device in your network reachable from the internet. Your own devices reach it by the same address. If only some lists may connect, that is also true inside: only networks that may manage the router, and the addresses in those lists.', add: 'New port forward', empty: 'No port forwards. Nothing in your networks is reachable from the internet.',
     wan: 'Internet connection', protocol: 'Protocol', port: 'Port from outside', to: 'Send to device', toPort: 'Port of the device', from: 'Who may connect', everyone: 'Everyone', lists: 'Only these address lists',
     everyoneHint: 'Anyone on the internet can try to connect.', noLists: 'There are no address lists yet.', makeList: 'Create one', choose: 'Choose at least one list, or allow everyone.', outside: 'This address is not in one of your networks.', twice: 'This port is already forwarded.',
   },
   lists: {
-    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward. For example, only accept visitors who come through Cloudflare.', add: 'New list', empty: 'No lists yet.',
+    title: 'Address lists', intro: 'Use a list to decide who may connect to a port forward, or what a firewall rule applies to. For example, only accept visitors who come through Cloudflare, or block known bad addresses.', add: 'New list', empty: 'No lists yet.',
     name: 'Name', presets: 'Premade lists', presetsHint: 'The router updates these by itself.', ranges: (n: number) => (n ? s(n, 'range', 'ranges') : 'not loaded yet'), entries: 'Your own addresses', entriesHint: 'One per line, for example 192.0.2.7 or 203.0.113.0/24',
     needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
   },
@@ -134,6 +136,30 @@ export const t = {
     eu: 'DNS4EU, encrypted', euHint: 'A European service, without filtering.', quad9: 'Quad9, encrypted', quad9Hint: 'A Swiss foundation. Blocks known malicious sites.', direct: 'The router itself', directHint: 'Asks the servers responsible for each name, unencrypted. Some providers interfere with this.', custom: 'Other encrypted servers', customHint: 'One per line, as address@name, for example 9.9.9.9@dns.quad9.net',
     badServer: (x: string) => `${x} must look like 9.9.9.9@dns.quad9.net`, badHost: 'Use lower case letters, digits and -.',
     generation: 'Running configuration',
+  },
+
+  packages: {
+    title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
+    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
+    checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
+    installed: (v: string) => `Installed, ${v}`, not: 'Not installed', planned: 'Not applied yet', newer: 'Update available',
+    loading: (a: number, b: number) => `Downloading… ${Math.floor(a / 1048576)} of ${Math.ceil(b / 1048576)} MB`, preparing: 'Downloading and checking…',
+    ready: 'It is on the router and its signature is good. It starts when you apply the change below.',
+    size: 'Download', memory: 'Memory', memoryNow: (n: number, free: number) => `about ${n} MB, ${free} MB are free`, talks: 'Talks to', license: 'Licence', mb: (n: number) => `${Math.ceil(n / 1048576)} MB`,
+    tight: 'This router has little memory left. If it runs out, this program stops first, and routing goes on.',
+    unsafe: (v: string) => `Version ${v} has a known security problem. Please update.`, problem: (p: string) => `It does not run: ${p}.`, old: (v: string) => `Version ${v} is older than the latest one.`,
+    data: 'The data of this package is still on the router, for example its keys. It is used again if you install it again.', wipe: 'Delete its data', wipeAsk: (n: string) => `Delete everything ${n} has stored on this router? This cannot be undone.`,
+    unsupported: 'This edition of thermopylae-os cannot install packages.',
+  },
+  tailscale: {
+    title: 'Tailscale', status: 'Status', states: { starting: 'Starting…', login: 'Not logged in', approval: 'Waiting for approval', up: 'Connected', down: 'Not connected' },
+    approval: 'An administrator of your tailnet still has to approve this router.', tailnet: 'Tailnet', name: 'Name', address: 'Addresses', devices: 'Other devices online',
+    login: 'Log in', loginHint: 'Opens a page of Tailscale, or of your own server, where you allow this router.', open: 'Open the login page', waiting: 'Preparing the link…', key: 'Or use an auth key', keyHint: 'It is used once and not stored.', useKey: 'Use the key',
+    logout: 'Leave the tailnet', logoutAsk: 'Leave the tailnet? If you are connected through it, you lose the connection.',
+    manage: 'Manage this router from the tailnet', manageHint: 'Opens this page and SSH to the devices in your tailnet. Nothing else is open to them.',
+    networks: 'Networks that the tailnet may reach', networksHint: 'You also have to approve these routes in the admin page of Tailscale. Devices in these networks cannot open connections to the tailnet.',
+    server: 'Your own server', serverHint: 'For example https://headscale.example.eu. Leave this empty to use Tailscale\'s.', badServer: 'This must look like https://headscale.example.eu', hostname: 'Name in the tailnet', hostnameHint: 'Leave this empty to use the name of the router.',
+    first: 'Apply the change first. Then you can log in here.',
   },
 
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
@@ -161,8 +187,9 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
+    package: (n: string) => `Package ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
     port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
     gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,

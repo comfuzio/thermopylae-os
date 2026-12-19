@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -48,6 +49,16 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
+  thermo package                optional programs, installed or not
+  thermo package install [-t SECONDS] NAME [FILE]
+                                install or update one, from our server or a file;
+                                needs confirming
+  thermo package remove [-t SECONDS] NAME
+                                remove one, and keep its data; needs confirming
+  thermo package wipe NAME      delete the data of a removed one
+  thermo tailscale login [-key FILE]
+                                join a tailnet, with a link or an auth key
+  thermo tailscale logout
   thermo lists                  premade address lists for port forwards
   thermo version
 `
@@ -62,6 +73,7 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -105,6 +117,7 @@ func runNetd([]string) error {
 		return err
 	}
 	d.Boot()
+	d.Console()
 	// In order, and without keeping the DHCP or PPPoE client waiting: we may be
 	// waiting for it.
 	events := make(chan func() error, 64)
@@ -118,6 +131,7 @@ func runNetd([]string) error {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			d.Reconcile()
+			d.Console()
 		}
 	}()
 	ready()
@@ -163,8 +177,18 @@ func runNetd([]string) error {
 			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	}
+	rpc.ServeAPI(rpc.NetdView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		s, err := d.Status()
+		if err != nil {
+			return nil, err
+		}
+		return s.WithoutSecrets(), nil
+	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "status", "check", "prepare":
@@ -184,7 +208,7 @@ func runNetd([]string) error {
 			}
 			return d.Events(after), nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	})
 	return rpc.Serve(l, serve)
 }
@@ -237,6 +261,16 @@ func runGuard([]string) error {
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	}
+	rpc.ServeAPI(rpc.GuardView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		s, err := g.Status()
+		if s.Pending != nil {
+			s.Pending.Nonce = "" // only its author knows it
+		}
+		return s, err
+	})
 	rpc.ServeAPI(rpc.GuardAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "commit", "revert":
@@ -381,12 +415,17 @@ func status(args []string) error {
 		Pending *store.Pending `json:"pending"`
 		Left    float64        `json:"left"`
 	}
-	if err := rpc.Call(rpc.Netd, "status", nil, &s.Status, 30*time.Second); err != nil {
-		return rootHint(err)
+	// Without root, through the sockets for the group thermo-view.
+	netdSock, guardSock := rpc.Netd, rpc.Guard
+	if os.Geteuid() != 0 {
+		netdSock, guardSock = rpc.NetdView, rpc.GuardView
+	}
+	if err := rpc.Call(netdSock, "status", nil, &s.Status, 30*time.Second); err != nil {
+		return viewHint(err)
 	}
 	var g guard.Status
-	if err := rpc.Call(rpc.Guard, "status", nil, &g, 10*time.Second); err != nil {
-		return err
+	if err := rpc.Call(guardSock, "status", nil, &g, 10*time.Second); err != nil {
+		return viewHint(err)
 	}
 	s.Pending, s.Left = g.Pending, g.Left
 	if len(args) > 0 && args[0] == "-json" {
@@ -419,6 +458,42 @@ func status(args []string) error {
 			state += ": " + w.Problem
 		}
 		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
+		if w.Address6 != "" || w.Prefix6 != "" {
+			fmt.Printf("  %-12s IPv6 %s, prefix %s\n", "", cmp.Or(w.Address6, "no address"), cmp.Or(w.Prefix6, "none"))
+		}
+	}
+	shown := false
+	for _, n := range s.Networks {
+		if n.NoIPv6 == "IPv6 is off for this network" || (len(n.IPv6) == 0 && n.NoIPv6 == "") {
+			continue
+		}
+		if !shown {
+			fmt.Println("\nIPv6 in the networks")
+			shown = true
+		}
+		if len(n.IPv6) > 0 {
+			fmt.Printf("  %-12s %s\n", n.Name, strings.Join(n.IPv6, ", "))
+		} else if n.NoIPv6 == "the provider gave an address but no prefix" {
+			fmt.Printf("  %-12s none: %s. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.\n", n.Name, n.NoIPv6)
+		} else {
+			fmt.Printf("  %-12s none: %s\n", n.Name, n.NoIPv6)
+		}
+	}
+	if t := s.Tailscale; t != nil {
+		fmt.Println("\nTailscale")
+		switch t.State {
+		case "up":
+			fmt.Printf("  up, as %s, %s, other devices online: %d\n", t.Name, strings.Join(t.Address, " "), t.Devices)
+		case "login":
+			fmt.Println("  not logged in: thermo tailscale login")
+		case "approval":
+			fmt.Println("  waiting until an administrator of the tailnet approves this router")
+		default:
+			fmt.Println("  " + t.State)
+		}
+		if t.Health != "" {
+			fmt.Println("  " + t.Health)
+		}
 	}
 	for i, v := range s.VPNs {
 		if i == 0 {
@@ -483,6 +558,13 @@ func vpn(args []string) error {
 	return nil
 }
 
+func viewHint(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("this needs root, or membership in the group thermo-view: usermod -aG thermo-view NAME")
+	}
+	return err
+}
+
 func rootHint(err error) error {
 	if errors.Is(err, os.ErrPermission) {
 		return errors.New("this needs root: use sudo thermo")
@@ -510,7 +592,7 @@ func show(args []string) error {
 	}
 	c, _, err := disk.Load(n)
 	if err != nil {
-		return err
+		return rootHint(err)
 	}
 	if !secrets {
 		c = c.WithoutSecrets()

@@ -1,0 +1,21 @@
+[Unit]
+Description=Download the package %i
+
+[Service]
+Type=oneshot
+# Downloading needs no rights, and has none. Only what is signed gets further.
+ExecStart=/usr/bin/thermo package-unit fetch %i
+ExecStartPost=+/usr/bin/thermo package-unit accept %i
+ExecStopPost=+/usr/bin/thermo package-unit done %i
+TimeoutStartSec=2h
+DynamicUser=yes
+CacheDirectory=thermopylae-fetch-%i
+RuntimeDirectory=thermopylae-fetch-%i
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateDevices=yes
+MemoryMax=128M
+OOMScoreAdjust=500
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
