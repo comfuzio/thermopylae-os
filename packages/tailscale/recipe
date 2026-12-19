@@ -1,0 +1,13 @@
+# shellcheck shell=bash disable=SC2034
+# Tailscale's own static programs. Their checksums were compared with the
+# programs in Tailscale's signed RPM of the same version. Do the same when you
+# change the version: see packages/README.md.
+version=1.106.6
+url=https://pkgs.tailscale.com/stable/tailscale_${version}_$arch.tgz
+sha256_amd64=c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7
+sha256_arm64=76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  tar -xzf "$1" -C "$2" --strip-components=1 --no-same-owner "tailscale_${version}_$arch/tailscale" "tailscale_${version}_$arch/tailscaled"
+}

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Make the signing keys: for Secure Boot and for updates, each a primary and a
-# backup, in the layout release/lib.sh describes.
+# Make the signing keys: for Secure Boot, updates and optional packages, each a
+# primary and a backup, in the layout release/lib.sh describes.
 #   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
 #   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
 # Release keys are never made anywhere else, and this script refuses to make
@@ -33,6 +33,16 @@ for which in primary backup; do
 	[ -e "$dir/$name.key" ] && continue
 	openssl req -new -x509 -newkey rsa:4096 -nodes -sha256 -days 36500 \
 		-subj "/CN=thermopylae-os Secure Boot $which ($label)/" \
+		-keyout "$dir/$name.key" -out "$dir/$name.crt" 2>/dev/null
+done
+
+# Optional packages. They have keys of their own, so that a package can never be
+# mistaken for a part of the system.
+for which in primary backup; do
+	name=packages; [ $which = primary ] || name=packages-$which
+	[ -e "$dir/$name.key" ] && continue
+	openssl req -new -x509 -newkey rsa:4096 -nodes -sha256 -days 36500 \
+		-subj "/CN=thermopylae-os packages $which ($label)/" \
 		-keyout "$dir/$name.key" -out "$dir/$name.crt" 2>/dev/null
 done
 
@@ -72,7 +82,7 @@ fi
 # What to write on paper, and to compare later.
 {
 	echo "thermopylae-os signing keys ($label), made $(date -u +%Y-%m-%d)"
-	for c in secureboot secureboot-backup; do
+	for c in secureboot secureboot-backup packages packages-backup; do
 		echo "$c: $(openssl x509 -in "$dir/$c.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
 	done
 	echo "updates primary: $(cat "$dir/gnupg/primary.fpr")"

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Download the programs of our packages, check them, and lay them out as they
+# will be in the package. Needs the internet, and no key.
+#   packages/build OUT [NAME...]
+# The result, OUT/NAME_VERSION_ARCH/ and OUT/CONTENT, then goes to packages/sign.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
+cd "$(dirname "$0")"; mkdir -p "$1"; out=$(cd "$1" && pwd); shift
+if [ $# -eq 0 ]; then set -- */recipe; set -- "${@%/recipe}"; fi
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+for name in "$@"; do
+  for arch in amd64 arm64; do
+    version="" url=""; . "./$name/recipe"
+    sum=sha256_$arch
+    curl -fsSL --retry 3 -o "$work/download" "$url"
+    echo "${!sum}  $work/download" | sha256sum --quiet --strict -c || { echo "$name $version $arch is not what we checked" >&2; exit 1; }
+    tree=$out/${name}_${version}_$arch; own=usr/lib/thermopylae-packages/$name
+    rm -rf "$tree"; mkdir -p "$tree/$own" "$tree/usr/lib/extension-release.d"
+    recipe "$work/download" "$tree/$own"
+    cp "$name/LICENSE" "$tree/$own/"
+    # It works with every version of the system, so it survives updates and fallbacks.
+    printf 'ID=_any\nARCHITECTURE=%s\nPACKAGE_VERSION=%s\n' "${arch/amd64/x86-64}" "$version" > "$tree/usr/lib/extension-release.d/extension-release.$name"
+    chmod -R u=rwX,go=rX "$tree"
+  done
+done
+cd "$out"
+# A package holds its own files and nothing else: no links, no setuid programs.
+bad=$(find . -mindepth 2 ! -type d \( ! -type f -o -perm /7000 -o ! \( -path './*/usr/lib/thermopylae-packages/*' -o -path './*/usr/lib/extension-release.d/extension-release.*' \) \))
+[ -z "$bad" ] || { printf 'not allowed in a package:\n%s\n' "$bad" >&2; exit 1; }
+find . -mindepth 2 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > CONTENT
+cat CONTENT

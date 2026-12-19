@@ -169,6 +169,12 @@ func Ruleset(c *config.Config) string {
 			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
 		}
 	}
+	if c.Tailscale != nil {
+		// Answers belong to a known connection. Devices cannot start one towards the tailnet.
+		for _, n := range c.Tailscale.Networks {
+			p("    iifname %q oifname %q accept", config.TailscaleDev, c.Network(n).Dev())
+		}
+	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
 	p("  chain input {\n    type filter hook input priority filter; policy drop;")
 	p("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop")
@@ -179,6 +185,9 @@ func Ruleset(c *config.Config) string {
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
+	}
+	if c.Tailscale != nil && c.Tailscale.Manage {
+		p("    iifname %q tcp dport { 22, 443 } accept", config.TailscaleDev)
 	}
 	p("  }")
 

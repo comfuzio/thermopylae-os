@@ -49,7 +49,7 @@ Planned next:
 
 - alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
 - a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
-- CrowdSec, Tailscale and other mesh VPNs ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
+- CrowdSec, NetBird and ZeroTier as packages ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
 - latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
 - the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
@@ -98,6 +98,21 @@ That network now uses nothing but the VPN, including its DNS questions. If the t
 Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys, for a backup.
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
+
+### Tailscale, and other packages
+
+Optional programs are packages, under Settings, Packages, or:
+
+```
+sudo thermo package                    # what there is
+sudo thermo package install tailscale
+sudo thermo confirm
+sudo thermo tailscale login            # prints a link
+```
+
+A package is one image with our signature, which the router checks every time the program starts. The program runs apart from the rest of the system. Packages stay when the system is updated or goes back to an older version, and `thermo package install NAME FILE` installs one without internet. See [packages](packages/README.md).
+
+At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
 
 ### PPPoE
 
@@ -189,7 +204,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- Mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
+- Tailscale can be installed as a package, but there are no signed packages on our server yet. It was tested with a Headscale server in VMs. Devices in your networks cannot open connections to the tailnet, and the router is no exit node.
+- NetBird, ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
@@ -197,7 +213,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
-- CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
+- CrowdSec, Suricata, NetBird, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 

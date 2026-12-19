@@ -4,9 +4,9 @@ import { isGateway, overlap, parsePrefix } from './ip.ts'
 import type { Config, Network, Rule } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns'>>
+export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, ...clone(c) })
+export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
@@ -32,6 +32,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.ports.filter((p) => p.network === name || p.tagged?.includes(name)).map((p) => t.uses.port(p.name)),
     ...c.rules.flatMap((r, i) => (r.network === name ? [t.uses.rule(i + 1)] : [])),
     ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
+    ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -46,6 +47,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
     if (p.tagged) p.tagged = p.tagged.map((x) => (x === from ? to : x))
   }
   for (const r of c.rules) if (r.network === from) r.network = to
+  if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to
@@ -71,6 +73,14 @@ export function renameList(c: Draft, from: string, to: string) {
   for (const f of c.forwards) if (f.from) f.from = f.from.map((x) => (x === from ? to : x))
   for (const r of c.firewall) if (r.to_lists) r.to_lists = r.to_lists.map((x) => (x === from ? to : x))
 }
+
+export const setPackage = (c: Draft, name: string, version: string) => { c.packages = [...c.packages.filter((p) => p.name !== name), { name, version }] }
+export function removePackage(c: Draft, name: string) {
+  c.packages = c.packages.filter((p) => p.name !== name)
+  if (name === 'tailscale') delete c.tailscale
+}
+/** 1.9 is older than 1.10. */
+export const older = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0
 
 export function freePath(c: Draft): number {
   const used = new Set([...c.wans, ...c.vpns].map((x) => x.path))

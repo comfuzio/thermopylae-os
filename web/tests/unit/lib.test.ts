@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameList, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, older, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -266,5 +266,20 @@ describe('apply and confirm', () => {
     await w.until((s) => s.proven)
     await c.keep()
     expect(w.state.phase).toBe('kept')
+  })
+})
+
+describe('packages', () => {
+  it('are said in words, and follow a renamed network', () => {
+    expect(texts(base(), (c) => { setPackage(c, 'tailscale', '1.106.6'); c.tailscale = { manage: true, networks: [c.networks[0]!.name] } })).toEqual([
+      'Package tailscale: new, version 1.106.6', 'Tailscale: manage the router off → on', `Tailscale: reachable networks none → ${base().networks[0]!.name}`])
+    const c = base(), old = c.networks[0]!.name
+    setPackage(c, 'tailscale', '1'); c.tailscale = { networks: [old] }
+    renameNetwork(c, old, 'fresh')
+    expect(c.tailscale.networks).toEqual(['fresh'])
+    expect(usesOfNetwork(c, 'fresh')).toContain('Tailscale')
+    removePackage(c, 'tailscale')
+    expect([c.packages, c.tailscale]).toEqual([[], undefined])
+    expect([older('1.9', '1.10'), older('2.0', '1.99')]).toEqual([true, false])
   })
 })

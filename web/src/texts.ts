@@ -11,7 +11,7 @@ export const t = {
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', system: 'System',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', system: 'System',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -138,6 +138,30 @@ export const t = {
     generation: 'Running configuration',
   },
 
+  packages: {
+    title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
+    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
+    checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
+    installed: (v: string) => `Installed, ${v}`, not: 'Not installed', planned: 'Not applied yet', newer: 'Update available',
+    loading: (a: number, b: number) => `Downloading… ${Math.floor(a / 1048576)} of ${Math.ceil(b / 1048576)} MB`, preparing: 'Downloading and checking…',
+    ready: 'It is on the router and its signature is good. It starts when you apply the change below.',
+    size: 'Download', memory: 'Memory', memoryNow: (n: number, free: number) => `about ${n} MB, ${free} MB are free`, talks: 'Talks to', license: 'Licence', mb: (n: number) => `${Math.ceil(n / 1048576)} MB`,
+    tight: 'This router has little memory left. If it runs out, this program stops first, and routing goes on.',
+    unsafe: (v: string) => `Version ${v} has a known security problem. Please update.`, problem: (p: string) => `It does not run: ${p}.`, old: (v: string) => `Version ${v} is older than the latest one.`,
+    data: 'The data of this package is still on the router, for example its keys. It is used again if you install it again.', wipe: 'Delete its data', wipeAsk: (n: string) => `Delete everything ${n} has stored on this router? This cannot be undone.`,
+    unsupported: 'This edition of thermopylae-os cannot install packages.',
+  },
+  tailscale: {
+    title: 'Tailscale', status: 'Status', states: { starting: 'Starting…', login: 'Not logged in', approval: 'Waiting for approval', up: 'Connected', down: 'Not connected' },
+    approval: 'An administrator of your tailnet still has to approve this router.', tailnet: 'Tailnet', name: 'Name', address: 'Addresses', devices: 'Other devices online',
+    login: 'Log in', loginHint: 'Opens a page of Tailscale, or of your own server, where you allow this router.', open: 'Open the login page', waiting: 'Preparing the link…', key: 'Or use an auth key', keyHint: 'It is used once and not stored.', useKey: 'Use the key',
+    logout: 'Leave the tailnet', logoutAsk: 'Leave the tailnet? If you are connected through it, you lose the connection.',
+    manage: 'Manage this router from the tailnet', manageHint: 'Opens this page and SSH to the devices in your tailnet. Nothing else is open to them.',
+    networks: 'Networks that the tailnet may reach', networksHint: 'You also have to approve these routes in the admin page of Tailscale. Devices in these networks cannot open connections to the tailnet.',
+    server: 'Your own server', serverHint: 'For example https://headscale.example.eu. Leave this empty to use Tailscale\'s.', badServer: 'This must look like https://headscale.example.eu', hostname: 'Name in the tailnet', hostnameHint: 'Leave this empty to use the name of the router.',
+    first: 'Apply the change first. Then you can log in here.',
+  },
+
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
 
   history: {
@@ -163,8 +187,9 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS' },
+  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
+    package: (n: string) => `Package ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
     port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
     gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,

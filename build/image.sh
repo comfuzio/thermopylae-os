@@ -5,7 +5,8 @@
 # The image is built unsigned, then signed by release/sign with KEYS_DIR, the
 # development keys unless told otherwise. SIGN=no stops before that: this is
 # what CI builds for a release, which the owner signs offline. PUBLIC_KEYS is
-# where the image's keyring comes from, KEYS_DIR by default.
+# where the image's keyring and the certificates for packages come from, KEYS_DIR
+# by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${VERSION:-$(cat VERSION)}; keys=${KEYS_DIR:-/work/keys}; rpms=${RPMS_DIR:-/work/rpms}
@@ -13,10 +14,10 @@ public=${PUBLIC_KEYS:-$keys}; sign=${SIGN:-yes}
 out=${OUT:-/work/out}/$version${PROFILE:+-$PROFILE}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "bad version: $version" >&2; exit 1; }
 [ -n "${CI_RELEASE:-}" ] || [ "$sign" = no ] || bash build/genkeys.sh
-[ -s "$public/import-pubring.pgp" ] || { echo "missing $public/import-pubring.pgp" >&2; exit 1; }
+for f in import-pubring.pgp packages.crt packages-backup.crt; do [ -s "$public/$f" ] || { echo "missing $public/$f" >&2; exit 1; }; done
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
-rm -rf image/staged; mkdir -p image/staged/migrations /work/cache /work/mkosi-cache "$rpms"
-cp "$public/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d} /work/cache /work/mkosi-cache "$rpms"
+cp "$public/import-pubring.pgp" image/staged/; cp "$public"/packages{,-backup}.crt image/staged/verity.d/; cp db/migrations/*.sql image/staged/migrations/
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
 cp -r web/dist image/staged/web

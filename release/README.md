@@ -7,9 +7,10 @@ Releases are signed with keys that exist only on two encrypted USB sticks and on
 | systemd-boot, and the boot file (UKI) with the root file system's verity hash on its command line | Secure Boot key | the firmware |
 | `loader/keys/auto/{PK,KEK,db}.auth`, which enroll our certificates on first boot | Secure Boot primary key, once, when the keys are made | the firmware, in setup mode |
 | the installer's boot file, which holds the disk's SHA-256 | Secure Boot key | the firmware |
+| optional packages, such as Tailscale, and the list of them | package key | systemd at every start of the program; the router before it installs one |
 | `SHA256SUMS` of the update payload and of the downloads | OpenPGP key | `systemd-sysupdate`; people who download |
 
-There are two keys of each kind, a **primary** and a **backup**. Both certificates are in `db`, and both OpenPGP keys are in every image's keyring. If the primary keys are lost, the backup keys sign the next release, and routers in the field accept it without any change on them.
+There are two keys of each kind, a **primary** and a **backup**. Both Secure Boot certificates are in `db`, and both OpenPGP keys and both package certificates are in every image. If the primary keys are lost, the backup keys sign the next release, and routers in the field accept it without any change on them.
 
 ## What you need
 
@@ -38,9 +39,9 @@ docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src t
 
 `--network none`: the container has no network either. `release/create-keys` refuses to make release keys if it finds a route, but in such a container it never does, so that check proves nothing: the unplugged cable does. It refuses an existing directory too: release keys are made exactly once. The keys are written straight onto the encrypted stick.
 
-1. **Write down what it prints**, the four fingerprints, on the paper.
+1. **Write down what it prints**, the six fingerprints, on the paper.
 2. **Copy the whole directory to stick B**, then compare: `diff -r /mnt/keys-a/thermopylae /mnt/keys-b/thermopylae` prints nothing. Close both sticks.
-3. **Put the public half into the repository**, with a third stick: copy `secureboot.crt`, `secureboot-backup.crt`, `import-pubring.pgp`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
+3. **Put the public half into the repository**, with a third stick: copy `secureboot.crt`, `secureboot-backup.crt`, `packages.crt`, `packages-backup.crt`, `import-pubring.pgp`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
 
 From then on, CI builds every image with these public keys, so the image's keyring and enrollment files are the real ones.
 
@@ -89,6 +90,25 @@ PUBRING=release/keys/import-pubring.pgp server/updates/publish 0.2.0/update user
 
 Upload `dist/` with its `SHA256SUMS.gpg` wherever the downloads live. Do steps 1 to 4 once per architecture.
 
+## Optional packages
+
+They're signed the same way, but not with every release: only when a package gets a new version. On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with stick A open and the directory in `/tmp/release/packages`:
+
+```
+docker run --rm --network none --tmpfs /tmp/keys:rw,size=16m,mode=0700 \
+  -v /mnt/keys-a/thermopylae:/stick:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
+  thermopylae-builder:f45 bash -c 'cp /stick/packages* /tmp/keys/ &&
+    packages/sign /out/packages /out/packages-signed /tmp/keys/packages.key /tmp/keys/packages.crt'
+```
+
+Publish `packages-signed` from the build machine:
+
+```
+PKGCERT=release/keys/packages.crt server/updates/publish-packages packages-signed user@updates.thermopylae-os.eu:/srv/updates
+```
+
+If the primary package key is lost, use `packages-backup.key` and `packages-backup.crt` in both commands. See [packages](../packages/README.md).
+
 ## When something goes wrong
 
 | What happened | What to do |
@@ -97,6 +117,7 @@ Upload `dist/` with its `SHA256SUMS.gpg` wherever the downloads live. Do steps 1
 | The passphrase is forgotten | The paper has it. Without it, both sticks are lost: see the last row. |
 | The primary keys are lost or destroyed | Sign with the backup: `release/sign /build /keys backup` and `SIGNING_KEY=backup packaging/package.sh`. Routers in the field accept it. Make new keys, which become the backup in the next releases (see below). |
 | A key may have been copied by someone else | Sign the next release with the other key of the same kind, and replace the stolen one (see below). For OpenPGP, publish its revocation certificate, `gnupg/openpgp-revocs.d/`. A stolen **Secure Boot** key stays trusted by routers that enrolled it, until a signed update of `db` removes it. That isn't built yet (issue #25). |
+| A **package** key may have been copied | Sign the packages with the other key, and leave the stolen certificate out of the next release: routers trust it until they are updated. |
 | Both keys of one kind are lost | Routers can't verify what comes next. Updates: each router has to be installed again by hand. Secure Boot: Secure Boot has to be reset on each router. That is why there are two sticks in two places. |
 
 **Replacing a key.** Make a new pair, on the offline computer, into an empty directory, with `release/create-keys`. Take the **one new key** you need from it, and give it the name of the key it replaces. Then rebuild `import-pubring.pgp`, `auto/` and `FINGERPRINTS` with `release/create-keys --test` on a copy, which adds what is missing. Check the result against the paper, and update both sticks and `release/keys/`.

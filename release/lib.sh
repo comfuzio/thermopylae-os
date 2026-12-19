@@ -2,6 +2,8 @@
 # A key directory holds, for each kind, a primary and a backup key:
 #   secureboot.key, secureboot.crt                 Secure Boot, primary
 #   secureboot-backup.key, secureboot-backup.crt   Secure Boot, backup
+#   packages.key, packages.crt                     optional packages, primary
+#   packages-backup.key, packages-backup.crt       optional packages, backup
 #   gnupg/, gnupg/primary.fpr, gnupg/backup.fpr    updates (OpenPGP)
 #   import-pubring.pgp                              both public OpenPGP keys, for the image
 #   auto/PK.auth, auto/KEK.auth, auto/db.auth       enrollment on first boot; db holds both certificates

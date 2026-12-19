@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, FirewallRule, Forward, Rule } from './types.ts'
+import type { Client, FirewallRule, Forward, Rule, Tailscale } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -91,6 +91,10 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
     ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
     ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
+    ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
+    ...named(() => 'Tailscale', () => 'x', () => 'x', [
+      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
+    ], [b.tailscale ?? {}], [a.tailscale ?? {}] as Tailscale[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
   ]
 }

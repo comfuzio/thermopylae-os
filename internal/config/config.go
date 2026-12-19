@@ -29,6 +29,9 @@ type Config struct {
 	Forwards []Forward      `json:"forwards,omitempty"`
 	Firewall []FirewallRule `json:"firewall,omitempty"`
 	DNS      DNS            `json:"dns,omitzero"`
+
+	Packages  []Package  `json:"packages,omitempty"` // see packages.go
+	Tailscale *Tailscale `json:"tailscale,omitempty"`
 }
 
 // Port is one network interface, bound to its NIC by MAC address.
@@ -415,6 +418,7 @@ func (c *Config) Validate() error {
 		bad("at least one WAN is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
+	errs = append(errs, c.validatePackages()...)
 
 	for i := range c.VPNs {
 		v := &c.VPNs[i]
