@@ -32,6 +32,7 @@ type Config struct {
 
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
+	NetBird   *NetBird   `json:"netbird,omitempty"`
 }
 
 // Port is one network interface, bound to its NIC by MAC address.

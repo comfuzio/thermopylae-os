@@ -67,6 +67,8 @@ type Daemon struct {
 	stop               func()            // ends the health checks
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
+	mesh               *NetBirdStatus    // nil: not installed
+	netbirdLink        string            // the login link, while someone may use it
 }
 
 func New(s store.Store) *Daemon {
@@ -915,7 +917,7 @@ func (d *Daemon) factory() error {
 		service("stop", u)
 	}
 	d.packages(new(config.Config))
-	d.tailnet = nil
+	d.tailnet, d.mesh, d.netbirdLink = nil, nil, ""
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

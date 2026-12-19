@@ -169,10 +169,12 @@ func Ruleset(c *config.Config) string {
 			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
 		}
 	}
-	if c.Tailscale != nil {
-		// Answers belong to a known connection. Devices cannot start one towards the tailnet.
-		for _, n := range c.Tailscale.Networks {
-			p("    iifname %q oifname %q accept", config.TailscaleDev, c.Network(n).Dev())
+	// Answers belong to a known connection. Devices cannot start one towards the tailnet.
+	for _, o := range overlays(c) {
+		for _, n := range o.networks {
+			for _, from := range o.from {
+				p("    iifname %q %s oifname %q accept", o.dev, from, c.Network(n).Dev())
+			}
 		}
 	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
@@ -186,8 +188,12 @@ func Ruleset(c *config.Config) string {
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
-	if c.Tailscale != nil && c.Tailscale.Manage {
-		p("    iifname %q tcp dport { 22, 443 } accept", config.TailscaleDev)
+	for _, o := range overlays(c) {
+		for _, from := range o.from {
+			if o.manage {
+				p("    iifname %q %s tcp dport { 22, 443 } accept", o.dev, from)
+			}
+		}
 	}
 	p("  }")
 
@@ -478,4 +484,26 @@ func unbound(c *config.Config) string {
 	}
 	p("remote-control:\n  control-enable: yes\n  control-interface: /run/thermopylae/unbound.sock\n  control-use-cert: no")
 	return b.String()
+}
+
+// overlay is a mesh VPN's interface, and what may come in through it.
+type overlay struct {
+	dev      string
+	from     []string // source matches, one per address family
+	manage   bool
+	networks []string
+}
+
+// overlays lists the mesh VPNs that are configured. Each match names the
+// interface and the addresses of the mesh: their servers decide which other
+// sources a peer may send from, so the interface alone is not enough.
+func overlays(c *config.Config) []overlay {
+	var out []overlay
+	if t := c.Tailscale; t != nil {
+		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + config.Tailnet.String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
+	}
+	if b := c.NetBird; b != nil {
+		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + config.Tailnet.String()}, b.Manage, b.Networks})
+	}
+	return out
 }

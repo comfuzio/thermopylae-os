@@ -28,7 +28,9 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return d.Packages(), nil
 	case "tailscale-logout":
 		return nil, d.TailscaleLogout()
-	case "package-fetch", "package-wipe", "tailscale-login":
+	case "netbird-logout":
+		return nil, d.NetBirdLogout()
+	case "package-fetch", "package-wipe", "tailscale-login", "netbird-login":
 		if err := decode(&arg); err != nil {
 			return nil, err
 		}
@@ -40,6 +42,8 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return nil, d.WipePackage(arg)
 	case "tailscale-login":
 		return nil, d.TailscaleLogin(arg)
+	case "netbird-login":
+		return nil, d.NetBirdLogin(arg)
 	}
 	return nil, fmt.Errorf("unknown operation %q", op)
 }
@@ -239,8 +243,11 @@ func packageInstall(args []string) error {
 	if err := commit(gen, *seconds); err != nil {
 		return err
 	}
-	if name == "tailscale" {
+	switch name {
+	case "tailscale":
 		fmt.Println("Then join your tailnet with: thermo tailscale login")
+	case "netbird":
+		fmt.Println("Then join your NetBird network with: thermo netbird login")
 	}
 	return nil
 }
@@ -263,8 +270,11 @@ func packageRemove(args []string) error {
 			break
 		}
 	}
-	if name == "tailscale" {
+	switch name {
+	case "tailscale":
 		c.Tailscale = nil
+	case "netbird":
+		c.NetBird = nil
 	}
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {
@@ -330,6 +340,64 @@ func tailscale(args []string) error {
 			return nil
 		case t.LoginURL != "" && t.LoginURL != shown:
 			shown = t.LoginURL
+			fmt.Printf("Open this link and log in:\n\n  %s\n\n", shown)
+		}
+	}
+	return errors.New("nobody logged in")
+}
+
+func netbird(args []string) error {
+	usage := errors.New("usage: thermo netbird login [-key FILE] | logout")
+	if len(args) == 0 {
+		return usage
+	}
+	switch args[0] {
+	case "logout":
+		if err := rpc.Call(rpc.Netd, "netbird-logout", nil, nil, time.Minute); err != nil {
+			return rootHint(err)
+		}
+		return nil
+	case "login":
+	default:
+		return usage
+	}
+	f := flag.NewFlagSet("netbird login", flag.ContinueOnError)
+	file := f.String("key", "", "file with a setup key, or - for the keyboard")
+	if err := f.Parse(args[1:]); err != nil {
+		return err
+	}
+	var key []byte
+	var err error
+	switch *file {
+	case "":
+	case "-":
+		key, err = io.ReadAll(io.LimitReader(os.Stdin, 4096))
+	default:
+		key, err = os.ReadFile(*file)
+	}
+	if err != nil {
+		return err
+	}
+	if err := rpc.Call(rpc.Netd, "netbird-login", string(key), nil, 2*time.Minute); err != nil {
+		return rootHint(err)
+	}
+	shown := ""
+	for end := time.Now().Add(15 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+		var s netd.Status
+		if err := rpc.Call(rpc.Netd, "status", nil, &s, 30*time.Second); err != nil {
+			return err
+		}
+		b := s.NetBird
+		switch {
+		case b == nil:
+			return errors.New("NetBird does not run")
+		case b.State == "stopped":
+			return errors.New("NetBird was stopped: " + b.Problem)
+		case b.State == "up":
+			fmt.Printf("Connected as %s, %s\n", b.Name, b.Address)
+			return nil
+		case b.LoginURL != "" && b.LoginURL != shown:
+			shown = b.LoginURL
 			fmt.Printf("Open this link and log in:\n\n  %s\n\n", shown)
 		}
 	}

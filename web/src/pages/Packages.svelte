@@ -6,6 +6,7 @@
   import { t } from '../texts.ts'
   import Page from '../ui/Page.svelte'
   import TailscaleCard from '../ui/Tailscale.svelte'
+  import NetBirdCard from '../ui/NetBird.svelte'
   const d = $derived(app.draft!)
   let all = $state<Packages | null>(null), problem = $state('')
   // What to put into the draft once it has arrived.
@@ -79,6 +80,7 @@
         {#if !p.version && !plan && p.data}<div class="note spread"><span>{t.packages.data}</span><button class="button danger" onclick={() => wipe(p)}>{t.packages.wipe}</button></div>{/if}
       </section>
       {#if p.name === 'tailscale' && plan}<TailscaleCard />{/if}
+      {#if p.name === 'netbird' && plan}<NetBirdCard />{/if}
     {/each}
     <p class="soft small">{all.checked ? t.packages.checked(all.checked) : t.packages.never}</p>
   {/if}

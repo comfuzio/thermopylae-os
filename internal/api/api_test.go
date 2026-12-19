@@ -65,7 +65,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
 	}
-	if op == "package-fetch" || op == "tailscale-login" {
+	if op == "package-fetch" || op == "tailscale-login" || op == "netbird-login" {
 		f.asked = op + " " + args.(string)
 		return nil
 	}
@@ -212,6 +212,7 @@ func TestPackages(t *testing.T) {
 	f, _, b := start(t)
 	b.want(401, "POST", "/api/packages/fetch", `{"name":"tailscale"}`)
 	b.want(401, "POST", "/api/tailscale/login", `{"key":"k"}`)
+	b.want(401, "POST", "/api/netbird/login", `{"key":"k"}`)
 	b.want(204, "POST", "/api/login", `{"user":"admin","password":"correct"}`)
 	b.want(204, "POST", "/api/packages/fetch", `{"name":"tailscale"}`)
 	if f.asked != "package-fetch tailscale" {
@@ -219,6 +220,10 @@ func TestPackages(t *testing.T) {
 	}
 	b.want(204, "POST", "/api/tailscale/login", `{"key":"k"}`)
 	if f.asked != "tailscale-login k" {
+		t.Error(f.asked)
+	}
+	b.want(204, "POST", "/api/netbird/login", `{"key":"setup"}`)
+	if f.asked != "netbird-login setup" {
 		t.Error(f.asked)
 	}
 }

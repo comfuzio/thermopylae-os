@@ -16,6 +16,8 @@ Restart=always
 RestartSec=1
 OOMScoreAdjust=-950
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+# To reach the socket of NetBird, which runs as its own user.
+SupplementaryGroups=thermo-netbird
 NoNewPrivileges=yes
 ProtectSystem=strict
 # To have agetty redraw the screen before login (see tmpfiles.d/thermopylae-console.conf).

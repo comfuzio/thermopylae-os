@@ -41,6 +41,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
+| `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
@@ -192,7 +193,7 @@ Every network asks the router, which validates answers with DNSSEC, and refuses 
 
 | Field | What it is |
 |---|---|
-| `name` | The program. So far only `tailscale`. Once each. |
+| `name` | The program: `tailscale` or `netbird`, not both for now. Once each. |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -206,4 +207,15 @@ Leaving a package out removes it. Its data stays until `thermo package wipe NAME
 | `manage` | *Optional*, default `false`. The tailnet may reach SSH and the web interface of the router. |
 | `networks` | *Optional.* Names of your networks that the tailnet may reach. Left out: none. |
 
-Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet.
+Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet. Only Tailscale's own addresses are let in: `100.64.0.0/10`, and `fd7a:115c:a1e0::/48` for IPv6.
+
+## NetBird
+
+| Field | What it is |
+|---|---|
+| `management_url` | *Optional.* Your own NetBird server, `https://netbird.example.eu` or with a port. Left out: NetBird's, `https://api.netbird.io:443`. |
+| `hostname` | *Optional.* This router's name in NetBird, used when it joins. Left out: its own `hostname`. |
+| `manage` | *Optional*, default `false`. NetBird peers may reach SSH and the web interface of the router. |
+| `networks` | *Optional.* Names of your networks that NetBird peers may reach. Left out: none. In NetBird, also add a network route for them through this router. |
+
+Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `100.64.0.0/10`, and only those addresses are let in from NetBird. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.

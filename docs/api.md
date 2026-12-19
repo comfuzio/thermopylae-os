@@ -48,6 +48,8 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
 | `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
 | `POST /api/tailscale/logout` | | 204 |
+| `POST /api/netbird/login` | `{key}`, a setup key that is used once and never stored or logged, or empty | 204. Without a key, the status gets a `login_url` after a moment |
+| `POST /api/netbird/logout` | | 204 |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
@@ -75,6 +77,8 @@ IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN
 Packages. Installing one takes two steps: fetch it, then apply a configuration that names its version in `packages`, with the usual time to confirm. Each package has `name`, `title`, `about`, `service` (whom it talks to), `license`, `memory_mb`, `version` (installed, or empty), `versions` (on the router, newest first), `latest` and its `size`, `unsafe` (versions with a known security problem), `data` (it has stored something), `fetch` (`{busy, done, size, error}`), and `problem` if it can't run.
 
 With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
+
+With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from NetBird's addresses, 100.64.0.0/10. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 

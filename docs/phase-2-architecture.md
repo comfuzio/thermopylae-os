@@ -491,7 +491,14 @@ A draft **warns** if it changes the port you are currently connected through. Th
 | 25 | `0x02000000` | Accept mark for Docker |
 | 26–31 | | Reserved |
 
-Tailscale uses mark `0x80000` with table 52. NetBird's values (`0x1BD00`, table 7120) come from memory and must be checked against the pinned version.
+Tailscale uses mark `0x80000` with table 52.
+
+NetBird 0.85.2, checked in its source and in a lab:
+- Its own sockets and its WireGuard device carry mark `0x1BD00`: bits 8–16, with a low byte of 0. Our path rules (`fwmark N/0xff`) do not match it, so its own traffic follows the main table.
+- With its firewall and client routes off, as the router runs it, it sets no other mark, no `ct mark`, no ip rules, and nothing in its table 7120.
+- If they were on, it would clash with us, so they stay off and the router checks this at every start:
+  - its marks `0x1BD10`–`0x1BD22` use bits 0–7, our path number, and are written without a mask;
+  - its rules 105 and 110 (`not fwmark 0x1bd00 lookup 7120`, which compares all 32 bits) would come before our rule 200.
 
 ### 4.2 Routing rules
 
@@ -501,7 +508,6 @@ Path *N* uses table *1000 + N*.
 0      from all lookup local
 200    from all lookup main suppress_prefixlength 0
 210    not from all fwmark 0x80000/0xff0000 lookup 52 suppress_prefixlength 0
-220    from all lookup 7120 suppress_prefixlength 0
 1001   from all fwmark 0x1/0xff  lookup 1001      # WAN1
 1002   from all fwmark 0x2/0xff  lookup 1002      # WAN2
 1016   from all fwmark 0x10/0xff lookup 1016      # Mullvad
@@ -510,7 +516,7 @@ Path *N* uses table *1000 + N*.
 ```
 
 - **Rule 200** finds LANs and BGP/OSPF routes first, but ignores default routes. Port-forwarded traffic arriving on WAN2 therefore still reaches the LAN.
-- **Rules 210 and 220** let LAN devices reach VPN subnets before path selection.
+- **Rule 210** lets LAN devices reach Tailscale's subnets before path selection. NetBird needs no such rule: with its client routes off, it fills no table.
 - Every path table ends in an `unreachable` default. If a tunnel disappears, its traffic stops there instead of reaching the main table.
 
 Rules 1001 and above exist for IPv4 and IPv6. IPv4 `rp_filter` is set to loose, since strict mode breaks multi-WAN. `src_valid_mark` must be 1 so that this check follows the path mark. Otherwise losing WAN1's default route also drops every reply on WAN2.
