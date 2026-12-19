@@ -29,7 +29,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
-| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start. The update server is online, but empty until the first signed release |
+| Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
 | Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale is the first, also with your own Headscale server. None is published yet: that needs the release keys |
 | Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
@@ -42,11 +42,9 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
 | NetBird, as the second package | [#14](https://github.com/comfuzio/thermopylae-os/issues/14) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
 | A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
-| The website and the server behind it | [#54](https://github.com/comfuzio/thermopylae-os/pull/54) |
 
 Planned next:
 
