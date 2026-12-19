@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A/B updates from the real update server (server/updates): good, forged, unhealthy, and unbootable.
 Usage: test_update.py <out dir>   Needs dev builds 0.1.0, 0.1.1 (good), 0.1.2 (BREAK=health), 0.1.3 (BREAK=early)."""
-import glob, os, shutil, subprocess, sys
+import glob, json, os, re, shutil, subprocess, sys, time
 from vm import ARCH, VM, clone, online, step, wait_wan
 
 out, root = sys.argv[1], "/work/vm/updates"
@@ -38,8 +38,18 @@ update = lambda **k: vm.run("/usr/lib/systemd/systemd-sysupdate update 2>&1", ti
 why = lambda: vm.run("journalctl -u 'thermo-*' -n 40 --no-pager -o short-monotonic; ip route; thermo status", check=False)[1]
 
 
+system = lambda: json.loads(vm.run("thermo status -json"))["system"]
+
+
+def wait_system(key, want, seconds=60):
+    end = time.time() + seconds
+    while system().get(key) != want:
+        assert time.time() < end, f"{key} is not {want}: {system()}"
+        time.sleep(1)
+
+
 def reboot(timeout=120):
-    vm.p.sendline(b"reboot"); vm.login(timeout); return vm.wait_booted()
+    vm.p.sendline(b"thermo restart"); vm.login(timeout); return vm.wait_booted()
 
 
 try:
@@ -64,10 +74,24 @@ try:
     serve("0.1.1", forge=True)
     rc, txt = update(check=False); print(txt[-300:])
     assert rc != 0 and ukis() == ["thermopylae-os_0.1.0.efi"]
+    rc, txt = vm.run("thermo update", check=False); print(txt)
+    assert rc != 0 and "not signed with our keys" in txt and "is available" not in txt
+    assert "update" not in system()
 
     step("good update is installed and marked good")
-    serve("0.1.1"); rc, txt = update(check=False); assert rc == 0, txt + why()
-    print(ukis())
+    serve("0.1.1")
+    # The router finds it by itself. After the failure above it would wait an hour.
+    vm.run("systemctl restart thermo-netd"); wait_system("update", "0.1.1", 90)
+    vm.run("for i in $(seq 10); do grep -q 'version 0.1.1 is available' /run/thermopylae/console.issue && ok=1 && break; sleep 1; done; [ -n \"$ok\" ]", timeout=20)
+    assert ukis() == ["thermopylae-os_0.1.0.efi"], "looking must not install"
+    txt = vm.run("thermo update"); print(txt); assert "- Test build 0.1.1" in txt
+    rc, txt = vm.run("thermo update install", timeout=300, check=False); print(txt[-600:]); assert rc == 0, txt + why()
+    assert len(re.findall(r"installing: [1-9]\d* %", txt)) > 2, "no progress was shown"
+    print(ukis()); wait_system("ready", "0.1.1"); assert "update" not in system() and version() == "0.1.0"
+    # Nothing else may be lost by the restart.
+    vm.run("sed 's/\"version\":1,/\"version\":1,\"hostname\":\"other\",/' /root/c.json > /root/o.json; thermo apply -t 120 /root/o.json")
+    rc, txt = vm.run("thermo restart", check=False); print(txt); assert rc != 0 and "waiting for confirmation" in txt
+    vm.run("thermo rollback")
     assert "thermopylae-os_0.1.1+3-0.efi" in ukis()
     assert reboot() == "running", vm.run("systemctl --failed")
     assert version() == "0.1.1" and vm.run("cat /etc/keep") == "keep"
@@ -77,9 +101,9 @@ try:
 
     for bad, why in (("0.1.2", "unhealthy"), ("0.1.3", "unbootable")):
         step(f"{why} update falls back without help")
-        serve(bad); wait_wan(vm); update(); print(ukis())
+        serve(bad); wait_wan(vm); print(vm.run("thermo update install", timeout=300)[-200:]); print(ukis())
         assert f"thermopylae-os_{bad}+3-0.efi" in ukis()
-        vm.p.sendline(b"reboot")
+        vm.p.sendline(b"thermo restart")
         # The bad version must fail three times; then 0.1.1 is started by the boot loader.
         vm.p.expect(rb"Welcome to [^\n]*thermopylae-os 0\.1\.1", timeout=600)
         vm.login(); vm.wait_booted()
@@ -87,6 +111,9 @@ try:
         assert version() == "0.1.1" and f"thermopylae-os_{bad}+0-3.efi" in ukis()
         assert vm.run("cat /etc/keep") == "keep"; packaged()
         vm.run("systemctl is-active thermo-health postgresql")
+        wait_system("failed", bad); wait_wan(vm)
+        txt = vm.run("thermo update"); print(txt)
+        assert f"Version {bad} did not start" in txt and "nothing newer" in txt, "a version that failed here must not be offered again"
 
     step("older versions stay on the server, and it keeps no visitor logs")
     pool = sorted(os.path.basename(f) for f in glob.glob(f"{root}/pool/*")); print(pool)

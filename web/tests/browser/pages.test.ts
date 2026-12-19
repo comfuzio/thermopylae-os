@@ -331,7 +331,7 @@ test('a broken configuration is announced', async ({ page: p }) => {
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
-  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'system'].map((x) => `/settings/${x}`)]) {
+  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'updates', 'system'].map((x) => `/settings/${x}`)]) {
     await p.goto(path)
     await expect(p.locator('main h1')).toBeVisible()
     await p.waitForTimeout(200)
@@ -379,4 +379,40 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   p.on('dialog', (d) => void d.accept())
   await button(p, 'Delete its data').click()
   await expect(button(p, 'Delete its data')).toBeHidden()
+})
+
+test('install a new version, and restart into it', async ({ page: p }) => {
+  await open(p, '/')
+  await expect(p.getByText('Version 0.2.0 is available.')).toBeVisible()
+  await p.getByRole('link', { name: 'Show what is new' }).click()
+  await expect(p.getByText('Tailscale can be installed.', { exact: false })).toBeVisible()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/updates.png`, fullPage: true })
+  await button(p, 'Install 0.2.0').click()
+  await expect(p.getByText(/Installing… \d+ %/)).toBeVisible()
+  await expect(p.getByText('Version 0.2.0 is installed. It starts at the next restart.')).toBeVisible()
+  const questions: string[] = []
+  p.on('dialog', (d) => { questions.push(d.message()); void d.accept() })
+  await button(p, 'Restart now').click()
+  await login(p)
+  expect(questions).toEqual([expect.stringContaining('Restart now and start version 0.2.0?')])
+  await expect(p.getByText('thermopylae-os 0.2.0')).toBeVisible()
+  await expect(p.getByText('This is the newest version.')).toBeVisible()
+  await expect(button(p, 'Restart the router')).toBeVisible()
+})
+
+test('a version that did not start, and no daily check', async ({ page: p }) => {
+  await steer(p, { failed: '0.2.0' })
+  await open(p, '/')
+  await expect(p.getByText('Version 0.2.0 did not start, so version 0.1.0 runs again.', { exact: false })).toBeVisible()
+  await p.goto('/settings/updates')
+  await expect(p.getByText('thermopylae-os 0.1.0')).toBeVisible()
+  await expect(button(p, /^Install/)).toBeHidden()
+  await p.getByLabel('Look for updates every day').uncheck()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Router: look for updates daily on → off')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  await p.reload()
+  await expect(p.getByLabel('Look for updates every day')).not.toBeChecked()
 })

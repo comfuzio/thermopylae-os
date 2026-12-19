@@ -67,6 +67,8 @@ type Daemon struct {
 	stop               func()            // ends the health checks
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
+	system             *SystemStatus     // nil: not updated from here
+	asked              time.Time         // when we last looked for an update by ourselves
 }
 
 func New(s store.Store) *Daemon {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,14 @@ type Config struct {
 
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
+
+	Updates Updates `json:"updates,omitzero"`
+}
+
+// Updates of the router itself. Installing one, and restarting, is always up to
+// the administrator.
+type Updates struct {
+	Check string `json:"check,omitempty"` // daily (default), never
 }
 
 // Port is one network interface, bound to its NIC by MAC address.
@@ -419,6 +428,9 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
+	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
+		bad("updates: check must be daily or never")
+	}
 
 	for i := range c.VPNs {
 		v := &c.VPNs[i]

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +32,6 @@ type consoleState struct {
 	Config        *config.Config // nil before setup
 	Devices       map[string]int // devices with a DHCP lease, by network
 	Pending       *time.Time     // when an unconfirmed change will be undone
-	FailedUpdate  string         // a newer version that did not start
 }
 
 // The 16 basic colours, which the Linux console, xterm.js and serial terminals
@@ -135,8 +133,15 @@ func consoleText(s consoleState) string {
 			line(yellow, "Warning", "%s is down: %s", w.Port, cmp.Or(w.Problem, "no answer from the internet"))
 		}
 	}
-	if s.FailedUpdate != "" {
-		line(yellow, "Warning", "version %s did not start, so this one runs again", s.FailedUpdate)
+	if u := s.Status.System; u != nil {
+		if u.Failed != "" {
+			line(yellow, "Warning", "version %s did not start, so this one runs again", u.Failed)
+		}
+		if u.Ready != "" {
+			line(green, "Update", "version %s is installed and starts with: thermo restart", u.Ready)
+		} else if u.Update != "" {
+			line(green, "Update", "version %s is available: thermo update", u.Update)
+		}
 	}
 	return b.String()
 }
@@ -173,7 +178,7 @@ func (d *Daemon) Console() {
 	c := d.cfg
 	d.mu.Unlock()
 	up := readUptime()
-	cs := consoleState{Version: osVersion(), Slot: slot(), Up: up, Status: s, FailedUpdate: failedUpdate(osVersion())}
+	cs := consoleState{Version: osVersion(), Slot: slot(), Up: up, Status: s}
 	if s.Mode != "factory" {
 		cs.Config = c
 	}
@@ -251,20 +256,6 @@ func slot() string {
 			return "A"
 		case 4:
 			return "B"
-		}
-	}
-	return ""
-}
-
-var badEntry = regexp.MustCompile(`^thermopylae-os_(.+)\+0(-\d+)?\.efi$`)
-
-// failedUpdate names a version whose boot entry has used up its tries, if it
-// is not the one running: an update that did not start.
-func failedUpdate(running string) string {
-	entries, _ := os.ReadDir("/boot/EFI/Linux")
-	for _, e := range entries {
-		if m := badEntry.FindStringSubmatch(e.Name()); m != nil && m[1] != running {
-			return m[1]
 		}
 	}
 	return ""

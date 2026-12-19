@@ -3,7 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic } from '../src/lib/types.ts'
+import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -18,6 +18,8 @@ export interface Control {
   /** Sessions end. */
   logout?: boolean
   mode?: Status['mode']
+  /** A version that did not start. */
+  failed?: string
   down?: string[]
   still?: boolean // nothing goes down by itself
 }
@@ -79,6 +81,10 @@ class Router {
   state: 'login' | 'up' = 'login'
   link = false
   data = false
+  // The system: what runs, what waits for a restart, and how the installation goes.
+  version = '0.1.0'
+  ready = ''
+  installing = 0
 
   constructor() {
     this.stored.set(1, start())
@@ -115,6 +121,7 @@ class Router {
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       ...(this.installed ? { tailscale: { state: this.state, address: this.state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: this.state === 'up' ? 3 : 0, ...(this.state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(this.link && this.state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) } } : {}),
+      system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
   }
@@ -151,6 +158,19 @@ class Router {
       version: this.installed, versions: this.versions, latest: '1.106.6', size: 46_486_016, unsafe: [], data: this.data, fetch,
     }
     return { supported: true, packages: [p], checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
+  }
+  system() {
+    const { version, ready } = this, failed = this.control.failed ?? ''
+    return { version, ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
+  }
+  update(): Update {
+    let install: Progress = { busy: false }
+    if (this.installing) {
+      const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))
+      if (done < 100) install = { busy: true, done, size: 100 }
+      else { this.installing = 0; this.ready = '0.2.0' }
+    }
+    return { supported: true, ...this.system(), latest: '0.2.0', notes: '- The router shows new versions and installs them.\n- Tailscale can be installed.', checked: new Date().toISOString(), check: { busy: false }, install }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -295,6 +315,14 @@ export function mock(): Plugin {
       case 'POST /api/packages/wipe':
         if (r.installed) return fail(409, 'this package is installed, please remove it first')
         r.data = false; r.state = 'login'
+        return send(204)
+      case 'GET /api/update': return send(200, r.update())
+      case 'POST /api/update/check': return send(204)
+      case 'POST /api/update/install': r.installing = Date.now(); return send(204)
+      case 'POST /api/restart':
+        if (r.pending) return fail(409, 'a change is still waiting for confirmation, and a restart would undo it. Please confirm or undo it first')
+        if (r.ready) { r.version = r.ready; r.ready = '' }
+        r.sessions.clear()
         return send(204)
       case 'POST /api/tailscale/login':
         if (body.key === 'wrong') return fail(422, 'Tailscale refused this: invalid key')

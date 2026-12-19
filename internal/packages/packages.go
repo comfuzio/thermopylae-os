@@ -259,7 +259,7 @@ func Report(name string, p Progress) { write(RunDir, name+".json", p) }
 // Current is how the download of a package stands, or how the last one ended.
 func Current(name string) Progress {
 	p := readProgress(filepath.Join(RunDir, name+".json"))
-	if p.Busy {
+	if p.Busy && name != SystemInstall { // which reports for itself
 		f := readProgress(filepath.Join(fetchRun+name, "progress"))
 		p.Done, p.Size = f.Done, f.Size
 	}
@@ -281,8 +281,9 @@ func (c *counter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// Fetch downloads the index and, unless name is "index", the package in it. It
-// trusts nothing it gets, and nothing here is trusted: see Accept.
+// Fetch downloads the index and, unless name is "index", the package in it; or,
+// for "system", what there is to know about a new version of the router. It trusts
+// nothing it gets, and nothing here is trusted: see Accept.
 func Fetch(name, cache, run string) (err error) {
 	write(run, "progress", Progress{Busy: true})
 	defer func() {
@@ -290,6 +291,9 @@ func Fetch(name, cache, run string) (err error) {
 			write(run, "progress", Progress{Error: err.Error()})
 		}
 	}()
+	if name == System {
+		return fetchSystem(cache)
+	}
 	url, err := base()
 	if err != nil {
 		return err
@@ -350,6 +354,9 @@ func Fetch(name, cache, run string) (err error) {
 // Accept checks and stores what Fetch left behind.
 func Accept(name string) error {
 	cache := fetchCache + name
+	if name == System {
+		return acceptSystem(cache, systemKeys, systemDir)
+	}
 	defer os.Remove(filepath.Join(cache, "image")) // ours is a copy
 	data, err := os.ReadFile(filepath.Join(cache, "index.json"))
 	if err != nil {
@@ -408,7 +415,11 @@ func Done(name string, ok bool) {
 			p.Error = readProgress(filepath.Join(fetchRun+name, "progress")).Error
 		}
 		if p.Error == "" {
-			p.Error = "the download failed, see: journalctl -u thermo-package-fetch@" + name
+			unit := "thermo-package-fetch@" + name
+			if name == SystemInstall {
+				unit = "thermo-system-install"
+			}
+			p.Error = "this did not work, see: journalctl -u " + unit
 		}
 	}
 	Report(name, p)

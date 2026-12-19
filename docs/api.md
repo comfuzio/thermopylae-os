@@ -46,6 +46,10 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
 | `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
+| `GET /api/update` | | a new version of the router itself, see below |
+| `POST /api/update/check` | | 204. The router asks the update server in the background |
+| `POST /api/update/install` | | 204. It downloads, checks and installs the version in `update` into the slot that does not run, in the background. 409 if there is none |
+| `POST /api/restart` | | 204: the router restarts, into a new version if one is ready. 409 while a change is pending, or during an installation |
 | `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
 | `POST /api/tailscale/logout` | | 204 |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
@@ -73,6 +77,8 @@ Status:
 IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
 Packages. Installing one takes two steps: fetch it, then apply a configuration that names its version in `packages`, with the usual time to confirm. Each package has `name`, `title`, `about`, `service` (whom it talks to), `license`, `memory_mb`, `version` (installed, or empty), `versions` (on the router, newest first), `latest` and its `size`, `unsafe` (versions with a known security problem), `data` (it has stored something), `fetch` (`{busy, done, size, error}`), and `problem` if it can't run.
+
+Updates. `/api/update` has `supported` (false in the Docker edition), `version` (runs now), `update` (could be installed), `ready` (installed, starts at the next restart), `failed` (did not start three times, so the old one runs again; it is not offered again), `latest` and its `notes` (what is new, plain text: never show it as HTML), `checked` (time), and `check` and `install` (`{busy, done, size, error}`; for `install`, `done` is in percent). The status has `version`, `update`, `ready` and `failed` as `system`, for a notice on other pages. The router asks once a day, unless the configuration says `"updates": {"check": "never"}`. It never installs or restarts by itself.
 
 With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
 
@@ -110,7 +116,8 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
   "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
                {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
-  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]},
+  "updates": {"check": "daily"}
 }
 ```
 
