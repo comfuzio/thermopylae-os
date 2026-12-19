@@ -296,8 +296,14 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 
 	var s script
+	// Stop the connections first: the interfaces of PPPoE come and go with them.
 	for _, name := range closed {
 		stopWAN(name, old.Ports[name])
+	}
+	if ls, err = links(); err != nil {
+		return err
+	}
+	for _, name := range closed {
 		delete(d.leases, name)
 		d.storeLease6(name, Lease6{}) // its prefix is gone with it
 		delete(d.down, name)
