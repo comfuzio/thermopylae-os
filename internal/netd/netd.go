@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/alerts"
 	"github.com/comfuzio/thermopylae-os/internal/compile"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
@@ -400,9 +401,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	case "normal":
 		d.news.add("info", "Configuration %d is running", gen)
 	case "recovery":
-		d.news.add("error", "The current configuration does not work, number %d is running instead", gen)
+		d.news.alert("error", alerts.ConfigFailed, "", "The current configuration does not work, number %d is running instead", gen)
 	case "rescue":
-		d.news.add("error", "No configuration works. Only your own networks are running, without internet")
+		d.news.alert("error", alerts.ConfigFailed, "", "No configuration works. Only your own networks are running, without internet")
 	}
 	return nil
 }
@@ -757,14 +758,14 @@ func (d *Daemon) refresh() {
 			wans, back = true, back || now[e.Name]
 		}
 		log.Printf("%s is %s", e.Name, map[bool]string{true: "up", false: "down"}[now[e.Name]])
-		what := "Internet connection"
+		what, up, down := "Internet connection", alerts.WANUp, alerts.WANDown
 		if d.cfg.VPN(e.Name) != nil {
-			what = "VPN"
+			what, up, down = "VPN", alerts.VPNUp, alerts.VPNDown
 		}
 		if now[e.Name] {
-			d.news.add("info", "%s %s is up", what, e.Name)
+			d.news.alert("info", up, e.Name, "%s %s is up", what, e.Name)
 		} else {
-			d.news.add("warning", "%s %s is down", what, e.Name)
+			d.news.alert("warning", down, e.Name, "%s %s is down", what, e.Name)
 		}
 		if !now[e.Name] {
 			forget(e.Path)
