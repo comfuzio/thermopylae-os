@@ -190,6 +190,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `packaging/` | qcow2, vma and ISO |
 | `docker/` | The router as a container |
 | `server/updates/` | The update server, and how releases are published |
+| `server/host/`, `server/site/` | The project's own server, and the website |
 | `db/` | Database schema |
 | `tests/` | Database, network and VM tests |
 

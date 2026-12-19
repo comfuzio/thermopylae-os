@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch fixed versions of the server's containers
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/thermopylae
+ExecStart=/usr/bin/docker compose pull --quiet
+ExecStart=/usr/bin/docker compose up --detach --quiet-pull
+ExecStart=/usr/bin/docker image prune --force
