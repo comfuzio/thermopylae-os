@@ -57,6 +57,14 @@ try:
                                  "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0"]).start()
     vm.login(); vm.wait_booted()
     assert vm.run("systemctl is-active qemu-guest-agent || true") == "active", vm.run("systemctl status qemu-guest-agent --no-pager | head -8", check=False)[1]
+    vm.kill()
+
+    step("an image written to a disk that is too small says so, and stops")
+    vm = VM(clone(raw, "/work/vm/boot-small.qcow2", size="8G"), "small").start()
+    vm.p.expect(rb"thermopylae-os cannot start: the disk /dev/\S+ is [0-9.]+ GB, and it needs at least [0-9.]+ GB", timeout=300)
+    print(vm.p.after.decode())
+    i = vm.p.expect([rb"System halted", rb"early boot failed"], timeout=120)
+    assert i == 0, "it should halt with the message on the screen, not reboot"
     print("BOOT TEST PASSED")
 finally:
     vm.kill()
