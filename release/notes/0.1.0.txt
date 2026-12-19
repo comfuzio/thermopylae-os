@@ -1,0 +1,9 @@
+The first public version. EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. It was tested in virtual machines and on one Proxmox server, never on real hardware.
+
+- Setup on the console, then the web interface.
+- Internet over DHCP, static addresses and PPPoE, with several connections shared or as backup.
+- IPv4 and IPv6, networks (VLANs), DHCP, DNS, firewall rules and port forwards.
+- WireGuard connections to a VPN provider, with a kill switch.
+- A change that nobody confirms is undone after 60 seconds.
+- Updates from the web interface, installed only when you say so. If a new version does not start, the old one comes back.
+- Optional packages, with Tailscale as the first.

@@ -28,6 +28,14 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return d.Packages(), nil
 	case "tailscale-logout":
 		return nil, d.TailscaleLogout()
+	case "update":
+		return d.Update(), nil
+	case "update-check":
+		return nil, d.CheckUpdate()
+	case "update-install":
+		return nil, d.InstallUpdate()
+	case "restart":
+		return nil, d.RestartRouter()
 	case "package-fetch", "package-wipe", "tailscale-login":
 		if err := decode(&arg); err != nil {
 			return nil, err
@@ -47,7 +55,7 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 // ---- run by systemd, see the units thermo-package-*
 
 func packageUnit(args []string) error {
-	if len(args) != 2 || (packages.Find(args[1]) == nil && args[1] != "index") {
+	if len(args) != 2 || (packages.Find(args[1]) == nil && !slices.Contains([]string{"index", packages.System, packages.SystemInstall}, args[1])) {
 		return errors.New("only systemd runs this")
 	}
 	name := args[1]
@@ -58,10 +66,14 @@ func packageUnit(args []string) error {
 		err := packages.Accept(name)
 		if err != nil {
 			packages.Report(name, packages.Progress{Busy: true, Error: err.Error()})
-		} else if name != "index" {
+		} else if packages.Find(name) != nil {
 			keepPackages(name)
 		}
 		return err
+	case "install":
+		if name == packages.System {
+			return packages.InstallSystem()
+		}
 	case "done":
 		packages.Done(name, os.Getenv("SERVICE_RESULT") == "success")
 		return nil

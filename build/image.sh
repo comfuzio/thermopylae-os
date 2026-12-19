@@ -21,6 +21,9 @@ cp "$public/import-pubring.pgp" image/staged/; cp "$public"/packages{,-backup}.c
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
 cp -r web/dist image/staged/web
+# What is new, as routers show it before they install this version.
+notes=release/notes/$version.txt
+[ -s "$notes" ] || [ "$sign" != no ] || [ -n "${PROFILE:-}" ] || { echo "write $notes first: what is new in $version" >&2; exit 1; }
 compgen -G "$rpms/kernel-*.rpm" >/dev/null || echo "WARNING: no kernel RPM in $rpms, using Fedora's kernel" >&2
 rm -rf "$out"; mkdir -p "$out"
 
@@ -33,8 +36,11 @@ mkosi -C image ${PROFILE:+--profile "$PROFILE"} --image-version "$version" --out
 kver=$(objcopy -O binary --only-section=.uname "$out/thermopylae-os_$version.efi" /dev/stdout | tr -d '\0')
 printf '7.3\n%s\n' "${kver%%-*}" | sort -VC || { echo "kernel $kver is below 7.3" >&2; exit 1; }
 
+if [ -s "$notes" ]; then cp "$notes" "$out/thermopylae-os_$version.txt"; else echo "- Test build $version" > "$out/thermopylae-os_$version.txt"; fi
+[ "$(stat -c %s "$out/thermopylae-os_$version.txt")" -le 65536 ] || { echo "$notes is longer than 64 KiB" >&2; exit 1; }
+
 # What gets signed, and what the owner checks before signing it.
-(cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi ./*.root.raw ./*.verity.raw > BUNDLE.SHA256SUMS)
+(cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi thermopylae-os_"$version".txt ./*.root.raw ./*.verity.raw > BUNDLE.SHA256SUMS)
 # Signed right here, the list was made by this same run: there is no CI log to
 # compare it with, so its hash is given, not asked for.
 [ "$sign" = no ] || BUNDLE_SHA256=$(sha256sum "$out/BUNDLE.SHA256SUMS" | cut -d' ' -f1) bash release/sign "$out" "$keys" "${SIGNING_KEY:-primary}"

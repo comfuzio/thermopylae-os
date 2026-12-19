@@ -114,6 +114,18 @@ A package is one image with our signature, which the router checks every time th
 
 At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
 
+### Updates of the system
+
+Once a day, the router asks our server which version is the newest. If there is a new one, the web interface and the console say so. Under Settings, Updates, you see what is new, install it and restart, or on the console:
+
+```
+thermo update            # look now, and show what is new
+thermo update install    # put it into the other slot; the router keeps working
+thermo restart           # start it, when it suits you
+```
+
+Nothing is installed, and the router never restarts, unless you say so. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
+
 ### PPPoE
 
 Under Settings, Internet, choose "With a user name and password (PPPoE)" and enter what your provider gave you, with the VLAN number if there is one. The console setup asks the same. In the JSON file:
