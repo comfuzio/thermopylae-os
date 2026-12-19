@@ -156,6 +156,17 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/tailscale/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "tailscale-logout", nil, nil, time.Minute))
 	})
+	private.HandleFunc("POST /api/netbird/login", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Key string `json:"key"` // a setup key; empty: the status gets a link
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "netbird-login", q.Key, nil, 2*time.Minute))
+		}
+	})
+	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
+	})
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "there is no such request")

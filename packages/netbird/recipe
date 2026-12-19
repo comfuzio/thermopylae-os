@@ -1,0 +1,15 @@
+# shellcheck shell=bash disable=SC2034
+# NetBird's client only, from NetBird's own release. The client is BSD-3-Clause;
+# the server parts in the same repository are AGPL, and we do not take them.
+# NetBird does not sign its releases. These checksums are of its release page,
+# and the programs in it are the same, byte for byte, as those that
+# packages/netbird/rebuild makes from the tag. Do the same for a new version.
+version=0.85.2
+url=https://github.com/netbirdio/netbird/releases/download/v${version}/netbird_${version}_linux_$arch.tar.gz
+sha256_amd64=1bc4c4c2349919c64a3686df5c92ce4dd562a1d612d43d2af55035c656d0bf00
+sha256_arm64=121dc48ff07169745eba05af2466d2fdb554266d347ea5a7fcfd72a9175968b9
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  tar -xzf "$1" -C "$2" --no-same-owner netbird
+}

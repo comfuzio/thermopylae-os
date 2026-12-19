@@ -23,10 +23,34 @@ type Tailscale struct {
 	Networks   []string `json:"networks,omitempty"`    // that the tailnet may reach
 }
 
-const TailscaleDev = "tailscale0"
+// NetBird is what the router offers to a NetBird network. As with Tailscale,
+// logging in is not part of the configuration, and a setup key is never kept.
+type NetBird struct {
+	ManagementURL string   `json:"management_url,omitempty"` // your own server; empty: NetBird's
+	Hostname      string   `json:"hostname,omitempty"`       // when it joins; empty: the router's
+	Manage        bool     `json:"manage,omitempty"`         // SSH and the web interface, from NetBird
+	Networks      []string `json:"networks,omitempty"`       // that NetBird peers may reach
+}
+
+const (
+	TailscaleDev = "tailscale0"
+	NetBirdDev   = "wt0"
+	NetBirdCloud = "https://api.netbird.io:443"
+)
 
 // Tailnet is where tailnets take their addresses from. NetBird does, too.
 var Tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+// TailnetV6 is where Tailscale, and Headscale unless told otherwise, take
+// IPv6 addresses from. NetBird runs without IPv6 here.
+var TailnetV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// serverURL accepts https://host[:port] and http://host[:port], nothing else.
+// Without TLS is possible, as both programs encrypt this connection themselves.
+func serverURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/")
+}
 
 // Package returns the version of a package the router should run, or "".
 func (c *Config) Package(name string) string {
@@ -63,13 +87,20 @@ func (c *Config) validatePackages() (errs []error) {
 		}
 		seen[p.Name] = true
 	}
-	if seen["tailscale"] {
+	if seen["tailscale"] && seen["netbird"] {
+		bad("Tailscale and NetBird cannot run together for now: both use the addresses %s", Tailnet)
+	}
+	for _, name := range []string{"tailscale", "netbird"} {
+		if !seen[name] {
+			continue
+		}
 		for _, n := range c.Networks {
 			if n.Address.IsValid() && n.Address.Overlaps(Tailnet) {
-				bad("network %s uses addresses that Tailscale needs (%s), please change that network", n.Name, Tailnet)
+				bad("network %s uses addresses that %s needs (%s), please change that network", n.Name, packages.Find(name).Title, Tailnet)
 			}
 		}
 	}
+	errs = append(errs, c.validateNetBird(seen["netbird"])...)
 	t := c.Tailscale
 	if t == nil {
 		return errs
@@ -80,17 +111,38 @@ func (c *Config) validatePackages() (errs []error) {
 	if t.Hostname != "" && !hostRe.MatchString(t.Hostname) {
 		bad("tailscale: the name %q is not valid", t.Hostname)
 	}
-	if t.ControlURL != "" {
-		// Without TLS is possible, as Tailscale encrypts this connection itself.
-		u, err := url.Parse(t.ControlURL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			bad("tailscale: the server must look like https://headscale.example.eu")
-		}
+	if t.ControlURL != "" && !serverURL(t.ControlURL) {
+		bad("tailscale: the server must look like https://headscale.example.eu")
 	}
 	on := map[string]bool{}
 	for _, n := range t.Networks {
 		if c.Network(n) == nil || on[n] {
 			bad("tailscale: network %q does not exist, or is there twice", n)
+		}
+		on[n] = true
+	}
+	return errs
+}
+
+func (c *Config) validateNetBird(installed bool) (errs []error) {
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
+	b := c.NetBird
+	if b == nil {
+		return nil
+	}
+	if !installed {
+		bad("netbird: the package is not installed")
+	}
+	if b.Hostname != "" && !hostRe.MatchString(b.Hostname) {
+		bad("netbird: the name %q is not valid", b.Hostname)
+	}
+	if b.ManagementURL != "" && !serverURL(b.ManagementURL) {
+		bad("netbird: the server must look like https://netbird.example.eu")
+	}
+	on := map[string]bool{}
+	for _, n := range b.Networks {
+		if c.Network(n) == nil || on[n] {
+			bad("netbird: network %q does not exist, or is there twice", n)
 		}
 		on[n] = true
 	}

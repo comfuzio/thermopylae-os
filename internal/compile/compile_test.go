@@ -157,11 +157,60 @@ func TestTailscaleRules(t *testing.T) {
 	c.Packages = []config.Package{{Name: "tailscale", Version: "1"}}
 	c.Tailscale = &config.Tailscale{Networks: []string{lan.Name}}
 	r := Ruleset(c)
-	if !strings.Contains(r, fmt.Sprintf("iifname \"tailscale0\" oifname %q accept", lan.Dev())) || strings.Count(r, config.TailscaleDev) != 1 {
+	for _, want := range []string{
+		fmt.Sprintf("iifname \"tailscale0\" ip saddr 100.64.0.0/10 oifname %q accept", lan.Dev()),
+		fmt.Sprintf("iifname \"tailscale0\" ip6 saddr fd7a:115c:a1e0::/48 oifname %q accept", lan.Dev()),
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Count(r, config.TailscaleDev) != 2 {
 		t.Error("only the named network should be open")
 	}
 	c.Tailscale.Manage = true
-	if r = Ruleset(c); !strings.Contains(r, `iifname "tailscale0" tcp dport { 22, 443 } accept`) || strings.Count(r, config.TailscaleDev) != 2 {
+	r = Ruleset(c)
+	if !strings.Contains(r, `iifname "tailscale0" ip saddr 100.64.0.0/10 tcp dport { 22, 443 } accept`) ||
+		!strings.Contains(r, `iifname "tailscale0" ip6 saddr fd7a:115c:a1e0::/48 tcp dport { 22, 443 } accept`) || strings.Count(r, config.TailscaleDev) != 4 {
 		t.Error("managing opens SSH and the web interface only")
+	}
+	assertOverlaySources(t, r, config.TailscaleDev)
+}
+
+func TestNetBirdRules(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), `"wt0"`) {
+		t.Error("rules for NetBird without NetBird")
+	}
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "netbird", Version: "1"}}
+	c.NetBird = &config.NetBird{}
+	if strings.Contains(Ruleset(c), `"wt0"`) {
+		t.Error("nothing is open to NetBird by default")
+	}
+	c.NetBird = &config.NetBird{Manage: true, Networks: []string{lan.Name}}
+	r := Ruleset(c)
+	for _, want := range []string{
+		fmt.Sprintf("iifname \"wt0\" ip saddr 100.64.0.0/10 oifname %q accept", lan.Dev()),
+		`iifname "wt0" ip saddr 100.64.0.0/10 tcp dport { 22, 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Count(r, `"wt0"`) != 2 {
+		t.Error("NetBird runs without IPv6, so there is one rule per permission")
+	}
+	assertOverlaySources(t, r, config.NetBirdDev)
+}
+
+// assertOverlaySources fails if a rule takes a mesh VPN's interface without
+// checking the source: its server could let a peer send from any address.
+func assertOverlaySources(t *testing.T, r, dev string) {
+	t.Helper()
+	for _, l := range strings.Split(r, "\n") {
+		if strings.Contains(l, fmt.Sprintf("iifname %q", dev)) && !strings.Contains(l, " saddr ") {
+			t.Errorf("no source check: %s", strings.TrimSpace(l))
+		}
 	}
 }

@@ -33,6 +33,13 @@ func (d *Daemon) monitor() {
 		}
 		go d.tailscale(ctx, tailscalePrefs(d.cfg))
 	}
+	if d.cfg.Package("netbird") == "" || d.missing["netbird"] != "" {
+		d.mesh, d.netbirdLink = nil, ""
+	} else {
+		// packages() has just started it, also after it was stopped.
+		d.mesh = &NetBirdStatus{State: "starting"}
+		go d.netbird(ctx, netbirdWanted(d.cfg))
+	}
 }
 
 func (d *Daemon) watch(ctx context.Context, w config.Egress) {
@@ -128,6 +135,7 @@ type Status struct {
 	VPNs      []VPNStatus      `json:"vpns"`
 	Networks  []NetworkStatus  `json:"networks"`
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
+	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -136,6 +144,11 @@ func (s Status) WithoutSecrets() *Status {
 		t := *s.Tailscale
 		t.LoginURL = ""
 		s.Tailscale = &t
+	}
+	if s.NetBird != nil {
+		b := *s.NetBird
+		b.LoginURL = ""
+		s.NetBird = &b
 	}
 	return &s
 }
@@ -148,7 +161,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}

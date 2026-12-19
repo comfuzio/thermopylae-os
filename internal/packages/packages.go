@@ -55,6 +55,12 @@ var Known = []Info{{
 	Service:  "Tailscale Inc., Canada and USA, or your own Headscale server",
 	License:  "BSD-3-Clause",
 	MemoryMB: 50, Unit: "thermo-tailscale.service", State: "/var/lib/tailscale",
+}, {
+	Name: "netbird", Title: "NetBird",
+	About:    "Reach this router and your networks from anywhere through NetBird, without opening a port.",
+	Service:  "NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server",
+	License:  "BSD-3-Clause",
+	MemoryMB: 90, Unit: "thermo-netbird.service", State: "/var/lib/netbird",
 }}
 
 func Find(name string) *Info {

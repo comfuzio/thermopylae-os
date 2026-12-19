@@ -73,12 +73,11 @@ class Router {
   began = Date.now()
   down = new Set<string>()
   timer: NodeJS.Timeout | undefined
-  // Tailscale: which versions are here, how the download goes, and who is logged in.
-  versions: string[] = []
-  fetched = 0
-  state: 'login' | 'up' = 'login'
-  link = false
-  data = false
+  // Each package: which versions are here, how the download goes, and who is logged in.
+  pk: Record<string, { versions: string[]; fetched: number; state: 'login' | 'up'; link: boolean; data: boolean }> = {
+    tailscale: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+  }
 
   constructor() {
     this.stored.set(1, start())
@@ -114,7 +113,8 @@ class Router {
       wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
-      ...(this.installed ? { tailscale: { state: this.state, address: this.state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: this.state === 'up' ? 3 : 0, ...(this.state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(this.link && this.state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) } } : {}),
+      ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
+      ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
   }
@@ -134,23 +134,27 @@ class Router {
     const s = n.ipv6.subnet
     return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
-  get installed() { return this.config.packages?.find((p) => p.name === 'tailscale')?.version ?? '' }
-  fetching(): Progress {
-    if (!this.fetched) return { busy: false }
-    const size = 46_000_000, done = Math.min(size, (Date.now() - this.fetched) * 30_000)
+  installed(name: string) { return this.config.packages?.find((p) => p.name === name)?.version ?? '' }
+  fetching(name: string, latest: string): Progress {
+    const k = this.pk[name]!
+    if (!k.fetched) return { busy: false }
+    const size = 46_000_000, done = Math.min(size, (Date.now() - k.fetched) * 30_000)
     if (done < size) return { busy: true, done, size }
-    this.fetched = 0
-    this.versions = ['1.106.6', ...this.versions.filter((v) => v !== '1.106.6')]
+    k.fetched = 0
+    k.versions = [latest, ...k.versions.filter((v) => v !== latest)]
     return { busy: false }
   }
   packages(): Packages {
-    const fetch = this.fetching()
-    if (this.installed) this.data = true
-    const p: Package = {
-      name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50,
-      version: this.installed, versions: this.versions, latest: '1.106.6', size: 46_486_016, unsafe: [], data: this.data, fetch,
-    }
-    return { supported: true, packages: [p], checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
+    const about: Omit<Package, 'version' | 'versions' | 'unsafe' | 'data' | 'fetch'>[] = [
+      { name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50, latest: '1.106.6', size: 46_486_016 },
+      { name: 'netbird', title: 'NetBird', about: 'Reach this router and your networks from anywhere through NetBird, without opening a port.', service: 'NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server', license: 'BSD-3-Clause', memory_mb: 90, latest: '0.85.2', size: 20_381_696 },
+    ]
+    const packages = about.map((a): Package => {
+      const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
+      if (this.installed(a.name)) k.data = true
+      return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
+    })
+    return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -200,6 +204,8 @@ class Router {
     }
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
+    const has = (n: string) => c.packages?.some((p) => p.name === n)
+    if (has('tailscale') && has('netbird')) out.push('Tailscale and NetBird cannot run together for now: both use the addresses 100.64.0.0/10')
     return out
   }
   run(gen: number) {
@@ -291,17 +297,24 @@ export function mock(): Plugin {
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
       case 'GET /api/packages': return send(200, r.packages())
-      case 'POST /api/packages/fetch': if (body.name !== 'index') r.fetched = Date.now(); return send(204)
+      case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
       case 'POST /api/packages/wipe':
-        if (r.installed) return fail(409, 'this package is installed, please remove it first')
-        r.data = false; r.state = 'login'
+        if (!r.pk[body.name]) return fail(404, `there is no package "${body.name}"`)
+        if (r.installed(body.name)) return fail(409, 'this package is installed, please remove it first')
+        Object.assign(r.pk[body.name]!, { data: false, state: 'login' })
         return send(204)
       case 'POST /api/tailscale/login':
         if (body.key === 'wrong') return fail(422, 'Tailscale refused this: invalid key')
-        if (body.key) r.state = 'up'
-        else r.link = true
+        if (body.key) r.pk.tailscale!.state = 'up'
+        else r.pk.tailscale!.link = true
         return send(204)
-      case 'POST /api/tailscale/logout': r.state = 'login'; r.link = false; return send(204)
+      case 'POST /api/tailscale/logout': Object.assign(r.pk.tailscale!, { state: 'login', link: false }); return send(204)
+      case 'POST /api/netbird/login':
+        if (body.key === 'wrong') return fail(422, 'NetBird refused this: setup key is invalid')
+        if (body.key) r.pk.netbird!.state = 'up'
+        else r.pk.netbird!.link = true
+        return send(204)
+      case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {
         const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()

@@ -21,11 +21,11 @@ def publish(d):
 
 
 for d in (WORK, ROOT): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
-sh("bash", "packages/build", f"{WORK}/tree")
+sh("bash", "packages/build", f"{WORK}/tree", "tailscale")  # NetBird has its own test
 sign(f"{WORK}/good", f"{KEYS}/packages.key", f"{KEYS}/packages.crt")
 sh("openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-subj", "/CN=stranger/", "-keyout", f"{WORK}/s.key", "-out", f"{WORK}/s.crt", stderr=subprocess.DEVNULL)
 sign(f"{WORK}/stranger", f"{WORK}/s.key", f"{WORK}/s.crt")
-VERSION = json.load(open(f"{WORK}/good/index.json"))["packages"][0]["version"]
+VERSION = next(p["version"] for p in json.load(open(f"{WORK}/good/index.json"))["packages"] if p["name"] == "tailscale")
 FILE = f"tailscale_{VERSION}_{arch}.raw"
 # The same programs as an older and a newer version, to update and go back.
 # The newer one is signed with the backup key, as if the first had been lost.
@@ -143,6 +143,9 @@ ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far add
     lab.wait("the PC", lambda: opens("far", pc, 80), 30); assert not opens("far", iot, 80)
     vm.run("ip netns exec far ip route add 10.0.20.0/24 dev ts0"); assert not opens("far", iot, 80)
     assert not opens("pc", laptop, 22) and "table inet thermopylae" in vm.run("nft list tables") and "ts-" not in vm.run("nft list ruleset")
+    # Only from the tailnet's own addresses: its server decides which other sources a peer may use.
+    rules = [l for l in vm.run("nft list chain inet thermopylae input; nft list chain inet thermopylae forward").splitlines() if '"tailscale0"' in l]
+    assert len(rules) == 4 and all("ip saddr 100.64.0.0/10" in l or "ip6 saddr fd7a:115c:a1e0::/48" in l for l in rules), rules
     print(vm.run("thermo status | tail -4; systemctl show thermo-tailscale -p MemoryCurrent; ip rule"))
 
     step("a crash of tailscaled, of netd, and a restart of the router")

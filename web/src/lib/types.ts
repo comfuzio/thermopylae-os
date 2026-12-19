@@ -21,13 +21,14 @@ export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; t
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
 export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+export interface NetBird { management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird
 }
 
 export interface Status {
@@ -37,6 +38,7 @@ export interface Status {
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
+  netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   pending: { from: number; to: number } | null
   left: number
 }

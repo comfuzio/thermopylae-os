@@ -33,6 +33,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.rules.flatMap((r, i) => (r.network === name ? [t.uses.rule(i + 1)] : [])),
     ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
     ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
+    ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -48,6 +49,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   }
   for (const r of c.rules) if (r.network === from) r.network = to
   if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
+  if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to
@@ -78,6 +80,7 @@ export const setPackage = (c: Draft, name: string, version: string) => { c.packa
 export function removePackage(c: Draft, name: string) {
   c.packages = c.packages.filter((p) => p.name !== name)
   if (name === 'tailscale') delete c.tailscale
+  if (name === 'netbird') delete c.netbird
 }
 /** 1.9 is older than 1.10. */
 export const older = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0

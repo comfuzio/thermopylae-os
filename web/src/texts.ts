@@ -162,6 +162,25 @@ export const t = {
     first: 'Apply the change first. Then you can log in here.',
   },
 
+  netbird: {
+    title: 'NetBird', states: { starting: 'Starting…', login: 'Not logged in', connecting: 'Connecting…', up: 'Connected', stopped: 'Stopped' },
+    stopped: (why: string) => `The router stopped NetBird: ${why}. It stays off until you apply a change again.`,
+    name: 'Name', address: 'Address', devices: 'Other peers connected',
+    login: 'Log in', loginHint: 'Opens a page of NetBird, or of your own server, where you allow this router.', open: 'Open the login page', waiting: 'Preparing the link…', key: 'Or use a setup key', keyHint: 'It is used once and never stored.', useKey: 'Use the key',
+    logout: 'Leave the NetBird network', logoutAsk: 'Leave the NetBird network? If you are connected through it, you lose the connection.',
+    policies: 'NetBird\'s own access policies do not apply on this router. Only the settings on this page decide what NetBird peers can reach. Nothing is open to them at first.',
+    server: 'What the NetBird server can still do', serverList: [
+      'Collect traffic logs: when it turns them on, the router sends records of its NetBird connections to that server. This cannot be switched off on the router.',
+      'Check whether files or programs that it names exist on the router. It learns only whether they exist.',
+      'Disconnect the router from the NetBird network, or give it another address.',
+    ],
+    cannot: 'It cannot open the router, run commands, use NetBird SSH or remote desktop, update NetBird, or change the router\'s firewall, routes or DNS: the router turns all of that off and checks it at every start.',
+    manage: 'Manage this router from NetBird', manageHint: 'Opens this page and SSH to the peers in your NetBird network. Nothing else is open to them.',
+    networks: 'Networks that NetBird peers may reach', networksHint: 'In NetBird, also add a network route for them through this router. Devices in these networks cannot open connections to NetBird peers.',
+    url: 'Your own server', urlHint: 'For example https://netbird.example.eu. Leave this empty to use NetBird\'s.', badUrl: 'This must look like https://netbird.example.eu', hostname: 'Name in NetBird', hostnameHint: 'Used when the router joins. Leave this empty to use the name of the router.',
+    first: 'Apply the change first. Then you can log in here.', together: 'Tailscale and NetBird cannot run together for now: both use the same addresses.',
+  },
+
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
 
   history: {
