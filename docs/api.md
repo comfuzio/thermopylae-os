@@ -82,7 +82,7 @@ Updates. `/api/update` has `supported` (false in the Docker edition), `version` 
 
 With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
 
-Configuration. This example uses every field; everything after `wans` is optional:
+Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 
 ```json
 {
