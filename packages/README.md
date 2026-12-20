@@ -11,7 +11,7 @@ A package is one read-only image with its own signature. The router shows it to 
 
 ## Change a version
 
-1. Put the new version and checksums into `NAME/recipe`. For Tailscale, compare the programs with those in the signed RPM: import `https://pkgs.tailscale.com/stable/fedora/repo.gpg`, check the RPM with `rpmkeys -K`, unpack both, and compare `sha256sum`. For NetBird, which signs nothing, rebuild it from its tag with `packages/netbird/rebuild`: its programs must be the same, byte for byte.
+1. Put the new version and checksums into `NAME/recipe`. For Tailscale, compare the programs with those in the signed RPM: import `https://pkgs.tailscale.com/stable/fedora/repo.gpg`, check the RPM with `rpmkeys -K`, unpack both, and compare `sha256sum`. For NetBird, which signs nothing, rebuild it from its tag with `packages/netbird/rebuild`: its programs must be the same, byte for byte. CrowdSec is built here from its source, without the parts a router does not need; if it changes, also choose the commit of its rules.
 2. `packages/build OUT` prints every file and its checksum. Two people can run it and compare `OUT/CONTENT`.
 3. Sign it on the offline computer, with `packages/sign`: see [signing](../release/README.md#optional-packages).
 4. Publish it with `server/updates/publish-packages`.

@@ -6,6 +6,7 @@
   import { t } from '../texts.ts'
   import Page from '../ui/Page.svelte'
   import TailscaleCard from '../ui/Tailscale.svelte'
+  import CrowdSecCard from '../ui/CrowdSec.svelte'
   import NetBirdCard from '../ui/NetBird.svelte'
   const d = $derived(app.draft!)
   let all = $state<Packages | null>(null), problem = $state('')
@@ -81,6 +82,7 @@
       </section>
       {#if p.name === 'tailscale' && plan}<TailscaleCard />{/if}
       {#if p.name === 'netbird' && plan}<NetBirdCard />{/if}
+      {#if p.name === 'crowdsec' && plan}<CrowdSecCard />{/if}
     {/each}
     <p class="soft small">{all.checked ? t.packages.checked(all.checked) : t.packages.never}</p>
   {/if}

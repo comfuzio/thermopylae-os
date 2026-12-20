@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -80,7 +81,8 @@ func main() {
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
-		"update": update, "restart": restart,
+		"crowdsec-run": func([]string) error { return crowdsec.Run() },
+		"update":       update, "restart": restart,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -528,6 +530,19 @@ func status(args []string) error {
 		}
 		if b.Problem != "" && b.State != "stopped" {
 			fmt.Println("  " + b.Problem)
+		}
+	}
+	if g := s.CrowdSec; g != nil {
+		fmt.Println("\nCrowdSec")
+		if g.State != "on" {
+			fmt.Println("  starting")
+		}
+		if g.Problem != "" {
+			fmt.Println("  " + g.Problem)
+		}
+		fmt.Printf("  blocked: %d noticed by this router, %d from the shared list; refused packets: %d\n", len(g.Noticed), g.Community, g.Refused)
+		for _, b := range g.Noticed[:min(len(g.Noticed), 10)] {
+			fmt.Printf("  %-40s until %s\n", b.Address, b.Until.Local().Format("15:04"))
 		}
 	}
 	for i, v := range s.VPNs {

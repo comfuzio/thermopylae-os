@@ -79,6 +79,7 @@ class Router {
   pk: Record<string, { versions: string[]; fetched: number; state: 'login' | 'up'; link: boolean; data: boolean }> = {
     tailscale: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   // The system: what runs, what waits for a restart, and how the installation goes.
   version = '0.1.0'
@@ -121,6 +122,7 @@ class Router {
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
       ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
+      ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })).filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418 } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -155,6 +157,7 @@ class Router {
     const about: Omit<Package, 'version' | 'versions' | 'unsafe' | 'data' | 'fetch'>[] = [
       { name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50, latest: '1.106.6', size: 46_486_016 },
       { name: 'netbird', title: 'NetBird', about: 'Reach this router and your networks from anywhere through NetBird, without opening a port.', service: 'NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server', license: 'BSD-3-Clause', memory_mb: 90, latest: '0.85.2', size: 20_381_696 },
+      { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 100, latest: '1.8.3', size: 38_000_000 },
     ]
     const packages = about.map((a): Package => {
       const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)

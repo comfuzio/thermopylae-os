@@ -61,6 +61,12 @@ var Known = []Info{{
 	Service:  "NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server",
 	License:  "BSD-3-Clause",
 	MemoryMB: 90, Unit: "thermo-netbird.service", State: "/var/lib/netbird",
+}, {
+	Name: "crowdsec", Title: "CrowdSec",
+	About:    "Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.",
+	Service:  "Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)",
+	License:  "MIT",
+	MemoryMB: 100, Unit: "thermo-crowdsec.service", State: "/var/lib/crowdsec",
 }}
 
 func Find(name string) *Info {

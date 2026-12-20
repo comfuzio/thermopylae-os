@@ -86,6 +86,8 @@ With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, ad
 
 With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from NetBird's addresses, 100.64.0.0/10. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused.
 
+With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed and blocks now (`{address, reason, until}`, at most 100), `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
+
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 
 ```json

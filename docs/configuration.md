@@ -43,6 +43,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
+| `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
@@ -202,7 +203,7 @@ Installing a version, and restarting into it, is always up to you: see "Updates 
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `tailscale` or `netbird`, not both for now. Once each. |
+| `name` | The program: `crowdsec`, and `tailscale` or `netbird`, not both of these for now. Once each. |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -228,3 +229,14 @@ Logging in is not part of the configuration: use the web interface or `thermo ta
 | `networks` | *Optional.* Names of your networks that NetBird peers may reach. Left out: none. In NetBird, also add a network route for them through this router. |
 
 Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `100.64.0.0/10`, and only those addresses are let in from NetBird. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+
+## CrowdSec
+
+Only with the package `crowdsec`. Without this section, CrowdSec talks to nobody and blocks whom the router itself notices.
+
+| Field | What it is |
+|---|---|
+| `community` | *Optional.* The addresses that other users of CrowdSec noticed. `off` (default): not used. `receive`: the short list, up to 3,000 addresses; the router registers with CrowdSec, a French company. `share`: the router also reports who tried many ports, and gets the full list if it does so regularly. |
+| `allow` | *Optional.* Up to 200 addresses or networks that are never blocked and never reported. |
+
+Your own networks, private addresses, the gateways of your providers and VPN servers given by address are never blocked either. Only connections that start on the internet are refused.

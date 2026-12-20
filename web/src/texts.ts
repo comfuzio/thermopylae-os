@@ -173,6 +173,18 @@ export const t = {
     first: 'Apply the change first. Then you can log in here.',
   },
 
+  crowdsec: {
+    title: 'CrowdSec', on: 'On guard', starting: 'Starting…', first: 'It starts when you apply the change.',
+    noticed: 'Noticed by this router, blocked now', shared: 'Blocked by the shared list', refused: 'Refused packets', nobody: 'Nobody has tried many ports of this router lately.',
+    until: (time: string) => `until ${time}`, neverBlock: 'Never block',
+    limits: 'It only refuses connections that start on the internet. Your own networks are never blocked, and your devices still reach every website. Most useful if you have port forwards, as everything else is closed anyway.',
+    list: 'Addresses that other users of CrowdSec noticed', modes: {
+      off: ['Do not use them', 'CrowdSec then talks to nobody on the internet.'],
+      receive: ['Receive the short list', 'Up to 3,000 addresses. The router registers with CrowdSec, a French company, which then sees your internet address, the version and the rules in use.'],
+      share: ['Receive the full list, and share', 'The router also tells CrowdSec who tried many ports here: the address, the ports and the time. CrowdSec gives the full list only to those who share regularly.'],
+    } as Record<'off' | 'receive' | 'share', [string, string]>,
+    allow: 'Never block these', allowHint: 'Addresses or networks, one per line. They are not reported either.', badAllow: (x: string) => `${x} is not an address or a network`,
+  },
   netbird: {
     title: 'NetBird', states: { starting: 'Starting…', login: 'Not logged in', connecting: 'Connecting…', up: 'Connected', stopped: 'Stopped' },
     stopped: (why: string) => `The router stopped NetBird: ${why}. It stays off until you apply a change again.`,
@@ -217,7 +229,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
+  fields: { community: 'shared list', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
     package: (n: string) => `Package ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',

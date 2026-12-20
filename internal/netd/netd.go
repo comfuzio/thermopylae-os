@@ -21,6 +21,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/compile"
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -69,6 +70,8 @@ type Daemon struct {
 	tailnet            *TailscaleStatus  // nil: not installed
 	mesh               *NetBirdStatus    // nil: not installed
 	netbirdLink        string            // the login link, while someone may use it
+	guards             *CrowdSecStatus   // nil: not installed
+	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	system             *SystemStatus     // nil: not updated from here
 	asked              time.Time         // when we last looked for an update by ourselves
 }
@@ -382,7 +385,14 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		forget(path)
 	}
 	d.mainRoute()
+	d.blocking(c)
+	again := d.crowdsecSettings(c)
 	d.packages(c)
+	if again && d.missing["crowdsec"] == "" {
+		if err := service("restart", crowdsecUnit); err != nil {
+			log.Print(err)
+		}
+	}
 	if err := d.services(c, files); err != nil {
 		return err
 	}
@@ -919,7 +929,8 @@ func (d *Daemon) factory() error {
 		service("stop", u)
 	}
 	d.packages(new(config.Config))
-	d.tailnet, d.mesh, d.netbirdLink = nil, nil, ""
+	d.blocking(new(config.Config))
+	d.tailnet, d.mesh, d.netbirdLink, d.guards = nil, nil, "", nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

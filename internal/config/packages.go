@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 
 	"github.com/comfuzio/thermopylae-os/internal/packages"
 )
@@ -30,6 +31,36 @@ type NetBird struct {
 	Hostname      string   `json:"hostname,omitempty"`       // when it joins; empty: the router's
 	Manage        bool     `json:"manage,omitempty"`         // SSH and the web interface, from NetBird
 	Networks      []string `json:"networks,omitempty"`       // that NetBird peers may reach
+}
+
+// CrowdSec is whom the router keeps out, besides those it notices itself.
+type CrowdSec struct {
+	// Community is the list of addresses that other users of CrowdSec noticed:
+	// off (default): CrowdSec talks to nobody; receive: the short list;
+	// share: also tell CrowdSec whom this router noticed, for the full list.
+	Community string   `json:"community,omitempty"`
+	Allow     []string `json:"allow,omitempty"` // addresses and networks it never blocks
+}
+
+// CommunityMode is Community with its default.
+func (c *Config) CommunityMode() string {
+	if c.CrowdSec == nil || c.CrowdSec.Community == "" {
+		return "off"
+	}
+	return c.CrowdSec.Community
+}
+
+// AllowEntry reads an address or a network.
+func AllowEntry(s string) (netip.Prefix, error) {
+	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+		a = a.Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil || p.Bits() == 0 || p.Addr().Is4In6() {
+		return p, fmt.Errorf("%q is not an address or a network", s)
+	}
+	return p.Masked(), nil
 }
 
 const (
@@ -101,6 +132,22 @@ func (c *Config) validatePackages() (errs []error) {
 		}
 	}
 	errs = append(errs, c.validateNetBird(seen["netbird"])...)
+	if x := c.CrowdSec; x != nil {
+		if !seen["crowdsec"] {
+			bad("crowdsec: the package is not installed")
+		}
+		if !slices.Contains([]string{"", "off", "receive", "share"}, x.Community) {
+			bad("crowdsec: community must be off, receive or share")
+		}
+		if len(x.Allow) > 200 {
+			bad("crowdsec: at most 200 addresses to never block")
+		}
+		for _, a := range x.Allow {
+			if _, err := AllowEntry(a); err != nil {
+				bad("crowdsec: %v", err)
+			}
+		}
+	}
 	t := c.Tailscale
 	if t == nil {
 		return errs

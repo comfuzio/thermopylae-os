@@ -34,6 +34,7 @@ type Config struct {
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
 	NetBird   *NetBird   `json:"netbird,omitempty"`
+	CrowdSec  *CrowdSec  `json:"crowdsec,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 }

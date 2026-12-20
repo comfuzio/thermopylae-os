@@ -41,6 +41,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 |---|---|
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
 | NetBird, as the second package | [#63](https://github.com/comfuzio/thermopylae-os/pull/63) |
+| CrowdSec, as the third package | [#14](https://github.com/comfuzio/thermopylae-os/issues/14) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
@@ -49,7 +50,7 @@ Planned next:
 
 - alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
 - a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
-- CrowdSec and ZeroTier as packages ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
+- ZeroTier as a package ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
 - latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
 - the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
@@ -99,7 +100,7 @@ Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a g
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 
-### Tailscale, NetBird, and other packages
+### Tailscale, NetBird and CrowdSec
 
 Optional programs are packages, under Settings, Packages, or:
 
@@ -116,6 +117,8 @@ A package is one image with our signature, which the router checks every time th
 At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
 
 NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Tailscale and NetBird cannot run together yet, as both use 100.64.0.0/10.
+
+CrowdSec notices who tries many ports of the router from the internet, and the router refuses new connections from that address for four hours. It needs no login: `thermo package install crowdsec`, and `thermo status` shows whom it blocks. CrowdSec itself runs without any rights: it reads which connections the firewall refused, and the router does the blocking, in a firewall table of its own. Your own networks, your providers' gateways and the addresses you name are never blocked, and your devices still reach a blocked address. Since all ports are closed anyway, it helps mostly if you have port forwards. At first it talks to nobody. You can also choose to receive the list of addresses that other users of CrowdSec noticed, or to share what your router notices: see [the settings](docs/configuration.md#crowdsec) for what that means.
 
 ### Updates of the system
 
@@ -229,7 +232,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
-- CrowdSec, Suricata, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec and ZeroTier need a package source outside Fedora; NetBird and Tailscale are packages.
+- Suricata, ZeroTier, Caddy and Homebrew are not in the image. Tailscale, NetBird and CrowdSec are packages.
+- CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list was tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 

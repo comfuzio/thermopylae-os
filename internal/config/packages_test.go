@@ -9,6 +9,7 @@ func TestPackages(t *testing.T) {
 	base := `{"version":1,"ports":[{"name":"wan1","mac":"02:00:00:00:00:01","role":"wan"},{"name":"lan1","mac":"02:00:00:00:00:02","role":"lan","network":"lan"}],
 		"networks":[{"name":"lan","vlan":10,"address":"ADDR","management":true}],"wans":[{"port":"wan1","path":1,"addressing":"dhcp"}],EXTRA}`
 	ts := `"packages":[{"name":"tailscale","version":"1.106.6"}]`
+	cs := `"packages":[{"name":"crowdsec","version":"1.8.3"}]`
 	nb := `"packages":[{"name":"netbird","version":"0.85.2"}]`
 	for _, x := range []struct{ addr, extra, problem string }{
 		{"10.0.10.1/24", ts, ""},
@@ -31,6 +32,11 @@ func TestPackages(t *testing.T) {
 		{"10.0.10.1/24", nb + `,"netbird":{"hostname":"Not Valid"}`, "not valid"},
 		{"100.64.1.1/24", nb, "addresses that NetBird needs"},
 		{"10.0.10.1/24", `"packages":[{"name":"tailscale","version":"1"},{"name":"netbird","version":"1"}]`, "cannot run together"},
+		{"10.0.10.1/24", cs + `,"crowdsec":{"community":"share","allow":["203.0.113.5","198.51.100.0/24","2001:db8::/32"]}`, ""},
+		{"10.0.10.1/24", `"crowdsec":{"community":"receive"}`, "crowdsec: the package is not installed"},
+		{"10.0.10.1/24", cs + `,"crowdsec":{"community":"yes"}`, "off, receive or share"},
+		{"10.0.10.1/24", cs + `,"crowdsec":{"allow":["example.eu"]}`, "not an address"},
+		{"10.0.10.1/24", cs + `,"crowdsec":{"allow":["0.0.0.0/0"]}`, "not an address"},
 	} {
 		_, err := Parse([]byte(strings.NewReplacer("ADDR", x.addr, "EXTRA", x.extra).Replace(base)))
 		if (err == nil) != (x.problem == "") || (err != nil && !strings.Contains(err.Error(), x.problem)) {
