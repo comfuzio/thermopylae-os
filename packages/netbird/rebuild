@@ -1,0 +1,27 @@
+#!/bin/sh
+# NetBird does not sign its releases. This rebuilds the client from its tag,
+# the way NetBird's CI does, and prints both checksums: they must be equal.
+# Run it in a container you throw away afterwards, as it writes to /opt and /home:
+#   docker run --rm -v "$PWD/packages/netbird:/p:ro" thermopylae-builder:f45 sh /p/rebuild
+# Take go, the commit and the date from: go version -m netbird (of the release).
+set -eu
+arch=amd64; . /p/recipe
+go=1.26.10 go_sha=ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5
+commit=4e4ed365f7691babb7a44d5d5be85a70784ea8a9 date=2026-12-17T13:40:12Z
+# The release keeps the paths of NetBird's CI, so ours must be the same.
+src=/home/runner/work/netbird/netbird root=/opt/hostedtoolcache/go/$go/x64
+mkdir -p "$(dirname "$root")" "$(dirname "$src")" /tmp/nb && cd /tmp/nb
+curl -fsSLo go.tgz "https://go.dev/dl/go$go.linux-amd64.tar.gz"
+echo "$go_sha  go.tgz" | sha256sum -c --quiet
+tar -xzf go.tgz && mv go "$root"
+git clone -q --branch "v$version" https://github.com/netbirdio/netbird.git "$src" 2>/dev/null
+cd "$src" && [ "$(git rev-parse HEAD)" = "$commit" ]
+export PATH="$root/bin:$PATH" GOPATH=/home/runner/go GOTOOLCHAIN=local
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 go build -tags load_wgnt_from_rsrc -o "/tmp/nb/built-$arch" \
+    -ldflags "-s -w -X github.com/netbirdio/netbird/version.version=$version -X main.commit=$commit -X main.date=$date -X main.builtBy=goreleaser" ./client
+  . /p/recipe; curl -fsSLo "/tmp/nb/$arch.tgz" "$url"
+  mkdir -p "/tmp/nb/$arch" && tar -xzf "/tmp/nb/$arch.tgz" -C "/tmp/nb/$arch" netbird
+  echo "$(eval echo \$sha256_$arch)  /tmp/nb/$arch.tgz" | sha256sum -c --quiet
+  sha256sum "/tmp/nb/built-$arch" "/tmp/nb/$arch/netbird"
+done

@@ -40,9 +40,8 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | What | Where |
 |---|---|
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
-| NetBird, as the second package | [#14](https://github.com/comfuzio/thermopylae-os/issues/14) |
+| NetBird, as the second package | [#63](https://github.com/comfuzio/thermopylae-os/pull/63) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| A clear message when the disk is too small | [#50](https://github.com/comfuzio/thermopylae-os/pull/50) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
 
@@ -100,7 +99,7 @@ Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a g
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 
-### Tailscale, and other packages
+### Tailscale, NetBird, and other packages
 
 Optional programs are packages, under Settings, Packages, or:
 
@@ -109,11 +108,14 @@ sudo thermo package                    # what there is
 sudo thermo package install tailscale
 sudo thermo confirm
 sudo thermo tailscale login            # prints a link
+sudo thermo netbird login              # the same for NetBird, after: thermo package install netbird
 ```
 
 A package is one image with our signature, which the router checks every time the program starts. The program runs apart from the rest of the system. Packages stay when the system is updated or goes back to an older version, and `thermo package install NAME FILE` installs one without internet. See [packages](packages/README.md).
 
 At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
+
+NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Tailscale and NetBird cannot run together yet, as both use 100.64.0.0/10.
 
 ### Updates of the system
 
@@ -218,8 +220,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- Tailscale can be installed as a package, but there are no signed packages on our server yet. It was tested with a Headscale server in VMs. Devices in your networks cannot open connections to the tailnet, and the router is no exit node.
-- NetBird, ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
+- Tailscale and NetBird can be installed as packages, but there are no signed packages on our server yet. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
+- ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud agent and `thermo etc reset` do not exist yet.
@@ -227,7 +229,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
-- CrowdSec, Suricata, NetBird, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
+- CrowdSec, Suricata, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec and ZeroTier need a package source outside Fedora; NetBird and Tailscale are packages.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 

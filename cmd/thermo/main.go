@@ -59,6 +59,9 @@ const usage = `thermo: manage this router
   thermo tailscale login [-key FILE]
                                 join a tailnet, with a link or an auth key
   thermo tailscale logout
+  thermo netbird login [-key FILE]
+                                join a NetBird network, with a link or a setup key
+  thermo netbird logout
   thermo lists                  premade address lists for port forwards
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
@@ -76,7 +79,7 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
-		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale,
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"update": update, "restart": restart,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
@@ -509,6 +512,22 @@ func status(args []string) error {
 		}
 		if t.Health != "" {
 			fmt.Println("  " + t.Health)
+		}
+	}
+	if b := s.NetBird; b != nil {
+		fmt.Println("\nNetBird")
+		switch b.State {
+		case "up":
+			fmt.Printf("  up, as %s, %s, other peers connected: %d\n", b.Name, b.Address, b.Devices)
+		case "login":
+			fmt.Println("  not logged in: thermo netbird login")
+		case "stopped":
+			fmt.Println("  stopped: " + b.Problem)
+		default:
+			fmt.Println("  " + b.State)
+		}
+		if b.Problem != "" && b.State != "stopped" {
+			fmt.Println("  " + b.Problem)
 		}
 	}
 	for i, v := range s.VPNs {

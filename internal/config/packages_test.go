@@ -9,6 +9,7 @@ func TestPackages(t *testing.T) {
 	base := `{"version":1,"ports":[{"name":"wan1","mac":"02:00:00:00:00:01","role":"wan"},{"name":"lan1","mac":"02:00:00:00:00:02","role":"lan","network":"lan"}],
 		"networks":[{"name":"lan","vlan":10,"address":"ADDR","management":true}],"wans":[{"port":"wan1","path":1,"addressing":"dhcp"}],EXTRA}`
 	ts := `"packages":[{"name":"tailscale","version":"1.106.6"}]`
+	nb := `"packages":[{"name":"netbird","version":"0.85.2"}]`
 	for _, x := range []struct{ addr, extra, problem string }{
 		{"10.0.10.1/24", ts, ""},
 		{"10.0.10.1/24", ts + `,"tailscale":{"control_url":"https://hs.example.eu","hostname":"gate","manage":true,"networks":["lan"]}`, ""},
@@ -20,6 +21,16 @@ func TestPackages(t *testing.T) {
 		{"10.0.10.1/24", `"packages":[{"name":"tailscale","version":"../../x"}]`, "not a version"},
 		{"10.0.10.1/24", `"packages":[{"name":"tailscale","version":"1"},{"name":"tailscale","version":"2"}]`, "twice"},
 		{"100.64.1.1/24", ts, "addresses that Tailscale needs"},
+		{"10.0.10.1/24", nb, ""},
+		{"10.0.10.1/24", nb + `,"netbird":{"management_url":"https://netbird.example.eu:33073","hostname":"gate","manage":true,"networks":["lan"]}`, ""},
+		{"10.0.10.1/24", nb + `,"netbird":{"management_url":"http://192.0.2.1"}`, ""},
+		{"10.0.10.1/24", `"netbird":{"manage":true}`, "netbird: the package is not installed"},
+		{"10.0.10.1/24", nb + `,"netbird":{"networks":["lan","lan"]}`, "twice"},
+		{"10.0.10.1/24", nb + `,"netbird":{"management_url":"https://x.eu/api?a=b"}`, "must look like"},
+		{"10.0.10.1/24", nb + `,"netbird":{"management_url":"ftp://x.eu"}`, "must look like"},
+		{"10.0.10.1/24", nb + `,"netbird":{"hostname":"Not Valid"}`, "not valid"},
+		{"100.64.1.1/24", nb, "addresses that NetBird needs"},
+		{"10.0.10.1/24", `"packages":[{"name":"tailscale","version":"1"},{"name":"netbird","version":"1"}]`, "cannot run together"},
 	} {
 		_, err := Parse([]byte(strings.NewReplacer("ADDR", x.addr, "EXTRA", x.extra).Replace(base)))
 		if (err == nil) != (x.problem == "") || (err != nil && !strings.Contains(err.Error(), x.problem)) {

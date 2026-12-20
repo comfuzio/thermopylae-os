@@ -282,4 +282,15 @@ describe('packages', () => {
     expect([c.packages, c.tailscale]).toEqual([[], undefined])
     expect([older('1.9', '1.10'), older('2.0', '1.99')]).toEqual([true, false])
   })
+  it('NetBird, the same way', () => {
+    expect(texts(base(), (c) => { setPackage(c, 'netbird', '0.85.2'); c.netbird = { manage: true, management_url: 'https://nb.example.eu', networks: [c.networks[0]!.name] } })).toEqual([
+      'Package netbird: new, version 0.85.2', 'NetBird: manage the router off → on', `NetBird: reachable networks none → ${base().networks[0]!.name}`, 'NetBird: server automatic → https://nb.example.eu'])
+    const c = base(), old = c.networks[0]!.name
+    setPackage(c, 'netbird', '1'); c.netbird = { networks: [old] }
+    renameNetwork(c, old, 'fresh')
+    expect(c.netbird.networks).toEqual(['fresh'])
+    expect(usesOfNetwork(c, 'fresh')).toContain('NetBird')
+    removePackage(c, 'netbird')
+    expect([c.packages, c.netbird]).toEqual([[], undefined])
+  })
 })

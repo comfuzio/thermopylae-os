@@ -33,6 +33,7 @@ type Config struct {
 
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
+	NetBird   *NetBird   `json:"netbird,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 }
