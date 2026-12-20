@@ -58,6 +58,13 @@ noticed = lambda: {x["address"] for x in cs()["noticed"]}
 apply = lambda change: vm.run(f"thermo show | jq '{change}' > /root/c.json && thermo apply /root/c.json && thermo confirm", timeout=120)
 
 
+
+def change(what):
+    """Change a setting of CrowdSec's, which restarts it, and wait until it reads the log again."""
+    old = pid(UNIT); apply(what)
+    lab.wait("the restart", lambda: pid(UNIT) not in ("0", old) and active() == "active", 60); time.sleep(6); lab.wait("CrowdSec", on, 60)
+
+
 def scan(source, ports=40, to=W1):
     """Someone on the internet tries many ports."""
     lab.put("/root/scan.py", f"""import socket, sys
@@ -79,9 +86,9 @@ try:
     step("a router with a port forward")
     lab.up(); lab.install()
     vm.run(f"printf '10.0.2.2 updates.lab\\n127.0.0.1 api.crowdsec.net papi.api.crowdsec.net cti.api.crowdsec.net\\n' >> /etc/hosts")
-    assert vm.run("getent ahostsv4 api.crowdsec.net | head -1").startswith("127.0.0.1")
+    assert vm.run("getent hosts api.crowdsec.net").startswith("127.0.0.1")
     vm.run("""nft 'table inet lab { chain o { type filter hook output priority 0; meta skuid 903 oifname != "lo" counter; }; }'""")
-    out = lambda: int(vm.run("nft -j list table inet lab | jq '[.. | .counter? // empty | .packets] | add'"))
+    out = lambda: int(vm.run("nft -j list table inet lab | jq -M '[.. | .counter? // empty | .packets] | add'"))
     good = lab.write("good", CONF); vm.run(f"thermo apply {good} && thermo confirm"); lab.wans("wan1", "wan2", "wan3")
     vm.run("/root/lab dhcp pc", timeout=60); pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
     vm.run("ip netns exec pc sh -c 'ncat -lk 80 </dev/null >/dev/null 2>&1 &'")
@@ -96,6 +103,9 @@ try:
     vm.run("thermo rollback"); lab.wait("the undo", lambda: active() != "active" and not cs())
     assert vm.run("nft list tables") == before
     print(vm.run(f"thermo package install crowdsec /root/p/{raw} && thermo confirm", timeout=240)); lab.wait("CrowdSec", on, 60)
+    # As on a new router: nothing was ever refused before CrowdSec starts to read.
+    vm.run("journalctl --rotate; journalctl --vacuum-time=1s"); assert vm.run("journalctl _TRANSPORT=kernel -o cat | grep -c thermo-refused || true") == "0"
+    vm.run(f"systemctl restart {UNIT}"); lab.wait("CrowdSec", on, 60); time.sleep(5)
     print("DOWNLOAD:", vm.run(f"stat -c %s /root/p/{raw}"))
     p = pid(UNIT); s = vm.run(f"cat /proc/{p}/status")
     assert vm.run(f"stat -c %U /proc/{p}") == "thermo-crowdsec" and "CapEff:\t0000000000000000" in s and "CapBnd:\t0000000000000000" in s, "it has rights"
@@ -110,7 +120,7 @@ try:
     scan("192.0.2.66"); lab.wait("the block", lambda: noticed() == {"192.0.2.66"}, 40)
     assert not reach("192.0.2.66") and reach("192.0.2.67"); print(cs()); print(vm.run("thermo status | grep -A3 CrowdSec"))
     assert browse("192.0.2.66") == W1 or browse("192.0.2.66") == "203.0.113.2", "devices no longer reach a blocked address"
-    assert cs()["refused"] > 0
+    lab.wait("the counter", lambda: cs()["refused"] > 0, 15)
     scan("192.0.2.68", ports=6); scan("198.51.100.1"); time.sleep(15)
     assert noticed() == {"192.0.2.66"}, "a few ports, or the provider's gateway"
     lab.wans("wan1", "wan2", "wan3")
@@ -121,7 +131,7 @@ try:
     scan("2001:db8:f1::66", to="2001:db8:f1::2"); lab.wait("the block", lambda: "2001:db8:f1::66" in noticed(), 40)
 
     step("what is on the list of exceptions is never blocked")
-    apply('.crowdsec={allow:["192.0.2.66","192.0.2.128/25"]}'); lab.wait("CrowdSec", on, 60)
+    change('.crowdsec={allow:["192.0.2.66","192.0.2.128/25"]}')
     assert reach("192.0.2.66") and "192.0.2.66" not in noticed()
     scan("192.0.2.200"); scan("192.0.2.67"); lab.wait("the block", lambda: "192.0.2.67" in noticed(), 40)
     assert "192.0.2.200" not in noticed() and reach("192.0.2.200") and not reach("192.0.2.67")
@@ -132,11 +142,13 @@ try:
     p = pid(UNIT); vm.run("systemctl kill -s KILL thermo-netd"); lab.wait("netd", lambda: on() and "192.0.2.67" in noticed(), 40); assert p == pid(UNIT) and not reach("192.0.2.67")
     vm.kill(); lab.up(); lab.wans("wan1", "wan2", "wan3"); lab.wait("CrowdSec after the restart", lambda: on() and "192.0.2.67" in noticed(), 90)
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("ip netns exec pc sh -c 'ncat -lk 80 </dev/null >/dev/null 2>&1 &'")
-    assert reach("192.0.2.66") and not reach("192.0.2.67")
+    pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")  # a new card, so a new address
+    apply(f'.forwards[0].to="{pc}"')
+    lab.wait("the port forward", lambda: reach("192.0.2.66"), 15); assert not reach("192.0.2.67")
     print("MEMORY ALONE:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
 
     step("the shared list, while its server cannot be reached")
-    assert vm.run("getent ahostsv4 api.crowdsec.net | head -1").startswith("127.0.0.1")
+    assert vm.run("getent hosts api.crowdsec.net").startswith("127.0.0.1")
     apply('.crowdsec.community="receive"'); lab.wait("the reason", lambda: "cannot be reached" in cs().get("problem", ""), 90)
     assert cs()["state"] == "starting" and not reach("192.0.2.67") and reach("192.0.2.69"); print(vm.run("thermo status | grep -A3 CrowdSec"))
 
@@ -153,16 +165,17 @@ try:
     began = time.time(); apply('.forwards[0].from=null | del(.forwards[0].from)'); print(f"APPLY WITH THE LIST: {time.time() - began:.1f} s")
 
     step("sharing reports who tried many ports, and not your own addresses")
-    apply('.crowdsec.community="share"'); lab.wait("CrowdSec", on, 90)
+    change('.crowdsec.community="share"')
     scan("192.0.2.72"); lab.wait("the block", lambda: "192.0.2.72" in noticed(), 40); scan("192.0.2.200")
-    lab.wait("the report", lambda: any("signals" in q for _, q, _ in asked), 60)
+    # Without an account at CrowdSec, it reports every five minutes.
+    lab.wait("the report", lambda: any("signals" in q for _, q, _ in asked), 400)
     for _, q, b in asked:
         if "signals" in q: print(b[:1500])
     sent = "".join(b for m, _, b in asked if m == "POST")
     assert "192.0.2.72" in sent and "192.0.2.200" not in sent and W1 not in sent and "10.0.10." not in sent and "gate" not in sent, "it sent more than it says"
 
     step("turned off again, nothing of the shared list stays")
-    apply('.crowdsec={}'); lab.wait("CrowdSec", lambda: on() and cs()["community"] == 0, 90)
+    change('.crowdsec={}'); lab.wait("CrowdSec", lambda: on() and cs()["community"] == 0, 90)
     assert reach("192.0.2.70"); n = len(asked); time.sleep(20); assert len(asked) == n, asked[n:]
     assert "11.0.0.1" not in vm.run("nft list table inet thermopylae_blocks | head -c 3000")
 

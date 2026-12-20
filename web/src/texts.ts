@@ -181,7 +181,7 @@ export const t = {
     list: 'Addresses that other users of CrowdSec noticed', modes: {
       off: ['Do not use them', 'CrowdSec then talks to nobody on the internet.'],
       receive: ['Receive the short list', 'Up to 3,000 addresses. The router registers with CrowdSec, a French company, which then sees your internet address, the version and the rules in use.'],
-      share: ['Receive the full list, and share', 'The router also tells CrowdSec who tried many ports here: the address, the ports and the time. CrowdSec gives the full list only to those who share regularly.'],
+      share: ['Receive the full list, and share', 'The router also tells CrowdSec who tried many ports here: the address, the kind of attempt and the time. CrowdSec gives the full list only to those who share regularly.'],
     } as Record<'off' | 'receive' | 'share', [string, string]>,
     allow: 'Never block these', allowHint: 'Addresses or networks, one per line. They are not reported either.', badAllow: (x: string) => `${x} is not an address or a network`,
   },

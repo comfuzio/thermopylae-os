@@ -27,6 +27,8 @@ recipe() {
     (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOFLAGS='' GOTOOLCHAIN=local go build -mod=vendor -trimpath -buildvcs=false -tags "$tags" \
       -ldflags "-s -w -X github.com/crowdsecurity/go-cs-lib/version.Version=v$version" -o "$2/${c#*:}" "./cmd/${c%:*}")
   done
+  # The names that the rules use for parts of a log line.
+  for f in "$src"/config/patterns/*; do install -D -m 644 "$f" "$2/patterns/${f##*/}"; done
   for f in $rules; do install -D "$work/hub/$f" "$2/hub/$f"; done
   # The list of rules, with only these in it: by it, CrowdSec knows that they are its own.
   jq --arg rules "$rules" '[$rules | splits("\\s+")] as $r | with_entries(.value |= with_entries(select(.value.path as $p | $r | index($p))))' \

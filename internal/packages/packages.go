@@ -66,7 +66,7 @@ var Known = []Info{{
 	About:    "Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.",
 	Service:  "Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)",
 	License:  "MIT",
-	MemoryMB: 100, Unit: "thermo-crowdsec.service", State: "/var/lib/crowdsec",
+	MemoryMB: 150, Unit: "thermo-crowdsec.service", State: "/var/lib/crowdsec",
 }}
 
 func Find(name string) *Info {

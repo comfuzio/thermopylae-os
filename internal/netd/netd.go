@@ -389,6 +389,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	again := d.crowdsecSettings(c)
 	d.packages(c)
 	if again && d.missing["crowdsec"] == "" {
+		d.guards = nil // "starting", until it answers again
 		if err := service("restart", crowdsecUnit); err != nil {
 			log.Print(err)
 		}

@@ -94,8 +94,8 @@ func (d *Daemon) crowdsec(ctx context.Context, c *config.Config) {
 			return
 		}
 		if s.State != "on" {
-			d.take([]byte("{}"), false, true, never) // what ends meanwhile, ends
-		} else if !d.take(answer, all, key == "" && len(d.blocks) == 0, never) {
+			d.take([]byte("{}"), false) // what ends meanwhile, ends
+		} else if !d.take(answer, all) {
 			key = "" // ask for everything again
 		} else if all {
 			key, full = k, time.Now()
@@ -113,7 +113,7 @@ func (d *Daemon) crowdsec(ctx context.Context, c *config.Config) {
 }
 
 // take merges an answer into the list, and tells nftables if it changed.
-func (d *Daemon) take(answer []byte, all, quiet bool, never []netip.Prefix) (ok bool) {
+func (d *Daemon) take(answer []byte, all bool) (ok bool) {
 	old := d.blocks
 	now := crowdsec.Blocks{}
 	if !all {
@@ -129,22 +129,13 @@ func (d *Daemon) take(answer []byte, all, quiet bool, never []netip.Prefix) (ok 
 	if !changed && !all {
 		return true
 	}
-	was, is := old.Nets(), now.Nets()
-	if !slices.Equal(was, is) {
+	if is := now.Nets(); !slices.Equal(old.Nets(), is) {
 		if err := nft(compile.BlocksUpdate(is)); err != nil {
 			log.Printf("crowdsec: %v", err)
 			return false
 		}
 	}
 	d.blocks = now
-	if quiet { // a restart: these are not news
-		return true
-	}
-	for id, b := range now {
-		if _, had := old[id]; !had && b.Local && !covered(never, b.Net) && !slices.Contains(was, b.Net) {
-			d.news.add("info", "%s tried many ports and is blocked until %s", show(b.Net), b.Until.Local().Format("15:04"))
-		}
-	}
 	return true
 }
 

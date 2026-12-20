@@ -58,7 +58,9 @@ pprof: { enabled: false }
 		"simulation.yaml": "simulation: false\n",
 		// Only whole, unchanged rules of CrowdSec's own count when sharing.
 		"console.yaml": "share_manual_decisions: false\nshare_custom: false\nshare_tainted: false\nshare_context: false\nconsole_management: false\n",
-		"acquis.yaml":  "source: journalctl\njournalctl_filter: [\"_TRANSPORT=kernel\", \"--grep=^" + strings.TrimSpace(LogPrefix) + "\"]\nlabels: { type: syslog }\n",
+		// Not with --grep: if nothing matches at the start, journalctl then stays silent for good.
+		// CrowdSec's rule takes the refused connections from the kernel's messages.
+		"acquis.yaml": "source: journalctl\njournalctl_filter: [\"_TRANSPORT=kernel\"]\nlabels: { type: syslog }\n",
 		"profiles.yaml": `name: block
 filters: ['Alert.Remediation == true && Alert.GetScope() in ["Ip", "Range"]']
 decisions: [{ type: ban, duration: 4h }]
@@ -99,8 +101,10 @@ func Run() (err error) {
 		}
 	}
 	// CrowdSec knows its own rules by links into its hub.
-	if err := os.CopyFS(conf+"/hub", os.DirFS(programs+"/hub")); err != nil {
-		return err
+	for _, d := range []string{"/hub", "/patterns"} {
+		if err := os.CopyFS(conf+d, os.DirFS(programs+d)); err != nil {
+			return err
+		}
 	}
 	rules, _ := filepath.Glob(conf + "/hub/*/*/*/*.yaml") // parsers/STAGE/AUTHOR/NAME
 	more, _ := filepath.Glob(conf + "/hub/scenarios/*/*.yaml")
@@ -136,8 +140,14 @@ func Run() (err error) {
 	}
 	// Without the shared list, also what it left behind goes. The login stays,
 	// so that the router does not register once more if the list comes back.
-	shared := data + "/shared"
+	shared, online := data+"/shared", data+"/online.yaml"
 	if s.Community != "off" {
+		// An empty login means: not registered yet.
+		f, err := os.OpenFile(online, os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		f.Close()
 		if err := os.WriteFile(shared, nil, 0o600); err != nil {
 			return err
 		}
@@ -164,9 +174,8 @@ func Run() (err error) {
 	if err := os.WriteFile(filepath.Join(RunDir, "key"), []byte(key), 0o640); err != nil {
 		return err
 	}
-	if _, err := os.Stat(data + "/online.yaml"); s.Community != "off" && err != nil {
-		if err := cscli(time.Minute, "capi", "register", "-f", data+"/online.yaml"); err != nil {
-			os.Remove(data + "/online.yaml")
+	if i, err := os.Stat(online); s.Community != "off" && (err != nil || i.Size() == 0) {
+		if err := cscli(time.Minute, "capi", "register", "-f", online); err != nil {
 			return fmt.Errorf("CrowdSec's server cannot be reached to get the shared list, trying again")
 		}
 	}
