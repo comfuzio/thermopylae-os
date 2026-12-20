@@ -41,7 +41,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 |---|---|
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
 | NetBird, as the second package | [#63](https://github.com/comfuzio/thermopylae-os/pull/63) |
-| CrowdSec, as the third package | [#14](https://github.com/comfuzio/thermopylae-os/issues/14) |
+| CrowdSec, as the third package | [#64](https://github.com/comfuzio/thermopylae-os/pull/64) |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
