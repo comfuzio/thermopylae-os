@@ -74,6 +74,8 @@ type Daemon struct {
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	system             *SystemStatus     // nil: not updated from here
 	asked              time.Time         // when we last looked for an update by ourselves
+	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
+	order              *CloudOrder       // the last one
 }
 
 func New(s store.Store) *Daemon {

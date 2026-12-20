@@ -127,6 +127,7 @@ func (d *Daemon) Updates() {
 		return
 	}
 	u := d.Update()
+	d.cloudStep(u)
 	d.mu.Lock()
 	old := d.system
 	d.system = &u.SystemStatus

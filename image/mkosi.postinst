@@ -10,6 +10,7 @@ install -m 644 "$SRCDIR/staged/import-pubring.pgp" "$r/usr/lib/systemd/import-pu
 install -d "$r/usr/lib/verity.d"
 install -m 644 "$SRCDIR"/staged/verity.d/*.crt "$r/usr/lib/verity.d/"
 echo https://updates.thermopylae-os.eu/stable/packages > "$r/usr/share/thermopylae/packages-url"
+echo https://cloud.thermopylae-os.eu > "$r/usr/share/thermopylae/cloud-url"
 
 install -m 755 "$SRCDIR/staged/thermo" "$r/usr/bin/thermo"
 if [ -d "$SRCDIR/staged/web" ]; then cp -r "$SRCDIR/staged/web" "$r/usr/share/thermopylae/web"; fi
@@ -23,6 +24,7 @@ case " ${PROFILES:-} " in *" dev "*)
   # The same layout as the real server, see server/updates.
   sed -i 's|^Path=https://updates.thermopylae-os.eu/|Path=http://10.0.2.2:8000/|' "$r"/usr/lib/sysupdate.d/*.transfer
   echo http://10.0.2.2:8000/stable/packages > "$r/usr/share/thermopylae/packages-url"
+  echo http://10.0.2.2:8480 > "$r/usr/share/thermopylae/cloud-url"
   # BREAK=health makes an image that boots but is unhealthy, to test the fallback.
   if [ "${BREAK:-}" = health ]; then sed -i 's|^exit \$fail|echo "FAILED: broken on purpose"; exit 1|' "$r/usr/libexec/thermopylae/health"; fi
   # BREAK=early makes one that cannot finish early boot.

@@ -1,0 +1,10 @@
+[Unit]
+Description=Link to the thermopylae-os cloud
+
+[Socket]
+ListenStream=/run/thermopylae/api/cloud.sock
+SocketGroup=thermo-api
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

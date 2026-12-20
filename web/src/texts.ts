@@ -11,7 +11,7 @@ export const t = {
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', settings: 'Settings', history: 'History',
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', updates: 'Updates', system: 'System',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', packages: 'Packages', updates: 'Updates', cloud: 'Cloud', system: 'System',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -163,6 +163,15 @@ export const t = {
     noNews: 'The router could not ask for updates:', checked: (d: string) => `Last looked on ${d}.`, never: 'The router has not looked for updates yet.',
     daily: 'Look for updates every day', dailyHint: 'The router asks our server in the EU which version is the newest. The server keeps no record of who asks.',
     unsupported: 'This edition of thermopylae-os is updated with Docker, not here.', show: 'Show what is new', toRestart: 'Go to the restart',
+  },
+  cloud: {
+    title: 'Cloud', intro: 'See this router from anywhere, and update it from there. This is optional: without it, the router does the same and gets the same updates.',
+    link: 'Link this router', linking: 'Linking…', linkHint: 'In the cloud, "Add a router" shows a code. Enter it here.', code: 'Code', codeHint: 'It works once, for 15 minutes.',
+    updates: 'The cloud may start updates', updatesHint: 'At most once a day, and only to a newer version with our signature. The router then restarts, at the time you choose in the cloud.',
+    gets: 'What the cloud gets', never: 'This, and how far an update is. Also the internet address the router connects from. It never gets settings, passwords, your devices, or what they do.',
+    account: (a: string) => `Linked to ${a}`, since: (d: string) => `Since ${d}.`, contact: (d: string) => `The cloud last answered on ${d}.`, noContact: 'The cloud has not answered yet.',
+    unlink: 'Unlink', unlinkAsk: 'Unlink this router? It keeps working as before, and still gets updates.', untold: 'The router is unlinked, but the cloud could not be told. Please remove the router there, too.',
+    sent: 'The last message to the cloud', sentHint: 'Exactly as it was sent.', unsupported: 'This edition of thermopylae-os has no cloud link.',
   },
   tailscale: {
     title: 'Tailscale', status: 'Status', states: { starting: 'Starting…', login: 'Not logged in', approval: 'Waiting for approval', up: 'Connected', down: 'Not connected' },

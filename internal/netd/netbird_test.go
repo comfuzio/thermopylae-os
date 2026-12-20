@@ -202,9 +202,12 @@ func TestNetBirdLoginKeepsNoKey(t *testing.T) {
 	if f.login.str(1) != "bad-key-123" || f.login.str(9) != "gate" || f.login.str(3) != config.NetBirdCloud {
 		t.Errorf("login request %v", f.login)
 	}
-	if err := d.NetBirdLogin(""); err != nil || d.netbirdLink != "https://login.example.eu/device?user_code=ABCD" {
+	err = d.NetBirdLogin("")
+	d.mu.Lock()
+	if err != nil || d.netbirdLink != "https://login.example.eu/device?user_code=ABCD" {
 		t.Errorf("%v %q", err, d.netbirdLink)
 	}
+	d.mu.Unlock()
 	if err := (&Daemon{cfg: &config.Config{}}).NetBirdLogin("k"); err == nil {
 		t.Error("login without the package")
 	}

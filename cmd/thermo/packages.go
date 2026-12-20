@@ -32,6 +32,14 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return nil, d.NetBirdLogout()
 	case "update":
 		return d.Update(), nil
+	case "cloud":
+		return d.Cloud(), nil
+	case "cloud-updates":
+		var on bool
+		if err := decode(&on); err != nil {
+			return nil, err
+		}
+		return nil, d.CloudUpdates(on)
 	case "update-check":
 		return nil, d.CheckUpdate()
 	case "update-install":

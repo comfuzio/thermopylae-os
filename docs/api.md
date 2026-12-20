@@ -50,6 +50,10 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/update/check` | | 204. The router asks the update server in the background |
 | `POST /api/update/install` | | 204. It downloads, checks and installs the version in `update` into the slot that does not run, in the background. 409 if there is none |
 | `POST /api/restart` | | 204: the router restarts, into a new version if one is ready. 409 while a change is pending, or during an installation |
+| `GET /api/cloud` | | the link to our cloud, see below |
+| `POST /api/cloud/link` | `{code, updates}`: a code from the cloud, and whether it may start updates | 204. 422 if the cloud refuses the code or cannot be reached, 409 if the router is linked already |
+| `POST /api/cloud/unlink` | | `{told}`: the link is over either way; `told` is false if the cloud could not be told |
+| `POST /api/cloud/updates` | `{on}` | 204. Whether the cloud may start updates |
 | `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
 | `POST /api/tailscale/logout` | | 204 |
 | `POST /api/netbird/login` | `{key}`, a setup key that is used once and never stored or logged, or empty | 204. Without a key, the status gets a `login_url` after a moment |
@@ -79,6 +83,8 @@ Status:
 IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
 Packages. Installing one takes two steps: fetch it, then apply a configuration that names its version in `packages`, with the usual time to confirm. Each package has `name`, `title`, `about`, `service` (whom it talks to), `license`, `memory_mb`, `version` (installed, or empty), `versions` (on the router, newest first), `latest` and its `size`, `unsafe` (versions with a known security problem), `data` (it has stored something), `fetch` (`{busy, done, size, error}`), and `problem` if it can't run.
+
+Cloud. `/api/cloud` has `supported` (false in the Docker edition), `linked`, `account`, `since`, `contact` (when the cloud last answered), `problem`, `ended` (why there is no link any more, if the cloud ended it), `updates` (the owner's switch), `report` (what the cloud gets, or would get) and `sent` (the last message, exactly as it was sent). The link is not part of the configuration: undoing a change does not touch it. The protocol is in [cloud.md](cloud.md).
 
 Updates. `/api/update` has `supported` (false in the Docker edition), `version` (runs now), `update` (could be installed), `ready` (installed, starts at the next restart), `failed` (did not start three times, so the old one runs again; it is not offered again), `latest` and its `notes` (what is new, plain text: never show it as HTML), `checked` (time), and `check` and `install` (`{busy, done, size, error}`; for `install`, `done` is in percent). `support_end` is the last day this version is supported, such as `2027-07-31`; `support` is `soon` in the last 30 days and `ended` after that, and nothing stops working. The status has `version`, `update`, `ready`, `failed`, `support_end` and `support` as `system`, for a notice on other pages. The router asks once a day, unless the configuration says `"updates": {"check": "never"}`. It never installs or restarts by itself.
 
