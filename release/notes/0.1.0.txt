@@ -6,4 +6,6 @@ The first public version. EARLY ACCESS: not for production, and not as your only
 - WireGuard connections to a VPN provider, with a kill switch.
 - A change that nobody confirms is undone after 60 seconds.
 - Updates from the web interface, installed only when you say so. If a new version does not start, the old one comes back.
-- Optional packages, with Tailscale as the first.
+- Optional packages: Tailscale, NetBird and CrowdSec.
+- This version is supported until 31 July 2027. After that it keeps working, but problems are no longer fixed in it: please update before.
+- The router can be linked to our cloud, to see and update it from anywhere. This is optional, and the cloud is not open yet.

@@ -153,7 +153,7 @@ export const t = {
     unsupported: 'This edition of thermopylae-os cannot install packages.',
   },
   updates: {
-    title: 'Updates', intro: 'New versions of the router itself. Nothing is installed, and the router never restarts, unless you say so.', system: 'The system', progress: 'Installation',
+    title: 'Updates', intro: 'New versions of the router itself. Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked it.', system: 'The system', progress: 'Installation',
     available: (v: string) => `Version ${v} is available.`, newest: 'This is the newest version.', ready: (v: string) => `Version ${v} is installed. It starts at the next restart.`,
     install: (v: string) => `Install ${v}`, installing: (n: number) => `Installing… ${n} %. The router keeps working.`, news: (v: string) => `What is new in ${v}`,
     restart: 'Restart the router', restartInto: 'Restart now', restartAsk: (v: string) => `Restart now and start version ${v}? There is no internet for about a minute. If the new version does not start, the router goes back to this one by itself.`,

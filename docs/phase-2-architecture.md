@@ -836,6 +836,8 @@ Both OS slots share `/var`. If a new OS migrates the database and then fails to 
 
 ## 8. Cloud agent (`thermopylae-os.eu`)
 
+What exists today is smaller: a link that shows the router's state and can start an update, described in [cloud.md](cloud.md). The rest of this section is the plan for backups, changes and repair from afar.
+
 ### 8.1 Principles
 
 - **Optional.** An unadopted router has every local feature and contacts nothing.
