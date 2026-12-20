@@ -117,10 +117,10 @@ def refusal(version):
 
 
 shutil.rmtree(root, ignore_errors=True); os.makedirs(root)
+cloud = Cloud()
 log = open("/work/vm/cloud-caddy.log", "w")
 caddy = subprocess.Popen(["caddy", "run", "--config", "server/updates/Caddyfile", "--adapter", "caddyfile"], stdout=log, stderr=log,
                          env={**os.environ, "UPDATES_SITE": "http://:8000", "UPDATES_ROOT": root, "XDG_DATA_HOME": "/work/vm/caddy", "XDG_CONFIG_HOME": "/work/vm/caddy"})
-cloud = Cloud()
 publish = lambda version: subprocess.run(["bash", "server/updates/publish", f"{out}/{version}-dev/update", root, "stable", arch], check=True, stdout=subprocess.DEVNULL)
 publish("0.1.0")
 vm = VM(clone(f"{out}/0.1.0-dev/thermopylae-os_0.1.0.raw", "/work/vm/cloud.qcow2"), "cloud").start(); twin = None
