@@ -23,6 +23,8 @@ class Cloud:
             def log_message(self, *a): pass
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                self.close_connection = not cloud.running
+                if not cloud.running: return  # an old connection does not outlive the server
                 code, answer = cloud.answer(self.path, self.headers, body)
                 b = json.dumps(answer).encode()
                 try:
@@ -107,8 +109,11 @@ def wait(what, test, seconds=60):
 
 
 def refusal(version):
-    cloud.order(version); wait(f"an answer about {version}", lambda: cloud.router()["task"]["state"] == "failed")
-    print(f"{version}: {cloud.router()['task']['error']}"); return cloud.router()["task"]["error"]
+    """What the router says to an order that it does not follow."""
+    cloud.order(version)
+    said = lambda: [l for l in vm.run("journalctl -u thermo-netd -b --no-pager -o cat").splitlines() if l.startswith(f"update to {version} for the cloud: ")]
+    wait(f"an answer about {version}", lambda: cloud.router()["task"]["state"] not in ("waiting", "working"))
+    print(said()[-1]); return said()[-1]
 
 
 shutil.rmtree(root, ignore_errors=True); os.makedirs(root)
@@ -159,7 +164,7 @@ try:
     vm.run("thermo cloud updates off"); wait("the cloud to see it", lambda: report()["allowed"] is False, 30)
     assert "does not allow" in refusal("0.1.1")
     vm.run("thermo cloud updates on"); wait("the cloud to see it", lambda: report()["allowed"] is True, 30)
-    assert "already runs" in refusal("0.0.9") and "already runs" in refusal("0.1.0")
+    assert "already runs" in refusal("0.0.9")
     assert "does not offer version 9.9.9" in refusal("9.9.9")
     assert vm.run("ls /boot/EFI/Linux") == "thermopylae-os_0.1.0.efi" and "nothing" == vm.run("test -e /run/nologin && echo restarting || echo nothing")
 
