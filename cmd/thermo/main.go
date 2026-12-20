@@ -447,6 +447,7 @@ func status(args []string) error {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
 	}
 	if u := s.System; u != nil {
+		printSupport(*u, false)
 		if u.Failed != "" {
 			fmt.Printf("Version %s of the system did not start, so %s runs again\n", u.Failed, u.Version)
 		}

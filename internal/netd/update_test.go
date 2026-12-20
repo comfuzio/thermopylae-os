@@ -43,6 +43,41 @@ func TestDue(t *testing.T) {
 	}
 }
 
+func TestSupport(t *testing.T) {
+	for _, c := range []struct{ now, want string }{
+		{"1970-01-02T00:00:00Z", ""}, // a wrong clock
+		{"2027-07-01T23:59:00Z", ""},
+		{"2027-07-02T00:00:00Z", "soon"},
+		{"2027-07-31T23:59:59Z", "soon"},
+		{"2027-08-01T00:00:00Z", "ended"},
+	} {
+		now, _ := time.Parse(time.RFC3339, c.now)
+		if got := support("2027-07-31", now); got != c.want {
+			t.Errorf("%s: %q, want %q", c.now, got, c.want)
+		}
+	}
+	for _, bad := range []string{"", "soon", "31.07.2027"} {
+		if got := support(bad, time.Now()); got != "" {
+			t.Errorf("%q: %q", bad, got)
+		}
+	}
+}
+
+func TestConsoleSupport(t *testing.T) {
+	s := consoleState{Version: "0.1.0", Config: consoleConfig(t), Status: &Status{Mode: "normal", System: &SystemStatus{SupportEnd: "2027-07-31"}}}
+	if got := words(s); strings.Contains(got, "2027-07-31") {
+		t.Error("too early:", got)
+	}
+	s.Status.System.Support = "soon"
+	if got := words(s); !strings.Contains(got, "Support   this early version is supported until 2027-07-31, please update\n") {
+		t.Error(got)
+	}
+	s.Status.System.Support = "ended"
+	if got := words(s); !strings.Contains(got, "Warning   support for this early version ended on 2027-07-31, please update\n") {
+		t.Error(got)
+	}
+}
+
 func TestConsoleUpdate(t *testing.T) {
 	s := consoleState{Version: "0.1.0", Config: consoleConfig(t), Status: &Status{Mode: "normal", System: &SystemStatus{Update: "0.2.0"}}}
 	if got := words(s); !strings.Contains(got, "Update    version 0.2.0 is available: thermo update\n") {

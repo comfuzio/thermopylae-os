@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, place } from './lib/app.svelte.ts'
+  import { day } from './lib/format.ts'
   import { theme, type Choice } from './lib/theme.svelte.ts'
   import { t } from './texts.ts'
   import Icon, { type IconName } from './ui/Icon.svelte'
@@ -33,7 +34,7 @@
   /** On a phone, the current tab may be outside the screen. */
   const reveal = (path: string) => (a: HTMLElement) => { if (setting[0] === path) a.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   const themes: Choice[] = ['auto', 'light', 'dark']
-  const mode = $derived(app.status?.mode)
+  const mode = $derived(app.status?.mode), system = $derived(app.status?.system)
 
   // After an update, this page is older than the router.
   let version = ''
@@ -82,6 +83,9 @@
       <main id="content" tabindex="-1" class:padded={app.dirty}>
         {#if !app.live}<p class="note warn" role="status">{t.banner.offline}</p>{/if}
         {#if mode === 'recovery' || mode === 'rescue' || mode === 'factory'}<p class="note bad row" role="alert"><Icon name="warning" /> {t.banner[mode]}</p>{/if}
+        {#if system?.support && system.support_end}
+          <div class="note spread" class:warn={system.support === 'soon'} class:bad={system.support === 'ended'} role="status">{t.banner[system.support](day(system.support_end))} {#if place.path !== '/settings/updates'}<a class="button" href="/settings/updates">{t.banner.update}</a>{/if}</div>
+        {/if}
         {#if app.status?.pending && app.change.phase === 'idle'}
           <div class="note warn spread" role="status">{t.banner.other(app.otherLeft)} <button class="button" onclick={() => app.undoOther()}>{t.apply.undo}</button></div>
         {/if}

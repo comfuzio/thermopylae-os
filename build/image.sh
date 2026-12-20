@@ -24,12 +24,16 @@ cp -r web/dist image/staged/web
 # What is new, as routers show it before they install this version.
 notes=release/notes/$version.txt
 [ -s "$notes" ] || [ "$sign" != no ] || [ -n "${PROFILE:-}" ] || { echo "write $notes first: what is new in $version" >&2; exit 1; }
+# The last day this version is supported, as routers say it (see release/README.md).
+support=${SUPPORT_END:-$(cat release/support-end)}
+[ "$(date -u -d "$support" +%F 2>/dev/null)" = "$support" ] || { echo "release/support-end must be a date like 2027-07-31, not: $support" >&2; exit 1; }
+[ -n "${PROFILE:-}" ] || [[ $support > $(date -u +%F) ]] || { echo "release/support-end is in the past" >&2; exit 1; }
 compgen -G "$rpms/kernel-*.rpm" >/dev/null || echo "WARNING: no kernel RPM in $rpms, using Fedora's kernel" >&2
 rm -rf "$out"; mkdir -p "$out"
 
 mkosi -C image ${PROFILE:+--profile "$PROFILE"} --image-version "$version" --output-directory "$out" \
   --package-cache-dir /work/cache --workspace-directory /work --package-directory "$rpms" --package kernel \
-  --secure-boot=no \
+  --secure-boot=no --environment SUPPORT_END="$support" \
   ${BREAK:+--environment BREAK="$BREAK"} --incremental=yes --cache-directory /work/mkosi-cache --force "$@" build
 
 # Nothing below 7.3 may ship (decision D3).

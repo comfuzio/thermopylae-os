@@ -1,6 +1,7 @@
 <script lang="ts">
   import { get, message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
+  import { day } from '../lib/format.ts'
   import type { Update } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Check from '../ui/Check.svelte'
@@ -51,7 +52,7 @@
       {#if u.install.busy}<p class="soft" role="status">{t.updates.installing(u.install.done ?? 0)}</p><progress max="100" value={u.install.done ?? 0} aria-label={t.updates.progress}></progress>
       {:else if u.install.error}<p class="note bad" role="alert">{u.install.error}</p>{/if}
       {#if u.notes && (u.update || u.ready === u.latest)}<div><h3>{t.updates.news(u.latest)}</h3><p class="notes">{u.notes}</p></div>{/if}
-      <p class="soft small">{u.checked ? t.updates.checked(new Date(u.checked).toLocaleString()) : t.updates.never}</p>
+      <p class="soft small">{u.support_end && !u.support ? t.updates.supported(day(u.support_end)) + ' ' : ''}{u.checked ? t.updates.checked(new Date(u.checked).toLocaleString()) : t.updates.never}</p>
     </section>
     <div class="card pad"><Check toggle label={t.updates.daily} hint={t.updates.dailyHint} checked={d.updates.check !== 'never'} onchange={(on) => { d.updates = on ? {} : { check: 'never' } }} /></div>
   {/if}

@@ -51,3 +51,5 @@ HOME_URL="https://thermopylae-os.eu/"
 ANSI_COLOR="0;34"
 DEFAULT_HOSTNAME="thermopylae"
 EOF2
+# The last day this version is supported. The router says it, and systemd notes it.
+[ -z "${SUPPORT_END:-}" ] || echo "SUPPORT_END=$SUPPORT_END" >> "$r/usr/lib/os-release"

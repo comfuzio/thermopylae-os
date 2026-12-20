@@ -12,4 +12,6 @@ export function ago(time: string, now = Date.now()): string {
   if (s < 86400) return relative.format(-Math.floor(s / 3600), 'hour')
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
+/** A date without a time, such as 2027-07-31. */
+export const day = (date: string) => new Date(`${date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 export const exact = (time: string) => new Date(time).toLocaleString()

@@ -47,6 +47,7 @@ func updateCheck() error {
 		return err
 	}
 	fmt.Printf("This router runs version %s.\n", u.Version)
+	printSupport(u.SystemStatus, true)
 	if u.Failed != "" {
 		fmt.Printf("Version %s did not start, so this one runs again.\n", u.Failed)
 	}
@@ -68,6 +69,15 @@ func updateCheck() error {
 		fmt.Println("There is no newer version.")
 	}
 	return nil
+}
+
+func printSupport(u netd.SystemStatus, always bool) {
+	switch {
+	case u.Support == "ended":
+		fmt.Printf("Support for this early version ended on %s. Everything keeps working, but please update.\n", u.SupportEnd)
+	case u.Support == "soon" || always && u.SupportEnd != "":
+		fmt.Printf("This early version is supported until %s.\n", u.SupportEnd)
+	}
 }
 
 // printable keeps control characters away from the terminal.

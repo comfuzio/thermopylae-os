@@ -15,6 +15,24 @@ type SystemStatus struct {
 	Update  string `json:"update,omitempty"` // that could be installed
 	Ready   string `json:"ready,omitempty"`  // that is installed, and starts at the next restart
 	Failed  string `json:"failed,omitempty"` // that did not start three times, so this one runs again
+	// The last day this version is supported, as 2027-07-31, or empty. Nothing
+	// stops working after it; it is only said.
+	SupportEnd string `json:"support_end,omitempty"`
+	Support    string `json:"support,omitempty"` // "soon" in the last 30 days, then "ended"
+}
+
+// support tells how near the end of a version's support is.
+func support(end string, now time.Time) string {
+	last, err := time.Parse(time.DateOnly, end)
+	switch left := last.AddDate(0, 0, 1).Sub(now); {
+	case err != nil:
+		return ""
+	case left <= 0:
+		return "ended"
+	case left <= 30*24*time.Hour:
+		return "soon"
+	}
+	return ""
 }
 
 // UpdateStatus is everything about it.
@@ -46,6 +64,8 @@ func (d *Daemon) Update() *UpdateStatus {
 	a, checked := packages.LastAvailable()
 	ready, failed := packages.SystemSlots(running)
 	u.SystemStatus = systemStatus(running, a.Version, ready, failed)
+	u.SupportEnd = osRelease("SUPPORT_END")
+	u.Support = support(u.SupportEnd, time.Now())
 	u.Latest, u.Notes = a.Version, a.Notes
 	if !checked.IsZero() {
 		checked = checked.UTC().Truncate(time.Second)
@@ -131,6 +151,14 @@ func (d *Daemon) Updates() {
 	}
 	if u.Failed != "" && u.Failed != old.Failed {
 		d.news.add("error", "Version %s of thermopylae-os did not start, so version %s runs again", u.Failed, u.Version)
+	}
+	if u.Support != old.Support {
+		switch u.Support {
+		case "soon":
+			d.news.add("warning", "This early version is supported until %s. Please update", u.SupportEnd)
+		case "ended":
+			d.news.add("error", "Support for this early version ended on %s. Please update", u.SupportEnd)
+		}
 	}
 	if ask {
 		if err := d.CheckUpdate(); err != nil {
