@@ -56,7 +56,7 @@ export interface Status {
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
-  crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
+  crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   system?: System
   pending: { from: number; to: number } | null
   left: number

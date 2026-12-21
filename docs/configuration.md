@@ -320,3 +320,5 @@ Only with the package `crowdsec`. Without this section, CrowdSec talks to nobody
 | `allow` | *Optional.* Up to 200 addresses or networks that are never blocked and never reported. |
 
 Your own networks, private addresses, the gateways of your providers and VPN servers given by address are never blocked either. Only connections that start on the internet are refused.
+
+Blocking an address by hand, lifting a block and joining the CrowdSec console are not part of the configuration: they work at once, in the web interface or with `thermo crowdsec`. Blocks by hand are never reported. The console works through the shared list, so `community` must not be `off`; once joined, the router also uses the blocklists you choose in the console. To leave, remove the router in the console.

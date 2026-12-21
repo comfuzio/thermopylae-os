@@ -38,7 +38,7 @@ type Block struct {
 	Net    netip.Prefix
 	Reason string
 	Until  time.Time
-	Local  bool // noticed by this router, not from a shared list
+	Local  bool // noticed by this router, or blocked on it by hand; not from a shared list
 }
 
 // Blocks is CrowdSec's list, by the number it gives to each decision.
@@ -78,7 +78,7 @@ func (x decision) block(now time.Time) (Block, bool) {
 	if err != nil || e != nil || left <= 0 || (p.Addr().Is4() && p.Bits() < 8) || (p.Addr().Is6() && p.Bits() < 16) {
 		return Block{}, false
 	}
-	return Block{Net: p, Reason: x.Scenario, Until: now.Add(left), Local: x.Origin == "crowdsec"}, true
+	return Block{Net: p, Reason: x.Scenario, Until: now.Add(left), Local: x.Origin == "crowdsec" || x.Origin == "cscli" || x.Scenario == Manual}, true
 }
 
 // Merge takes an answer of CrowdSec into the list: everything, or what is new.

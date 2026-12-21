@@ -136,6 +136,8 @@ NetBird works the same way, with `"netbird": {"management_url": "https://..."}` 
 
 CrowdSec notices who tries many ports of the router from the internet, and the router refuses new connections from that address for four hours. It needs no login: `thermo package install crowdsec`, and `thermo status` shows whom it blocks. CrowdSec itself runs without any rights: it reads which connections the firewall refused, and the router does the blocking, in a firewall table of its own. Your own networks, your providers' gateways and the addresses you name are never blocked, and your devices still reach a blocked address. Since all ports are closed anyway, it helps mostly if you have port forwards. At first it talks to nobody. You can also choose to receive the list of addresses that other users of CrowdSec noticed, or to share what your router notices: see [the settings](docs/configuration.md#crowdsec) for what that means.
 
+You can also block an address or a network by hand, or end a block at once: on the Packages page, or with `thermo crowdsec block -h 24 203.0.113.9` and `thermo crowdsec unblock 203.0.113.9`. With the shared list on, `thermo crowdsec enroll KEY` joins the [CrowdSec console](https://app.crowdsec.net) with a key from there; the router then also uses the blocklists you choose in the console, and still shares nothing more than you set.
+
 ### Updates of the system
 
 Once a day, the router asks our server which version is the newest. If there is a new one, the web interface and the console say so. Under Settings, Updates, you see what is new, install it and restart, or on the console:
@@ -265,7 +267,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
 - Suricata, ZeroTier, Caddy and Homebrew are not in the image. Tailscale, NetBird and CrowdSec are packages.
-- CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list was tested with a copy of its server's interface; CrowdSec's own service was not tried.
+- CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """CrowdSec as a package: who tries many ports of the router is kept out, nobody else is.
+Blocks can be lifted and made by hand at once, and the router can join CrowdSec's console.
 Usage: test_crowdsec.py <raw dev image>   Needs the internet to build the package.
 CrowdSec's own server is never contacted: a small copy of its interface runs here,
 and its real name leads nowhere inside the VM."""
@@ -41,6 +42,10 @@ class Server(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode(errors="replace"); asked.append(("POST", self.path, body))
         part = lambda x: base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
+        if self.path.endswith("/watchers/enroll"):
+            if "wrongwrongkey" in body:
+                b = b'{"message":"the attachment key provided is not valid"}'; self.send_response(403)
+                self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); return self.wfile.write(b)
         if self.path.endswith("/login"):
             return self.answer({"code": 200, "token": f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part({'id': 'lab', 'exp': int(time.time()) + 86400})}.bGFi",
                                 "expire": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 86400))})
@@ -55,6 +60,8 @@ on = lambda: cs().get("state") == "on"
 active = lambda: vm.run(f"systemctl is-active {UNIT}", check=False)[1].splitlines()[-1]
 pid = lambda unit: vm.run(f"systemctl show -P MainPID {unit}")
 noticed = lambda: {x["address"] for x in cs()["noticed"]}
+reasons = lambda: {x["address"]: x["reason"] for x in cs()["noticed"]}
+thermo = lambda args, **k: vm.run(f"thermo crowdsec {args}", timeout=240, **k)
 apply = lambda change: vm.run(f"thermo show | jq '{change}' > /root/c.json && thermo apply /root/c.json && thermo confirm", timeout=120)
 
 
@@ -126,6 +133,23 @@ try:
     lab.wans("wan1", "wan2", "wan3")
     assert out() == 0, "CrowdSec talked to the internet, though nobody turned that on"
 
+    step("lift a block at once, and block by hand")
+    print(thermo("unblock 192.0.2.66")); lab.wait("the end of the block", lambda: "192.0.2.66" not in noticed(), 15)
+    assert reach("192.0.2.66"), "still blocked"
+    print(thermo("block -h 1 192.0.2.80")); lab.wait("the block by hand", lambda: reasons().get("192.0.2.80") == "thermopylae/manual", 15)
+    assert not reach("192.0.2.80") and reach("192.0.2.81")
+    print(thermo("block 192.0.2.96/28")); lab.wait("a network by hand", lambda: "192.0.2.96/28" in noticed(), 15)
+    assert not reach("192.0.2.100") and reach("192.0.2.81")
+    for bad, why in (("10.0.10.5", "never blocked"), (W1, "never blocked"), ("198.51.100.1", "never blocked"), ("192.0.0.0/8", "too large"), ("nonsense", "not an address")):
+        code, out = thermo(f"block {bad}", check=False)[:2]
+        assert code != 0 and why in out, (bad, out)
+    assert vm.run("thermo crowdsec block -h 9000 192.0.2.82", check=False)[0] != 0
+    until = next(x["until"] for x in cs()["noticed"] if x["address"] == "192.0.2.80"); print("UNTIL:", until)
+    print(thermo("unblock 192.0.2.96/28")); thermo("unblock 192.0.2.80"); lab.wait("the end of both", lambda: not {"192.0.2.80", "192.0.2.96/28"} & noticed(), 15)
+    assert reach("192.0.2.80") and reach("192.0.2.100")
+    code, out = thermo("enroll abcdefghijkl", check=False)[:2]; assert code != 0 and "shared list first" in out, out
+    scan("192.0.2.66"); lab.wait("the block again", lambda: "192.0.2.66" in noticed(), 40)
+
     step("the same over IPv6")
     vm.run("sysctl -qw net.ipv6.conf.wan1.disable_ipv6=0; ip -6 addr add 2001:db8:f1::2/64 dev wan1 nodad; ip -n isp -6 addr add 2001:db8:f1::1/64 dev w1 nodad; ip -n isp -6 addr add 2001:db8:f1::66/64 dev w1 nodad")
     scan("2001:db8:f1::66", to="2001:db8:f1::2"); lab.wait("the block", lambda: "2001:db8:f1::66" in noticed(), 40)
@@ -166,6 +190,7 @@ try:
 
     step("sharing reports who tried many ports, and not your own addresses")
     change('.crowdsec.community="share"')
+    thermo("block -h 2 192.0.2.73"); lab.wait("the block by hand", lambda: "192.0.2.73" in noticed(), 15)
     scan("192.0.2.72"); lab.wait("the block", lambda: "192.0.2.72" in noticed(), 40); scan("192.0.2.200")
     # Without an account at CrowdSec, it reports every five minutes.
     lab.wait("the report", lambda: any("signals" in q for _, q, _ in asked), 400)
@@ -173,6 +198,25 @@ try:
         if "signals" in q: print(b[:1500])
     sent = "".join(b for m, _, b in asked if m == "POST")
     assert "192.0.2.72" in sent and "192.0.2.200" not in sent and W1 not in sent and "10.0.10." not in sent and "gate" not in sent, "it sent more than it says"
+    assert "192.0.2.73" not in sent, "it reported a block made by hand"
+
+    step("join the CrowdSec console, with a wrong key, then a right one")
+    conf = "/var/lib/crowdsec/config"
+    assert "blocklists: false" in vm.run(f"cat {conf}/config.yaml") and not cs().get("console")
+    code, out = thermo("enroll wrongwrongkey", check=False)[:2]; print(out)
+    assert code != 0 and "did not accept" in out, out
+    lab.wait("CrowdSec", on, 60); assert not cs().get("console")
+    print(thermo("enroll rightkey0123456789")); lab.wait("CrowdSec", on, 60)
+    enrolled = [b for m, q, b in asked if q.endswith("/watchers/enroll")]; print("ENROLL:", enrolled)
+    assert '"rightkey0123456789"' in enrolled[-1] and json.loads(enrolled[-1])["name"], enrolled
+    assert cs().get("console"), cs()
+    assert "blocklists: true" in vm.run(f"cat {conf}/config.yaml"), "the console's lists do not come"
+    c = vm.run(f"cat {conf}/console.yaml"); assert "share_manual_decisions: false" in c and "share_context: false" in c and "console_management: false" in c, c
+    assert vm.run("ls /run/thermopylae/crowdsec-enroll", check=False)[0] != 0, "the key stayed"
+    assert vm.run("journalctl -b --no-pager -o cat | grep -c rightkey || true") == "0", "the key is in the log"
+    print(vm.run("thermo status | grep -A6 CrowdSec"))
+    change('.crowdsec.allow=["192.0.2.128/25"]')  # restarts CrowdSec
+    assert cs().get("console") and "blocklists: true" in vm.run(f"cat {conf}/config.yaml"), "it forgot the console after a restart"
 
     step("turned off again, nothing of the shared list stays")
     change('.crowdsec={}'); lab.wait("CrowdSec", lambda: on() and cs()["community"] == 0, 90)

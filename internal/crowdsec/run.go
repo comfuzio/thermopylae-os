@@ -17,14 +17,15 @@ const programs = "/usr/lib/thermopylae-packages/crowdsec"
 
 // files are CrowdSec's settings. Nothing of it listens on the network, nobody
 // can give it orders from outside, and it only reads what the firewall refused.
-func files(s Settings, conf, data string) map[string]string {
+// In the console, the lists chosen there come too.
+func files(s Settings, conf, data string, console bool) map[string]string {
 	online := ""
 	if s.Community != "off" {
 		online = fmt.Sprintf(`    online_client:
       credentials_path: %s/online.yaml
       sharing: %t
-      pull: { community: true, blocklists: false }
-`, data, s.Community == "share")
+      pull: { community: true, blocklists: %t }
+`, data, s.Community == "share", console)
 	}
 	var never strings.Builder
 	for _, p := range s.Never {
@@ -118,21 +119,31 @@ func Run() (err error) {
 			return err
 		}
 	}
-	for name, text := range files(s, conf, data) {
-		f := filepath.Join(conf, name)
-		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
-			return err
+	enrolled := data + "/console" // when the router joined the console
+	write := func() error {
+		_, err := os.Stat(enrolled)
+		for name, text := range files(s, conf, data, err == nil && s.Community != "off") {
+			f := filepath.Join(conf, name)
+			if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
+				return err
+			}
 		}
-		if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
-			return err
-		}
+		return nil
+	}
+	if err := write(); err != nil {
+		return err
 	}
 
+	var out []byte
 	cscli := func(wait time.Duration, args ...string) error {
 		c := exec.Command(programs+"/cscli", append([]string{"-c", conf + "/config.yaml"}, args...)...)
 		t := time.AfterFunc(wait, func() { c.Process.Kill() })
 		defer t.Stop()
-		out, err := c.CombinedOutput()
+		var err error
+		out, err = c.CombinedOutput()
 		if err != nil {
 			log.Printf("cscli %s: %s", args[0], strings.TrimSpace(string(out)))
 		}
@@ -174,11 +185,53 @@ func Run() (err error) {
 	if err := os.WriteFile(filepath.Join(RunDir, "key"), []byte(key), 0o640); err != nil {
 		return err
 	}
+	// thermo-netd lifts blocks and blocks by hand with the log reader's login.
+	if b, err := os.ReadFile(data + "/local.yaml"); err != nil {
+		return err
+	} else if err := os.WriteFile(filepath.Join(RunDir, "machine"), b, 0o640); err != nil {
+		return err
+	}
 	if i, err := os.Stat(online); s.Community != "off" && (err != nil || i.Size() == 0) {
 		if err := cscli(time.Minute, "capi", "register", "-f", online); err != nil {
 			return fmt.Errorf("CrowdSec's server cannot be reached to get the shared list, trying again")
 		}
 	}
+	if b, err := os.ReadFile(EnrollFile); err == nil {
+		answer := enroll(s, strings.TrimSpace(string(b)), cscli, &out)
+		if answer == "ok" {
+			os.WriteFile(enrolled, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
+		}
+		// Enrolling changes CrowdSec's settings: what is shared stays as said here.
+		if err := write(); err != nil {
+			return err
+		}
+		os.WriteFile(filepath.Join(RunDir, "enroll"), []byte(answer), 0o640)
+	}
+	console := ""
+	if b, err := os.ReadFile(enrolled); err == nil && s.Community != "off" {
+		console = string(b)
+	}
+	if err := os.WriteFile(filepath.Join(RunDir, "console"), []byte(console), 0o640); err != nil {
+		return err
+	}
 	os.Remove(filepath.Join(RunDir, "problem"))
 	return syscall.Exec(programs+"/crowdsec", []string{"crowdsec", "-c", conf + "/config.yaml"}, os.Environ())
+}
+
+// enroll joins the CrowdSec console with a key from there: "ok", or why not.
+func enroll(s Settings, key string, cscli func(time.Duration, ...string) error, out *[]byte) string {
+	if s.Community == "off" {
+		return "Turn on the shared list first: the console works through it"
+	}
+	name, _ := os.Hostname()
+	if name == "" {
+		name = "router"
+	}
+	if err := cscli(time.Minute, "console", "enroll", key, "--name", name, "--overwrite"); err != nil {
+		if text := strings.ToLower(string(*out)); strings.Contains(text, "attachment key") || strings.Contains(text, "403") || strings.Contains(text, "forbidden") {
+			return "The console did not accept this key"
+		}
+		return "The console cannot be reached, please try again later"
+	}
+	return "ok"
 }
