@@ -99,7 +99,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
     ], [b.tailscale ?? {}], [a.tailscale ?? {}] as Tailscale[]),
     ...named(() => 'NetBird', () => 'x', () => 'x', [
-      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.management_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
+      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.range, (x) => x.range || t.automatic], [f.control, (x) => x.management_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
     ], [b.netbird ?? {}], [a.netbird ?? {}] as NetBird[]),
     ...named(() => 'CrowdSec', () => 'x', () => 'x', [
       [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],

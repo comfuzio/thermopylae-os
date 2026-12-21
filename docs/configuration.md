@@ -260,7 +260,7 @@ Installing a version, and restarting into it, is always up to you: see "Updates 
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, and `tailscale` or `netbird`, not both of these for now. Once each. |
+| `name` | The program: `crowdsec`, `netbird` or `tailscale`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -284,8 +284,11 @@ Logging in is not part of the configuration: use the web interface or `thermo ta
 | `hostname` | *Optional.* This router's name in NetBird, used when it joins. Left out: its own `hostname`. |
 | `manage` | *Optional*, default `false`. NetBird peers may reach SSH and the web interface of the router. |
 | `networks` | *Optional.* Names of your networks that NetBird peers may reach. Left out: none. In NetBird, also add a network route for them through this router. |
+| `range` | *Optional*, default `100.64.0.0/10`. Where your NetBird network takes its addresses from: the "Network Range" in its dashboard, under Settings, Networks. A private range of `/24` or larger, like `10.100.0.0/16`. |
 
-Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `100.64.0.0/10`, and only those addresses are let in from NetBird. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `range`, and only those addresses are let in from NetBird. If NetBird's server gives the router an address outside it, the router stops NetBird and says which range it saw.
+
+To run it next to Tailscale, which always uses `100.64.0.0/10`: first change the range in NetBird's dashboard, which gives every device in it a new address. Then set `range` to the same. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
 
 ## CrowdSec
 

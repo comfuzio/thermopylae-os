@@ -3,7 +3,7 @@
 Usage: test_netbird.py <raw dev image>   Needs the internet for the downloads.
 The lab server is built from NetBird's tag and only ever runs in this test's VM:
 it is AGPL and never part of the image or a package."""
-import functools, http.server, json, os, platform, re, shutil, subprocess, sys, threading, time
+import ast, functools, http.server, json, os, platform, re, shutil, subprocess, sys, threading, time, urllib.request
 from router_lab import CONF, Lab
 from vm import step
 
@@ -16,7 +16,7 @@ SERVER_COMMIT = {"0.85.2": "4e4ed365f7691babb7a44d5d5be85a70784ea8a9"}[VERSION]
 sh = lambda *a, **k: subprocess.run(a, check=True, **k)
 
 for d in (WORK, ROOT): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
-sh("bash", "packages/build", f"{WORK}/tree", "netbird", stdout=subprocess.DEVNULL)
+sh("bash", "packages/build", f"{WORK}/tree", "netbird", "tailscale", stdout=subprocess.DEVNULL)
 sh("bash", "packages/sign", f"{WORK}/tree", f"{WORK}/good", f"{KEYS}/packages.key", f"{KEYS}/packages.crt", stdout=subprocess.DEVNULL)
 os.makedirs(f"{ROOT}/stable"); shutil.copytree(f"{WORK}/good", f"{ROOT}/stable/packages")
 shutil.copy(f"{WORK}/tree/netbird_{VERSION}_{arch}/usr/lib/thermopylae-packages/netbird/netbird", f"{ROOT}/netbird")
@@ -28,6 +28,13 @@ if not os.path.exists(server):
     sh("go", "build", "-mod=readonly", "-trimpath", "-o", server + ".new", "./combined", cwd=src, env={**os.environ, "CGO_ENABLED": "1", "GOFLAGS": "-buildvcs=false"})
     os.rename(server + ".new", server)
 shutil.copy(server, f"{ROOT}/netbird-server")
+# Tailscale and Headscale, to run next to NetBird. The same Headscale as in test_packages.py.
+pin = re.search(r"^HEADSCALE, HEADSCALE_SHA = (.*)$", open(f"{REPO}/tests/vm/test_packages.py").read(), re.M)[1]
+HEADSCALE, HEADSCALE_SHA = ast.literal_eval(pin); hs = f"/work/cache/headscale_{HEADSCALE}_{arch}"
+if not os.path.exists(hs): urllib.request.urlretrieve(f"https://github.com/juanfont/headscale/releases/download/v{HEADSCALE}/headscale_{HEADSCALE}_linux_{arch}", hs)
+sh("sha256sum", "-c", "--quiet", input=f"{HEADSCALE_SHA[arch]}  {hs}\n".encode()); shutil.copy(hs, f"{ROOT}/headscale")
+TS = next(d for d in os.listdir(f"{WORK}/tree") if d.startswith("tailscale_") and d.endswith("_" + arch))
+for f in ("tailscaled", "tailscale"): shutil.copy(f"{WORK}/tree/{TS}/usr/lib/thermopylae-packages/tailscale/{f}", f"{ROOT}/{f}")
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -59,6 +66,14 @@ def far():
     vm.run("""ip netns add far; ip link add f8 type veth peer name f9; ip link set f8 netns isp name f0; ip link set f9 netns far name eth0
 ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far addr add 198.18.5.2/30 dev eth0; ip -n far link set eth0 up; ip -n far link set lo up; ip -n far route add default via 198.18.5.1""")
     vm.run("systemd-run -q --unit far -p RuntimeDirectory=far -E NB_STATE_DIR=/root/far -E NB_DISABLE_SSH_CONFIG=true ip netns exec far /root/netbird service run --daemon-addr unix:///run/far/s --log-file console")
+
+
+def tail():
+    """A tailnet with its server at the provider, and another laptop far away that is only in the tailnet."""
+    vm.run("""ip netns add tfar; ip link add t8 type veth peer name t9; ip link set t8 netns isp name t0; ip link set t9 netns tfar name eth0
+ip -n isp addr add 198.18.6.1/30 dev t0; ip -n isp link set t0 up; ip -n tfar addr add 198.18.6.2/30 dev eth0; ip -n tfar link set eth0 up; ip -n tfar link set lo up; ip -n tfar route add default via 198.18.6.1""")
+    vm.run("systemd-run -q --unit hs ip netns exec isp /root/headscale -c /root/hs/config.yaml serve")
+    vm.run("""systemd-run -q --unit laptop -p RuntimeDirectory=laptop unshare -m sh -c 'mount -t tmpfs none /sys/fs/cgroup; exec ip netns exec tfar /root/tailscaled --no-logs-no-support --tun=ts0 --statedir=/root/laptop --socket=/run/laptop/s --port=41642'""")
 
 
 def snapshot():
@@ -252,6 +267,80 @@ try:
     print(f"NETBIRD MEMORY: idle {idle >> 20} MiB, peak {peak >> 20} MiB")
     assert peak < 200 << 20
 
+    step("Tailscale next to it: refused while both use the same addresses")
+    vm.run("""thermo show | jq '.packages=[{name:"netbird",version:"%s"},{name:"tailscale",version:"1.106.6"}]' > /root/both.json""" % VERSION)
+    said = vm.run("thermo check /root/both.json 2>&1", check=False)[1]; print(said); assert "both use addresses in 100.64.0.0/10" in said
+
+    step("NetBird moves to another range: stopped until the router knows it")
+    account = json.loads(api("GET", "/api/accounts"))[0]
+    api("PUT", f"/api/accounts/{account['id']}", {"settings": {**account["settings"], "network_range": "10.100.0.0/16"}})
+    lab.wait("the stop", lambda: nb().get("state") == "stopped", 90); s = nb(); print(s)
+    assert "10.100.0.0/16" in s["problem"] and "100.64.0.0/10" in s["problem"] and not opens("far", me, 22)
+    lab.wait("its interface to go", lambda: vm.run("ip link show wt0", check=False)[0] != 0, 30)
+    apply('.netbird+={range:"10.100.0.0/16"}')
+    lab.wait("NetBird in its new range", lambda: nb().get("state") == "up" and nb()["address"].startswith("10.100."), 90); me = nb()["address"]; print(nb())
+    # The laptop keeps its old address until its client starts again, as with real ones.
+    vm.run("systemctl restart far", check=False); there = lambda: vm.run(f"{F} status --json | jq -r .netbirdIp", check=False)[1].split("/")[0]
+    lab.wait("the laptop's new address", lambda: there().startswith("10.100."), 90); laptop = there()
+    lab.wait("the laptop in the new range", lambda: opens("far", me, 22), 60); assert opens("far", me, 443)
+
+    step("both at once, each with its own network")
+    for f in ("headscale", "tailscaled", "tailscale"): vm.run(f"curl -fsS -o /root/{f} http://10.0.2.2:8000/{f} && chmod +x /root/{f}", timeout=120)
+    vm.run("mkdir -p /root/hs"); lab.put("/root/hs/config.yaml", """server_url: http://192.0.2.1:8081
+listen_addr: 0.0.0.0:8081
+metrics_listen_addr: 127.0.0.1:9091
+noise: {private_key_path: /root/hs/noise.key}
+prefixes: {v4: 100.64.0.0/10, v6: fd7a:115c:a1e0::/48}
+database: {type: sqlite, sqlite: {path: /root/hs/db.sqlite}}
+derp: {server: {enabled: true, region_id: 900, region_code: lab, region_name: lab, stun_listen_addr: "0.0.0.0:3479", private_key_path: /root/hs/derp.key, automatically_add_embedded_derp_region: true, verify_clients: false, ipv4: 192.0.2.1}, urls: [], paths: [], auto_update_enabled: false}
+dns: {magic_dns: true, base_domain: tail.example, override_local_dns: false, nameservers: {global: []}}
+unix_socket: /root/hs/hs.sock
+policy: {mode: database}""")
+    # Its relay needs TLS and so does not work here, but it tells everybody their address (STUN).
+    # Without that, Tailscale starts its connections again every few seconds.
+    tail(); H = "/root/headscale -c /root/hs/config.yaml"; L = "/root/tailscale --socket=/run/laptop/s"
+    lab.wait("headscale", lambda: vm.run(f"{H} users list", check=False)[0] == 0)
+    vm.run(f"{H} users create me"); tskey = lambda: vm.run(f"{H} preauthkeys create -u 1 --reusable -o json | jq -r .key")
+    lab.wait("the tailnet laptop", lambda: vm.run(f"{L} up --login-server http://192.0.2.1:8081 --auth-key {tskey()} --hostname laptop --accept-routes --accept-dns=false --netfilter-mode=off --timeout 20s", check=False, timeout=60)[0] == 0, 60)
+    tlaptop = vm.run(f"{L} ip -4")
+    print(vm.run("thermo package install tailscale && thermo confirm", timeout=240))
+    apply('.tailscale={control_url:"http://192.0.2.1:8081",manage:true,networks:["lan"]}')
+    ts = lambda: lab.status().get("tailscale") or {}
+    lab.wait("tailscaled", lambda: ts().get("state") == "login", 60)
+    lab.put("/root/authkey", tskey()); print(vm.run("thermo tailscale login -key /root/authkey; rm /root/authkey", timeout=120)); print(ts(), nb())
+    lab.wait("both", lambda: ts().get("state") == "up" and nb().get("state") == "up", 60); tme = ts()["address"][0]
+
+    def both():
+        """Each laptop reaches the router and the PC through its own network, and nothing else."""
+        # A relay would tell both sides to send at once, which opens their firewalls. Without one here, each always sends.
+        lab.wait("the tailnet", lambda: all([vm.run(f"ping -c1 -W2 {tlaptop}", check=False)[0] == 0, "pong" in vm.run(f"{L} ping --c 2 --timeout 2s {tme}", check=False, timeout=30)[1], opens("tfar", tme, 22)]), 90)
+        lab.wait("NetBird", lambda: opens("far", me, 22), 90)
+        assert opens("far", me, 443) and opens("tfar", tme, 443) and not opens("far", me, 53) and not opens("tfar", tme, 53)
+        dev = lambda to: vm.run(f"ip -j route get {to} | jq -r '.[0].dev'"); assert (dev(laptop), dev(tlaptop)) == ("wt0", "tailscale0")
+        assert not opens("pc", laptop, 22) and not opens("pc", tlaptop, 22), "devices may not start connections towards either"
+    both(); rules = vm.run("nft list chain inet thermopylae input; nft list chain inet thermopylae forward").splitlines()
+    assert all("ip saddr 10.100.0.0/16" in l for l in rules if '"wt0"' in l) and sum('"wt0"' in l for l in rules) == 2, rules
+    assert all("ip saddr 100.64.0.0/10" in l or "ip6 saddr" in l for l in rules if '"tailscale0"' in l) and sum('"tailscale0"' in l for l in rules) == 4, rules
+
+    step("a NetBird peer cannot pretend to be in the tailnet")
+    vm.run("ip netns exec pc nft delete table ip obs 2>/dev/null; ip netns exec pc nft add table ip obs; ip netns exec pc nft 'add chain ip obs i { type filter hook input priority -300; }'; "
+           f"ip netns exec pc nft add rule ip obs i ip saddr {tlaptop} udp dport 9999 counter")
+    farkey = vm.run(f"{F} status --json | jq -r .publicKey"); vm.run(f"ip -n far addr add {tlaptop}/32 dev wt0; ip netns exec far ip route replace {pc}/32 dev wt0")
+    def pretend():
+        vm.run(f"wg set wt0 peer {farkey} allowed-ips {laptop}/32,{tlaptop}/32; echo x | ip netns exec far ncat -u -s {tlaptop} -w 1 {pc} 9999; true", timeout=30)
+    pretend(); pretend(); assert count("pc") == 0, "NetBird let an address of the tailnet in"
+    vm.run(f"nft insert rule inet thermopylae forward iifname wt0 oifname {lan} accept comment control"); pretend(); pretend()
+    assert count("pc") > 0, "the test cannot see such a packet getting through"
+    for h in re.findall(r'comment "control" # handle (\d+)', vm.run("nft -a list chain inet thermopylae forward")): vm.run(f"nft delete rule inet thermopylae forward handle {h}")
+    vm.run(f"ip -n far addr del {tlaptop}/32 dev wt0; ip netns exec far ip route del {pc}/32 dev wt0")
+
+    step("both after a restart of the router")
+    vm.kill(); lab.up(); lab.wans("wan1", "wan2", "wan3"); serve(); far(); tail()
+    lab.wait("both", lambda: ts().get("state") == "up" and nb().get("state") == "up", 120); both()
+    print("both: " + vm.run(f"systemctl show -P MemoryCurrent {UNIT} thermo-tailscale").replace("\n", " "))
+    vm.run("thermo package remove tailscale && thermo confirm", timeout=120); lab.wait("Tailscale to go", lambda: vm.run("ip link show tailscale0", check=False)[0] != 0, 30)
+    vm.run("thermo package wipe tailscale"); assert opens("far", me, 22) and nb()["state"] == "up", "removing one disturbs the other"
+
     step("remove it, then its data")
     print(vm.run("thermo package remove netbird")); assert refused("thermo package wipe netbird"), "undoing would bring it back"
     vm.run("thermo confirm"); lab.wait("the removal", lambda: active() != "active" and not nb())
@@ -260,9 +349,6 @@ try:
     assert "still here" in vm.run("thermo package") and vm.run("ls /var/lib/netbird")
     print(vm.run("thermo package wipe netbird")); assert vm.run("ls -d /var/lib/netbird", check=False)[0] != 0
 
-    step("Tailscale and NetBird together are refused")
-    vm.run("""thermo show | jq '.packages=[{name:"netbird",version:"%s"},{name:"tailscale",version:"1.106.6"}]' > /root/both.json""" % VERSION)
-    assert "cannot run together" in vm.run("thermo check /root/both.json 2>&1", check=False)[1]
     assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
     print("NETBIRD TEST PASSED")
 finally:

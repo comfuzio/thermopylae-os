@@ -442,7 +442,7 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await expect(button(p, 'Delete its data')).toBeHidden()
 })
 
-test('install NetBird: what its server can still do, log in, and not with Tailscale', async ({ page: p }) => {
+test('install NetBird: what its server can still do, log in, and next to Tailscale', async ({ page: p }) => {
   await open(p, '/settings/packages')
   const card = p.getByRole('region', { name: 'NetBird', exact: true }), settings = p.getByRole('region', { name: 'NetBird: Settings' })
   await expect(card.getByText('NetBird GmbH, Germany', { exact: false })).toBeVisible()
@@ -480,14 +480,25 @@ test('install NetBird: what its server can still do, log in, and not with Tailsc
   await expect(settings.getByText('100.92.4.17')).toBeVisible()
   await expect(p.getByLabel('Or use a setup key')).toBeHidden()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird.png`, fullPage: true })
-  // Both at once is refused, here and by the router.
+  // Both at once need different addresses, which the page and the router say.
   const ts = p.getByRole('region', { name: 'Tailscale', exact: true })
   await ts.getByRole('button', { name: 'Install' }).click()
-  await expect(settings.getByText('Tailscale and NetBird cannot run together for now', { exact: false })).toBeVisible()
+  await expect(settings.getByText('To run both, first give NetBird another range in its dashboard', { exact: false })).toBeVisible()
   await button(p, 'Review and apply').click()
   await expect(p.getByText('The router does not accept this configuration:')).toBeVisible()
-  await expect(p.getByText('both use the addresses 100.64.0.0/10', { exact: false })).toBeVisible()
+  await expect(p.getByText('both use addresses in 100.64.0.0/10', { exact: false })).toBeVisible()
   await expect(button(p, 'Apply changes')).toBeDisabled()
+  await p.keyboard.press('Escape')
+  const range = settings.getByLabel('Address range of your NetBird network')
+  await range.fill('10.100.0.5/16')
+  await expect(settings.getByText('This must be a private network of /24 or larger')).toBeVisible()
+  await range.fill('10.100.0.0/16')
+  await expect(settings.getByText('To run both', { exact: false })).toBeHidden()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird-range.png`, fullPage: true })
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('NetBird: address range automatic → 10.100.0.0/16')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
 })
 
 test('install CrowdSec, choose the shared list, and never block an address', async ({ page: p }) => {

@@ -202,6 +202,19 @@ func TestNetBirdRules(t *testing.T) {
 		t.Error("NetBird runs without IPv6, so there is one rule per permission")
 	}
 	assertOverlaySources(t, r, config.NetBirdDev)
+
+	// Next to Tailscale: each only from its own addresses.
+	c.NetBird.Range = netip.MustParsePrefix("10.100.0.0/16")
+	c.Tailscale = &config.Tailscale{Manage: true, Networks: []string{lan.Name}}
+	for line := range strings.Lines(Ruleset(c)) {
+		if strings.Contains(line, `iifname "wt0"`) && !strings.Contains(line, "ip saddr 10.100.0.0/16 ") ||
+			strings.Contains(line, `iifname "tailscale0"`) && strings.Contains(line, "ip saddr") && !strings.Contains(line, "ip saddr 100.64.0.0/10 ") {
+			t.Errorf("not its own addresses: %s", line)
+		}
+	}
+	if r := Ruleset(c); strings.Count(r, `"wt0"`) != 2 || strings.Count(r, `"tailscale0"`) != 4 {
+		t.Error("rules are missing with both")
+	}
 }
 
 // assertOverlaySources fails if a rule takes a mesh VPN's interface without

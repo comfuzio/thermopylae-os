@@ -32,7 +32,7 @@ export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; t
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
 export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
-export interface NetBird { management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
 

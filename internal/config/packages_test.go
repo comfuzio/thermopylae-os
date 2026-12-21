@@ -11,6 +11,7 @@ func TestPackages(t *testing.T) {
 	ts := `"packages":[{"name":"tailscale","version":"1.106.6"}]`
 	cs := `"packages":[{"name":"crowdsec","version":"1.8.3"}]`
 	nb := `"packages":[{"name":"netbird","version":"0.85.2"}]`
+	both := `"packages":[{"name":"tailscale","version":"1"},{"name":"netbird","version":"1"}]`
 	for _, x := range []struct{ addr, extra, problem string }{
 		{"10.0.10.1/24", ts, ""},
 		{"10.0.10.1/24", ts + `,"tailscale":{"control_url":"https://hs.example.eu","hostname":"gate","manage":true,"networks":["lan"]}`, ""},
@@ -31,7 +32,19 @@ func TestPackages(t *testing.T) {
 		{"10.0.10.1/24", nb + `,"netbird":{"management_url":"ftp://x.eu"}`, "must look like"},
 		{"10.0.10.1/24", nb + `,"netbird":{"hostname":"Not Valid"}`, "not valid"},
 		{"100.64.1.1/24", nb, "addresses that NetBird needs"},
-		{"10.0.10.1/24", `"packages":[{"name":"tailscale","version":"1"},{"name":"netbird","version":"1"}]`, "cannot run together"},
+		{"10.0.10.1/24", both, "both use addresses in 100.64.0.0/10"},
+		{"10.0.10.1/24", both + `,"netbird":{"range":"100.70.0.0/16"}`, "both use addresses in 100.64.0.0/10"},
+		{"10.0.10.1/24", both + `,"netbird":{"range":"10.100.0.0/16"}`, ""},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"100.70.0.0/16"}`, ""},
+		{"100.64.1.1/24", nb + `,"netbird":{"range":"10.100.0.0/16"}`, ""},
+		{"100.64.1.1/24", both + `,"netbird":{"range":"10.100.0.0/16"}`, "addresses that Tailscale needs"},
+		{"10.100.1.1/24", nb + `,"netbird":{"range":"10.100.0.0/16"}`, "addresses that NetBird needs (10.100.0.0/16)"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"10.100.0.1/16"}`, "must be a private one"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"10.100.0.0/25"}`, "must be a private one"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"8.8.0.0/16"}`, "must be a private one"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"172.0.0.0/8"}`, "must be a private one"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"0.0.0.0/0"}`, "must be a private one"},
+		{"10.0.10.1/24", nb + `,"netbird":{"range":"fd00::/64"}`, "must be a private one"},
 		{"10.0.10.1/24", cs + `,"crowdsec":{"community":"share","allow":["203.0.113.5","198.51.100.0/24","2001:db8::/32"]}`, ""},
 		{"10.0.10.1/24", `"crowdsec":{"community":"receive"}`, "crowdsec: the package is not installed"},
 		{"10.0.10.1/24", cs + `,"crowdsec":{"community":"yes"}`, "off, receive or share"},
