@@ -71,6 +71,8 @@ Planned next:
 
 ## Use
 
+On Proxmox VE, follow [Install on Proxmox VE](docs/proxmox.md).
+
 On first boot, the console (screen or serial) asks for an administrator account, the internet port and your network address. After that, open `https://` and the router's address in a browser, and log in with that account. The browser warns once, because the router makes its own certificate.
 
 Changes are collected until you choose "Review and apply". The router then runs them for a minute and undoes them, unless you confirm that everything still works. So a mistake that locks you out repairs itself.
@@ -204,7 +206,7 @@ The first command compiles the kernel and is only needed when `kernel/` changes.
 
 To try it without building an image, run it in Docker: see [docker/README.md](docker/README.md).
 
-After restoring in Proxmox, pick the bridge for `net1` (the LAN) and connect it. `--unique 1` matters: without it every copy has the same MAC addresses.
+**[Install on Proxmox VE](docs/proxmox.md)**, step by step: the two bridges, restoring, the first start, and a way back to your old router.
 
 ## Test
 
