@@ -16,7 +16,7 @@ No account, no licence to buy, and the source is open. All of this is tested in 
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
 > [!WARNING]
-> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has never run on real router hardware. Every version before 1.0 is early access. Version 0.1.0 will be supported until 31 July 2027, and keeps working after that.
+> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has run on one real mini PC so far, and only for a short time. Every version before 1.0 is early access. Version 0.1.0 will be supported until 31 July 2027, and keeps working after that.
 
 **Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
 
@@ -29,7 +29,7 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 
 ## What works
 
-Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. Nothing has run on real hardware or with a real PPPoE provider yet.
+Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
@@ -83,6 +83,8 @@ sudo thermo show > router.json     # edit it, then:
 sudo thermo apply router.json      # undone after 60 seconds...
 sudo thermo confirm                # ...unless you confirm
 ```
+
+SSH accepts keys only, never a password. The setup offers to fetch yours from GitHub or Codeberg. Later: `sudo thermo ssh-key add github:NAME`. It shows the keys and asks before it lets them in.
 
 To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
 
@@ -259,7 +261,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - `thermo etc reset` does not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
-- No test on real hardware, on Hetzner, or with cloud-init data.
+- Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
 - Suricata, ZeroTier, Caddy and Homebrew are not in the image. Tailscale, NetBird and CrowdSec are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list was tested with a copy of its server's interface; CrowdSec's own service was not tried.
