@@ -25,7 +25,27 @@ try:
     good = write("good", CONF); vm.run(f"thermo check {good}")
     t = time.time(); print(vm.run(f"thermo apply {good}")); print(f"applied in {time.time()-t:.1f} s")
     print(vm.run("thermo confirm")); wans("wan1", "wan2", "wan3"); print(vm.run("thermo status"))
+
+    step("members of thermo-view read the status, and nothing else")
+    vm.run(f"useradd -M -G thermo-view viewer && useradd -M stranger && install -m 644 {good} /tmp/viewer.json")
+    as_ = lambda user, cmd: vm.run(f"runuser -u {user} -- {cmd} 2>&1", check=False)
+    rc, out = as_("viewer", "thermo status"); print(out)
+    assert rc == 0 and "Configuration" in out and "wan1" in out
+    rc, out = as_("viewer", "thermo status -json")
+    assert rc == 0 and '"nonce"' not in out.replace('"nonce":""', "")
+    for cmd in ("thermo show", "thermo apply /tmp/viewer.json", "thermo confirm"):
+        rc, out = as_("viewer", cmd); assert rc != 0 and "needs root" in out, f"a viewer could run {cmd}: {out}"
+    rc, out = as_("stranger", "thermo status"); print(out)
+    assert rc != 0 and "thermo-view" in out
     wait("DNS and DHCP servers", lambda: vm.run("systemctl is-active thermo-dns thermo-dhcp || true").split() == ["active"] * 2)
+
+    step("the screen before login shows the networks and the web address, and agetty was told")
+    screen = lambda: vm.run(r"agetty --show-issue 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'")
+    wait("the screen", lambda: "Web       https://10.0.10.1" in screen())
+    print(screen())
+    assert "Network   lan    10.0.10.1/24" in screen() and "Internet  wan1   198.51.100.2/24" in screen()
+    assert "Setup" not in screen()
+    assert vm.run("journalctl -b -u thermo-netd --no-pager | grep -c 'console screen\\|agetty --reload' || true") == "0"
 
     step("devices get addresses; traffic is shared between the first two WANs")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
@@ -77,8 +97,13 @@ try:
 
     step("Docker runs next to the router without breaking the LAN")
     vm.run("mkdir /tmp/i && cp /usr/bin/thermo /tmp/i/ && tar -C /tmp/i -c . | docker import - t:1", timeout=90)
-    vm.run("docker network create x && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)
-    rc, out = vm.run("docker network create -o com.docker.network.bridge.enable_icc=false y", check=False, timeout=60); print(out); assert rc
+    ran = vm.run("docker network create x >/dev/null && docker run --rm --network x -p 8080:80 t:1 /thermo version", timeout=60)
+    print("a container ran:", ran); assert ran == vm.run("thermo version"), ran
+    # Docker can only keep containers apart with br_netfilter, which would send the
+    # router's bridged traffic through iptables. It stays unloaded, so Docker must refuse.
+    rc, out = vm.run("docker network create -o com.docker.network.bridge.enable_icc=false y", check=False, timeout=60)
+    assert rc and "bridge-nf-call-iptables" in out, out
+    print("refused, as it must be: a network that keeps containers apart")
     assert vm.run("modprobe br_netfilter", check=False)[0] and "br_netfilter" not in vm.run("lsmod")
     s = sources("pc"); print("pc", s); assert set(s) == {W1, W2}
     s = sources("iot"); print("iot", s); assert s == {W1: 40}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Install a new version of thermopylae-os into the other slot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo package-unit install system
+ExecStopPost=/usr/bin/thermo package-unit done system-install
+TimeoutStartSec=2h
+# Routing comes first.
+Nice=10
+IOSchedulingClass=idle
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes

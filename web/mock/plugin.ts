@@ -3,7 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import type { Alert, AlertKind, Change, Client, Config, Event, Status, Traffic } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -18,6 +18,12 @@ export interface Control {
   /** Sessions end. */
   logout?: boolean
   mode?: Status['mode']
+  /** A version that did not start. */
+  failed?: string
+  /** How near the end of support is. */
+  support?: 'soon' | 'ended'
+  /** The cloud removed this router. */
+  removed?: boolean
   down?: string[]
   still?: boolean // nothing goes down by itself
 }
@@ -76,6 +82,17 @@ class Router {
   began = Date.now()
   down = new Set<string>()
   timer: NodeJS.Timeout | undefined
+  // Each package: which versions are here, how the download goes, and who is logged in.
+  pk: Record<string, { versions: string[]; fetched: number; state: 'login' | 'up'; link: boolean; data: boolean }> = {
+    tailscale: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+  }
+  // The system: what runs, what waits for a restart, and how the installation goes.
+  version = '0.1.0'
+  ready = ''
+  installing = 0
+  cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
 
   constructor() {
     this.stored.set(1, start())
@@ -117,9 +134,15 @@ class Router {
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
+      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
+      lines: [...c.wans.map((w) => { const down = this.down.has(w.name ?? w.port); return { name: w.name ?? w.port, port: w.port, role: w.only || w.dhcp?.routes ? 'service' as const : 'internet' as const, vlan_id: w.vlan ?? 0, mode: w.addressing, pbit: w.pbit ?? 0, state: down ? 'down' as const : 'up' as const, ...(down ? {} : { up_since: new Date(Date.now() - 3600_000).toISOString() }) } }),
+        ...(c.through ?? []).map((x) => ({ name: x.name, port: x.port, role: 'bridge' as const, vlan_id: x.vlan, mode: 'bridge', pbit: x.pbit ?? 0, state: 'up' as const }))],
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
+      ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
+      ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
+      ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })).filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418 } } : {}),
+      system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
   }
@@ -138,6 +161,42 @@ class Router {
     if (!n?.ipv6 || this.noIPv6(c, network) || n.ipv6.subnet > 255) return []
     const s = n.ipv6.subnet
     return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
+  }
+  installed(name: string) { return this.config.packages?.find((p) => p.name === name)?.version ?? '' }
+  fetching(name: string, latest: string): Progress {
+    const k = this.pk[name]!
+    if (!k.fetched) return { busy: false }
+    const size = 46_000_000, done = Math.min(size, (Date.now() - k.fetched) * 30_000)
+    if (done < size) return { busy: true, done, size }
+    k.fetched = 0
+    k.versions = [latest, ...k.versions.filter((v) => v !== latest)]
+    return { busy: false }
+  }
+  packages(): Packages {
+    const about: Omit<Package, 'version' | 'versions' | 'unsafe' | 'data' | 'fetch'>[] = [
+      { name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50, latest: '1.106.6', size: 46_486_016 },
+      { name: 'netbird', title: 'NetBird', about: 'Reach this router and your networks from anywhere through NetBird, without opening a port.', service: 'NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server', license: 'BSD-3-Clause', memory_mb: 90, latest: '0.85.2', size: 20_381_696 },
+      { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
+    ]
+    const packages = about.map((a): Package => {
+      const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
+      if (this.installed(a.name)) k.data = true
+      return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
+    })
+    return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
+  }
+  system() {
+    const { version, ready } = this, failed = this.control.failed ?? ''
+    return { version, early: true, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
+  }
+  update(): Update {
+    let install: Progress = { busy: false }
+    if (this.installing) {
+      const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))
+      if (done < 100) install = { busy: true, done, size: 100 }
+      else { this.installing = 0; this.ready = '0.2.0' }
+    }
+    return { supported: true, ...this.system(), latest: '0.2.0', notes: '- The router shows new versions and installs them.\n- Tailscale can be installed.', checked: new Date().toISOString(), check: { busy: false }, install }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -168,7 +227,7 @@ class Router {
 
   problems(c: Config): string[] {
     const out: string[] = []
-    const nets = new Set(c.networks.map((n) => n.name))
+    const nets = new Set([...c.networks, ...(c.through ?? [])].map((n) => n.name))
     for (const p of c.ports) {
       if (p.role === 'lan' && !p.network) out.push(`port ${p.name}: a LAN port needs exactly one network, untagged`)
       for (const n of [p.network, ...(p.tagged ?? [])]) if (n && !nets.has(n)) out.push(`port ${p.name}: network "${n}" does not exist`)
@@ -176,7 +235,7 @@ class Router {
     const carried = new Set(c.ports.flatMap((p) => [p.network, ...(p.tagged ?? [])]))
     if (!c.networks.some((n) => n.management && carried.has(n.name))) out.push('no LAN port carries a management network, so you would lock yourself out')
     if (!c.wans.length) out.push('at least one WAN is required')
-    const exits = new Set(['default', ...c.wans.map((w) => w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
+    const exits = new Set(['default', ...c.wans.map((w) => w.name ?? w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
     for (const [i, r] of (c.rules ?? []).entries()) if (!exits.has(r.via)) out.push(`traffic rule ${i + 1}: "${r.via}" is not a WAN, VPN or group`)
     const subnets = new Map<number, string>()
     for (const n of c.networks) {
@@ -192,6 +251,8 @@ class Router {
       else if (a.url !== 'hidden' && !a.url.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
       if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
     }
+    const has = (n: string) => c.packages?.some((p) => p.name === n)
+    if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
     return out
   }
   run(gen: number) {
@@ -215,7 +276,7 @@ class Router {
     for (const c of hidden.alerts?.channels ?? []) { if (c.url !== 'hidden') this.webhooks.set(c.name, c.url); c.url = 'hidden' }
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
-      this.set(w.port, !refused)
+      this.set(w.name ?? w.port, !refused)
       if (w.password) w.password = 'hidden'
     }
     this.stored.set(to, hidden)
@@ -293,6 +354,43 @@ export function mock(): Plugin {
         return send(204)
       }
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
+      case 'GET /api/packages': return send(200, r.packages())
+      case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
+      case 'POST /api/packages/wipe':
+        if (!r.pk[body.name]) return fail(404, `there is no package "${body.name}"`)
+        if (r.installed(body.name)) return fail(409, 'this package is installed, please remove it first')
+        Object.assign(r.pk[body.name]!, { data: false, state: 'login' })
+        return send(204)
+      case 'GET /api/cloud': {
+        const report = { name: 'gate', version: r.update().version, arch: 'amd64', uptime: 90000, wans: [{ name: 'wan1', up: true }, { name: 'wan2', up: true }], lines: r.status().lines, allowed: r.cloud.updates }
+        return send(200, { supported: true, report, ...r.cloud, ...(r.control.removed ? { linked: false, ended: 'The router was removed from its account in the cloud on 2026-12-20.' } : {}), ...(r.cloud.linked && !r.control.removed ? { sent: { report, boot: '5f1c', wait: true } } : {}) })
+      }
+      case 'POST /api/cloud/link':
+        if (body.code === 'WRONG') return fail(422, 'the cloud says: this code is not valid, or older than 15 minutes')
+        r.cloud = { linked: true, updates: body.updates, account: 'Anna', since: new Date().toISOString(), contact: new Date().toISOString() }
+        return send(204)
+      case 'POST /api/cloud/unlink': r.cloud = { linked: false, updates: false }; return send(200, { told: false })
+      case 'POST /api/cloud/updates': r.cloud.updates = body.on; return send(204)
+      case 'GET /api/update': return send(200, r.update())
+      case 'POST /api/update/check': return send(204)
+      case 'POST /api/update/install': r.installing = Date.now(); return send(204)
+      case 'POST /api/restart':
+        if (r.pending) return fail(409, 'a change is still waiting for confirmation, and a restart would undo it. Please confirm or undo it first')
+        if (r.ready) { r.version = r.ready; r.ready = '' }
+        r.sessions.clear()
+        return send(204)
+      case 'POST /api/tailscale/login':
+        if (body.key === 'wrong') return fail(422, 'Tailscale refused this: invalid key')
+        if (body.key) r.pk.tailscale!.state = 'up'
+        else r.pk.tailscale!.link = true
+        return send(204)
+      case 'POST /api/tailscale/logout': Object.assign(r.pk.tailscale!, { state: 'login', link: false }); return send(204)
+      case 'POST /api/netbird/login':
+        if (body.key === 'wrong') return fail(422, 'NetBird refused this: setup key is invalid')
+        if (body.key) r.pk.netbird!.state = 'up'
+        else r.pk.netbird!.link = true
+        return send(204)
+      case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {
         const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()

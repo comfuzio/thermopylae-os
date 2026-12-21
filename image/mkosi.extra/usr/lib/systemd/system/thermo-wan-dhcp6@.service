@@ -6,3 +6,7 @@ StartLimitIntervalSec=0
 ExecStart=/usr/bin/dhcpcd -6 -B -q -f /usr/share/thermopylae/dhcpcd-wan6.conf %i
 Restart=always
 RestartSec=2
+# A provider whose router advertisements offer a larger MTU than the WAN's
+# makes dhcpcd say so with every advertisement, every few minutes, forever. It
+# keeps the WAN's own MTU, which is right, so the line says nothing new.
+LogFilterPatterns=~advertised MTU [0-9]+ is greater than link MTU

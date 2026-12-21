@@ -39,6 +39,11 @@ func (c *Config) WithoutSecrets() *Config {
 		if out.WANs[i].Password != "" {
 			out.WANs[i].Password = Hidden
 		}
+		if d := out.WANs[i].DHCP; d != nil && d.ClientID != "" {
+			x := *d
+			x.ClientID = Hidden
+			out.WANs[i].DHCP = &x
+		}
 	}
 	out.VPNs = append([]VPN(nil), c.VPNs...)
 	for i := range out.VPNs {
@@ -93,7 +98,7 @@ func (c *Config) takeSecrets(old []*Config) {
 
 // Egress is any way out: a WAN or a VPN.
 type Egress struct {
-	Name  string // port name of a WAN, or the VPN's name
+	Name  string // of a WAN or VPN
 	Dev   string // interface
 	Path  int
 	Check []netip.Addr
@@ -102,7 +107,7 @@ type Egress struct {
 func (c *Config) Egress() []Egress {
 	var out []Egress
 	for _, w := range c.WANs {
-		out = append(out, Egress{w.Port, w.Dev(), w.Path, w.Check})
+		out = append(out, Egress{w.ID(), w.Dev(), w.Path, w.Check})
 	}
 	for _, v := range c.VPNs {
 		out = append(out, Egress{v.Name, v.Name, v.Path, v.Check})
@@ -174,8 +179,8 @@ func (v *VPN) validate(c *Config) (errs []error) {
 	if v.MTU < 1280 || v.MTU > 9000 {
 		bad("MTU must be between 1280 and 9000")
 	}
-	if v.Via != "" && c.WAN(v.Via) == nil {
-		bad("via must be a WAN, not %q", v.Via)
+	if v.Via != "" && (c.WAN(v.Via) == nil || c.WAN(v.Via).Service()) {
+		bad("via must be a WAN for the internet, not %q", v.Via)
 	}
 	return errs
 }

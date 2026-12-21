@@ -52,3 +52,11 @@ export function parsePorts(s: string): string[] | null {
     return lo >= 1 && hi <= 65535 && lo <= hi
   }) ? all : null
 }
+
+/** Where Tailscale takes its addresses from, and NetBird unless its network has another range. */
+export const TAILNET = '100.64.0.0/10'
+/** The same rule as the router's: private, /24 or larger, and written as a network. */
+export function badNetBirdRange(s: string) {
+  const p = parsePrefix(s)
+  return !p || p.bits > 24 || p.ip !== p.first || !['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', TAILNET].map((x) => parsePrefix(x)!).some((q) => q.first <= p.first && p.last <= q.last)
+}

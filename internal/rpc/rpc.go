@@ -24,6 +24,16 @@ const (
 	GuardAPI  = "/run/thermopylae/api/guard.sock"
 	Auth      = "/run/thermopylae/api/auth.sock" // opened by systemd
 	AlertsAPI = "/run/thermopylae/api/alerts.sock"
+
+	// To thermo-cloud, which systemd starts when someone asks; and from it, for
+	// the little that the cloud may know and ask.
+	Cloud     = "/run/thermopylae/api/cloud.sock"
+	NetdCloud = "/run/thermopylae/cloud/netd.sock"
+
+	// Members of the group thermo-view may open these: the status, read only,
+	// without secrets.
+	NetdView  = "/run/thermopylae/view/netd.sock"
+	GuardView = "/run/thermopylae/view/guard.sock"
 )
 
 // Error is what the other side refused, as opposed to a broken connection.
@@ -60,8 +70,9 @@ func Listen(path string) (net.Listener, error) {
 	return l, os.Chmod(path, 0o600)
 }
 
-// ServeAPI answers the web interface's process, in the background. Routing must
-// go on without it, so an error here is only logged.
+// ServeAPI answers a less trusted process: the web interface, or members of
+// thermo-view. In the background: routing must go on without it, so an error
+// here is only logged.
 func ServeAPI(path string, h Handler) {
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
@@ -69,7 +80,7 @@ func ServeAPI(path string, h Handler) {
 		err = os.Chmod(path, 0o660)
 	}
 	if err != nil {
-		log.Printf("no connection for the web interface: %v", err)
+		log.Printf("no socket at %s: %v", path, err)
 		return
 	}
 	go Serve(l, h)

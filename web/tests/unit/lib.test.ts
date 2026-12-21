@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, renameExit, renameList, renameNetwork, sendNetwork, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -49,6 +49,18 @@ describe('editing', () => {
     const c = base()
     renameExit(c, 'wan1', 'fibre'); renameNetwork(c, 'iot', 'things')
     expect(JSON.stringify(c)).not.toMatch(/wan1|"iot"/)
+  })
+  it('keeps several VLANs of one port together', () => {
+    const c = base()
+    c.wans.push({ port: 'wan1', name: 'voice', path: 4, vlan: 837, addressing: 'dhcp', only: ['10.99.0.0/16'] })
+    c.through.push({ name: 'tv', port: 'wan1', vlan: 836 })
+    c.rules.push({ dest: '10.99.7.7/32', via: 'voice' }); c.ports[3]!.tagged!.push('tv')
+    expect(onPort(c, 'wan1')).toEqual({ wans: ['wan1', 'voice'], through: ['tv'] })
+    expect(exits(c)).toContain('voice'); expect(carried(c).at(-1)).toEqual({ name: 'tv', vlan: 836 })
+    renameExit(c, 'wan1', 'fibre'); renameExit(c, 'voice', 'phone'); renameNetwork(c, 'tv', 'telly')
+    expect(JSON.stringify(c)).not.toMatch(/wan1|"voice"|"tv"/)
+    unplug(c, 'iot'); expect(c.ports[3]).toMatchObject({ role: 'trunk', tagged: ['telly'] })
+    unplug(c, 'telly'); expect(c.ports[3]).toMatchObject({ role: 'lan', network: 'lan' }); expect(c.ports[3]!.tagged).toBeUndefined()
   })
   it('knows what is in use', () => {
     expect(usesOfExit(base(), 'wan1')).toEqual(['VPN sweden', 'routing rule 1', 'port forward 443'])
@@ -282,5 +294,43 @@ describe('alert channels in the review', () => {
     after.alerts!.channels![0]!.events.push('wan.up')
     expect(diff(c, after).map((l) => l.text)).toEqual(['Alert channel team: sends Internet down → Internet down, Internet back'])
     expect(diff(after, base()).map((l) => l.text)).toEqual(['Alert channel team: deleted'])
+  })
+})
+
+describe('packages', () => {
+  it('are said in words, and follow a renamed network', () => {
+    expect(texts(base(), (c) => { setPackage(c, 'tailscale', '1.106.6'); c.tailscale = { manage: true, networks: [c.networks[0]!.name] } })).toEqual([
+      'Package tailscale: new, version 1.106.6', 'Tailscale: manage the router off → on', `Tailscale: reachable networks none → ${base().networks[0]!.name}`])
+    const c = base(), old = c.networks[0]!.name
+    setPackage(c, 'tailscale', '1'); c.tailscale = { networks: [old] }
+    renameNetwork(c, old, 'fresh')
+    expect(c.tailscale.networks).toEqual(['fresh'])
+    expect(usesOfNetwork(c, 'fresh')).toContain('Tailscale')
+    removePackage(c, 'tailscale')
+    expect([c.packages, c.tailscale]).toEqual([[], undefined])
+    expect([older('1.9', '1.10'), older('2.0', '1.99')]).toEqual([true, false])
+  })
+  it('the range of a NetBird network', () => {
+    for (const x of ['10.100.0.0/16', '172.16.0.0/12', '192.168.7.0/24', '100.64.0.0/10', '100.70.0.0/16']) expect(badNetBirdRange(x), x).toBe(false)
+    for (const x of ['10.100.0.1/16', '10.100.0.0/25', '172.0.0.0/8', '8.8.0.0/16', '0.0.0.0/0', '10.100.0.0', 'fd00::/64', 'x']) expect(badNetBirdRange(x), x).toBe(true)
+  })
+  it('NetBird, the same way', () => {
+    expect(texts(base(), (c) => { setPackage(c, 'netbird', '0.85.2'); c.netbird = { manage: true, management_url: 'https://nb.example.eu', networks: [c.networks[0]!.name] } })).toEqual([
+      'Package netbird: new, version 0.85.2', 'NetBird: manage the router off → on', `NetBird: reachable networks none → ${base().networks[0]!.name}`, 'NetBird: server automatic → https://nb.example.eu'])
+    const c = base(), old = c.networks[0]!.name
+    setPackage(c, 'netbird', '1'); c.netbird = { networks: [old] }
+    renameNetwork(c, old, 'fresh')
+    expect(c.netbird.networks).toEqual(['fresh'])
+    expect(usesOfNetwork(c, 'fresh')).toContain('NetBird')
+    removePackage(c, 'netbird')
+    expect([c.packages, c.netbird]).toEqual([[], undefined])
+  })
+  it('CrowdSec: what may go on its list of never blocked addresses', () => {
+    for (const x of ['203.0.113.5', '198.51.100.0/24', '2001:db8::1', '2001:db8::/32']) expect(address(x), x).toBe(true)
+    for (const x of ['', '203.0.113', '203.0.113.256', '0.0.0.0/0', '10.0.0.0/33', '01.2.3.4', 'example.eu', '2001:db8::/129', '::g', '1.2.3.4/8/9']) expect(address(x), x).toBe(false)
+    const c = base()
+    setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
+    removePackage(c, 'crowdsec')
+    expect([c.packages, c.crowdsec]).toEqual([[], undefined])
   })
 })

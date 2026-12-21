@@ -1,20 +1,38 @@
 // Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
 import { isGateway, overlap, parsePrefix } from './ip.ts'
-import type { Config, Network, Rule } from './types.ts'
+import type { Config, Network, Rule, WAN } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns'>>
+export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, ...clone(c) })
+export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
 const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
+/** What rules call a WAN: its own name, or its port's. */
+export const nameOf = (w: WAN) => w.name ?? w.port
+/** A service of the provider, such as voice, and not the internet. */
+export const isService = (w: WAN) => !!w.only?.length || !!w.dhcp?.routes
+/** Everything a LAN port can carry, with its VLAN on this side. */
+export const carried = (c: Draft) => [...c.networks.map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+/** What a WAN port brings, by name. */
+export const onPort = (c: Draft, port: string) => ({ wans: c.wans.filter((w) => w.port === port).map(nameOf), through: c.through.filter((x) => x.port === port).map((x) => x.name) })
+/** Nothing carries this any more. A port that had nothing else is disabled. */
+export function unplug(c: Draft, name: string) {
+  for (const p of c.ports) {
+    if (p.network !== name && !p.tagged?.includes(name)) continue
+    if (p.network === name) delete p.network
+    p.tagged = p.tagged?.filter((x) => x !== name) ?? []
+    if (!p.tagged.length) { delete p.tagged; p.role = p.network ? 'lan' : 'disabled' }
+  }
+}
+
 /** Every way out of the router that a rule can name. */
-export const exits = (c: Draft) => [...c.wans.map((w) => w.port), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
+export const exits = (c: Draft) => [...c.wans.map(nameOf), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
 
 /** Where something is used, in words. What is in use cannot be deleted: for
  * example, a VPN that disappears would send its networks to the open internet,
@@ -32,6 +50,8 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.ports.filter((p) => p.network === name || p.tagged?.includes(name)).map((p) => t.uses.port(p.name)),
     ...c.rules.flatMap((r, i) => (r.network === name ? [t.uses.rule(i + 1)] : [])),
     ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
+    ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
+    ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -40,12 +60,14 @@ export const usesOfList = (c: Draft, name: string) => [
 ]
 
 export function renameNetwork(c: Draft, from: string, to: string) {
-  for (const n of c.networks) if (n.name === from) n.name = to
+  for (const n of [...c.networks, ...c.through]) if (n.name === from) n.name = to
   for (const p of c.ports) {
     if (p.network === from) p.network = to
     if (p.tagged) p.tagged = p.tagged.map((x) => (x === from ? to : x))
   }
   for (const r of c.rules) if (r.network === from) r.network = to
+  if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
+  if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to
@@ -54,7 +76,8 @@ export function renameNetwork(c: Draft, from: string, to: string) {
 /** Renames a WAN port, a VPN or a group everywhere. */
 export function renameExit(c: Draft, from: string, to: string) {
   for (const p of c.ports) if (p.name === from) p.name = to
-  for (const w of c.wans) if (w.port === from) w.port = to
+  for (const w of c.wans) if (w.name === from) w.name = to
+  for (const x of [...c.wans, ...c.through]) if (x.port === from) x.port = to
   for (const v of c.vpns) {
     if (v.name === from) v.name = to
     if (v.via === from) v.via = to
@@ -71,6 +94,23 @@ export function renameList(c: Draft, from: string, to: string) {
   for (const f of c.forwards) if (f.from) f.from = f.from.map((x) => (x === from ? to : x))
   for (const r of c.firewall) if (r.to_lists) r.to_lists = r.to_lists.map((x) => (x === from ? to : x))
 }
+
+export const setPackage = (c: Draft, name: string, version: string) => { c.packages = [...c.packages.filter((p) => p.name !== name), { name, version }] }
+export function removePackage(c: Draft, name: string) {
+  c.packages = c.packages.filter((p) => p.name !== name)
+  if (name === 'tailscale') delete c.tailscale
+  if (name === 'netbird') delete c.netbird
+  if (name === 'crowdsec') delete c.crowdsec
+}
+/** An address or a network, as far as it can be told here: the router checks it again. */
+export function address(s: string): boolean {
+  const [a = '', bits, more] = s.split('/')
+  if (more !== undefined || (bits !== undefined && !/^[1-9]\d{0,2}$/.test(bits))) return false
+  if (a.includes(':')) return /^[0-9a-f:.]{2,45}$/i.test(a) && URL.canParse(`http://[${a}]/`) && Number(bits ?? 1) <= 128
+  return /^(\d{1,3})(\.\d{1,3}){3}$/.test(a) && a.split('.').every((x) => Number(x) < 256 && String(Number(x)) === x) && Number(bits ?? 1) <= 32
+}
+/** 1.9 is older than 1.10. */
+export const older = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0
 
 export function freePath(c: Draft): number {
   const used = new Set([...c.wans, ...c.vpns].map((x) => x.path))
@@ -95,7 +135,7 @@ export function suggestNetwork(c: Draft): Network {
   for (let vlan = 10; vlan < 255; vlan += 10) {
     const address = `10.0.${vlan}.1/24`
     const p = parsePrefix(address)!
-    if (!c.networks.some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
+    if (!carried(c).some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
       return { name: '', vlan, address, dhcp: { start: `10.0.${vlan}.100`, end: `10.0.${vlan}.200` }, ...ipv6 }
   }
   return { name: '', vlan: 2, address: '', ...ipv6 }

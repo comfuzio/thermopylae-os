@@ -5,10 +5,21 @@ export interface Port { name: string; mac: string; role: Role; network?: string;
 export interface DHCP { start: string; end: string; lease_seconds?: number }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number } }
 export interface WAN {
-  port: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
+  port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
+  /** The provider's voice service instead of the internet: only for these addresses. */
+  only?: string[]
+  /** Its own names, and who knows them. */
+  domains?: string[]; dns?: string[]
+  /** 802.1p, 0 to 7 */
+  pbit?: number
+  dhcp?: { vendor_class?: string; client_id?: string; routes?: boolean }
 }
+/** One VLAN of a provider, as it is now. */
+export interface Line { name: string; port: string; role: 'internet' | 'service' | 'bridge'; vlan_id: number; mode: string; pbit: number; state: 'up' | 'down'; up_since?: string }
+/** A VLAN of the provider that goes to your own ports as it is. */
+export interface Through { name: string; port: string; vlan: number; as?: number; pbit?: number }
 export interface VPN {
   name: string; path: number; via?: string; endpoint: string; address: string; address6?: string; dns?: string
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
@@ -25,23 +36,48 @@ export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.u
 /** A place alerts are sent to. Its url is a secret: "hidden" when it comes from the router. */
 export interface AlertChannel { name: string; type: 'discord'; url: string; events: AlertKind[]; details?: boolean }
 
+export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+/** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
+export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
+
 export interface Config {
   version: number; hostname: string
-  ports: Port[]; networks: Network[]; wans: WAN[]
+  ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   alerts?: { channels?: AlertChannel[] }
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
+  updates?: { check?: 'daily' | 'never' }
 }
 
 export interface Status {
   gen: number; confirmed: number; mode: 'factory' | 'normal' | 'recovery' | 'rescue'
   ports: { name: string; mac: string; state: string; role?: Role }[]
-  wans: { port: string; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
+  lines: Line[]
+  wans: { name: string; port: string; service?: boolean; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
+  tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
+  netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
+  crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
+  system?: System
   pending: { from: number; to: number } | null
   left: number
 }
+/** Versions of the router itself: what runs, could be installed, starts at the next restart, and did not start. */
+export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended' }
+export interface Update extends System { supported: boolean; latest: string; notes: string; checked: string | null; check: Progress; install: Progress }
+export interface Cloud {
+  supported: boolean; updates: boolean; report: Record<string, unknown>
+  linked: boolean; account?: string; since?: string; contact?: string; problem?: string; sent?: unknown; ended?: string
+}
+export interface Progress { busy: boolean; done?: number; size?: number; error?: string }
+export interface Package {
+  name: string; title: string; about: string; service: string; license: string; memory_mb: number
+  version: string; versions: string[]; latest: string; size: number; unsafe: string[]; data: boolean; problem?: string; fetch: Progress
+}
+export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 export interface Preset { name: string; title: string; url: string; ranges: number }

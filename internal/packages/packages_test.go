@@ -1,0 +1,88 @@
+package packages
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func key(t *testing.T, dir, name string) *rsa.PrivateKey {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func sign(t *testing.T, k *rsa.PrivateKey, data string) []byte {
+	t.Helper()
+	sum := sha256.Sum256([]byte(data))
+	s, err := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestIndexSignature(t *testing.T) {
+	dir := t.TempDir()
+	primary, backup, stranger := key(t, dir, "primary"), key(t, dir, "backup"), key(t, t.TempDir(), "stranger")
+	entry := `{"name":"tailscale","version":"1.2.3","arch":"amd64","file":"a.raw","size":5,"sha256":"` + strings.Repeat("a", 64) + `"}`
+	data := `{"date":"2026-12-18T00:00:00Z","packages":[` + entry + `],"unsafe":["tailscale 1.2.2"]}`
+	for _, k := range []*rsa.PrivateKey{primary, backup} {
+		i, err := Verify(dir, []byte(data), sign(t, k, data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !i.IsUnsafe("tailscale", "1.2.2") || i.IsUnsafe("tailscale", "1.2.3") {
+			t.Error("unsafe versions")
+		}
+	}
+	if _, err := Verify(dir, []byte(data), sign(t, stranger, data)); err == nil {
+		t.Error("a stranger's signature was accepted")
+	}
+	if _, err := Verify(dir, []byte(data+" "), sign(t, primary, data)); err == nil {
+		t.Error("a changed list was accepted")
+	}
+	if _, err := Verify(t.TempDir(), []byte(data), sign(t, primary, data)); err == nil {
+		t.Error("accepted without any certificate")
+	}
+	for _, bad := range []string{strings.Replace(data, "a.raw", "../../etc/a", 1), strings.Replace(data, "1.2.3", "../x", 1), strings.Replace(data, `"size":5`, `"size":0`, 1)} {
+		if _, err := Verify(dir, []byte(bad), sign(t, primary, bad)); err == nil {
+			t.Errorf("accepted: %s", bad)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	for _, p := range [][2]string{{"1.9", "1.10"}, {"1.9.9", "2.0"}, {"1.2", "1.2.1"}, {"1.106.6", "1.107.0"}} {
+		if Compare(p[0], p[1]) >= 0 || Compare(p[1], p[0]) <= 0 || Compare(p[0], p[0]) != 0 {
+			t.Errorf("%s should be older than %s", p[0], p[1])
+		}
+	}
+}
+
+func TestReleaseVersion(t *testing.T) {
+	if v := releaseVersion([]byte("ID=_any\nPACKAGE_VERSION=1.2.3\n")); v != "1.2.3" {
+		t.Error(v)
+	}
+}

@@ -1,0 +1,52 @@
+# The project's own server: Caddy in front, and a read-only copy of the source.
+#   docker compose up -d    in /opt/thermopylae, see README.md
+name: thermopylae
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # The host's network, so that ufw applies and IPv6 works without NAT.
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - /srv:/srv:ro
+      - caddy:/data
+      - caddy-config:/config
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:15-rootless # the long-term support release
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    environment:
+      FORGEJO__DEFAULT__APP_NAME: thermopylae-os source
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__server__DOMAIN: git.thermopylae-os.eu
+      FORGEJO__server__ROOT_URL: https://git.thermopylae-os.eu/
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__server__LANDING_PAGE: explore
+      # Nothing is loaded from other servers.
+      FORGEJO__server__OFFLINE_MODE: "true"
+      FORGEJO__picture__DISABLE_GRAVATAR: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      # A copy to read and clone. Issues and pull requests are on GitHub.
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__openid__ENABLE_OPENID_SIGNIN: "false"
+      FORGEJO__openid__ENABLE_OPENID_SIGNUP: "false"
+      FORGEJO__actions__ENABLED: "false"
+      FORGEJO__packages__ENABLED: "false"
+      FORGEJO__repository__DISABLED_REPO_UNITS: repo.issues,repo.ext_issues,repo.pulls,repo.wiki,repo.ext_wiki,repo.projects,repo.packages,repo.actions
+      FORGEJO__mirror__DEFAULT_INTERVAL: 1h
+      FORGEJO__mirror__MIN_INTERVAL: 10m
+      FORGEJO__log__LEVEL: Warn
+    volumes:
+      - forgejo:/var/lib/gitea
+volumes:
+  caddy:
+  caddy-config:
+  forgejo:
