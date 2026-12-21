@@ -194,6 +194,18 @@ func Ruleset(c *config.Config) string {
 			}
 		}
 	}
+	for _, x := range c.Containers {
+		if len(x.From) == 0 || x.Stopped {
+			continue
+		}
+		var devs []string
+		for _, n := range x.From {
+			devs = append(devs, c.Network(n).Dev())
+		}
+		for _, cp := range containerPorts(x.Ports) {
+			p("    iifname { %s } oifname %q ip daddr %s %s dport { %s } accept", quote(devs), c.Network(x.Network).Dev(), x.Address, cp.Protocol, cp.Ports)
+		}
+	}
 	if w := c.TVWAN(); w != nil {
 		p("    # TV streams the networks asked for; the router routes only those.")
 		p("    iifname %q ip daddr 224.0.0.0/4 oifname { %s } meta l4proto udp accept", w.Dev(), quote(tvDevs(c, w)))
@@ -582,6 +594,23 @@ func overlays(c *config.Config) []overlay {
 func tvDevs(c *config.Config, w *config.WAN) (out []string) {
 	for _, n := range w.TV {
 		out = append(out, c.Network(n).Dev())
+	}
+	return out
+}
+
+// containerPorts groups a container's ports by protocol, in a fixed order.
+func containerPorts(ports []string) []config.ContainerPort {
+	var out []config.ContainerPort
+	for _, proto := range []string{"tcp", "udp"} {
+		var all []string
+		for _, s := range ports {
+			if cp, err := config.ParseContainerPort(s); err == nil && cp.Protocol == proto {
+				all = append(all, cp.Ports)
+			}
+		}
+		if len(all) > 0 {
+			out = append(out, config.ContainerPort{Protocol: proto, Ports: strings.Join(all, ", ")})
+		}
 	}
 	return out
 }

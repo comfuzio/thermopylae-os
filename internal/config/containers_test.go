@@ -1,0 +1,85 @@
+package config
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func full(t *testing.T) *Config {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/full.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestContainers(t *testing.T) {
+	c := full(t)
+	n := c.Network("apps")
+	if n.Dev() != "ct-apps" || c.Containers[1].MemoryMB != 256 || c.Containers[1].CPUs != 1 {
+		t.Errorf("%s %+v", n.Dev(), c.Containers[1])
+	}
+	args := c.PodmanArgs(&c.Containers[0], "/run/x.cid")
+	for _, want := range []string{"--network=thermo-apps:ip=10.89.0.10", "--dns=10.89.0.1", "--userns=auto", "--memory=128m", "--memory-swap=128m", "--cpus=0.5",
+		"--env=TZ=Europe/Athens", "--volume=/var/lib/containers/thermo/web/html:/usr/share/nginx/html:U,ro", "--volume=/var/lib/containers/thermo/web/logs:/var/log/nginx:U"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing %s in %q", want, args)
+		}
+	}
+	if slices.ContainsFunc(args, func(a string) bool {
+		return strings.HasPrefix(a, "-p") || strings.HasPrefix(a, "--publish") || strings.Contains(a, "privileged")
+	}) {
+		t.Errorf("never a port of the router, never privileged: %q", args)
+	}
+	b := c.PodmanArgs(&c.Containers[1], "/run/y.cid")
+	if !slices.Equal(b[len(b)-4:], []string{"ghcr.io/example/backup:2", "run", "--every", "1h"}) {
+		t.Errorf("image and command at the end: %q", b)
+	}
+}
+
+func TestContainersRefused(t *testing.T) {
+	for name, change := range map[string]func(*Config){
+		"short image":         func(c *Config) { c.Containers[0].Image = "nginx" },
+		"image with spaces":   func(c *Config) { c.Containers[0].Image = "docker.io/library/nginx latest" },
+		"gateway address":     func(c *Config) { c.Containers[0].Address = c.Network("apps").Gateway() },
+		"outside":             func(c *Config) { c.Containers[0].Address = c.Network("lan").Gateway().Next() },
+		"same address":        func(c *Config) { c.Containers[1].Address = c.Containers[0].Address },
+		"same name":           func(c *Config) { c.Containers[1].Name = "web" },
+		"not a container net": func(c *Config) { c.Containers[0].Network = "lan" },
+		"from itself":         func(c *Config) { c.Containers[0].From = []string{"apps"} },
+		"from nowhere":        func(c *Config) { c.Containers[0].From = []string{"guest"} },
+		"from, no ports":      func(c *Config) { c.Containers[0].Ports = nil },
+		"bad port":            func(c *Config) { c.Containers[0].Ports = []string{"80/sctp"} },
+		"host folder":         func(c *Config) { c.Containers[0].Volumes = []string{"/etc:/etc"} },
+		"relative path":       func(c *Config) { c.Containers[0].Volumes = []string{"data:data"} },
+		"escape":              func(c *Config) { c.Containers[0].Volumes = []string{"data:/a/../b"} },
+		"same path":           func(c *Config) { c.Containers[0].Volumes = []string{"a:/x", "b:/x"} },
+		"bad variable":        func(c *Config) { c.Containers[0].Env = map[string]string{"A-B": "x"} },
+		"little memory":       func(c *Config) { c.Containers[0].MemoryMB = 8 },
+		"too many cpus":       func(c *Config) { c.Containers[0].CPUs = 1000 },
+		"vlan":                func(c *Config) { c.Network("apps").VLAN = 30 },
+		"dhcp":                func(c *Config) { c.Network("apps").DHCP = &DHCP{} },
+		"management":          func(c *Config) { c.Network("apps").Management = true },
+		"long name":           func(c *Config) { c.Network("apps").Name = "applications_x"; c.Containers = nil },
+		"on a port":           func(c *Config) { c.Ports[3].Tagged = append(c.Ports[3].Tagged, "apps") },
+		"unknown kind":        func(c *Config) { c.Network("apps").Kind = "vm" },
+	} {
+		c := full(t)
+		change(c)
+		if _, err := Parse(c.JSON()); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	c := full(t)
+	c.Ports = append(c.Ports, Port{Name: "ct-x", MAC: "02:00:00:00:00:09", Role: "disabled"})
+	if _, err := Parse(c.JSON()); err == nil {
+		t.Error("a port must not take the name of a bridge for containers")
+	}
+}

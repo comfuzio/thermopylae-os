@@ -45,9 +45,10 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
+| `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 
 Names are one of two kinds:
-- **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
+- **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
 - **Network, group and list names:** lower-case letter first, then letters, digits or `_`; at most 24. Not allowed for networks: `any`, `internet`.
 
 ## Ports
@@ -73,10 +74,11 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | Field | What it is |
 |---|---|
 | `name` | See the name rules above. Unique. |
-| `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. |
+| `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. Networks must not overlap each other or a fixed WAN address. |
 | `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
+| `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
@@ -320,3 +322,38 @@ Only with the package `crowdsec`. Without this section, CrowdSec talks to nobody
 | `allow` | *Optional.* Up to 200 addresses or networks that are never blocked and never reported. |
 
 Your own networks, private addresses, the gateways of your providers and VPN servers given by address are never blocked either. Only connections that start on the internet are refused.
+
+## Containers
+
+Small services, such as a DNS filter or a home automation server, run on the router itself with Podman. Each container runs in a [network](#networks) with `"kind": "containers"`, which is like your other networks: it reaches the internet, it asks the router for names, and nothing reaches it unless a [firewall rule](#firewall), `from` below, or a [port forward](#port-forwards) to its address allows it. No container is ever reachable from the internet by itself, and none can reach the router's SSH or web interface.
+
+```json
+"networks": [{"name": "apps", "kind": "containers", "address": "10.89.0.1/24"}],
+"containers": [
+  {"name": "web", "image": "docker.io/library/nginx:1.27", "network": "apps", "address": "10.89.0.10",
+   "ports": ["80"], "from": ["lan"], "volumes": ["html:/usr/share/nginx/html"], "memory_mb": 128}
+]
+```
+
+| Field | What it is |
+|---|---|
+| `name` | Like a network name. Unique. Podman and the journal know the container by it, and its service is `thermo-container@<name>`. |
+| `image` | The image with its registry, such as `docker.io/library/nginx:1.27` or `ghcr.io/home-assistant/home-assistant:stable`, so that Podman never has to guess where it comes from. May end in `@sha256:...`. It is downloaded the first time the container starts. |
+| `network` | A network with `"kind": "containers"`. |
+| `address` | Its fixed IPv4 address there: not the router's, and not used by another container. |
+| `ports` | *Optional.* What the networks in `from` may reach: `"80"` (TCP), `"53/udp"`, `"8000-8100/tcp"`. |
+| `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
+| `command` | *Optional.* A list of words, instead of the image's own command. |
+| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. |
+| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
+| `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
+| `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
+| `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
+
+How the router keeps routing:
+- All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
+- They get a small share of the processors whenever the router's own programs need them.
+- Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
+- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, so that they cannot fill the disk under the configuration.
+
+`thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.

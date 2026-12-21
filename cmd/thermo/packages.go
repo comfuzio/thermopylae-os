@@ -61,7 +61,7 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 	case "netbird-login":
 		return nil, d.NetBirdLogin(arg)
 	}
-	return nil, fmt.Errorf("unknown operation %q", op)
+	return serveContainers(d, op, decode)
 }
 
 // ---- run by systemd, see the units thermo-package-*

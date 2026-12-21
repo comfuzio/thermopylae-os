@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -152,6 +153,8 @@ type Status struct {
 	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
 	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
 	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
+	// Missing while the configuration has no network for containers.
+	Containers *ContainersStatus `json:"containers,omitempty"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -188,6 +191,9 @@ func (d *Daemon) Status() (*Status, error) {
 			}
 			s.Ports = append(s.Ports, p)
 		}
+	}
+	if d.cfg != nil && slices.ContainsFunc(d.cfg.Networks, func(n config.Network) bool { return n.Containers() }) {
+		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
 		for _, w := range d.cfg.WANs {

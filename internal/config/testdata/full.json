@@ -9,7 +9,8 @@
   ],
   "networks": [
     {"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": true, "dhcp": {"start": "10.0.10.100", "end": "10.0.10.200"}},
-    {"name": "iot", "vlan": 20, "address": "10.0.20.1/24", "dhcp": {"start": "10.0.20.100", "end": "10.0.20.200"}}
+    {"name": "iot", "vlan": 20, "address": "10.0.20.1/24", "dhcp": {"start": "10.0.20.100", "end": "10.0.20.200"}},
+    {"name": "apps", "kind": "containers", "address": "10.89.0.1/24"}
   ],
   "wans": [
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "weight": 2, "down_kbit": 100000, "up_kbit": 20000},
@@ -36,6 +37,7 @@
   ],
   "forwards": [
     {"wan": "wan1", "protocol": "tcp", "port": 8443, "to": "10.0.10.5", "to_port": 443},
+    {"wan": "wan2", "protocol": "tcp", "port": 8080, "to": "10.89.0.10", "to_port": 80},
     {"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web_visitors", "office"]}
   ],
   "firewall": [
@@ -43,5 +45,10 @@
     {"from": "iot", "to": "internet", "protocol": "tcp", "ports": ["25"], "action": "drop"},
     {"from": "lan", "to": "internet", "to_lists": ["office", "web_visitors"], "protocol": "tcp", "ports": ["443"], "action": "accept"}
   ],
-  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]},
+  "containers": [
+    {"name": "web", "image": "docker.io/library/nginx:1.27", "network": "apps", "address": "10.89.0.10", "ports": ["80", "8000-8100/tcp", "53/udp"], "from": ["lan", "iot"],
+     "env": {"TZ": "Europe/Athens"}, "volumes": ["html:/usr/share/nginx/html:ro", "logs:/var/log/nginx"], "memory_mb": 128, "cpus": 0.5},
+    {"name": "backup", "image": "ghcr.io/example/backup:2", "network": "apps", "address": "10.89.0.11", "command": ["run", "--every", "1h"], "stopped": true}
+  ]
 }

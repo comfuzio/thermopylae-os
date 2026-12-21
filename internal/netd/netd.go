@@ -473,6 +473,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := d.services(c, files); err != nil {
 		return err
 	}
+	containers(c)
 	if err := verify(c, nics); err != nil {
 		return err
 	}
@@ -607,9 +608,10 @@ func (d *Daemon) networks(s *script, c *config.Config, ls []link) {
 			s.do("bridge", "vlan del dev br0 self vid", strings.TrimPrefix(l.Name, "br0."))
 		}
 	}
+	bridges(s, c, ls)
 	for _, n := range c.Networks {
 		vid := fmt.Sprint(n.VLAN)
-		if find(ls, n.Dev()) == nil {
+		if !n.Containers() && find(ls, n.Dev()) == nil {
 			s.do("bridge", "vlan add dev br0 self vid", vid)
 			s.do("ip", "link add link br0 name", n.Dev(), "type", "vlan", "id", vid)
 		}
@@ -1059,6 +1061,11 @@ func (d *Daemon) factory() error {
 	}
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
+	containers(new(config.Config))
+	if ls, err := links(); err == nil {
+		var s script
+		bridges(&s, new(config.Config), ls)
+	}
 	d.tailnet, d.mesh, d.netbirdLink, d.guards = nil, nil, "", nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)

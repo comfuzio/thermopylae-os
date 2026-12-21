@@ -38,6 +38,8 @@ type Config struct {
 	NetBird   *NetBird   `json:"netbird,omitempty"`
 	CrowdSec  *CrowdSec  `json:"crowdsec,omitempty"`
 
+	Containers []Container `json:"containers,omitempty"` // see containers.go
+
 	Updates Updates `json:"updates,omitzero"`
 }
 
@@ -65,6 +67,9 @@ type Network struct {
 	DHCP       *DHCP        `json:"dhcp,omitempty"`
 	Management bool         `json:"management,omitempty"` // may reach SSH and the web interface
 	IPv6       *NetIPv6     `json:"ipv6,omitempty"`       // see ipv6.go
+	// Kind is empty for a VLAN, or "containers" for a bridge of its own, without
+	// ports, for containers on the router: see containers.go.
+	Kind string `json:"kind,omitempty"`
 }
 
 type DHCP struct {
@@ -198,7 +203,7 @@ var (
 	hostRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	macRe    = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 	dnsName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
-	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default)$`)
+	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default)$`)
 )
 
 // Parse reads, fills in defaults and validates a configuration.
@@ -256,6 +261,7 @@ func (c *Config) defaults() {
 			v.Check = DefaultChecks
 		}
 	}
+	c.containerDefaults()
 	for i := range c.Groups {
 		g := &c.Groups[i]
 		if g.WhenAllDown == "" {
@@ -307,7 +313,12 @@ func (c *Config) AllGroups() []Group {
 }
 
 // Dev is the gateway interface of a network.
-func (n *Network) Dev() string { return fmt.Sprintf("br0.%d", n.VLAN) }
+func (n *Network) Dev() string {
+	if n.Containers() {
+		return "ct-" + n.Name
+	}
+	return fmt.Sprintf("br0.%d", n.VLAN)
+}
 
 // Validate applies the rules of Phase 2, section 3.4, and reports every problem at once.
 func (c *Config) Validate() error {
@@ -329,10 +340,16 @@ func (c *Config) Validate() error {
 		if nets[n.Name] {
 			bad("network %s exists twice", n.Name)
 		}
-		if n.VLAN < 1 || n.VLAN > 4094 || vlans[n.VLAN] {
+		if n.Containers() {
+			if n.VLAN != 0 {
+				bad("network %s: a network for containers has no VLAN", n.Name)
+			}
+		} else if n.VLAN < 1 || n.VLAN > 4094 || vlans[n.VLAN] {
 			bad("network %s: VLAN %d is out of range or used twice", n.Name, n.VLAN)
+		} else {
+			vlans[n.VLAN] = true
 		}
-		nets[n.Name], vlans[n.VLAN] = true, true
+		nets[n.Name] = true
 		if !gateway(n.Address) {
 			bad("network %s: %s is not a usable IPv4 gateway address", n.Name, n.Address)
 			continue
@@ -355,6 +372,11 @@ func (c *Config) Validate() error {
 	}
 
 	carries := maps.Clone(nets) // what a LAN port can have
+	for _, n := range c.Networks {
+		if n.Containers() {
+			delete(carries, n.Name) // only its containers are in it
+		}
+	}
 	for _, x := range c.Through {
 		if !labelRe.MatchString(x.Name) || x.Name == "any" || x.Name == "internet" || carries[x.Name] {
 			bad("the name %q is not valid, or already used", x.Name)
@@ -504,6 +526,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
+	errs = append(errs, c.validateContainers(nets)...)
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
 	}

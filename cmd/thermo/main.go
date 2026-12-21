@@ -71,6 +71,13 @@ const usage = `thermo: manage this router
   thermo netbird logout
   thermo lists                  premade address lists for port forwards
   thermo tv                     which TV channels your networks watch
+  thermo container              the containers on this router, and how they are
+  thermo container restart|update|logs NAME
+                                start one again, look for a newer image, or show
+                                what it wrote
+  thermo compose [-network NAME] FILE
+                                print the containers of a compose file, for the
+                                configuration
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -94,7 +101,8 @@ func main() {
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
-		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
+		"container":    containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
+		"update": update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -554,6 +562,16 @@ func status(args []string) error {
 		}
 		if b.Problem != "" && b.State != "stopped" {
 			fmt.Println("  " + b.Problem)
+		}
+	}
+	if x := s.Containers; x != nil && len(x.List) > 0 {
+		fmt.Println("\nContainers")
+		for _, c := range x.List {
+			fmt.Printf("  %-16s %-9s %4d MB", c.Name, c.State, c.Memory>>20)
+			if c.Restarts > 0 {
+				fmt.Printf(", restarted %d times", c.Restarts)
+			}
+			fmt.Println()
 		}
 	}
 	if g := s.CrowdSec; g != nil {
