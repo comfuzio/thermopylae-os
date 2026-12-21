@@ -28,6 +28,7 @@ type CloudReport struct {
 	Failed  string     `json:"failed,omitempty"`
 	Uptime  int64      `json:"uptime"` // seconds
 	WANs    []CloudWAN `json:"wans"`
+	Lines   []Line     `json:"lines"`   // each VLAN of each provider: no addresses, no logins
 	Allowed bool       `json:"allowed"` // whether the cloud may start updates
 }
 
@@ -109,8 +110,13 @@ func (d *Daemon) CloudReport() *CloudReport {
 	u := d.Update()
 	r := &CloudReport{Name: "router", Version: u.Version, Arch: runtime.GOARCH, Ready: u.Ready, Failed: u.Failed,
 		Uptime: int64(readUptime().Seconds()), WANs: []CloudWAN{}, Allowed: d.readCloud().Updates}
+	ls, err := links()
+	if err != nil {
+		log.Print(err)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	r.Lines = d.lines(ls)
 	if d.cfg != nil {
 		r.Name = d.cfg.Hostname
 		for _, w := range d.cfg.WANs {

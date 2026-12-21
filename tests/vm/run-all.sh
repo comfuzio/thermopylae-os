@@ -10,6 +10,7 @@ python3 tests/vm/test_router.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_vpn.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_pppoe.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_vlans.py "$o/thermopylae-os_0.1.0.raw"
+python3 tests/vm/test_services.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_ipv6.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_api.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_packages.py "$o/thermopylae-os_0.1.0.raw"
@@ -19,4 +20,5 @@ python3 tests/vm/test_iso.py "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x
 python3 tests/vm/test_update.py /work/out
 python3 tests/vm/test_cloud.py /work/out
 python3 tests/vm/test_signing.py
+# test_upgrade.py needs an image of an older version, so it runs before a release, by hand.
 echo ALL VM TESTS PASSED

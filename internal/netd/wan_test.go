@@ -31,7 +31,7 @@ func TestPlanNamesWhatToStop(t *testing.T) {
 	c := &config.Config{WANs: []config.WAN{{Port: "wan1", Path: 1, VLAN: 835, Addressing: "pppoe"}, {Port: "wan1", Name: "voice", Path: 2, VLAN: 837, Addressing: "dhcp"}},
 		Through: []config.Through{{Name: "tv", Port: "wan1", VLAN: 836, As: 90}}}
 	p := plan(c, config.Port{Name: "wan1", Role: "wan"})
-	if got := wansOf("wan1", p); !slices.Equal(got, []string{"wan1", "voice"}) {
+	if got := wansOf(p); !slices.Equal(got, []string{"wan1", "voice"}) {
 		t.Error(p, got)
 	}
 	if m := planPath.FindAllStringSubmatch(p, -1); len(m) != 2 || m[1][1] != "2" {

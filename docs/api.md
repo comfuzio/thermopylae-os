@@ -73,12 +73,17 @@ Status:
  "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "state": "UP", "role": "wan"}],
  "wans": [{"name": "wan1", "port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
            "address6": "2001:db8:f1::100/128", "prefix6": "2001:db8:a00::/56", "up6": true}],
+ "lines": [{"name": "wan1", "port": "wan1", "role": "internet", "vlan_id": 835, "mode": "pppoe", "pbit": 0, "state": "up", "up_since": "2026-12-21T08:00:00Z"},
+           {"name": "voice", "port": "wan1", "role": "service", "vlan_id": 837, "mode": "dhcp", "pbit": 5, "state": "up", "up_since": "2026-12-21T08:00:04Z"},
+           {"name": "tv", "port": "wan1", "role": "bridge", "vlan_id": 836, "mode": "bridge", "pbit": 0, "state": "up"}],
  "vpns": [{"name": "sweden", "address": "10.64.0.2", "endpoint": "se1.vpn.example:51820", "up": true}],
  "networks": [{"name": "lan", "ipv6": ["2001:db8:a00:a::/64"]}, {"name": "iot", "ipv6": [], "no_ipv6": "it uses the VPN sweden, which has no IPv6"}],
  "pending": {"from": 1, "to": 2}, "left": 41.2}
 ```
 
 `mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
+
+`lines` is every VLAN of every provider, without addresses, logins or anything secret, for programs that only watch. `role` is `internet`, `service` (voice or another service with its own addresses) or `bridge` (passed through to your ports); `mode` is `dhcp`, `static`, `pppoe` or `bridge`; `vlan_id` 0 means untagged; `state` is `up` or `down`; `up_since` is missing while it is down, and for a `bridge`, of which the router only sees the cable.
 
 IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
 
@@ -117,9 +122,10 @@ Configuration. This example uses every field; everything after `wans` is optiona
      "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000, "ipv6": "auto"},
     {"port": "wan2", "path": 2, "addressing": "dhcp"},
     {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7},
-    {"port": "wan3", "name": "voice", "path": 4, "addressing": "dhcp", "vlan": 8, "only": ["10.99.0.0/16"]}
+    {"port": "wan3", "name": "voice", "path": 4, "addressing": "dhcp", "vlan": 8, "pbit": 5, "only": ["10.99.0.0/16"],
+     "domains": ["ims.example.gr"], "dns": ["10.99.7.53"], "dhcp": {"vendor_class": "box", "client_id": "hidden", "routes": true}}
   ],
-  "through": [{"name": "tv", "port": "wan3", "vlan": 9, "as": 90}],
+  "through": [{"name": "tv", "port": "wan3", "vlan": 9, "as": 90, "pbit": 4}],
   "vpns": [
     {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "address6": "fc00:bbbb::2", "dns": "10.64.0.1",
      "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "private_key": "hidden", "preshared_key": "hidden", "mtu": 1420, "check": ["9.9.9.9"]}

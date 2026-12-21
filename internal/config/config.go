@@ -93,6 +93,21 @@ type WAN struct {
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`
+	// Domains are the provider's own names, such as those of its telephone service.
+	// Only DNS servers behind this WAN are asked for them, never another one.
+	Domains []string     `json:"domains,omitempty"`
+	DNS     []netip.Addr `json:"dns,omitempty"`  // instead of the servers DHCP names
+	PBit    int          `json:"pbit,omitempty"` // 802.1p priority of what we send, 0 to 7
+	DHCP    *WANDHCP     `json:"dhcp,omitempty"`
+}
+
+// WANDHCP is what a provider's DHCP server may want to hear, or tells.
+type WANDHCP struct {
+	VendorClass string `json:"vendor_class,omitempty"` // option 60
+	ClientID    string `json:"client_id,omitempty"`    // option 61, some providers use it as a login
+	// Routes takes the service's addresses from the provider (options 121 and
+	// 249), in addition to Only.
+	Routes bool `json:"routes,omitempty"`
 }
 
 // Through passes a VLAN of the provider to your own ports as it is, for the
@@ -100,9 +115,10 @@ type WAN struct {
 // ports carry it by its name, like a network.
 type Through struct {
 	Name string `json:"name"`
-	Port string `json:"port"`         // the WAN port
-	VLAN int    `json:"vlan"`         // the provider's number
-	As   int    `json:"as,omitempty"` // the number on your side, if it must be another one
+	Port string `json:"port"`           // the WAN port
+	VLAN int    `json:"vlan"`           // the provider's number
+	As   int    `json:"as,omitempty"`   // the number on your side, if it must be another one
+	PBit int    `json:"pbit,omitempty"` // 802.1p priority of what we send, 0 to 7
 }
 
 // Group is a named choice of WANs and VPNs for traffic rules.
@@ -224,7 +240,7 @@ func (c *Config) defaults() {
 	for i := range c.WANs {
 		w := &c.WANs[i]
 		w.Tier, w.Weight = max(w.Tier, 1), max(w.Weight, 1)
-		if len(w.Check) == 0 && len(w.Only) == 0 { // the internet is not behind a voice service
+		if len(w.Check) == 0 && !w.Service() { // the internet is not behind a voice service
 			w.Check = DefaultChecks
 		}
 	}
@@ -280,7 +296,7 @@ func (c *Config) WAN(name string) *WAN {
 func (c *Config) AllGroups() []Group {
 	def := Group{Name: DefaultGroup, WhenAllDown: "keep"}
 	for _, w := range c.WANs {
-		if len(w.Only) == 0 {
+		if !w.Service() {
 			def.Members = append(def.Members, Member{WAN: w.ID(), Tier: w.Tier, Weight: w.Weight})
 		}
 	}
@@ -424,8 +440,8 @@ func (c *Config) Validate() error {
 		if _, dup := ports[w.Name]; dup || withWAN[w.ID()] || (w.Name != "" && (!portName.MatchString(w.Name) || reserved.MatchString(w.Name))) {
 			bad("WAN %s: a port or another WAN has this name, or it is not valid. A second WAN on a port needs a name of its own", w.ID())
 		}
-		errs = append(errs, w.validateOnly(c)...)
-		internet = internet || len(w.Only) == 0
+		errs = append(errs, w.validateService(c)...)
+		internet = internet || !w.Service()
 		withWAN[w.ID()] = true
 		if w.Path < 1 || w.Path > 250 || paths[w.Path] {
 			bad("WAN %s: path %d is out of range or used twice", w.ID(), w.Path)
@@ -467,6 +483,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	for _, x := range c.Through {
+		if x.PBit < 0 || x.PBit > 7 {
+			bad("%s: the priority must be between 0 and 7", x.Name)
+		}
 		if x.VLAN < 1 || x.VLAN > 4094 || !take(x.Port, x.VLAN) {
 			bad("%s: %s is not a port with the role wan, or something else uses its VLAN %d, too", x.Name, x.Port, x.VLAN)
 		}

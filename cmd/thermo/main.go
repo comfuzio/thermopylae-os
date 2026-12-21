@@ -327,6 +327,8 @@ func dhcpEvent([]string) error {
 			return err
 		}
 		gw, _, _ := strings.Cut(os.Getenv("new_routers"), " ")
+		gw, e.Lease.Routes = netd.ClasslessRoutes(gw, os.Getenv("new_classless_static_routes"), os.Getenv("new_ms_classless_static_routes"))
+		e.Lease.DNS = os.Getenv("new_domain_name_servers")
 		if e.Lease.Gateway, err = netip.ParseAddr(gw); err != nil {
 			return fmt.Errorf("the provider sent no gateway: %w", err)
 		}
@@ -334,7 +336,15 @@ func dhcpEvent([]string) error {
 	default: // STOP comes from us, the others do not matter
 		return nil
 	}
-	return rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+	// dhcpcd tells each change once. While the daemon restarts, wait for it, or
+	// the news would be lost until the next renewal.
+	for try := 0; ; try++ {
+		err := rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+		if away := new(net.OpError); !errors.As(err, &away) || away.Op != "dial" || try == 20 {
+			return err
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // dhcp6Event is called by the IPv6 client of a WAN, dhcpcd -6, for router
@@ -732,11 +742,27 @@ func showLists([]string) error {
 }
 
 func confirm([]string) error {
+	var s netd.Status
+	known := rpc.Call(rpc.Netd, "status", nil, &s, slow) == nil
+	before := s.Confirmed
 	var gen int
 	if err := rpc.Call(rpc.Guard, "confirm", "", &gen, slow); err != nil {
 		return rootHint(err)
 	}
 	fmt.Printf("Configuration %d is now permanent.\n", gen)
+	// A login at the provider takes some seconds. Say so if nothing works after them.
+	internet := func(l netd.Line) bool { return l.Role == "internet" }
+	for try := 0; known && slices.ContainsFunc(s.Lines, internet); try++ {
+		if slices.ContainsFunc(s.Lines, func(l netd.Line) bool { return internet(l) && l.State == "up" }) {
+			break
+		}
+		if try == 10 {
+			fmt.Printf("Warning: no internet connection works now. To go back: thermo restore %d\n", before)
+			break
+		}
+		time.Sleep(time.Second)
+		known = rpc.Call(rpc.Netd, "status", nil, &s, slow) == nil
+	}
 	return nil
 }
 

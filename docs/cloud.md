@@ -10,7 +10,7 @@ The cloud itself isn't open yet.
 |---|---|
 | The router's name, version and processor type | Settings, passwords, keys |
 | A version that is installed and waits, or did not start | Your devices and their names |
-| Each internet connection: its name, and up or down | Websites, DNS names, traffic |
+| Each internet connection and provider service: its name, port, VLAN, priority, how it connects (DHCP, PPPoE, …), up or down, and since when | Websites, DNS names, traffic |
 | How long the router has been running | Your network's addresses |
 | Whether it may start updates, and how far one is | |
 | A random text, another one at each start, to notice copied virtual machines | |

@@ -220,11 +220,29 @@ func TestProviderService(t *testing.T) {
 	c.WANs = append(c.WANs, config.WAN{Port: "wan1", Name: "voice", Path: 77, VLAN: 837, Addressing: "dhcp", Only: []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}, Tier: 1, Weight: 1})
 	r := Ruleset(c)
 	choose := r[strings.Index(r, "chain choose_path {"):]
-	if !strings.HasPrefix(choose, "chain choose_path {\n    ip daddr 10.99.0.0/16 ct mark set 0x4d return\n") {
+	if !strings.HasPrefix(choose, "chain choose_path {\n    ip daddr @service_77 ct mark set 0x4d return\n") || !strings.Contains(r, "elements = { 10.99.0.0/16 } }") {
 		t.Error("the service's addresses must come before all rules")
 	}
-	if strings.Count(r, "ct mark set 0x4d") != 1 {
+	// Its own traffic, and answers to the DNS questions about it.
+	if strings.Count(r, "ct mark set 0x4d") != 2 || !strings.Contains(r, `oifname "isp.77" ct mark 0 ct mark set 0x4d`) {
 		t.Error("nothing else may use the service")
 	}
 	program(t, r, "nft", "-c", "-f", "-")
+}
+
+func TestProviderNames(t *testing.T) {
+	c := &config.Config{WANs: []config.WAN{{Port: "wan1", Path: 1}, {Port: "wan1", Name: "voice", Path: 2, Domains: []string{"ims.example.gr"}}}}
+	with := WANDNS(c, func(w *config.WAN) []netip.Addr {
+		if w.Name == "voice" {
+			return []netip.Addr{netip.MustParseAddr("10.99.7.53")}
+		}
+		return nil
+	})
+	if !strings.Contains(with, "name: \"ims.example.gr\"\n  forward-first: no\n  forward-addr: 10.99.7.53\n") || strings.Contains(with, "refuse") {
+		t.Error(with)
+	}
+	without := WANDNS(c, func(*config.WAN) []netip.Addr { return nil })
+	if !strings.Contains(without, `local-zone: "ims.example.gr" always_refuse`) || strings.Contains(without, "forward") {
+		t.Error("without a server, nobody may be asked:\n" + without)
+	}
 }

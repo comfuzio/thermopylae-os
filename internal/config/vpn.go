@@ -39,6 +39,11 @@ func (c *Config) WithoutSecrets() *Config {
 		if out.WANs[i].Password != "" {
 			out.WANs[i].Password = Hidden
 		}
+		if d := out.WANs[i].DHCP; d != nil && d.ClientID != "" {
+			x := *d
+			x.ClientID = Hidden
+			out.WANs[i].DHCP = &x
+		}
 	}
 	out.VPNs = append([]VPN(nil), c.VPNs...)
 	for i := range out.VPNs {
@@ -172,7 +177,7 @@ func (v *VPN) validate(c *Config) (errs []error) {
 	if v.MTU < 1280 || v.MTU > 9000 {
 		bad("MTU must be between 1280 and 9000")
 	}
-	if v.Via != "" && (c.WAN(v.Via) == nil || len(c.WAN(v.Via).Only) > 0) {
+	if v.Via != "" && (c.WAN(v.Via) == nil || c.WAN(v.Via).Service()) {
 		bad("via must be a WAN for the internet, not %q", v.Via)
 	}
 	return errs

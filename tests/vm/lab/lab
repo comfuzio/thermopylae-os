@@ -190,6 +190,73 @@ EOF
   ip link add r-tv address 02:00:00:00:00:05 type veth peer name p5
   ip link set p5 netns tv name eth0; ip -n tv link set eth0 up
   ;;
+voice)    # what voice says over DHCP from now on: $2 = DNS server, $3 = routes "range=gateway,...", $4 = option they are in, $5 = seconds a lease lasts
+  python3 - "$2" "$3" "$4" "$5" <<'EOF'
+import ipaddress, json, sys
+dns, routes, code, seconds = sys.argv[1:]
+c = json.load(open("/root/isp-triple.json")); s = c["Dhcp4"]["subnet4"][0]; b = b""
+for r in filter(None, routes.split(",")):
+    net, gw = r.split("="); net = ipaddress.ip_network(net)
+    b += bytes([net.prefixlen]) + net.network_address.packed[:(net.prefixlen + 7) // 8] + ipaddress.ip_address(gw).packed
+s["option-data"] = [{"name": "routers", "data": "10.99.0.1"}, {"name": "domain-name-servers", "data": dns}]
+if b: s["option-data"].append({"code": int(code), "csv-format": False, "data": b.hex(), "always-send": True})
+s.update({"valid-lifetime": int(seconds), "renew-timer": int(seconds) // 2, "rebind-timer": int(seconds) * 7 // 8})
+json.dump(c, open("/root/isp-triple.json", "w"))
+EOF
+  systemctl stop isp-triple 2>/dev/null || true; systemctl reset-failed isp-triple 2>/dev/null || true
+  systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
+  ;;
+names)    # DNS servers of the voice service on these addresses; they note who asked what in /root/names.log
+  shift; for a; do ip -n isp addr replace "$a/32" dev lo; done
+  cat > /root/names.py <<'EOF'
+import socket, sys, threading
+def serve(addr):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((addr, 53))
+    while True:
+        q, who = s.recvfrom(4000); i, labels = 12, []
+        while q[i]: labels.append(q[i + 1:i + 1 + q[i]].decode()); i += 1 + q[i]
+        end, a = i + 5, q[i + 1:i + 3] == b"\0\1"
+        open("/root/names.log", "a").write(f"{addr} {who[0]} {'.'.join(labels)}\n")
+        s.sendto(q[:2] + b"\x81\x80\0\1" + (b"\0\1" if a else b"\0\0") + bytes(4) + q[12:end] + (b"\xc0\x0c\0\1\0\1\0\0\0\x05\0\4\x0a\x63\x07\x07" if a else b""), who)
+for a in sys.argv[1:]: threading.Thread(target=serve, args=(a,)).start()
+EOF
+  systemd-run -q --unit isp-names ip netns exec isp python3 /root/names.py "$@"
+  ;;
+resolve)  # ask DNS server $3 from namespace $2 for the address of $4
+  ip netns exec "$2" python3 - "$3" "$4" <<'EOF'
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(4)
+name = b"".join(bytes([len(x)]) + x.encode() for x in sys.argv[2].split("."))
+try:
+    s.sendto(bytes.fromhex("123401000001000000000000") + name + b"\0\0\1\0\1", (sys.argv[1], 53)); d = s.recv(999)
+    print("refused" if d[3] & 15 == 5 else socket.inet_ntoa(d[-4:]) if d[7] else f"error {d[3] & 15}")
+except OSError: print("none")
+EOF
+  ;;
+talk)     # the internet sends the PC a number every 20 ms over one TCP connection, until "talked"
+  cat > /root/talk.py <<'EOF'
+import signal, socket, sys, time
+if sys.argv[1] == "server":
+    s = socket.create_server(("192.0.2.9", 90)); c = s.accept()[0]; n = 0
+    while True: n += 1; c.sendall(b"%08d" % n); time.sleep(.02)
+got, gap, last, state = 0, 0, None, "open"
+def end(*_): print(f"numbers={got} order={'ok' if ok else 'wrong'} longest_gap_ms={gap * 1000:.0f} connection={state}", flush=True); sys.exit()
+signal.signal(signal.SIGTERM, end); ok = True; f = socket.create_connection(("192.0.2.9", 90)).makefile("rb")
+while True:
+    try: b = f.read(8)
+    except OSError as e: b, state = b"", str(e)
+    if not b: state = "closed" if state == "open" else state; signal.pause()
+    now = time.monotonic(); gap = max(gap, now - last) if last else 0; last = now; got += 1; ok &= int(b) == got
+EOF
+  for u in talk-server talk-pc talk-ping; do systemctl stop $u 2>/dev/null || true; systemctl reset-failed $u 2>/dev/null || true; done
+  rm -f /root/talk.log /root/ping.log
+  systemd-run -q --unit talk-server ip netns exec isp python3 /root/talk.py server; sleep 1
+  systemd-run -q --unit talk-pc -p StandardOutput=file:/root/talk.log ip netns exec pc python3 /root/talk.py pc
+  systemd-run -q --unit talk-ping -p KillSignal=SIGINT -p StandardOutput=file:/root/ping.log ip netns exec pc ping -i 0.05 192.0.2.50
+  ;;
+talked)   # what arrived of it, and of the pings that ran beside it
+  systemctl stop talk-pc talk-ping || true; cat /root/talk.log; grep transmitted /root/ping.log
+  ;;
 stream)   # 20 packets of television, from $2 on $3; how many arrive at each "namespace:interface" after that?
   from=$2 dev=$3; shift 3
   for x; do

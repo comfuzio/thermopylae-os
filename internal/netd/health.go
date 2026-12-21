@@ -145,6 +145,7 @@ type Status struct {
 	Mode      string           `json:"mode"`
 	Ports     []PortStatus     `json:"ports"`
 	WANs      []WANStatus      `json:"wans"`
+	Lines     []Line           `json:"lines"` // every VLAN of every provider, see service.go
 	VPNs      []VPNStatus      `json:"vpns"`
 	Networks  []NetworkStatus  `json:"networks"`
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
@@ -176,7 +177,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
@@ -195,7 +196,7 @@ func (d *Daemon) Status() (*Status, error) {
 				a = d.leases[w.ID()].Address
 			}
 			// When a line drops, its address goes a moment before we call it down.
-			x := WANStatus{Name: w.ID(), Port: w.Port, Service: len(w.Only) > 0, Up: d.live[w.ID()] && a.IsValid(), Problem: d.problems[w.ID()]}
+			x := WANStatus{Name: w.ID(), Port: w.Port, Service: w.Service(), Up: d.live[w.ID()] && a.IsValid(), Problem: d.problems[w.ID()]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}

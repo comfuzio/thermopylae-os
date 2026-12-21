@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,17 @@ func TestSeveralVLANsOnOnePort(t *testing.T) {
 		{`10.99.0.0/16`, `10.0.0.0/8`, "overlaps your network lan"},
 		{`10.99.0.0/16`, `0.0.0.0/0`, "not an IPv4 range"},
 		{`"password": "secret"}`, `"password": "secret", "only": ["10.98.0.0/16"]}`, "at least one WAN for the internet"},
+		{`"addressing": "dhcp"`, `"addressing": "dhcp", "pbit": 8`, "between 0 and 7"},
+		{`"vlan": 837, "addressing": "dhcp"`, `"addressing": "dhcp", "pbit": 5`, "needs a VLAN"},
+		{`"vlan": 836`, `"vlan": 836, "pbit": -1`, "between 0 and 7"},
+		{`"password": "secret"`, `"password": "secret", "domains": ["ims.example.gr"]`, "only for a service"},
+		{`"password": "secret"`, `"password": "secret", "dhcp": {}`, "only for DHCP"},
+		{`"only": [`, `"domains": ["example"], "only": [`, "not a domain"},
+		{`"only": [`, `"domains": ["a.example", "a.example"], "only": [`, "there twice"},
+		{`"only": [`, `"dns": ["10.99.7.53"], "only": [`, "need the domains"},
+		{`"only": [`, `"domains": ["a.example"], "dns": ["127.0.0.1"], "only": [`, "not a usable"},
+		{`"only": [`, `"dhcp": {"client_id": "a\nscript /tmp/x"}, "only": [`, "plain text"},
+		{`"only": [`, `"dhcp": {"client_id": "hidden"}, "only": [`, "client ID is hidden"},
 		{`"only": [`, `"ipv6": "auto", "only": [`, "IPv6 is only for internet"},
 	} {
 		changed := strings.Replace(triple, x.old, x.new, 1)
@@ -64,5 +76,50 @@ func TestSeveralVLANsOnOnePort(t *testing.T) {
 	other := strings.Replace(strings.Replace(triple, `"vlan": 10,`, `"vlan": 836,`, 1), `"vlan": 836}`, `"vlan": 836, "as": 90}`, 1)
 	if c, err := Parse([]byte(other)); err != nil || c.InsideVLAN("tv") != 90 || c.Through[0].Dev() != "thru.90" {
 		t.Errorf("another number on your side: %v", err)
+	}
+}
+
+// What a router stored before there were several VLANs on a port must keep its meaning.
+func TestOldWANStaysTheSame(t *testing.T) {
+	const old = `{"version": 1, "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"}, {"name": "lan1", "mac": "02:00:00:00:00:02", "role": "lan", "network": "lan"}],
+	 "networks": [{"name": "lan", "vlan": 10, "address": "10.0.10.1/24", "management": true}],
+	 "wans": [{"port": "wan1", "path": 1, "addressing": "pppoe", "username": "me", "password": "secret", "vlan": 835, "tier": 1, "weight": 1, "check": ["9.9.9.9"], "ipv6": "auto"}]}`
+	c, err := Parse([]byte(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.WANs[0]
+	if w.ID() != "wan1" || w.Service() || w.Base() != "isp.1" || w.Dev() != "ppp.1" || w.Password != "secret" || w.IPv6 != "auto" {
+		t.Errorf("%+v", w)
+	}
+	for _, field := range []string{"name\": \"\"", "pbit", "dhcp", "domains", "through", "only"} {
+		if strings.Contains(string(c.JSON()), field) {
+			t.Errorf("%s appeared by itself", field)
+		}
+	}
+}
+
+func TestClientIDIsASecret(t *testing.T) {
+	with := strings.Replace(triple, `"only": [`, `"dhcp": {"client_id": "me|secret", "vendor_class": "box"}, "only": [`, 1)
+	c, err := Parse([]byte(with))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := c.WithoutSecrets().JSON()
+	if strings.Contains(string(shown), "me|secret") || c.WAN("voice").DHCP.ClientID != "me|secret" {
+		t.Error("the client ID is shown, or lost")
+	}
+	if back, err := ParseWith(shown, c); err != nil || back.WAN("voice").DHCP.ClientID != "me|secret" || back.WANs[0].Password != "secret" {
+		t.Error("the secrets did not come back", err)
+	}
+}
+
+// A provider may name the addresses of its service, not take over the internet.
+func TestUsable(t *testing.T) {
+	c, _ := Parse([]byte(triple))
+	for p, want := range map[string]bool{"10.99.0.0/16": true, "0.0.0.0/1": false, "128.0.0.0/7": false, "10.0.10.0/24": false, "10.0.0.0/8": false, "127.0.0.0/8": false, "239.0.0.0/8": false} {
+		if c.Usable(netip.MustParsePrefix(p)) != want {
+			t.Error(p)
+		}
 	}
 }
