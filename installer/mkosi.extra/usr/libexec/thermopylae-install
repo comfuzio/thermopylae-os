@@ -6,36 +6,57 @@ stop() { echo; echo "Cannot install: $1"; echo "Press Enter to try again."; read
 # On the command line of this signed boot file: the checksum of the only disk it installs.
 want=$(sed -n 's/.*thermopylae\.image_sha256=\([0-9a-f]\{64\}\).*/\1/p' /proc/cmdline)
 
-# --- find the medium: a DVD or a stick with nothing else on it, or our ISO as a
-# file on a Ventoy stick. Nothing found here is trusted: see the checksum below.
-medium() {
-  mkdir -p /run/media /run/ventoy
-  mountpoint -q /run/media && return
-  mount -o ro /dev/disk/by-label/THERMOPYLAE_OS /run/media 2>/dev/null && return
-  local disk part type label iso
-  shopt -s globstar nocaseglob nullglob
+# --- find the medium: a DVD or a stick with our ISO written to it, a stick with the
+# files of our ISO copied to it (Rufus, "ISO mode"), or our ISO as a file on a Ventoy
+# stick. Names say nothing: FAT cuts ours to 11 letters. What counts is the checksum
+# in payload/sha256, that of the version this installer belongs to. Nothing found here
+# is trusted: the image itself is checked below.
+attach() { # DEVICE FOLDER TYPE; the kernel's driver for NTFS is named ntfs3
+  if [ "$3" = ntfs ]; then mount -t ntfs3 -o ro "$1" "$2" 2>/dev/null; else mount -o ro "$1" "$2" 2>/dev/null; fi
+}
+ours() { [ "$(cat /run/media/payload/sha256 2>/dev/null)" = "$want" ]; }
+look() {
+  local part type fs iso
+  while read -r part type fs; do
+    case $fs in iso9660|vfat|exfat|ntfs) ;; *) continue;; esac
+    attach "$part" /run/media "$fs" || continue
+    ours && return 0
+    umount /run/media
+  done < <(lsblk -nrpo NAME,TYPE,FSTYPE)
   # Every Ventoy stick has a small partition with this label, and the files on another one.
+  local disk label
   while read -r disk label; do
     [ "$label" = VTOYEFI ] || continue
-    while read -r part type label; do
+    while read -r part type fs label; do
       [ "$type" = part ] && [ "$label" != VTOYEFI ] || continue
-      mount -o ro "$part" /run/ventoy 2>/dev/null || continue
+      attach "$part" /run/ventoy "$fs" || continue
       for iso in /run/ventoy/**/*.iso; do
         [ "$(dd if="$iso" bs=1 skip=32808 count=14 status=none 2>/dev/null | tr -d '\0')" = THERMOPYLAE_OS ] || continue
         mount -o ro,loop "$iso" /run/media 2>/dev/null || continue
-        # Of several versions, the one that this installer belongs to.
-        if [ "$(cat /run/media/payload/sha256 2>/dev/null)" = "$want" ]; then echo "$disk" > /run/ventoy-disk; return 0; fi
+        if ours; then echo "$disk" > /run/ventoy-disk; return 0; fi
         umount /run/media
       done
       umount /run/ventoy
-    done < <(lsblk -nrpo NAME,TYPE,LABEL "$disk")
+    done < <(lsblk -nrpo NAME,TYPE,FSTYPE,LABEL "$disk")
   done < <(lsblk -nrpo PKNAME,LABEL)
   return 1
 }
-exec 9>/run/medium.lock; flock 9 # the monitor and the serial port each run this
-medium; found=$?
-exec 9>&-
-[ $found = 0 ] || stop "the installation medium was not found. If it is on a stick that starts several systems, write it to a stick of its own."
+[ -n "$want" ] && [ "$want" != "$(printf '0%.0s' $(seq 64))" ] || stop "this installer was never signed."
+mkdir -p /run/media /run/ventoy; shopt -s globstar nocaseglob nullglob
+echo; echo "Looking for the installation medium..."
+# A USB stick can take many seconds to appear after the start.
+end=$((SECONDS + 30)); found=1
+while [ $found != 0 ] && [ $SECONDS -lt $end ]; do
+  exec 9>/run/medium.lock; flock 9 # the monitor and the serial port each run this
+  mountpoint -q /run/media || look; found=$?
+  exec 9>&-
+  [ $found = 0 ] || sleep 1
+done
+if [ $found != 0 ]; then
+  echo; echo "What this computer sees:"; lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,LABEL,MODEL
+  cat /sys/bus/usb/devices/*/product 2>/dev/null | grep -v "Host Controller" | sed 's/^/  USB: /'
+  stop "the installation medium was not found. Try another USB port. If that does not help, please send us a photo of this screen."
+fi
 p=/run/media/payload; size=$(<$p/size)
 echo; echo "thermopylae-os $(<$p/version) installer"; echo
 case $(<$p/version) in 0.*) echo "EARLY ACCESS: this version is for testing. Do not depend on it, and keep"; echo "your old router ready."; echo;; esac
@@ -50,24 +71,34 @@ nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
 
 # --- choose a disk: never the medium we started from
 src=$(cat /run/ventoy-disk 2>/dev/null || findmnt -no SOURCE /run/media); src=$(lsblk -nso NAME "$src" | tail -1 | tr -dc '[:alnum:]')
-# Smaller disks are listed too, so that nobody wonders where theirs went.
-echo "Disks:"; names=(); small=()
+disks=(); note=""
+echo "Which disk should thermopylae-os be installed on?"; echo
 while read -r n bytes type model; do
   [ "$type" = disk ] && [ "$n" != "$src" ] || continue
-  if [ "$bytes" -ge 16000000000 ]; then names+=("$n"); note=""; else small+=("$n"); note="  (too small: at least 16 GB are needed)"; fi
-  printf '  %-10s %5s GB  %s%s\n' "$n" $((bytes / 1000000000)) "$model" "$note"
+  size_text="$((bytes / 1000000000)) GB"
+  # Smaller disks are shown too, so that nobody wonders where theirs went.
+  if [ "$bytes" -lt 16000000000 ]; then note+="  -  $size_text  $model ($n): too small, at least 16 GB are needed"$'\n'; continue; fi
+  has=$(lsblk -nro FSTYPE "/dev/$n" | grep . | sort -u | paste -sd, | sed 's/,/, /g')
+  if [ -n "$has" ]; then has="has data on it ($has)"
+  elif [ "$(lsblk -nro NAME "/dev/$n" | wc -l)" -gt 1 ]; then has="has partitions on it"
+  else has="looks empty"; fi
+  disks+=("$n"); printf '  %d  %s  %s (%s): %s\n' ${#disks[@]} "$size_text" "$model" "$n" "$has"
 done < <(lsblk -bdno NAME,SIZE,TYPE,MODEL)
-[ ${#names[@]} -gt 0 ] || stop "no disk of at least 16 GB was found."
-echo; read -rp "Disk to install to: " d
-[[ " ${small[*]} " == *" $d "* ]] && [ -n "$d" ] && stop "$d is too small: thermopylae-os needs a disk of at least 16 GB."
-[[ " ${names[*]} " == *" $d "* ]] && [ -n "$d" ] || stop "'$d' is not in the list."
-echo; echo "Everything on /dev/$d will be ERASED."; read -rp "Type ERASE $d to continue: " answer
-[ "$answer" = "ERASE $d" ] || stop "not confirmed, nothing was changed."
+printf '%s' "$note"
+[ ${#disks[@]} -gt 0 ] || stop "no disk of at least 16 GB was found."
+while :; do
+  echo; read -rp "Type its number (1 to ${#disks[@]}) and press Enter: " d || exit 1
+  if [[ $d =~ ^[1-9][0-9]?$ ]] && [ "$d" -le ${#disks[@]} ]; then break; fi
+  echo "There is no disk with that number."
+done
+d=${disks[d - 1]}
+echo; echo "EVERYTHING on this disk will be erased: $(lsblk -dno SIZE,MODEL "/dev/$d") ($d)"
+read -rp "Type ERASE to install, or only press Enter to go back: " answer
+[ "$answer" = ERASE ] || { echo "Nothing was changed."; exec "$0"; }
 
 echo "Checking the medium..."
-[ -n "$want" ] && [ "$want" != "$(printf '0%.0s' $(seq 64))" ] || stop "this installer was never signed."
 [ "$(zstd -dc "$p/image.raw.zst" | sha256sum | cut -d' ' -f1)" = "$want" ] || stop "the image on the medium is damaged or was altered."
-echo "Writing..."
+echo "Writing the system. This takes a few minutes..."
 wipefs -qaf "/dev/$d" || stop "the disk is in use."
 zstd -dc "$p/image.raw.zst" | dd of="/dev/$d" bs=4M iflag=fullblock oflag=direct conv=notrunc status=none
 [ "${PIPESTATUS[*]}" = "0 0" ] || stop "writing failed."

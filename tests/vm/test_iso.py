@@ -1,11 +1,26 @@
 #!/usr/bin/env python3
-"""Install from the ISO as a DVD, as a USB stick and as a file on a Ventoy stick, then boot the result. Usage: test_iso.py <iso> <version>"""
+"""Install from the ISO as a DVD, as a USB stick, from a stick with its files (Rufus) and as a file on a Ventoy stick, then boot the result. Usage: test_iso.py <iso> <version>"""
 import os, shutil, subprocess, sys
 from vm import VM, step
 
 iso, version = sys.argv[1:3]
 media = {"dvd": ["-device", "ide-cd,drive=m,bootindex=0"], "usb": ["-device", "qemu-xhci", "-device", "usb-storage,drive=m,bootindex=0"]}
-media["ventoy"] = media["usb"]
+media["rufus"] = media["ventoy"] = media["usb"]
+# A real stick can take many seconds to appear, and the installer is faster than that.
+media["usb"] = media["usb"] + ["-smbios", "type=11,value=io.systemd.stub.kernel-cmdline-extra=usb-storage.delay_use=8"]
+
+
+def rufus():
+    """What Rufus makes in its "ISO mode": one FAT32 partition with the ISO's files and those of its boot image. FAT
+    cuts the name to 11 letters. More than 16 GB, so it must not be offered as a target."""
+    stick, files, tree = "/work/vm/rufus.raw", "/work/vm/rufus-files.img", "/work/vm/rufus-tree"
+    for f in (stick, files):
+        if os.path.exists(f): os.remove(f)
+    subprocess.run(["bash", "-ec", f"""rm -rf {tree}; osirrox -report_about WARNING -indev '{iso}' -extract / {tree}; chmod -R u+w {tree}
+mcopy -s -i {tree}/efi.img ::/EFI {tree}/; truncate -s 2G {files}; mkfs.vfat -F 32 -n THERMOPYLAE {files}; mcopy -s -i {files} {tree}/* ::/; rm -r {tree}
+truncate -s 20G {stick}; echo 'start=2048, size=4194304, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7' | sfdisk -q -X gpt {stick}
+dd if={files} of={stick} bs=1M seek=1 conv=notrunc,sparse status=none; rm {files}"""], check=True, stdout=subprocess.DEVNULL)
+    return stick
 
 
 def ventoy():
@@ -36,8 +51,14 @@ def make(kind, disk, more=(), **kw):
     return VM(disk, kind, extra=["-drive", f"if=none,id=m,format=raw,file={medium}{media_if}"] + media[kind] + list(more), **kw)
 
 
+def offered(vm):
+    """The disks that the installer lists, once it asks for a number."""
+    vm.p.expect(rb"Type its number", timeout=120)
+    return [l.strip() for l in vm.p.before.decode(errors="replace").splitlines() if " GB " in l]
+
+
 for kind in media:
-    medium = ventoy() if kind == "ventoy" else iso
+    medium = {"ventoy": ventoy, "rufus": rufus}.get(kind, lambda: iso)()
     disk = f"/work/vm/iso-{kind}.qcow2"
     for f in (disk, disk + ".vars"):
         if os.path.exists(f): os.remove(f)
@@ -52,21 +73,21 @@ for kind in media:
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", small, "8G"], check=True)
         vm = make(kind, disk, more=["-drive", f"if=none,id=s,format=qcow2,file={small}", "-device", "scsi-hd,drive=s"]).start()
         try:
-            vm.p.expect(rb"Disk to install to: ", timeout=120)
-            lines = vm.p.before.decode(errors="replace").splitlines(); print("\n".join(l for l in lines if " GB " in l))
-            tiny = [l.split()[0] for l in lines if "too small" in l]; assert len(tiny) == 1, lines
-            vm.p.sendline(tiny[0].encode()); vm.p.expect(rb"is too small: thermopylae-os needs a disk of at least 16 GB", timeout=30)
+            lines = offered(vm); print("\n".join(lines))
+            assert [l.split()[0] for l in lines] == ["1", "-"] and "too small, at least 16 GB" in lines[1] and "looks empty" in lines[0], lines
+            for wrong in (b"2", b"0", b"-", b"", b"sda", b"1 2"):
+                vm.p.sendline(wrong); vm.p.expect(rb"There is no disk with that number", timeout=30)
+            vm.p.sendline(b"1"); vm.p.expect(rb"Type ERASE to install", timeout=30); vm.p.sendline(b"")
+            vm.p.expect(rb"Nothing was changed", timeout=30); assert len(offered(vm)) == 2
         finally:
             vm.kill()
     step(f"install from {kind}")
     vm = make(kind, disk).start()
     try:
         vm.p.expect(rb"EARLY ACCESS: this version is for testing", timeout=120)
-        vm.p.expect(rb"Disk to install to: ", timeout=120)
-        names = [l.split()[0] for l in vm.p.before.decode(errors="replace").splitlines() if " GB " in l and "too small" not in l]
-        print("offered:", names); assert len(names) == 1
-        vm.p.sendline(names[0].encode()); vm.p.expect(rb"to continue: ")
-        vm.p.sendline(b"ERASE " + names[0].encode())
+        lines = offered(vm); print("\n".join(lines)); assert [l.split()[0] for l in lines] == ["1"], "only the disk, never the medium"
+        vm.p.sendline(b"1"); vm.p.expect(rb"Type ERASE to install")
+        vm.p.sendline(b"ERASE")
         vm.p.expect(rb"Installed\. Remove the medium", timeout=300)
     finally:
         vm.kill()
