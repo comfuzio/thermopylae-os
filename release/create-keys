@@ -3,13 +3,16 @@
 # primary and a backup, in the layout release/lib.sh describes.
 #   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
 #   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
+# GENERATION   which generation of keys these are (default 1); see release/rotate-keys
+# VALID_YEARS  how long they may sign (default 10), written into generation.json
 # Release keys are never made anywhere else, and this script refuses to make
 # them on a computer with a network route. See release/README.md.
 set -euo pipefail
 test=no
 [ "${1:-}" = --test ] && { test=yes; shift; }
-[ $# = 1 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
-dir=$1
+[ $# = 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
+dir=$1; generation=${GENERATION:-1}; years=${VALID_YEARS:-10}
+[[ $generation =~ ^[1-9][0-9]*$ && $years =~ ^[1-9][0-9]?$ ]] || { echo "GENERATION and VALID_YEARS must be numbers" >&2; exit 2; }
 if [ $test = yes ]; then
 	label="TEST, NOT FOR RELEASES"
 else
@@ -79,9 +82,33 @@ if [ ! -s "$dir/auto/db.auth" ]; then
 	rm -rf "$t"
 fi
 
+# The public half of this generation, as routers read it (internal/keys).
+# OpenPGP itself is told the keys never expire: an expiry there is what stops
+# other systems' updates. Ours is a date in this file, which a router judges
+# each signature by, never its own clock.
+if [ ! -s "$dir/generation.json" ]; then
+	until=$(date -u -d "+$years years" +%Y-12-31)
+	{
+		for which in primary backup; do
+			fpr=$(cat "$dir/gnupg/$which.fpr")
+			jq -n --arg role "$which" --arg fpr "$fpr" --arg key "$(gpg --batch --export "$fpr" | base64 -w0)" '{role: $role, fingerprint: $fpr, key: $key}'
+		done
+	} | jq -s . > "$dir/.updates.json"
+	{
+		for which in primary backup; do
+			name=packages; [ $which = primary ] || name=packages-$which
+			sum=$(openssl x509 -in "$dir/$name.crt" -outform DER | sha256sum | cut -d' ' -f1)
+			jq -n --arg role "$which" --arg sum "$sum" --rawfile pem "$dir/$name.crt" '{role: $role, sha256: $sum, certificate: $pem}'
+		done
+	} | jq -s . > "$dir/.packages.json"
+	jq -n --argjson g "$generation" --arg until "$until" --slurpfile u "$dir/.updates.json" --slurpfile p "$dir/.packages.json" \
+		'{generation: $g, valid_until: $until, updates: $u[0], packages: $p[0]}' > "$dir/generation.json"
+	rm "$dir/.updates.json" "$dir/.packages.json"
+fi
+
 # What to write on paper, and to compare later.
 {
-	echo "thermopylae-os signing keys ($label), made $(date -u +%Y-%m-%d)"
+	echo "thermopylae-os signing keys ($label), generation $(jq .generation "$dir/generation.json"), valid until $(jq -r .valid_until "$dir/generation.json"), made $(date -u +%Y-%m-%d)"
 	for c in secureboot secureboot-backup packages packages-backup; do
 		echo "$c: $(openssl x509 -in "$dir/$c.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
 	done

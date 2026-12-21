@@ -48,6 +48,9 @@ func updateCheck() error {
 	}
 	fmt.Printf("This router runs version %s.\n", u.Version)
 	printSupport(u.SystemStatus, true)
+	for _, w := range u.Keys {
+		fmt.Println(w)
+	}
 	if u.Failed != "" {
 		fmt.Printf("Version %s did not start, so this one runs again.\n", u.Failed)
 	}

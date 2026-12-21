@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/keys"
 )
 
 // The router's own system is updated by systemd-sysupdate, which downloads,
@@ -26,10 +28,9 @@ const (
 	System        = "system"         // asks; runs like the download of a package
 	SystemInstall = "system-install" // installs; see thermo-system-install.service
 
-	systemDir  = "/var/lib/thermopylae/update" // available.json
-	systemKeys = "/usr/lib/systemd/import-pubring.pgp"
-	bootFiles  = "/boot/EFI/Linux"
-	maxNotes   = 64 << 10
+	systemDir = "/var/lib/thermopylae/update" // available.json
+	bootFiles = "/boot/EFI/Linux"
+	maxNotes  = 64 << 10
 )
 
 // Available is the version on the update server, as last seen.
@@ -85,27 +86,21 @@ func newest(manifest []byte) (version, notes string, err error) {
 
 func notesFile(version string) string { return "thermopylae-os_" + version + ".txt" }
 
-// verifyManifest checks the signature with the same keys as systemd-sysupdate.
-func verifyManifest(keyring, manifest, sig string) error {
-	out, err := exec.Command("gpgv", "--homedir", filepath.Dir(manifest), "--keyring", keyring, sig, manifest).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("what the update server offers is not signed with our keys: %s", lastLine(out))
-	}
-	return nil
-}
+// keysURL is the chain of keys, one per channel. See internal/keys.
+func keysURL(system string) string { return system[:strings.LastIndex(system, "/")+1] + "keys.json" }
 
-func lastLine(b []byte) string {
-	l := strings.Split(strings.TrimSpace(string(b)), "\n")
-	return l[len(l)-1]
-}
-
-// fetchSystem downloads the list of files, its signature and the notes.
+// fetchSystem downloads the list of files, its signature, the notes, and the
+// chain of keys.
 func fetchSystem(cache string) error {
 	url, err := systemURL()
 	if err != nil {
 		return err
 	}
 	files := map[string][]byte{}
+	// Optional: before the first new keys there may be none.
+	if files["keys.json"], err = get(keysURL(url), 4<<20); err != nil && !errors.Is(err, errNotFound) {
+		return err
+	}
 	for _, f := range []string{"SHA256SUMS", "SHA256SUMS.gpg"} {
 		if files[f], err = get(url+"/"+f, 1<<20); err != nil {
 			return err
@@ -130,29 +125,27 @@ func fetchSystem(cache string) error {
 }
 
 // acceptSystem checks what fetchSystem left in cache, and remembers it in dir.
-func acceptSystem(cache, keyring, dir string) error {
-	// Copies that the download's user cannot change between check and use.
-	t, err := os.MkdirTemp("", "update")
+// First it follows the chain of keys as far as it goes.
+func acceptSystem(cache, dir string, refresh func(chain []byte) (*keys.Trust, error)) error {
+	// Read once: the download's user cannot change them between check and use.
+	files := map[string][]byte{}
+	chain, _ := os.ReadFile(filepath.Join(cache, "keys.json"))
+	trust, err := refresh(chain)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(t)
-	files := map[string][]byte{}
 	for _, f := range []string{"SHA256SUMS", "SHA256SUMS.gpg", "notes"} {
 		if files[f], err = os.ReadFile(filepath.Join(cache, f)); err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(t, f), files[f], 0o600); err != nil {
-			return err
-		}
-	}
-	if err := verifyManifest(keyring, filepath.Join(t, "SHA256SUMS"), filepath.Join(t, "SHA256SUMS.gpg")); err != nil {
-		return err
 	}
 	a := Available{}
 	version, sum, err := newest(files["SHA256SUMS"])
 	if err != nil {
 		return err
+	}
+	if err := trust.VerifyManifest(files["SHA256SUMS"], files["SHA256SUMS.gpg"]); err != nil {
+		return fmt.Errorf("version %s on the update server is refused: %w", version, err)
 	}
 	a.Version = version
 	if sum != "" {

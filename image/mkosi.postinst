@@ -5,6 +5,9 @@ r=$BUILDROOT
 install -d "$r/usr/share/thermopylae/migrations"
 cp "$SRCDIR"/staged/migrations/*.sql "$r/usr/share/thermopylae/migrations/"
 install -m 644 "$SRCDIR/staged/import-pubring.pgp" "$r/usr/lib/systemd/import-pubring.pgp"
+# The generation of keys this image trusts, and the chain to newer ones (internal/keys).
+install -d "$r/usr/share/thermopylae/keys"
+install -m 644 "$SRCDIR"/staged/keys/{generation,chain}.json "$r/usr/share/thermopylae/keys/"
 
 # Who may sign optional packages, and where they are.
 install -d "$r/usr/lib/verity.d"
