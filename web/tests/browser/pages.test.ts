@@ -652,6 +652,37 @@ test('the end of support is said, and nothing stops', async ({ page: p }) => {
   await expect(button(p, 'Install 0.2.0')).toBeEnabled()
 })
 
+test('TV for your own devices, without the provider\'s box', async ({ page: p }) => {
+  await open(p, '/settings/internet')
+  const box = p.getByRole('dialog'), row = (n: string) => p.getByRole('row').filter({ has: button(p, n) })
+  await button(p, 'Add a VLAN').click()
+  await box.getByRole('radio', { name: 'TV, for your own devices' }).check()
+  await box.getByLabel('Internet port').selectOption('wan2')
+  await box.getByLabel('Start with a draft').selectOption('Vodafone Greece, TV, VLAN 836')
+  await expect(box.getByLabel('Name', { exact: true })).toHaveValue('tv')
+  await expect(box.getByLabel('Take the addresses from the provider')).toBeChecked()
+  await expect(box.getByLabel('Names of the telephone service')).toHaveCount(0)
+  await button(p, 'Done').click()
+  await expect(box.getByText('Choose at least one network.')).toBeVisible()
+  await box.getByRole('group', { name: 'TV for these networks' }).getByLabel('home', { exact: true }).check()
+  await button(p, 'Done').click()
+  await expect(row('tv')).toContainText('TV for home')
+  await expect(row('tv')).toContainText('wan2, VLAN 836')
+  await button(p, 'Review and apply').click()
+  await expect(box).toContainText('TV for home')
+  await button(p, 'Cancel').click()
+
+  // Only one connection brings TV.
+  await button(p, 'Add a VLAN').click()
+  await box.getByRole('radio', { name: 'TV, for your own devices' }).check()
+  await box.getByLabel('Internet port').selectOption('wan2')
+  await box.getByLabel('Name', { exact: true }).fill('tv2')
+  await box.getByLabel('VLAN', { exact: true }).fill('839')
+  await box.getByRole('group', { name: 'TV for these networks' }).getByLabel('home', { exact: true }).check()
+  await button(p, 'Done').click()
+  await expect(box.getByText('TV already comes from tv.', { exact: false })).toBeVisible()
+})
+
 test('a draft for a provider, with priority, names and DHCP options', async ({ page: p }) => {
   await open(p, '/settings/internet')
   const box = p.getByRole('dialog'), row = (n: string) => p.getByRole('row').filter({ has: button(p, n) })
