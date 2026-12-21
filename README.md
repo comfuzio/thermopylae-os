@@ -29,7 +29,7 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 
 ## What works
 
-Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. Nothing has run on real hardware or with a real PPPoE provider yet.
+Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
