@@ -3,6 +3,7 @@ package netd
 import (
 	"encoding/json"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -121,5 +122,24 @@ func TestServiceKeepsItsAddresses(t *testing.T) {
 	d.learned(none)
 	if again := New(d.Store); len(again.known) != 0 {
 		t.Error("the service is gone, and its addresses stay")
+	}
+}
+
+// The owner is told what the cloud gets: in thermo cloud, on the page Cloud and
+// in docs/cloud.md. A new field needs a new text there first.
+func TestCloudGetsOnlyWhatTheOwnerWasTold(t *testing.T) {
+	fields := func(x any) (out []string) {
+		for i := range reflect.TypeOf(x).NumField() {
+			name, _, _ := strings.Cut(reflect.TypeOf(x).Field(i).Tag.Get("json"), ",")
+			out = append(out, name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := fields(CloudReport{}); !slices.Equal(got, []string{"allowed", "arch", "failed", "lines", "name", "ready", "uptime", "version", "wans"}) {
+		t.Error(got)
+	}
+	if got := fields(Line{}); !slices.Equal(got, []string{"mode", "name", "pbit", "port", "role", "state", "up_since", "vlan_id"}) {
+		t.Error(got)
 	}
 }

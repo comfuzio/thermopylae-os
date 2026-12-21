@@ -334,7 +334,7 @@ export function mock(): Plugin {
         Object.assign(r.pk[body.name]!, { data: false, state: 'login' })
         return send(204)
       case 'GET /api/cloud': {
-        const report = { name: 'gate', version: r.update().version, arch: 'amd64', uptime: 90000, wans: [{ name: 'wan1', up: true }, { name: 'wan2', up: true }], allowed: r.cloud.updates }
+        const report = { name: 'gate', version: r.update().version, arch: 'amd64', uptime: 90000, wans: [{ name: 'wan1', up: true }, { name: 'wan2', up: true }], lines: r.status().lines, allowed: r.cloud.updates }
         return send(200, { supported: true, report, ...r.cloud, ...(r.control.removed ? { linked: false, ended: 'The router was removed from its account in the cloud on 2026-12-20.' } : {}), ...(r.cloud.linked && !r.control.removed ? { sent: { report, boot: '5f1c', wait: true } } : {}) })
       }
       case 'POST /api/cloud/link':

@@ -127,15 +127,16 @@ func cloudStatus(s netd.CloudSettings) error {
 		if c.Ended != "" {
 			fmt.Println(c.Ended)
 		}
-		var wans []string
-		for _, w := range s.Report.WANs {
-			wans = append(wans, w.Name)
+		var lines []string
+		for _, l := range s.Report.Lines {
+			lines = append(lines, l.Name)
 		}
 		fmt.Printf("This router is not linked to the cloud. It does not need to be: updates come either way.\n\n"+
 			"To link it, get a code from the cloud: thermo cloud link CODE\n"+
 			"The cloud then gets: the name (%s), the version, the processor type, how long the\n"+
-			"router runs, and whether %s is up. Nothing else.\n"+
-			"It may also start updates; to not allow that: thermo cloud link -no-updates CODE\n", s.Report.Name, cmp.Or(strings.Join(wans, ", "), "the internet"))
+			"router runs, and for each connection to your provider (%s): its name, port, VLAN\n"+
+			"and priority, how it connects, whether it is up, and since when. No addresses or logins.\n"+
+			"It may also start updates; to not allow that: thermo cloud link -no-updates CODE\n", s.Report.Name, cmp.Or(strings.Join(lines, ", "), "none yet"))
 		return nil
 	}
 	fmt.Printf("This router is linked to the account %s since %s.\n", c.Account, c.Since.Local().Format("2006-01-02 15:04"))
