@@ -1,0 +1,19 @@
+[Unit]
+Description=TV of your provider for devices in your networks (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/services/tv.json
+After=thermo-netd.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/thermo tv-run
+ExecStopPost=/usr/bin/rm -f /run/thermopylae/tv.json
+Restart=always
+RestartSec=2
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/thermopylae
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK

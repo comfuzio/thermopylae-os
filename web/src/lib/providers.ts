@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export interface Draft {
   label: string
-  kind: 'internet' | 'voice' | 'box'
+  kind: 'internet' | 'voice' | 'tv' | 'box'
   vlan: number
   pbit: number
   name: string
@@ -15,6 +15,7 @@ export const drafts: Draft[] = [
   { label: 'Vodafone Greece, VLAN 837', kind: 'voice', vlan: 837, pbit: 5, name: 'voice', addressing: 'dhcp', domains: 'ims.vodafone.gr' },
   { label: 'Vodafone Greece, VLAN 838', kind: 'voice', vlan: 838, pbit: 5, name: 'voice', addressing: 'dhcp', domains: 'ims.vodafone.gr' },
   { label: 'Vodafone Greece, TV, VLAN 836', kind: 'box', vlan: 836, pbit: 0, name: 'tv' },
+  { label: 'Vodafone Greece, TV, VLAN 836', kind: 'tv', vlan: 836, pbit: 0, name: 'tv', addressing: 'dhcp' },
   { label: 'Vodafone Greece, telephone, VLAN 837', kind: 'box', vlan: 837, pbit: 5, name: 'voice' },
   { label: 'Vodafone Greece, telephone, VLAN 838', kind: 'box', vlan: 838, pbit: 5, name: 'voice' },
 ]
