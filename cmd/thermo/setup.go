@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ import (
 var (
 	in       = bufio.NewReader(os.Stdin)
 	userName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,30}$`)
-	sshKey   = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+|sk-\S+) [A-Za-z0-9+/=]+( .*)?$`)
+	admin    string // the account that this setup created
 )
 
 // ask repeats a question until ok accepts the answer.
@@ -252,7 +253,14 @@ func wizard() error {
 		return err
 	}
 	tool("", "sync") // the new account must survive a power cut, too
-	fmt.Printf("\nDone. Devices on the other ports get an address from %s.\n", lan.Address.Addr())
+	if admin != "" {
+		if err := remote(); err != nil {
+			return err
+		}
+		tool("", "sync")
+	}
+	who := cmp.Or(admin, "the administrator")
+	fmt.Printf("\nDone. Plug a computer into one of the other ports. It gets an address by itself.\nThen open https://%s there and sign in as %s. The browser warns about the\ncertificate the first time, because the router made it itself.\n\n", lan.Address.Addr(), who)
 	return nil
 }
 
@@ -280,7 +288,7 @@ func account() error {
 		}
 	}
 	fmt.Println("\nCreate the administrator account.")
-	var name, pass, key string
+	var name, pass string
 	if err := ask("User name", "admin", func(a string) error {
 		if !userName.MatchString(a) {
 			return errors.New("use lower-case letters and digits")
@@ -307,15 +315,6 @@ func account() error {
 		}
 		fmt.Println("  The passwords differ.")
 	}
-	if err := ask("SSH public key for remote login (Enter to skip)", "", func(a string) error {
-		if a != "" && !sshKey.MatchString(a) {
-			return errors.New("that is not an SSH public key")
-		}
-		key = a
-		return nil
-	}); err != nil {
-		return err
-	}
 	if err := tool("", "useradd", "-m", "-G", "wheel", name); err != nil {
 		return err
 	}
@@ -323,12 +322,26 @@ func account() error {
 		tool("", "userdel", "-r", name)
 		return err
 	}
-	if key == "" {
-		return nil
-	}
-	dir := "/var/home/" + name + "/.ssh"
-	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(dir+"/authorized_keys", []byte(key+"\n"), 0o600)); err != nil {
-		return err
-	}
-	return tool("", "chown", "-R", name+":", dir)
+	admin = name
+	return nil
+}
+
+// remote offers to log in over SSH. It comes last, because fetching a key needs
+// the internet, and a router works well without it.
+func remote() error {
+	fmt.Print("\nLogging in from another computer with SSH is optional, and needs an SSH key.\n" +
+		"You don't need it for the web interface, and can add it later: sudo thermo ssh-key\n\n" +
+		"  github:NAME or codeberg:NAME   fetches your public keys from there\n" +
+		"  ssh-ed25519 ...                a key that you paste\n" +
+		"  only Enter                     no SSH\n\n")
+	return ask("SSH key", "", func(a string) error {
+		if a == "" {
+			return nil
+		}
+		keys, err := chooseKeys(a, admin)
+		if err != nil {
+			return err
+		}
+		return addKeys(admin, keys)
+	})
 }
