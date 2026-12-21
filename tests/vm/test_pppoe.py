@@ -70,7 +70,7 @@ try:
     s = sources("pc"); print("pc", s); assert len(s) == 1 and "none" not in s
     assert status()["mode"] == "normal", "lost the configuration"
     was = wan2()["address"]; vm.run("for p in $(ip netns pids isp); do [ $(cat /proc/$p/comm) = pppd ] && kill -STOP $p; done; true"); t = time.time()
-    wait("a provider that stopped answering", lambda: wan2()["up"] and wan2()["address"] != was, 90); print(f"reconnected after {time.time()-t:.0f} s")
+    wait("a provider that stopped answering", lambda: (w := wan2())["up"] and w["address"] != was, 90); print(f"reconnected after {time.time()-t:.0f} s")
     assert "none" not in sources("pc")
 
     step("a provider that only takes small packets")

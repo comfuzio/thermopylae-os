@@ -1,8 +1,24 @@
 # thermopylae-os
 
-An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
+An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm64. Made in Europe.
 
-**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and updates itself. You set it up on the console, and then use the web interface.
+**Website: [thermopylae-os.eu](https://thermopylae-os.eu)** · Source, also hosted in the EU: [git.thermopylae-os.eu](https://git.thermopylae-os.eu/comfuzio/thermopylae-os), a read-only copy updated every hour
+
+**Internet, telephone and TV on one fibre port, on hardware you choose.** Many providers send each of them in a VLAN of its own over the same line. thermopylae-os takes [as many as your provider uses](#several-vlans-from-one-provider), with the numbers you enter, on Proxmox VE or an ordinary PC:
+
+- **Routed and firewalled one by one:** telephone gets its own route, its own priority (802.1p) and its own DNS servers. Its names are never asked over the internet, and nothing in its VLAN can open a connection to your networks.
+- **Or passed through** to a port for the provider's box.
+- **Changed one by one:** edit or restart telephone while a download over the internet VLAN keeps running. A change nobody confirms is undone, without any cloud.
+- **Visible one by one:** each VLAN has its own status. For one that is passed through, the router only sees the cable.
+
+No account, no licence to buy, and the source is open. All of this is tested in a lab with a simulated provider, **not on a real provider's line yet**.
+
+Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
+
+> [!WARNING]
+> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has run on one real mini PC so far, and only for a short time. Every version before 1.0 is early access. Version 0.1.0 will be supported until 31 July 2027, and keeps working after that.
+
+**Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
@@ -13,35 +29,45 @@ An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
 ## What works
 
-Everything here passes automated tests in virtual machines, with simulated providers. None of it has run on a real Proxmox server, real hardware or a real provider yet.
+Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
-| Setup | Questions on the console at first boot, then the web interface in Chrome |
+| Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
+| **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
-| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's |
+| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
+| Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
-| Updates | A read-only system in two slots. A new version is checked, installed into the other slot, and the old one returns if it doesn't start |
+| Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
+| End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
+| Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
+| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. None is published yet: that needs the release keys |
+| Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
+| Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
 
 ## Being worked on
 
 | What | Where |
 |---|---|
-| Reaching your own port forwards from inside, by the public address | [#23](https://github.com/comfuzio/thermopylae-os/pull/23) |
-| Address lists in firewall rules | [#22](https://github.com/comfuzio/thermopylae-os/pull/22) |
-| Signing releases offline, with keys that CI never has | [#26](https://github.com/comfuzio/thermopylae-os/pull/26) |
+| The first early-access release: the owner's keys, and a test of the signed image on Proxmox and on a mini PC | |
+| The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| The update server behind a reverse proxy | [#28](https://github.com/comfuzio/thermopylae-os/pull/28) |
-| A reference for every setting | [#29](https://github.com/comfuzio/thermopylae-os/pull/29) |
-| arm64 on older processors, such as the Raspberry Pi 4 | [#31](https://github.com/comfuzio/thermopylae-os/pull/31) |
-| Measuring speed | [#32](https://github.com/comfuzio/thermopylae-os/pull/32) |
-| The first test on a real Proxmox server | [#3](https://github.com/comfuzio/thermopylae-os/issues/3) |
+| A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
+| Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
 
-Planned next: alerts (web interface, Discord, Telegram, email), a WireGuard server for reaching home from outside, and the groundwork for an optional AI assistant that proposes changes for you to review.
+Planned next:
+
+- alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
+- a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
+- ZeroTier as a package ([#14](https://github.com/comfuzio/thermopylae-os/issues/14));
+- latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
+- Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
+- the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
 
 ## Use
 
@@ -57,6 +83,10 @@ sudo thermo show > router.json     # edit it, then:
 sudo thermo apply router.json      # undone after 60 seconds...
 sudo thermo confirm                # ...unless you confirm
 ```
+
+SSH accepts keys only, never a password. The setup offers to fetch yours from GitHub or Codeberg. Later: `sudo thermo ssh-key add github:NAME`. It shows the keys and asks before it lets them in.
+
+To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
 
 `thermo help` lists the other commands. [full.json](internal/config/testdata/full.json) shows most settings. Ports belong to their network card by MAC address, so cards can change slots.
 
@@ -85,6 +115,52 @@ That network now uses nothing but the VPN, including its DNS questions. If the t
 Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys, for a backup.
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
+
+### Tailscale, NetBird and CrowdSec
+
+Optional programs are packages. Install, update and remove them under Settings, Packages. Then log in to Tailscale and NetBird, and choose what they may reach, under Settings, VPN. On the console:
+
+```
+sudo thermo package                    # what there is
+sudo thermo package install tailscale
+sudo thermo confirm
+sudo thermo tailscale login            # prints a link
+sudo thermo netbird login              # the same for NetBird, after: thermo package install netbird
+```
+
+A package is one image with our signature, which the router checks every time the program starts. The program runs apart from the rest of the system. Packages stay when the system is updated or goes back to an older version, and `thermo package install NAME FILE` installs one without internet. See [packages](packages/README.md).
+
+At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
+
+NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Both use the addresses 100.64.0.0/10. To run them together, give NetBird another range in its dashboard, then set [the same range](docs/configuration.md#netbird) on the router.
+
+CrowdSec notices who tries many ports of the router from the internet, and the router refuses new connections from that address for four hours. It needs no login: `thermo package install crowdsec`, and `thermo status` shows whom it blocks. CrowdSec itself runs without any rights: it reads which connections the firewall refused, and the router does the blocking, in a firewall table of its own. Your own networks, your providers' gateways and the addresses you name are never blocked, and your devices still reach a blocked address. Since all ports are closed anyway, it helps mostly if you have port forwards. At first it talks to nobody. You can also choose to receive the list of addresses that other users of CrowdSec noticed, or to share what your router notices: see [the settings](docs/configuration.md#crowdsec) for what that means.
+
+### Updates of the system
+
+Once a day, the router asks our server which version is the newest. If there is a new one, the web interface and the console say so. Under Settings, Updates, you see what is new, install it and restart, or on the console:
+
+```
+thermo update            # look now, and show what is new
+thermo update install    # put it into the other slot; the router keeps working
+thermo restart           # start it, when it suits you
+```
+
+Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
+
+### Several VLANs from one provider
+
+Under Settings, Internet:
+
+1. Open the connection and enter the VLAN of the internet, for example 835, with your user name and password if the provider uses PPPoE.
+2. Choose "Add a VLAN", then "Telephone or TV, for the provider's box", its number, a name, and the port where the box is plugged in.
+3. For a telephone of your own instead, choose "Telephone, for your own phone" and enter the addresses of the provider's telephone servers, or let the provider send them over DHCP. If the servers have names, such as ims.example.gr, enter those too: the router then asks only the provider's DNS server in that VLAN for them.
+
+Your provider knows the numbers, and its router usually shows them. They differ between providers, and even between lines of the same one. For Vodafone in Greece there are drafts to start from, collected from users' reports, not from the provider: 835 for the internet, 837 or 838 for telephone, 836 for TV. Check every value. For Nova in Greece we know no numbers yet. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
+
+**The firewall does not see a VLAN that is passed through.** What you plug in there is open to the provider's network, so plug in only the provider's box.
+
+Tested in a lab with a simulated provider: PPPoE in one VLAN, telephone and TV in two more, and a multicast TV stream. Not tested yet on a real line, at Vodafone, Nova or anyone else. TV on ordinary devices in your own networks, without the provider's box, does not work yet. [All fields](docs/configuration.md#several-vlans-from-one-provider)
 
 ### PPPoE
 
@@ -124,7 +200,7 @@ The first command compiles the kernel and is only needed when `kernel/` changes.
 |---|---|
 | `.qcow2` | Any KVM host, or `qm importdisk` |
 | `vzdump-qemu-*.vma.zst` | Proxmox: copy to `/var/lib/vz/dump/`, then `qmrestore <file> <vmid> --unique 1 --storage <storage>` |
-| `.iso` | Bare metal, from DVD or USB |
+| `.iso` | Bare metal, from a DVD, a USB stick (Rufus: both of its modes work), or as a file on a Ventoy stick (in its normal mode) |
 
 To try it without building an image, run it in Docker: see [docker/README.md](docker/README.md).
 
@@ -162,6 +238,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `packaging/` | qcow2, vma and ISO |
 | `docker/` | The router as a container |
 | `server/updates/` | The update server, and how releases are published |
+| `server/host/`, `server/site/` | The project's own server, and the website |
 | `db/` | Database schema |
 | `tests/` | Database, network and VM tests |
 
@@ -174,19 +251,33 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 ## Not done or not tested yet
 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
-- The web interface has been tested in Chrome only. The first setup is on the console only.
+- The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- Mesh VPNs (Tailscale, NetBird, ZeroTier), a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
+- Tailscale and NetBird can be installed as packages, but those on our server carry a test signature until the first release, so only test builds take them. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
+- ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
-- The cloud agent and `thermo etc reset` do not exist yet.
+- The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
+- `thermo etc reset` does not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
-- The `.vma` passes Proxmox's own `vma verify`, but has not been restored on a Proxmox server.
-- No test on real hardware, on Hetzner, or with cloud-init data.
-- `updates.thermopylae-os.eu` has a DNS record, but no server answers there yet. Update checks fail harmlessly until then.
-- CrowdSec, Suricata, NetBird, Tailscale, ZeroTier, Caddy and Homebrew are not in the image. CrowdSec, NetBird and ZeroTier need a package source outside Fedora.
+- Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
+- Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner, or with cloud-init data.
+- `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
+- Suricata, ZeroTier, Caddy and Homebrew are not in the image. Tailscale, NetBird and CrowdSec are packages.
+- CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list was tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
-- Flowtable offload, Suricata queues and throughput are not measured.
+- Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
+
+## No warranty
+
+thermopylae-os is a free project in development, **not a finished product**, and will be for a long time. You use it at your own risk:
+
+- It comes as it is, without any warranty. Nobody promises that it works, that it is secure, or that it fits your purpose.
+- As far as the law allows, nobody who works on it is liable for damage from using it, such as a lost connection, lost data or a break-in. Sections 15 and 16 of the [license](LICENSE) say this in full.
+- There is no promise of support, of answers, or of further versions.
+- Don't use it where a failure can hurt people or cost a lot, such as emergency calls or medical devices. **If your telephone runs through this router, keep another way to call for help.**
+
+This takes away no right that the law gives you and that cannot be taken away.
 
 ## Contributing
 

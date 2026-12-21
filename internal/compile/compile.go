@@ -74,6 +74,21 @@ func Ruleset(c *config.Config) string {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
 	}
+	p("  # The router's own address on each way out. DHCP and PPPoE fill theirs as they get one.")
+	for _, e := range c.Egress() {
+		if a := ownAddress(c, e.Name); a.IsValid() {
+			p("  set addr_%d { type ipv4_addr; elements = { %s } }", e.Path, a)
+		} else {
+			p("  set addr_%d { type ipv4_addr; }", e.Path)
+		}
+	}
+
+	for _, w := range c.WANs {
+		if w.Service() {
+			p("  # What belongs to the provider's service %s. DHCP may add to it.", w.ID())
+			p("  set service_%d { type ipv4_addr; flags interval; auto-merge; elements = { %s } }", w.Path, serviceRanges(&w, nil))
+		}
+	}
 
 	p("\n  # 1. Choose a path for each new connection, and restore it for every later packet.")
 	p("  chain prerouting_mark {\n    type filter hook prerouting priority mangle; policy accept;")
@@ -102,6 +117,11 @@ func Ruleset(c *config.Config) string {
 		p("  }")
 	}
 	p("  chain choose_path {")
+	for _, w := range c.WANs { // before your rules: nobody else can reach these addresses
+		if w.Service() {
+			p("    ip daddr @service_%d ct mark set 0x%02x return", w.Path, w.Path)
+		}
+	}
 	for _, r := range c.Rules {
 		m := match(c, r)
 		if n := c.Path(r.Via); n > 0 {
@@ -126,6 +146,11 @@ func Ruleset(c *config.Config) string {
 	p("  chain output_mark {\n    type route hook output priority mangle; policy accept;")
 	p("    # Remember the path of health checks, so that their answers pass the source check.")
 	p("    meta mark & 0x000000ff != 0 ct mark 0 ct mark set meta mark & 0x000000ff")
+	for _, w := range c.WANs { // DNS questions for the provider's own names
+		if w.Service() {
+			p("    oifname %q ct mark 0 ct mark set 0x%02x", w.Dev(), w.Path)
+		}
+	}
 	p("    meta mark 0 ct mark & 0x000000ff != 0 meta mark set ct mark & 0x000000ff\n  }")
 
 	p("\n  # 2. Marked traffic may only leave through its own path.")
@@ -154,7 +179,20 @@ func Ruleset(c *config.Config) string {
 		default:
 			m += fmt.Sprintf("oifname %q ", c.Network(r.To).Dev())
 		}
-		p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+		if len(r.ToLists) == 0 {
+			p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+		}
+		for _, l := range r.ToLists { // a set per list: nftables cannot join them in one match
+			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
+		}
+	}
+	// Answers belong to a known connection. Devices cannot start one towards the tailnet.
+	for _, o := range overlays(c) {
+		for _, n := range o.networks {
+			for _, from := range o.from {
+				p("    iifname %q %s oifname %q accept", o.dev, from, c.Network(n).Dev())
+			}
+		}
 	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
 	p("  chain input {\n    type filter hook input priority filter; policy drop;")
@@ -166,6 +204,13 @@ func Ruleset(c *config.Config) string {
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
+	}
+	for _, o := range overlays(c) {
+		for _, from := range o.from {
+			if o.manage {
+				p("    iifname %q %s tcp dport { 22, 443 } accept", o.dev, from)
+			}
+		}
 	}
 	p("  }")
 
@@ -183,6 +228,21 @@ func Ruleset(c *config.Config) string {
 		if len(f.From) == 0 {
 			p("    iifname %q %s", dev, to)
 		}
+		// From your own networks, by the public address (hairpin). A forward
+		// limited by lists stays limited: only networks that may manage the
+		// router, or addresses in its lists, so that a guest or IoT network
+		// cannot get around it.
+		hairpin := fmt.Sprintf("ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		if len(f.From) == 0 {
+			p("    iifname @lan_ifs %s", hairpin)
+			continue
+		}
+		if len(mgmt) > 0 {
+			p("    iifname { %s } %s", quote(mgmt), hairpin)
+		}
+		for _, l := range f.From {
+			p("    iifname @lan_ifs ip saddr @list_%s %s", l, hairpin)
+		}
 	}
 	if len(dns) > 0 {
 		var servers []string
@@ -196,6 +256,10 @@ func Ruleset(c *config.Config) string {
 		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
+	if len(c.Forwards) > 0 {
+		p("    # A device that reached a forward by the public address gets its answer through the router.")
+		p("    oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade")
+	}
 	p("    oifname @egress_ifs meta nfproto ipv4 masquerade")
 	var tunnels6 []string
 	for _, v := range c.VPNs {
@@ -210,6 +274,72 @@ func Ruleset(c *config.Config) string {
 	p("  # Addresses of one provider leaving through another. Filled by thermo-netd.")
 	p("  chain npt6 {\n  }\n}")
 	return b.String()
+}
+
+// ownAddress is the router's address on a way out, if the configuration
+// fixes it: a static WAN, or a VPN.
+func ownAddress(c *config.Config, name string) netip.Addr {
+	if w := c.WAN(name); w != nil && w.Addressing == "static" {
+		return w.Address.Addr()
+	}
+	if v := c.VPN(name); v != nil {
+		return v.Address
+	}
+	return netip.Addr{}
+}
+
+func serviceRanges(w *config.WAN, learned []netip.Prefix) string {
+	var all []string
+	for _, r := range slices.Concat(w.Only, learned) {
+		all = append(all, r.Masked().String())
+	}
+	for _, a := range w.DNS {
+		all = append(all, a.String())
+	}
+	if len(all) == 0 {
+		return "255.255.255.255" // a set must not be empty here, and nobody routes this
+	}
+	slices.Sort(all)
+	return strings.Join(slices.Compact(all), ", ")
+}
+
+// ServiceUpdate tells the ruleset which addresses DHCP added to a service.
+func ServiceUpdate(w *config.WAN, learned []netip.Prefix) string {
+	set := fmt.Sprintf("inet thermopylae service_%d", w.Path)
+	return fmt.Sprintf("flush set %s\nadd element %s { %s }\n", set, set, serviceRanges(w, learned))
+}
+
+// WANDNS sends the names of each provider's service to its own servers, as part of
+// unbound's configuration. Without a server nobody is asked: such a question
+// must not reach the internet.
+func WANDNS(c *config.Config, servers func(*config.WAN) []netip.Addr) string {
+	var server, zones strings.Builder
+	for i := range c.WANs {
+		w := &c.WANs[i]
+		ask := servers(w)
+		for _, d := range w.Domains {
+			// Such names are often private: unsigned, and with private addresses.
+			fmt.Fprintf(&server, "  domain-insecure: %q\n  private-domain: %q\n", d, d)
+			if len(ask) == 0 {
+				fmt.Fprintf(&server, "  local-zone: %q always_refuse\n", d)
+				continue
+			}
+			fmt.Fprintf(&zones, "forward-zone:\n  name: %q\n  forward-first: no\n", d)
+			for _, a := range ask {
+				fmt.Fprintf(&zones, "  forward-addr: %s\n", a)
+			}
+		}
+	}
+	return "# Generated by thermopylae-os. Do not edit: changes are lost.\nserver:\n" + server.String() + zones.String()
+}
+
+// AddressUpdate tells the ruleset the address a WAN has now, or that it has none.
+func AddressUpdate(c *config.Config, port string, a netip.Addr) string {
+	s := fmt.Sprintf("flush set inet thermopylae addr_%d\n", c.Path(port))
+	if a.IsValid() {
+		s += fmt.Sprintf("add element inet thermopylae addr_%d { %s }\n", c.Path(port), a)
+	}
+	return s
 }
 
 // match is the condition of a traffic rule.
@@ -415,5 +545,29 @@ func unbound(c *config.Config) string {
 		}
 	}
 	p("remote-control:\n  control-enable: yes\n  control-interface: /run/thermopylae/unbound.sock\n  control-use-cert: no")
+	p("# The names of your provider's services. thermo-netd writes it as DHCP names the servers.")
+	p("include-toplevel: \"/run/thermopylae/services/unbound-wan.conf\"")
 	return b.String()
+}
+
+// overlay is a mesh VPN's interface, and what may come in through it.
+type overlay struct {
+	dev      string
+	from     []string // source matches, one per address family
+	manage   bool
+	networks []string
+}
+
+// overlays lists the mesh VPNs that are configured. Each match names the
+// interface and the addresses of the mesh: their servers decide which other
+// sources a peer may send from, so the interface alone is not enough.
+func overlays(c *config.Config) []overlay {
+	var out []overlay
+	if t := c.Tailscale; t != nil {
+		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + config.Tailnet.String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
+	}
+	if b := c.NetBird; b != nil {
+		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + c.NetBirdRange().String()}, b.Manage, b.Networks})
+	}
+	return out
 }

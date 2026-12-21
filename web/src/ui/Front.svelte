@@ -8,12 +8,17 @@
   let { onopen, selected = '' }: { onopen: (mac: string) => void; selected?: string } = $props()
 
   interface Socket { mac: string; name: string; role?: Role; up: boolean; missing: boolean; sub: string; you: boolean; busy: number }
+  /** The VLANs of a provider, if it uses any. */
+  function vlans(port: string): string {
+    const all = [...app.draft!.wans, ...app.draft!.through].flatMap((x) => (x.port === port && x.vlan ? [x.vlan] : []))
+    return all.length ? `VLAN ${all.sort((a, b) => a - b).join(', ')}` : ''
+  }
   const sockets = $derived.by(() => {
     const seen = new Map((app.status?.ports ?? []).map((p) => [p.mac, p]))
     const out: Socket[] = (app.draft?.ports ?? []).map((p) => {
       const s = seen.get(p.mac)
       const r = s && app.now[s.name]
-      return { mac: p.mac, name: p.name, role: p.role, up: s?.state === 'UP', missing: !!app.status && !s, sub: p.role === 'trunk' ? [p.network, ...(p.tagged ?? [])].filter(Boolean).join(', ') : p.network ?? '', you: !!s && app.me?.port === s.name, busy: r ? r.rx_bps + r.tx_bps : 0 }
+      return { mac: p.mac, name: p.name, role: p.role, up: s?.state === 'UP', missing: !!app.status && !s, sub: p.role === 'wan' ? vlans(p.name) : p.role === 'trunk' ? [p.network, ...(p.tagged ?? [])].filter(Boolean).join(', ') : p.network ?? '', you: !!s && app.me?.port === s.name, busy: r ? r.rx_bps + r.tx_bps : 0 }
     })
     for (const s of app.status?.ports ?? []) if (!app.draft?.ports.some((p) => p.mac === s.mac)) out.push({ mac: s.mac, name: s.name, up: s.state === 'UP', missing: false, sub: t.ports.new, you: false, busy: 0 })
     return out

@@ -1,0 +1,58 @@
+# Runs the optional package "crowdsec". thermo-netd starts and stops it, asks it
+# whom to block, and does the blocking. The programs come from a signed image
+# that only this service sees; systemd checks the signature at every start.
+[Unit]
+Description=CrowdSec
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExtensionImages=/run/thermopylae/packages/crowdsec/crowdsec.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+ExecStart=/usr/bin/thermo crowdsec-run
+# Without the internet it cannot get the shared list for the first time.
+Restart=on-failure
+RestartSec=20
+TimeoutStartSec=300
+# It has no rights at all: it reads the log, and answers on its socket.
+User=thermo-crowdsec
+Group=thermo-crowdsec
+SupplementaryGroups=systemd-journal
+CapabilityBoundingSet=
+AmbientCapabilities=
+StateDirectory=crowdsec
+StateDirectoryMode=0700
+# The socket and its key: for this user and its group, of which thermo-netd is the only member.
+RuntimeDirectory=crowdsec
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=restart
+UMask=0007
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird
+PrivateMounts=yes
+PrivateTmp=yes
+# systemd itself opens the image under the same rules, so they name what it needs for that.
+PrivateDevices=yes
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# If memory runs out, this goes first and routing stays.
+MemoryMax=512M
+OOMScoreAdjust=500

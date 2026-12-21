@@ -18,8 +18,8 @@ try:
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
     assert lab.sources("iot") == {W1: 40}
     iot = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
-    vm.run("ip netns exec isp ncat -lk 81 </dev/null >/dev/null 2>&1 & (sleep 900 | ip netns exec iot ncat 192.0.2.1 81 >/dev/null 2>&1) &"); time.sleep(3)
-    assert "mark=1" in vm.run(f"conntrack -L -s {iot} -p tcp --dport 81 2>/dev/null")
+    vm.run("ip netns exec isp ncat -lk 81 </dev/null >/dev/null 2>&1 & sleep 1; (sleep 900 | ip netns exec iot ncat 192.0.2.1 81 >/dev/null 2>&1) &")
+    lab.wait("a connection that stays open", lambda: "mark=1" in vm.run(f"conntrack -L -s {iot} -p tcp --dport 81 2>/dev/null"))
 
     step("import a provider file for the IoT network")
     print(vm.run("cat /root/provider.conf | sed 's/Key = .*/Key = .../'"))

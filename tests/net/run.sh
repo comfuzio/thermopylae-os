@@ -111,7 +111,9 @@ wait $hold; is "WAN1 down: a live WAN2 connection survives" "$(tail -1 "$long")"
 ip -n r link set wan0 up; routes; ip -n r route replace default via 198.51.100.1 dev wan0; sleep 1
 ip -n r -6 addr replace 2001:db8:bad::2/64 dev wan0 nodad; ip -n r -6 route replace default via 2001:db8:bad::1 dev wan0 onlink
 is "IPv6 from the router itself gets out" "$(get r 2001:db8:ffff::80 443)" "isp1 2001:db8:bad::2"
-b4=$(sent isp1 192.0.2.0/24)/$(sent isp2 192.0.2.0/24); b6=$(sent isp1 2001:db8:ffff::/48)/$(sent isp2 2001:db8:ffff::/48)
+# The last packets of the allowed connections above must not count as a leak: wait until none come any more.
+seen() { echo "$(sent isp1 192.0.2.0/24)/$(sent isp2 192.0.2.0/24) $(sent isp1 2001:db8:ffff::/48)/$(sent isp2 2001:db8:ffff::/48)"; }
+for _ in $(seq 20); do now=$(seen); sleep 1; [ "$now" = "$(seen)" ] && break; done; read -r b4 b6 <<< "$now"
 [ "${b6%/*}" -gt 2 ] && ok "IPv6 leak counter counts ($b6)" || bad "IPv6 leak counter counts ($b6)"
 case $b4$b6 in *//*|/*|*/) bad "leak counters are readable";; esac
 [ "${b4%/*}" -gt 50 ] && ok "leak counter counts (WAN1/WAN2 so far: $b4)" || bad "leak counter counts"

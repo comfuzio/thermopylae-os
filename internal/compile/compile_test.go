@@ -2,6 +2,8 @@ package compile
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -100,5 +102,160 @@ func TestKea(t *testing.T) {
 	}
 	if HasDHCP(&config.Config{}) || !HasDHCP(load(t)) {
 		t.Error("HasDHCP")
+	}
+}
+
+// Your own devices reach a forward by the public address. One limited to lists
+// stays limited. The router's own address in the LAN stays its own.
+func TestHairpin(t *testing.T) {
+	c := load(t)
+	r := Ruleset(c)
+	for _, want := range []string{
+		"set addr_1 { type ipv4_addr; elements = { 198.51.100.2 } }", // static
+		"set addr_2 { type ipv4_addr; }",                             // DHCP: filled at run time
+		"set addr_10 { type ipv4_addr; elements = { 10.64.0.2 } }",   // a VPN
+		// Limited to lists: the network that manages the router, and the listed addresses.
+		`iifname { "br0.10" } ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443`,
+		"iifname @lan_ifs ip saddr @list_web_visitors ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		"iifname @lan_ifs ip saddr @list_office ip daddr @addr_1 tcp dport 443 dnat ip to 10.0.10.5:443",
+		// Open to everyone: every network.
+		"iifname @lan_ifs ip daddr @addr_1 tcp dport 8443 dnat ip to 10.0.10.5:443",
+		"oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade",
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "iifname @lan_ifs ip daddr @addr_1 tcp dport 443 dnat") {
+		t.Error("a guest or IoT network would get around the lists of the forward")
+	}
+	if strings.Contains(r, "iifname @lan_ifs fib daddr type local tcp dport 443 dnat") {
+		t.Error("the router's own web interface on its LAN address would be forwarded away")
+	}
+	u := AddressUpdate(c, "wan2", netip.MustParseAddr("203.0.113.40")) + AddressUpdate(c, "wan2", netip.Addr{})
+	program(t, r+u, "unshare", "-n", "nft", "--check", "-f", "-")
+}
+
+func TestFirewallLists(t *testing.T) {
+	r := Ruleset(load(t))
+	for _, want := range []string{
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_office tcp dport { 443 } accept`,
+		`iifname "br0.10" oifname @egress_ifs ip daddr @list_web_visitors tcp dport { 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+}
+
+func TestTailscaleRules(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), config.TailscaleDev) {
+		t.Error("rules for Tailscale without Tailscale")
+	}
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "tailscale", Version: "1"}}
+	c.Tailscale = &config.Tailscale{Networks: []string{lan.Name}}
+	r := Ruleset(c)
+	for _, want := range []string{
+		fmt.Sprintf("iifname \"tailscale0\" ip saddr 100.64.0.0/10 oifname %q accept", lan.Dev()),
+		fmt.Sprintf("iifname \"tailscale0\" ip6 saddr fd7a:115c:a1e0::/48 oifname %q accept", lan.Dev()),
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Count(r, config.TailscaleDev) != 2 {
+		t.Error("only the named network should be open")
+	}
+	c.Tailscale.Manage = true
+	r = Ruleset(c)
+	if !strings.Contains(r, `iifname "tailscale0" ip saddr 100.64.0.0/10 tcp dport { 22, 443 } accept`) ||
+		!strings.Contains(r, `iifname "tailscale0" ip6 saddr fd7a:115c:a1e0::/48 tcp dport { 22, 443 } accept`) || strings.Count(r, config.TailscaleDev) != 4 {
+		t.Error("managing opens SSH and the web interface only")
+	}
+	assertOverlaySources(t, r, config.TailscaleDev)
+}
+
+func TestNetBirdRules(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), `"wt0"`) {
+		t.Error("rules for NetBird without NetBird")
+	}
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "netbird", Version: "1"}}
+	c.NetBird = &config.NetBird{}
+	if strings.Contains(Ruleset(c), `"wt0"`) {
+		t.Error("nothing is open to NetBird by default")
+	}
+	c.NetBird = &config.NetBird{Manage: true, Networks: []string{lan.Name}}
+	r := Ruleset(c)
+	for _, want := range []string{
+		fmt.Sprintf("iifname \"wt0\" ip saddr 100.64.0.0/10 oifname %q accept", lan.Dev()),
+		`iifname "wt0" ip saddr 100.64.0.0/10 tcp dport { 22, 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Count(r, `"wt0"`) != 2 {
+		t.Error("NetBird runs without IPv6, so there is one rule per permission")
+	}
+	assertOverlaySources(t, r, config.NetBirdDev)
+
+	// Next to Tailscale: each only from its own addresses.
+	c.NetBird.Range = netip.MustParsePrefix("10.100.0.0/16")
+	c.Tailscale = &config.Tailscale{Manage: true, Networks: []string{lan.Name}}
+	for line := range strings.Lines(Ruleset(c)) {
+		if strings.Contains(line, `iifname "wt0"`) && !strings.Contains(line, "ip saddr 10.100.0.0/16 ") ||
+			strings.Contains(line, `iifname "tailscale0"`) && strings.Contains(line, "ip saddr") && !strings.Contains(line, "ip saddr 100.64.0.0/10 ") {
+			t.Errorf("not its own addresses: %s", line)
+		}
+	}
+	if r := Ruleset(c); strings.Count(r, `"wt0"`) != 2 || strings.Count(r, `"tailscale0"`) != 4 {
+		t.Error("rules are missing with both")
+	}
+}
+
+// assertOverlaySources fails if a rule takes a mesh VPN's interface without
+// checking the source: its server could let a peer send from any address.
+func assertOverlaySources(t *testing.T, r, dev string) {
+	t.Helper()
+	for _, l := range strings.Split(r, "\n") {
+		if strings.Contains(l, fmt.Sprintf("iifname %q", dev)) && !strings.Contains(l, " saddr ") {
+			t.Errorf("no source check: %s", strings.TrimSpace(l))
+		}
+	}
+}
+
+func TestProviderService(t *testing.T) {
+	c := load(t)
+	c.WANs = append(c.WANs, config.WAN{Port: "wan1", Name: "voice", Path: 77, VLAN: 837, Addressing: "dhcp", Only: []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}, Tier: 1, Weight: 1})
+	r := Ruleset(c)
+	choose := r[strings.Index(r, "chain choose_path {"):]
+	if !strings.HasPrefix(choose, "chain choose_path {\n    ip daddr @service_77 ct mark set 0x4d return\n") || !strings.Contains(r, "elements = { 10.99.0.0/16 } }") {
+		t.Error("the service's addresses must come before all rules")
+	}
+	// Its own traffic, and answers to the DNS questions about it.
+	if strings.Count(r, "ct mark set 0x4d") != 2 || !strings.Contains(r, `oifname "isp.77" ct mark 0 ct mark set 0x4d`) {
+		t.Error("nothing else may use the service")
+	}
+	program(t, r, "nft", "-c", "-f", "-")
+}
+
+func TestProviderNames(t *testing.T) {
+	c := &config.Config{WANs: []config.WAN{{Port: "wan1", Path: 1}, {Port: "wan1", Name: "voice", Path: 2, Domains: []string{"ims.example.gr"}}}}
+	with := WANDNS(c, func(w *config.WAN) []netip.Addr {
+		if w.Name == "voice" {
+			return []netip.Addr{netip.MustParseAddr("10.99.7.53")}
+		}
+		return nil
+	})
+	if !strings.Contains(with, "name: \"ims.example.gr\"\n  forward-first: no\n  forward-addr: 10.99.7.53\n") || strings.Contains(with, "refuse") {
+		t.Error(with)
+	}
+	without := WANDNS(c, func(*config.WAN) []netip.Addr { return nil })
+	if !strings.Contains(without, `local-zone: "ims.example.gr" always_refuse`) || strings.Contains(without, "forward") {
+		t.Error("without a server, nobody may be asked:\n" + without)
 	}
 }

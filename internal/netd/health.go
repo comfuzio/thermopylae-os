@@ -25,9 +25,35 @@ func (d *Daemon) monitor() {
 	for _, v := range d.cfg.VPNs {
 		go d.resolve(ctx, v)
 	}
+	if d.cfg.Package("tailscale") == "" || d.missing["tailscale"] != "" {
+		d.tailnet = nil
+	} else {
+		if d.tailnet == nil {
+			d.tailnet = &TailscaleStatus{State: "starting", Address: []string{}}
+		}
+		go d.tailscale(ctx, tailscalePrefs(d.cfg))
+	}
+	if d.cfg.Package("netbird") == "" || d.missing["netbird"] != "" {
+		d.mesh, d.netbirdLink = nil, ""
+	} else {
+		// packages() has just started it, also after it was stopped.
+		d.mesh = &NetBirdStatus{State: "starting"}
+		go d.netbird(ctx, netbirdWanted(d.cfg))
+	}
+	if d.cfg.Package("crowdsec") == "" || d.missing["crowdsec"] != "" {
+		d.guards = nil
+	} else {
+		if d.guards == nil {
+			d.guards = &CrowdSecStatus{State: "starting", Noticed: []BlockedEntry{}}
+		}
+		go d.crowdsec(ctx, d.cfg)
+	}
 }
 
 func (d *Daemon) watch(ctx context.Context, w config.Egress) {
+	if len(w.Check) == 0 {
+		return // a service of the provider: it works while it has an address
+	}
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	count := 0 // consecutive results that contradict the current state
@@ -86,7 +112,9 @@ type PortStatus struct {
 }
 
 type WANStatus struct {
+	Name    string `json:"name"`
 	Port    string `json:"port"`
+	Service bool   `json:"service,omitempty"` // voice or TV, not the internet
 	Address string `json:"address"`
 	Gateway string `json:"gateway"`
 	Up      bool   `json:"up"`
@@ -112,13 +140,33 @@ type VPNStatus struct {
 }
 
 type Status struct {
-	Gen       int             `json:"gen"`
-	Confirmed int             `json:"confirmed"`
-	Mode      string          `json:"mode"`
-	Ports     []PortStatus    `json:"ports"`
-	WANs      []WANStatus     `json:"wans"`
-	VPNs      []VPNStatus     `json:"vpns"`
-	Networks  []NetworkStatus `json:"networks"`
+	Gen       int              `json:"gen"`
+	Confirmed int              `json:"confirmed"`
+	Mode      string           `json:"mode"`
+	Ports     []PortStatus     `json:"ports"`
+	WANs      []WANStatus      `json:"wans"`
+	Lines     []Line           `json:"lines"` // every VLAN of every provider, see service.go
+	VPNs      []VPNStatus      `json:"vpns"`
+	Networks  []NetworkStatus  `json:"networks"`
+	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
+	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
+	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
+	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
+}
+
+// WithoutSecrets returns a copy for programs that may only look.
+func (s Status) WithoutSecrets() *Status {
+	if s.Tailscale != nil {
+		t := *s.Tailscale
+		t.LoginURL = ""
+		s.Tailscale = &t
+	}
+	if s.NetBird != nil {
+		b := *s.NetBird
+		b.LoginURL = ""
+		s.NetBird = &b
+	}
+	return &s
 }
 
 func (d *Daemon) Status() (*Status, error) {
@@ -129,7 +177,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
@@ -145,20 +193,21 @@ func (d *Daemon) Status() (*Status, error) {
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {
-				a = d.leases[w.Port].Address
+				a = d.leases[w.ID()].Address
 			}
-			x := WANStatus{Port: w.Port, Up: d.live[w.Port], Problem: d.problems[w.Port]}
+			// When a line drops, its address goes a moment before we call it down.
+			x := WANStatus{Name: w.ID(), Port: w.Port, Service: w.Service(), Up: d.live[w.ID()] && a.IsValid(), Problem: d.problems[w.ID()]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
-			if l := d.leases6[w.Port]; w.IPv6 == config.IPv6Auto {
+			if l := d.leases6[w.ID()]; w.IPv6 == config.IPv6Auto {
 				if l.Address.IsValid() {
 					x.Address6 = l.Address.String()
 				}
 				if l.Prefix.IsValid() {
 					x.Prefix6 = l.Prefix.String()
 				}
-				x.Up6 = d.live[w.Port] && d.live6[w.Port]
+				x.Up6 = x.Up && d.live6[w.ID()]
 			}
 			s.WANs = append(s.WANs, x)
 		}
@@ -174,16 +223,27 @@ func (d *Daemon) Status() (*Status, error) {
 			if n.IPv6 != nil && len(x.IPv6) == 0 {
 				x.NoIPv6 = d.cfg.NoIPv6(n)
 				if x.NoIPv6 == "" {
-					x.NoIPv6 = "waiting for a prefix from the provider"
-					for _, l := range d.leases6 {
-						if l.Prefix.IsValid() {
-							x.NoIPv6 = fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", n.IPv6.Subnet)
-						}
-					}
+					x.NoIPv6 = noPrefix(d.leases6, n.IPv6.Subnet)
 				}
 			}
 			s.Networks = append(s.Networks, x)
 		}
 	}
 	return s, nil
+}
+
+// noPrefix says why a network that wants IPv6 got no /64, when the
+// configuration allows it: what the WANs learned decides.
+func noPrefix(leases map[string]Lease6, subnet int) string {
+	why := "waiting for a prefix from the provider"
+	for _, l := range leases {
+		if l.Prefix.IsValid() {
+			return fmt.Sprintf("subnet %d does not fit into the prefix the provider gave", subnet)
+		}
+		if l.Address.IsValid() {
+			// Common behind another router that does not delegate prefixes.
+			why = "the provider gave an address but no prefix"
+		}
+	}
+	return why
 }

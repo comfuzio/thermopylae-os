@@ -1,0 +1,10 @@
+[Unit]
+Description=Check that the disk is big enough for thermopylae-os
+DefaultDependencies=no
+After=systemd-repart.service
+Before=initrd-fs.target sysroot-var.mount emergency.service
+ConditionPathExists=/etc/initrd-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thermopylae/disk-check

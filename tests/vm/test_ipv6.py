@@ -50,9 +50,16 @@ def same_host(a, prefix):
 
 try:
     assert lab.up() == "running"; lab.install()
-    step("two providers that delegate a /56 each")
-    vm.run("/root/lab v6")
+    step("providers that give an address but no prefix: the status says why the networks have no IPv6")
+    vm.run("/root/lab v6 && /root/lab v6-noprefix w1 w2")
     vm.run(f"thermo apply {write('v6', conf())} && thermo confirm"); wans("wan1", "wan2", "wan3")
+    wait("addresses without prefixes", lambda: all(wan(w).get("address6") and not wan(w).get("prefix6") for w in ("wan1", "wan2")), 90)
+    wait("the reason", lambda: net("lan").get("no_ipv6") == "the provider gave an address but no prefix", 60)
+    shown = vm.run("thermo status"); print(shown)
+    assert "none: the provider gave an address but no prefix. If this router is behind another router" in shown
+
+    step("two providers that delegate a /56 each")
+    vm.run("/root/lab v6-servers w1 w2 2001:db8:a00:: 2001:db8:b00:: && systemctl restart thermo-wan-dhcp6@wan1 thermo-wan-dhcp6@wan2")
     wait("prefixes", lambda: wan("wan1").get("prefix6") == A and wan("wan2").get("prefix6") == B, 60)
     print(vm.run("thermo status")); print(json.dumps(status()["networks"]))
     assert set(net("lan")["ipv6"]) == {sub(A, 1), sub(B, 1)} and set(net("iot")["ipv6"]) == {sub(A, 2), sub(B, 2)}
@@ -123,6 +130,7 @@ try:
         clean()
     vm.run("thermo show > /root/now.json && thermo apply /root/now.json && thermo confirm")
     assert status()["mode"] == "normal", "a new configuration must still apply"
+
 
     step("the IoT network through a VPN that carries IPv6")
     print(vm.run("thermo vpn import -for iot sweden /root/provider.conf")); vm.run("thermo confirm")

@@ -1,0 +1,69 @@
+# Runs the optional package "netbird". thermo-netd starts and stops it, sets
+# its switches, checks them, and only then connects it. The program comes from
+# a signed image that only this service sees; systemd checks the signature at
+# every start.
+[Unit]
+Description=NetBird
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExtensionImages=/run/thermopylae/packages/netbird/netbird.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+Environment=NB_STATE_DIR=/var/lib/netbird
+# No SSH client file in /etc, no port mappings on the provider's box, and no
+# metrics to its makers. Its other switches are set over the socket.
+Environment=NB_DISABLE_SSH_CONFIG=true NB_DISABLE_NAT_MAPPER=true NB_METRICS_PUSH_ENABLED=false
+# The kernel module, as ProtectKernelModules stops NetBird loading it.
+ExecStartPre=+/usr/sbin/modprobe -q wireguard
+ExecStart=/usr/lib/thermopylae-packages/netbird/netbird service run --daemon-addr unix:///run/netbird/netbird.sock --log-file console --log-level info
+Restart=on-failure
+# Not root: ExtensionImages= gives the service the host's /etc, writable, and
+# root owns it. With its own user and two capabilities it changes nothing of
+# the router's. It also leaves its own sockets unmarked then.
+User=thermo-netbird
+Group=thermo-netbird
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+RestartSec=5
+StateDirectory=netbird
+StateDirectoryMode=0700
+# Whoever reaches the socket controls it, and NetBird makes it readable by all:
+# only this user and its group, of which thermo-netd is the only member.
+RuntimeDirectory=netbird
+RuntimeDirectoryMode=0750
+CacheDirectory=netbird
+# Without CAP_NET_BIND_SERVICE its own DNS resolver cannot take port 53.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+# Nor the router's configuration, its keys, or the boot partition.
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale
+# Else a later mount of the host, such as /boot on demand, would show up here again.
+PrivateMounts=yes
+PrivateTmp=yes
+# NetBird sees only the tunnel device. systemd itself opens the image under
+# the same rules, so they also name what it needs for that.
+PrivateDevices=yes
+BindPaths=/dev/net/tun
+DeviceAllow=/dev/net/tun rw
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+# Also stops the one change of a kernel setting that its server can ask for.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+# If memory runs out, this goes first and routing stays.
+MemoryMax=512M
+OOMScoreAdjust=500

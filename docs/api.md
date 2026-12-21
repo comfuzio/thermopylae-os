@@ -43,6 +43,21 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/history` | | `[{time, from, to, result, reason}]`, result is `confirmed`, `reverted` or `failed`; newest first, at most 100 |
 | `GET /api/config/{gen}` | | `{gen, config}`, or 404 if it is too old; to go back, post this as a new configuration |
 | `GET /api/lists` | | premade lists: `[{name, title, url, ranges}]`, `ranges` is a count |
+| `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
+| `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
+| `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
+| `GET /api/update` | | a new version of the router itself, see below |
+| `POST /api/update/check` | | 204. The router asks the update server in the background |
+| `POST /api/update/install` | | 204. It downloads, checks and installs the version in `update` into the slot that does not run, in the background. 409 if there is none |
+| `POST /api/restart` | | 204: the router restarts, into a new version if one is ready. 409 while a change is pending, or during an installation |
+| `GET /api/cloud` | | the link to our cloud, see below |
+| `POST /api/cloud/link` | `{code, updates}`: a code from the cloud, and whether it may start updates | 204. 422 if the cloud refuses the code or cannot be reached, 409 if the router is linked already |
+| `POST /api/cloud/unlink` | | `{told}`: the link is over either way; `told` is false if the cloud could not be told |
+| `POST /api/cloud/updates` | `{on}` | 204. Whether the cloud may start updates |
+| `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
+| `POST /api/tailscale/logout` | | 204 |
+| `POST /api/netbird/login` | `{key}`, a setup key that is used once and never stored or logged, or empty | 204. Without a key, the status gets a `login_url` after a moment |
+| `POST /api/netbird/logout` | | 204 |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
@@ -56,8 +71,11 @@ Status:
 ```json
 {"gen": 2, "confirmed": 1, "mode": "normal",
  "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "state": "UP", "role": "wan"}],
- "wans": [{"port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
+ "wans": [{"name": "wan1", "port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
            "address6": "2001:db8:f1::100/128", "prefix6": "2001:db8:a00::/56", "up6": true}],
+ "lines": [{"name": "wan1", "port": "wan1", "role": "internet", "vlan_id": 835, "mode": "pppoe", "pbit": 0, "state": "up", "up_since": "2026-12-21T08:00:00Z"},
+           {"name": "voice", "port": "wan1", "role": "service", "vlan_id": 837, "mode": "dhcp", "pbit": 5, "state": "up", "up_since": "2026-12-21T08:00:04Z"},
+           {"name": "tv", "port": "wan1", "role": "bridge", "vlan_id": 836, "mode": "bridge", "pbit": 0, "state": "up"}],
  "vpns": [{"name": "sweden", "address": "10.64.0.2", "endpoint": "se1.vpn.example:51820", "up": true}],
  "networks": [{"name": "lan", "ipv6": ["2001:db8:a00:a::/64"]}, {"name": "iot", "ipv6": [], "no_ipv6": "it uses the VPN sweden, which has no IPv6"}],
  "pending": {"from": 1, "to": 2}, "left": 41.2}
@@ -65,9 +83,23 @@ Status:
 
 `mode` is `factory` (not set up), `normal`, `recovery` (an older configuration is running because the current one failed) or `rescue` (only the LAN side works). Show the last two as a prominent warning. `pending` is `null` when nothing waits for confirmation; the countdown `left` is sent once, so count down in the page. A WAN without a connection may have a `problem`, such as `the provider refused the user name or password`. A port without `role` is a card the configuration does not know yet.
 
-IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
+`lines` is every VLAN of every provider, without addresses, logins or anything secret, for programs that only watch. `role` is `internet`, `service` (voice or another service with its own addresses) or `bridge` (passed through to your ports); `mode` is `dhcp`, `static`, `pppoe` or `bridge`; `vlan_id` 0 means untagged; `state` is `up` or `down`; `up_since` is missing while it is down, and for a `bridge`, of which the router only sees the cable.
 
-Configuration. This example uses every field; everything after `wans` is optional:
+IPv6 in the status: `prefix6` is what the provider delegated, `address6` the WAN's own address, and `up6` whether IPv6 works through it now. They are missing for a WAN without IPv6, or before the provider answered. A network lists its /64s in `ipv6`, the current ones and, for two hours after a change of prefix, the old ones. If it has none, `no_ipv6` says why: `IPv6 is off for this network`, `no internet connection has IPv6`, `waiting for a prefix from the provider`, `the provider gave an address but no prefix` (common behind another router that doesn't delegate prefixes), `subnet N does not fit into the prefix the provider gave`, `it uses the VPN X, which has no IPv6`, or `some of its devices use the VPN X by their IPv4 address`.
+
+Packages. Installing one takes two steps: fetch it, then apply a configuration that names its version in `packages`, with the usual time to confirm. Each package has `name`, `title`, `about`, `service` (whom it talks to), `license`, `memory_mb`, `version` (installed, or empty), `versions` (on the router, newest first), `latest` and its `size`, `unsafe` (versions with a known security problem), `data` (it has stored something), `fetch` (`{busy, done, size, error}`), and `problem` if it can't run.
+
+Cloud. `/api/cloud` has `supported` (false in the Docker edition), `linked`, `account`, `since`, `contact` (when the cloud last answered), `problem`, `ended` (why there is no link any more, if the cloud ended it), `updates` (the owner's switch), `report` (what the cloud gets, or would get) and `sent` (the last message, exactly as it was sent). The link is not part of the configuration: undoing a change does not touch it. The protocol is in [cloud.md](cloud.md).
+
+Updates. `/api/update` has `supported` (false in the Docker edition), `version` (runs now), `update` (could be installed), `ready` (installed, starts at the next restart), `failed` (did not start three times, so the old one runs again; it is not offered again), `latest` and its `notes` (what is new, plain text: never show it as HTML), `checked` (time), and `check` and `install` (`{busy, done, size, error}`; for `install`, `done` is in percent). `support_end` is the last day this version is supported, such as `2027-07-31`; `support` is `soon` in the last 30 days and `ended` after that, and nothing stops working. The status has `version`, `update`, `ready`, `failed`, `early` (an early-access version, for testing), `support_end` and `support` as `system`, for a notice on other pages. The router asks once a day, unless the configuration says `"updates": {"check": "never"}`. It never installs or restarts by itself.
+
+With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
+
+With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"], "range": "10.100.0.0/16"}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from the addresses in `range` (default 100.64.0.0/10), and NetBird is stopped if its server gives the router another one. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused, unless `range` is outside 100.64.0.0/10.
+
+With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed and blocks now (`{address, reason, until}`, at most 100), `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
+
+Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 
 ```json
 {
@@ -89,8 +121,11 @@ Configuration. This example uses every field; everything after `wans` is optiona
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1",
      "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000, "ipv6": "auto"},
     {"port": "wan2", "path": 2, "addressing": "dhcp"},
-    {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7}
+    {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7},
+    {"port": "wan3", "name": "voice", "path": 4, "addressing": "dhcp", "vlan": 8, "pbit": 5, "only": ["10.99.0.0/16"],
+     "domains": ["ims.example.gr"], "dns": ["10.99.7.53"], "dhcp": {"vendor_class": "box", "client_id": "hidden", "routes": true}}
   ],
+  "through": [{"name": "tv", "port": "wan3", "vlan": 9, "as": 90, "pbit": 4}],
   "vpns": [
     {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "address6": "fc00:bbbb::2", "dns": "10.64.0.1",
      "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "private_key": "hidden", "preshared_key": "hidden", "mtu": 1420, "check": ["9.9.9.9"]}
@@ -99,8 +134,10 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "rules": [{"network": "iot", "source": "10.0.20.0/24", "dest": "192.0.2.0/24", "protocol": "tcp", "ports": ["443", "8000-8100"], "via": "private"}],
   "lists": [{"name": "web", "presets": ["cloudflare", "bunny"], "entries": ["192.0.2.7", "203.0.113.0/24"]}],
   "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}],
-  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"}],
-  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+  "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
+               {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]},
+  "updates": {"check": "daily"}
 }
 ```
 
@@ -118,4 +155,6 @@ Rules worth checking in the browser (the router checks all of them again):
 - Changing `rules` or `groups` ends all open connections. Say so before applying.
 - `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
+- Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
+- `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.

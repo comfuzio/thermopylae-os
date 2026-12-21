@@ -284,6 +284,6 @@ func etcReset(args []string) error {
 		q, _ := etcPath(p)
 		fmt.Printf("%s will have the image's version after the next start.\n", q)
 	}
-	fmt.Println("Restart the router to do it now: systemctl reboot")
+	fmt.Println("Restart the router to do it now: thermo restart")
 	return nil
 }
