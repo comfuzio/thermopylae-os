@@ -259,3 +259,21 @@ func TestProviderNames(t *testing.T) {
 		t.Error("without a server, nobody may be asked:\n" + without)
 	}
 }
+
+func TestTV(t *testing.T) {
+	c := load(t)
+	c.WANs = append(c.WANs, config.WAN{Port: "wan1", Name: "tv", Path: 78, VLAN: 836, Addressing: "dhcp", Only: []netip.Prefix{netip.MustParsePrefix("10.36.0.0/16")}, TV: []string{c.Networks[0].Name}})
+	r := Ruleset(c)
+	dev := c.Networks[0].Dev()
+	if !strings.Contains(r, fmt.Sprintf(`iifname "isp.78" ip daddr 224.0.0.0/4 oifname { %q } meta l4proto udp accept`, dev)) {
+		t.Error("streams must reach the network that asked for them, and no other")
+	}
+	if !strings.Contains(r, fmt.Sprintf(`iifname { "isp.78", %q } meta l4proto igmp accept`, dev)) {
+		t.Error("the router must hear who asks for a channel")
+	}
+	program(t, r, "unshare", "-n", "nft", "--check", "-f", "-")
+	c.WANs = c.WANs[:len(c.WANs)-1]
+	if r := Ruleset(c); strings.Contains(r, "igmp") || strings.Contains(r, "224.0.0.0/4") {
+		t.Error("without TV, nothing of it")
+	}
+}

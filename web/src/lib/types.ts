@@ -15,6 +15,8 @@ export interface WAN {
   /** 802.1p, 0 to 7 */
   pbit?: number
   dhcp?: { vendor_class?: string; client_id?: string; routes?: boolean }
+  /** The networks that get its TV streams. One WAN at most. */
+  tv?: string[]
 }
 /** One VLAN of a provider, as it is now. */
 export interface Line { name: string; port: string; role: 'internet' | 'service' | 'bridge'; vlan_id: number; mode: string; pbit: number; state: 'up' | 'down'; up_since?: string }
