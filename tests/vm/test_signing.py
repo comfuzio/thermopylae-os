@@ -102,8 +102,9 @@ try:
         sh(f"bash release/sign {u} {k} {which}", BUNDLE_SHA256=bundle(u))
         shutil.rmtree(root, ignore_errors=True); os.makedirs(f"{root}/stable")
         shutil.copytree(f"{u}/update", f"{root}/stable/{arch}")
-        server = subprocess.Popen([sys.executable, "-m", "http.server", "-d", root, "8000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        server = subprocess.Popen([sys.executable, "-m", "http.server", "-d", root, "8000"], stdout=open(f"{work}/server.log", "a"), stderr=subprocess.STDOUT)
         try:
+            sh("curl -sf --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8000/")  # it takes a moment to start
             rc, out = vm.run("/usr/lib/systemd/systemd-sysupdate update 2>&1", timeout=300, check=False); print(out[-400:])
             efis = vm.run("ls /boot/EFI/Linux")
             if which == "backup":

@@ -22,13 +22,15 @@ export interface FirewallRule { from: string; to: string; protocol?: string; por
 
 export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 export interface NetBird { management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+/** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
+export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
 
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
 }
 
@@ -40,6 +42,7 @@ export interface Status {
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
+  crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
   system?: System
   pending: { from: number; to: number } | null
   left: number

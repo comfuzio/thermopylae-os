@@ -1,0 +1,37 @@
+# shellcheck shell=bash disable=SC2034
+# CrowdSec, built here from its published source: only what a router needs.
+# Left out are its cloud, container and web server parts, and its ways to send
+# notifications. The download is the release's bundle of every library it uses;
+# the source itself comes from git, by commit. The result depends on the version
+# of Go, so compare OUT/CONTENT of two builds made in the same build container.
+version=1.8.3
+url=https://github.com/crowdsecurity/crowdsec/releases/download/v${version}/crowdsec-v${version}-vendor.tar.xz
+sha256_amd64=d8f25f44fe4b863de89e9fc587ecc01e74949fbc3c14d312a122e68aafb5ed75
+sha256_arm64=$sha256_amd64
+commit=8a7a177463d6e2a4505eed6e83a624c68319edd7
+# Its rules: the same files that CrowdSec hands out itself, unchanged.
+hub=04d0d2facfbfc2da296612a684ad935beb42ed3b
+rules='parsers/s00-raw/crowdsecurity/syslog-logs.yaml parsers/s01-parse/crowdsecurity/iptables-logs.yaml
+  parsers/s02-enrich/crowdsecurity/dateparse-enrich.yaml scenarios/crowdsecurity/iptables-scan-multi_ports.yaml'
+
+at() { # REPOSITORY COMMIT DIRECTORY
+  git init -q "$3" && git -C "$3" fetch -q --depth 1 "https://github.com/crowdsecurity/$1.git" "$2" && git -C "$3" checkout -q FETCH_HEAD
+}
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  local src=$work/crowdsec tags=netgo,osusergo,expr_debug,nomsgpack,sqlite_modernc c f
+  [ -d "$src" ] || { at crowdsec "$commit" "$src"; tar -xJf "$1" -C "$src" --no-same-owner; at hub "$hub" "$work/hub"; }
+  for c in datasource_{appsec,cloudwatch,docker,file,http,k8saudit,kafka,kinesis,kubernetes,loki,victorialogs,s3,syslog,wineventlog} cscli_setup db_mysql db_postgres; do tags+=,no_$c; done
+  for c in crowdsec:crowdsec crowdsec-cli:cscli; do
+    (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOFLAGS='' GOTOOLCHAIN=local go build -mod=vendor -trimpath -buildvcs=false -tags "$tags" \
+      -ldflags "-s -w -X github.com/crowdsecurity/go-cs-lib/version.Version=v$version" -o "$2/${c#*:}" "./cmd/${c%:*}")
+  done
+  # The names that the rules use for parts of a log line.
+  for f in "$src"/config/patterns/*; do install -D -m 644 "$f" "$2/patterns/${f##*/}"; done
+  for f in $rules; do install -D "$work/hub/$f" "$2/hub/$f"; done
+  # The list of rules, with only these in it: by it, CrowdSec knows that they are its own.
+  jq --arg rules "$rules" '[$rules | splits("\\s+")] as $r | with_entries(.value |= with_entries(select(.value.path as $p | $r | index($p))))' \
+    "$work/hub/.index.json" > "$2/hub/.index.json"
+  cp "$work/hub/LICENSE" "$2/hub/LICENSE"
+}

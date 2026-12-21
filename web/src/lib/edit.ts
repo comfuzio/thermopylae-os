@@ -81,6 +81,14 @@ export function removePackage(c: Draft, name: string) {
   c.packages = c.packages.filter((p) => p.name !== name)
   if (name === 'tailscale') delete c.tailscale
   if (name === 'netbird') delete c.netbird
+  if (name === 'crowdsec') delete c.crowdsec
+}
+/** An address or a network, as far as it can be told here: the router checks it again. */
+export function address(s: string): boolean {
+  const [a = '', bits, more] = s.split('/')
+  if (more !== undefined || (bits !== undefined && !/^[1-9]\d{0,2}$/.test(bits))) return false
+  if (a.includes(':')) return /^[0-9a-f:.]{2,45}$/i.test(a) && URL.canParse(`http://[${a}]/`) && Number(bits ?? 1) <= 128
+  return /^(\d{1,3})(\.\d{1,3}){3}$/.test(a) && a.split('.').every((x) => Number(x) < 256 && String(Number(x)) === x) && Number(bits ?? 1) <= 32
 }
 /** 1.9 is older than 1.10. */
 export const older = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) < 0

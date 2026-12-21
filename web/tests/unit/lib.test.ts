@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { clone, complete, exitOf, freePath, freeSubnet, networkProblem, older, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { address, clone, complete, exitOf, freePath, freeSubnet, networkProblem, older, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -292,5 +292,13 @@ describe('packages', () => {
     expect(usesOfNetwork(c, 'fresh')).toContain('NetBird')
     removePackage(c, 'netbird')
     expect([c.packages, c.netbird]).toEqual([[], undefined])
+  })
+  it('CrowdSec: what may go on its list of never blocked addresses', () => {
+    for (const x of ['203.0.113.5', '198.51.100.0/24', '2001:db8::1', '2001:db8::/32']) expect(address(x), x).toBe(true)
+    for (const x of ['', '203.0.113', '203.0.113.256', '0.0.0.0/0', '10.0.0.0/33', '01.2.3.4', 'example.eu', '2001:db8::/129', '::g', '1.2.3.4/8/9']) expect(address(x), x).toBe(false)
+    const c = base()
+    setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
+    removePackage(c, 'crowdsec')
+    expect([c.packages, c.crowdsec]).toEqual([[], undefined])
   })
 })

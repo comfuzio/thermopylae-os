@@ -287,6 +287,8 @@ func packageRemove(args []string) error {
 		c.Tailscale = nil
 	case "netbird":
 		c.NetBird = nil
+	case "crowdsec":
+		c.CrowdSec = nil
 	}
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {
