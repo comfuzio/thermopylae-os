@@ -1,0 +1,47 @@
+{
+  "comment": "Read by ranges_test.go and by web/tests/unit/ranges.test.ts, so that the router and the web interface agree. conflicts are pairs of indexes into uses; free asks FreeRange for a range of that kind and size.",
+  "cases": [
+    {
+      "name": "networks apart",
+      "uses": [{"kind": "network", "name": "lan", "range": "10.0.10.0/24"}, {"kind": "network", "name": "iot", "range": "10.0.20.0/24"}],
+      "conflicts": [],
+      "free": [{"kind": "wgserver", "bits": 24, "want": "10.100.0.0/24"}]
+    },
+    {
+      "name": "two networks overlap",
+      "uses": [{"kind": "network", "name": "lan", "range": "10.0.10.0/24"}, {"kind": "network", "name": "iot", "range": "10.0.10.128/25"}],
+      "conflicts": [[0, 1]],
+      "message": "network lan (10.0.10.0/24) and network iot (10.0.10.128/25) overlap: change the address of network iot"
+    },
+    {
+      "name": "VPN providers may share addresses, not with a network",
+      "uses": [{"kind": "vpn", "name": "proton", "range": "10.2.0.2/32"}, {"kind": "vpn", "name": "proton2", "range": "10.2.0.2/32"}, {"kind": "network", "name": "lan", "range": "10.2.0.0/24"}],
+      "conflicts": [[0, 2], [1, 2]],
+      "message": "VPN proton (10.2.0.2) and network lan (10.2.0.0/24) overlap: change the address of network lan"
+    },
+    {
+      "name": "Tailscale and the provider's carrier-grade NAT",
+      "uses": [{"kind": "wan", "name": "wan1", "range": "100.72.10.0/24"}, {"kind": "tailscale", "range": "100.64.0.0/10"}, {"kind": "service", "name": "tv", "range": "100.80.0.0/16"}],
+      "conflicts": []
+    },
+    {
+      "name": "NetBird with Tailscale and a WAN",
+      "uses": [{"kind": "wan", "name": "wan1", "range": "100.72.10.0/24"}, {"kind": "tailscale", "range": "100.64.0.0/10"}, {"kind": "netbird", "range": "100.64.0.0/10"}],
+      "conflicts": [[0, 2], [1, 2]],
+      "message": "WAN wan1 (100.72.10.0/24) and NetBird (100.64.0.0/10) overlap: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird",
+      "free": [{"kind": "netbird", "bits": 16, "want": "10.100.0.0/16"}]
+    },
+    {
+      "name": "free ranges step around what is taken",
+      "uses": [{"kind": "network", "name": "lan", "range": "10.100.0.0/24"}, {"kind": "netbird", "range": "10.100.1.0/24"}, {"kind": "vpn", "name": "x", "range": "10.100.2.7/32"}],
+      "conflicts": [],
+      "free": [{"kind": "wgserver", "bits": 24, "want": "10.100.3.0/24"}, {"kind": "zerotier", "bits": 16, "want": "10.101.0.0/16"}, {"kind": "vpn", "bits": 30, "want": "10.100.2.0/30"}, {"kind": "x", "bits": 31, "want": ""}]
+    },
+    {
+      "name": "a ZeroTier network and a WireGuard server",
+      "uses": [{"kind": "zerotier", "name": "office", "range": "10.147.17.0/24"}, {"kind": "wgserver", "range": "10.147.0.0/16"}, {"kind": "zerotier", "name": "lab", "range": "10.147.18.0/24"}],
+      "conflicts": [[0, 1], [1, 2]],
+      "message": "ZeroTier network office (10.147.17.0/24) and the WireGuard server (10.147.0.0/16) overlap: change the range of the WireGuard server"
+    }
+  ]
+}

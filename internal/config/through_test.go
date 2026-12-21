@@ -49,7 +49,7 @@ func TestSeveralVLANsOnOnePort(t *testing.T) {
 		{`"name": "tv", "port": "wan1"`, `"name": "tv", "port": "wan7"`, "not a port with the role wan"},
 		{`"name": "tv", "port"`, `"name": "lan", "port"`, "already used"},
 		{`"network": "tv"`, `"network": "radio"`, "does not exist"},
-		{`10.99.0.0/16`, `10.0.0.0/8`, "overlaps your network lan"},
+		{`10.99.0.0/16`, `10.0.0.0/8`, "network lan (10.0.10.0/24) and the service of WAN voice (10.0.0.0/8) overlap"},
 		{`10.99.0.0/16`, `0.0.0.0/0`, "not an IPv4 range"},
 		{`"password": "secret"}`, `"password": "secret", "only": ["10.98.0.0/16"]}`, "at least one WAN for the internet"},
 		{`"addressing": "dhcp"`, `"addressing": "dhcp", "pbit": 8`, "between 0 and 7"},

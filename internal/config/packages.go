@@ -130,19 +130,6 @@ func (c *Config) validatePackages() (errs []error) {
 		}
 		seen[p.Name] = true
 	}
-	if seen["tailscale"] && seen["netbird"] && c.NetBirdRange().Overlaps(Tailnet) {
-		bad("Tailscale and NetBird both use addresses in %s: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird", Tailnet)
-	}
-	for name, r := range map[string]netip.Prefix{"tailscale": Tailnet, "netbird": c.NetBirdRange()} {
-		if !seen[name] {
-			continue
-		}
-		for _, n := range c.Networks {
-			if n.Address.IsValid() && n.Address.Overlaps(r) {
-				bad("network %s uses addresses that %s needs (%s), please change that network", n.Name, packages.Find(name).Title, r)
-			}
-		}
-	}
 	errs = append(errs, c.validateNetBird(seen["netbird"])...)
 	if x := c.CrowdSec; x != nil {
 		if !seen["crowdsec"] {
@@ -213,7 +200,8 @@ func (c *Config) validateNetBird(installed bool) (errs []error) {
 
 // validateRange checks a range that a NetBird network was moved to. NetBird
 // itself takes /24 or larger. Private addresses only: anything else would take
-// a part of the internet away from the router.
+// a part of the internet away from the router. What else uses these addresses
+// is checked with everything else, in ranges.go.
 func (c *Config) validateRange(r netip.Prefix) (errs []error) {
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("netbird: the range "+f, a...)) }
 	private := false
@@ -223,22 +211,6 @@ func (c *Config) validateRange(r netip.Prefix) (errs []error) {
 	}
 	if !private || r.Bits() > 24 || r != r.Masked() {
 		bad("%s must be a private one of /24 or larger, like 10.100.0.0/16", r)
-		return errs
-	}
-	for _, w := range c.WANs {
-		if w.Address.IsValid() && w.Address.Overlaps(r) {
-			bad("%s overlaps WAN %s", r, w.ID())
-		}
-		for _, p := range w.Only {
-			if p.IsValid() && p.Overlaps(r) {
-				bad("%s overlaps what WAN %s is for", r, w.ID())
-			}
-		}
-	}
-	for _, v := range c.VPNs {
-		if r.Contains(v.Address) || r.Contains(v.DNS) {
-			bad("%s contains an address of VPN %s", r, v.Name)
-		}
 	}
 	return errs
 }

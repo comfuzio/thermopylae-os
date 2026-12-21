@@ -116,6 +116,7 @@ export const t = {
   },
 
   vpn: {
+    clash: 'Something else on the router uses addresses of this tunnel. The router does not accept it until one of them changes:',
     title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale or NetBird.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
@@ -235,7 +236,7 @@ export const t = {
     manage: 'Manage this router from NetBird', manageHint: 'Opens this page and SSH to the peers in your NetBird network. Nothing else is open to them.',
     networks: 'Networks that NetBird peers may reach', networksHint: 'In NetBird, also add a network route for them through this router. Devices in these networks cannot open connections to NetBird peers.',
     url: 'Your own server', urlHint: 'For example https://netbird.example.eu. Leave this empty to use NetBird\'s.', badUrl: 'This must look like https://netbird.example.eu', hostname: 'Name in NetBird', hostnameHint: 'Used when the router joins. Leave this empty to use the name of the router.',
-    first: 'Apply the change first. Then you can log in here.', together: 'Tailscale and NetBird both use the addresses 100.64.0.0/10. To run both, first give NetBird another range in its dashboard, under Settings, Networks, for example 10.100.0.0/16. Then enter the same range under Advanced.',
+    first: 'Apply the change first. Then you can log in here.', clash: 'Something else uses the addresses of NetBird:', free: (r: string) => `Nothing on the router uses ${r}. Give NetBird this range in its dashboard, under Settings, Networks. Then enter it here.`, useFree: (r: string) => `Enter ${r}`,
     range: 'Address range of your NetBird network', rangeHint: 'Leave this empty unless you changed it in the NetBird dashboard, under Settings, Networks. Change it there first: all devices in it then get new addresses.', badRange: 'This must be a private network of /24 or larger, like 10.100.0.0/16',
   },
 
@@ -279,7 +280,7 @@ export const t = {
   uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, tv: (w: string) => `the TV of ${w}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
   errors: {
     unreachable: 'The router does not answer.', unexpected: (n: number) => `The router answered with an error (${n}).`,
-    gateway: 'Enter an address inside a network, such as 10.0.20.1/24.', overlap: (n: string) => `This overlaps with the network ${n}.`, name: 'Use lower case letters, digits and _, starting with a letter. At most 24 characters.', portName: 'Use lower case letters, digits, - and _, starting with a letter. At most 12 characters.', taken: 'This name is already used.', reserved: 'This name is reserved.',
+    gateway: 'Enter an address inside a network, such as 10.0.20.1/24.', overlap: (what: string, range: string) => `This overlaps with ${what} (${range}).`, name: 'Use lower case letters, digits and _, starting with a letter. At most 24 characters.', portName: 'Use lower case letters, digits, - and _, starting with a letter. At most 12 characters.', taken: 'This name is already used.', reserved: 'This name is reserved.',
     ip: 'Enter an IPv4 address.', prefix: 'Enter a range such as 192.0.2.0/24.', ports: 'Enter ports such as 443 or 8000-8100.', number: (a: number, b: number) => `Enter a number from ${a} to ${b}.`, range: 'The addresses must be inside the network, and must not include the router.', vlan: 'This VLAN is already used.',
   },
 }
