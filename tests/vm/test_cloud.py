@@ -131,6 +131,7 @@ try:
     vm.login(); assert vm.wait_booted() == "running", vm.run("systemctl --failed"); online(vm)
     step("without a link, nobody is told anything")
     txt = vm.run("thermo cloud"); print(txt); assert "not linked" in txt and "updates come either way" in txt
+    assert all(x in txt for x in ("(wan1)", "port, VLAN", "priority", "since when", "No addresses or logins")), "the owner must know what the cloud gets"
     assert vm.run("cat /usr/share/thermopylae/cloud-url") == URL
     rc, txt = vm.run("thermo cloud link AAAA-AAA-AAA", check=False); print(txt); assert rc != 0 and "this code is not valid" in txt and cloud.router() is None
 
@@ -138,7 +139,9 @@ try:
     txt = vm.run(f"thermo cloud link {cloud.code().lower() if os.environ.get('CLOUD_DRIVER') else cloud.code()}"); print(txt)
     wait("the first report", lambda: cloud.router() and report()["wans"] == [{"name": "wan1", "up": True}])
     r = report(); print(r)
-    assert sorted(r) == ["allowed", "arch", "name", "uptime", "version", "wans"] and r["version"] == "0.1.0" and r["allowed"] is True
+    # Whatever is added here is also told in thermo cloud and docs/cloud.md.
+    assert sorted(r) == ["allowed", "arch", "lines", "name", "uptime", "version", "wans"] and r["version"] == "0.1.0" and r["allowed"] is True
+    assert [sorted(x) for x in r["lines"]] == [["mode", "name", "pbit", "port", "role", "state", "up_since", "vlan_id"]], r["lines"]
     sent = vm.run("thermo cloud | tail -1"); print(sent); assert json.loads(sent)["report"]["name"] == r["name"]
     if cloud.router().get("last"):
         wait("the message as shown", lambda: vm.run("thermo cloud | tail -1") == cloud.router()["last"])

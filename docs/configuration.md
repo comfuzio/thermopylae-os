@@ -32,6 +32,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `ports` | The network cards, see [Ports](#ports). |
 | `networks` | Your networks, see [Networks](#networks). |
 | `wans` | Internet connections, see [WANs](#wans). At least one. |
+| `through` | *Optional.* VLANs of the provider that go to your own ports, see [Several VLANs from one provider](#several-vlans-from-one-provider). |
 | `vpns` | *Optional.* WireGuard tunnels to a provider, see [VPNs](#vpns). |
 | `groups` | *Optional.* Choices of WANs and VPNs, see [Groups](#groups). |
 | `rules` | *Optional.* Which way traffic takes, see [Routing rules](#routing-rules). |
@@ -62,7 +63,8 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `tagged` | For `trunk`: the networks it carries with their VLAN tag, at least one. Not the untagged one again. |
 | `mtu` | *Optional*, default 1500 (1508 for PPPoE if the card allows it). 1280 to 9216. |
 
-- `wan` ports carry no networks, and each needs an entry in `wans`.
+- `wan` ports carry no networks of yours, and each needs an entry in `wans` or `through`.
+- `network` and `tagged` may also name an entry in [`through`](#several-vlans-from-one-provider).
 - `disabled` ports are down.
 - At least one `lan` or `trunk` port must carry a network with `management: true`, or you would lock yourself out.
 
@@ -81,11 +83,12 @@ Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
 
 ## WANs
 
-One per port with the role `wan`.
+One for each connection to a provider. A port with the role `wan` can have several, each with its own `vlan` and `name`: see [Several VLANs from one provider](#several-vlans-from-one-provider).
 
 | Field | What it is |
 |---|---|
 | `port` | The port's name. |
+| `name` | *Optional*, needed for a second WAN on the same port. What rules, groups and forwards call it. Port name rules, and different from every port. Left out: the port's name. |
 | `path` | 1 to 250, unique among WANs and VPNs. Its packet mark and routing table (1000 + path). **Keep it** when you edit a WAN: open connections are remembered by it. |
 | `addressing` | `dhcp`, `static` or `pppoe`. |
 | `address`, `gateway` | For `static` only: `198.51.100.2/24` and `198.51.100.1`. IPv4, the gateway is not the address itself. |
@@ -95,7 +98,61 @@ One per port with the role `wan`.
 | `weight` | *Optional*, default 1, up to 100. The share of new connections among WANs of the same tier. |
 | `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
 | `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
+| `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
+| `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
+| `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
+| `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
+| `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
 | `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+
+### Several VLANs from one provider
+
+Many providers send internet, telephone and TV over one fibre, each in a VLAN of its own. All of them can come in on one `wan` port. Per VLAN there are three ways:
+
+| You have | Use |
+|---|---|
+| The internet | A WAN with `vlan` |
+| The provider's own telephone or TV box | `through`: the VLAN comes out at a port of yours, and the box works as if it were plugged into the fibre |
+| Your own telephone or telephone system | A second WAN with `vlan`, `name` and `only` |
+
+`through` entries:
+
+| Field | What it is |
+|---|---|
+| `name` | What `lan` and `trunk` ports call it, in `network` or `tagged`. Network name rules, and different from every network. |
+| `port` | The WAN port. |
+| `vlan` | The provider's number, 1 to 4094. Nothing else on this port uses it. |
+| `as` | *Optional.* The number on your side, on `trunk` ports, if one of your networks already has the provider's number. |
+| `pbit` | *Optional*, default 0. The 802.1p priority, 0 to 7, of everything that goes to the provider in this VLAN. |
+
+**The router's firewall does not see this traffic.** The router has no address in such a VLAN: the box belongs to the provider's network, and what is plugged in there is open to it. It cannot reach your networks, and they cannot reach it. Plug in nothing but the provider's box. Multicast, which TV uses, passes.
+
+Internet over PPPoE in VLAN 835, voice in 837 for your own telephone, and TV in 836 for a box at `lan2`:
+
+```json
+"ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "role": "wan"},
+          {"name": "lan2", "mac": "02:00:00:00:00:03", "role": "lan", "network": "tv"}],
+"wans": [{"port": "wan1", "path": 1, "vlan": 835, "addressing": "pppoe", "username": "me@provider", "password": "..."},
+         {"port": "wan1", "name": "voice", "path": 2, "vlan": 837, "pbit": 5, "addressing": "dhcp",
+          "only": ["10.99.0.0/16"], "domains": ["ims.example.gr"]}],
+"through": [{"name": "tv", "port": "wan1", "vlan": 836}]
+```
+
+The numbers are your provider's: ask there, or look at its router. The addresses for `only` are those of its telephone servers. If they have names that only the provider's DNS server knows, put those in `domains`, and let the telephone use the router as its DNS server.
+
+Not yet: TV streams on ordinary devices in your own networks, which would need an IGMP proxy. A device that asks another DNS server than the router, or whose network uses a VPN, does not get the names in `domains` either.
+
+Changing, adding or removing one VLAN leaves the others on its port alone: open connections go on. The whole port is interrupted when its untagged connection changes, or when it gets its first PPPoE connection or loses its last, which changes the size of its packets.
+
+#### DHCP options
+
+| Field in `dhcp` | What it is |
+|---|---|
+| `vendor_class` | *Optional.* Option 60. Plain text, up to 200 characters. |
+| `client_id` | *Optional.* Option 61. Plain text, or bytes as `01:02:03`. Some providers use it as a login, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `routes` | *Optional*, default `false`. Makes this a service, like `only`, and takes its addresses from the provider: options 121 and 249, and the range of the WAN's own address. Ranges larger than /8, or that overlap your networks, are ignored. The router remembers them, so that nothing takes the internet instead while the service is down. |
+
+Every DHCP WAN understands options 121 and 249 for its gateway. Not supported: options 77, 125 and 90 (authentication).
 
 ## VPNs
 

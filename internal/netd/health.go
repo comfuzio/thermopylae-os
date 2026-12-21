@@ -51,6 +51,9 @@ func (d *Daemon) monitor() {
 }
 
 func (d *Daemon) watch(ctx context.Context, w config.Egress) {
+	if len(w.Check) == 0 {
+		return // a service of the provider: it works while it has an address
+	}
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	count := 0 // consecutive results that contradict the current state
@@ -109,7 +112,9 @@ type PortStatus struct {
 }
 
 type WANStatus struct {
+	Name    string `json:"name"`
 	Port    string `json:"port"`
+	Service bool   `json:"service,omitempty"` // voice or TV, not the internet
 	Address string `json:"address"`
 	Gateway string `json:"gateway"`
 	Up      bool   `json:"up"`
@@ -140,6 +145,7 @@ type Status struct {
 	Mode      string           `json:"mode"`
 	Ports     []PortStatus     `json:"ports"`
 	WANs      []WANStatus      `json:"wans"`
+	Lines     []Line           `json:"lines"` // every VLAN of every provider, see service.go
 	VPNs      []VPNStatus      `json:"vpns"`
 	Networks  []NetworkStatus  `json:"networks"`
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
@@ -171,7 +177,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
@@ -187,21 +193,21 @@ func (d *Daemon) Status() (*Status, error) {
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {
-				a = d.leases[w.Port].Address
+				a = d.leases[w.ID()].Address
 			}
 			// When a line drops, its address goes a moment before we call it down.
-			x := WANStatus{Port: w.Port, Up: d.live[w.Port] && a.IsValid(), Problem: d.problems[w.Port]}
+			x := WANStatus{Name: w.ID(), Port: w.Port, Service: w.Service(), Up: d.live[w.ID()] && a.IsValid(), Problem: d.problems[w.ID()]}
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
-			if l := d.leases6[w.Port]; w.IPv6 == config.IPv6Auto {
+			if l := d.leases6[w.ID()]; w.IPv6 == config.IPv6Auto {
 				if l.Address.IsValid() {
 					x.Address6 = l.Address.String()
 				}
 				if l.Prefix.IsValid() {
 					x.Prefix6 = l.Prefix.String()
 				}
-				x.Up6 = x.Up && d.live6[w.Port]
+				x.Up6 = x.Up && d.live6[w.ID()]
 			}
 			s.WANs = append(s.WANs, x)
 		}

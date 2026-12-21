@@ -1,7 +1,7 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { clone, renameExit, type Draft } from './edit.ts'
+import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
 import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale } from './types.ts'
 
@@ -72,12 +72,15 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)],
     ], b.networks, a.networks),
-    ...named(t.diff.wan, (w) => w.port, (w) => w.port, [
+    ...named(t.diff.wan, nameOf, nameOf, [
+      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)],
+      [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.client_id && t.diff.set, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
       [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.ipv6, (w) => onOff(w.ipv6)],
     ], b.wans, a.wans),
+    ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
       [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.address6, (v) => v.address6 || t.diff.none], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],

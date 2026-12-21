@@ -4,6 +4,15 @@ An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm
 
 **Website: [thermopylae-os.eu](https://thermopylae-os.eu)** · Source, also hosted in the EU: [git.thermopylae-os.eu](https://git.thermopylae-os.eu/comfuzio/thermopylae-os), a read-only copy updated every hour
 
+**Internet, telephone and TV on one fibre port, on hardware you choose.** Many providers send each of them in a VLAN of its own over the same line. thermopylae-os takes [as many as your provider uses](#several-vlans-from-one-provider), with the numbers you enter, on Proxmox VE or an ordinary PC:
+
+- **Routed and firewalled one by one:** telephone gets its own route, its own priority (802.1p) and its own DNS servers. Its names are never asked over the internet, and nothing in its VLAN can open a connection to your networks.
+- **Or passed through** to a port for the provider's box.
+- **Changed one by one:** edit or restart telephone while a download over the internet VLAN keeps running. A change nobody confirms is undone, without any cloud.
+- **Visible one by one:** each VLAN has its own status. For one that is passed through, the router only sees the cable.
+
+No account, no licence to buy, and the source is open. All of this is tested in a lab with a simulated provider, **not on a real provider's line yet**.
+
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
 > [!WARNING]
@@ -25,6 +34,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Area | What it does |
 |---|---|
 | Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
+| **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
@@ -135,6 +145,20 @@ thermo restart           # start it, when it suits you
 ```
 
 Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
+
+### Several VLANs from one provider
+
+Under Settings, Internet:
+
+1. Open the connection and enter the VLAN of the internet, for example 835, with your user name and password if the provider uses PPPoE.
+2. Choose "Add a VLAN", then "Telephone or TV, for the provider's box", its number, a name, and the port where the box is plugged in.
+3. For a telephone of your own instead, choose "Telephone, for your own phone" and enter the addresses of the provider's telephone servers, or let the provider send them over DHCP. If the servers have names, such as ims.example.gr, enter those too: the router then asks only the provider's DNS server in that VLAN for them.
+
+Your provider knows the numbers, and its router usually shows them. They differ between providers, and even between lines of the same one. For Vodafone in Greece there are drafts to start from, collected from users' reports, not from the provider: 835 for the internet, 837 or 838 for telephone, 836 for TV. Check every value. For Nova in Greece we know no numbers yet. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
+
+**The firewall does not see a VLAN that is passed through.** What you plug in there is open to the provider's network, so plug in only the provider's box.
+
+Tested in a lab with a simulated provider: PPPoE in one VLAN, telephone and TV in two more, and a multicast TV stream. Not tested yet on a real line, at Vodafone, Nova or anyone else. TV on ordinary devices in your own networks, without the provider's box, does not work yet. [All fields](docs/configuration.md#several-vlans-from-one-provider)
 
 ### PPPoE
 

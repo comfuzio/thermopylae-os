@@ -10,7 +10,8 @@
   import Throughput from '../ui/Throughput.svelte'
   const wans = $derived(app.status?.wans ?? [])
   const vpns = $derived(app.status?.vpns ?? [])
-  const up = $derived(wans.filter((w) => w.up).length)
+  const internet = $derived(wans.filter((w) => !w.service))
+  const up = $derived(internet.filter((w) => w.up).length)
   const active = $derived(app.clients.filter((c) => c.port))
   const networks = $derived((app.base?.networks ?? []).map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
   const most = $derived(Math.max(1, ...networks.map((n) => n.count)))
@@ -19,18 +20,18 @@
 </script>
 <Page title={t.dashboard.title}>
   {#snippet action()}
-    <span class="state big"><span class="dot" class:up={up > 0} class:down={!up}></span><strong>{!up ? t.dashboard.offline : up < wans.length ? t.dashboard.part : t.dashboard.online}</strong></span>
+    <span class="state big"><span class="dot" class:up={up > 0} class:down={!up}></span><strong>{!up ? t.dashboard.offline : up < internet.length ? t.dashboard.part : t.dashboard.online}</strong></span>
   {/snippet}
   {#if system?.failed}<p class="note warn" role="status">{t.updates.failed(system.failed, system.version)}</p>{/if}
   {#if system?.ready}<p class="note spread" role="status"><span>{t.updates.ready(system.ready)}</span> <a href="/settings/updates">{t.updates.toRestart}</a></p>
   {:else if system?.update}<p class="note spread" role="status"><span>{t.updates.available(system.update)}</span> <a href="/settings/updates">{t.updates.show}</a></p>{/if}
   <div class="wans" role="group" aria-label={t.dashboard.connections}>
-    {#each wans as w (w.port)}
+    {#each wans as w (w.name)}
       <article class="card pad">
-        <div class="spread head"><h2>{w.port}</h2><State up={w.up} /></div>
+        <div class="spread head"><h2>{w.name}</h2><State up={w.up} /></div>
         <p class="soft mono address">{w.address || t.dashboard.noAddress}</p>
         {#if w.problem}<p class="small warn">{t.dashboard.problems[w.problem] ?? w.problem}</p>{/if}
-        <Throughput name={w.port} />
+        {#if !w.service}<Throughput name={w.port} />{/if}
       </article>
     {/each}
   </div>

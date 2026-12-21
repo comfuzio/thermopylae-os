@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -23,6 +24,7 @@ type Config struct {
 	Ports    []Port         `json:"ports"`
 	Networks []Network      `json:"networks"`
 	WANs     []WAN          `json:"wans"`
+	Through  []Through      `json:"through,omitempty"`
 	VPNs     []VPN          `json:"vpns,omitempty"`
 	Groups   []Group        `json:"groups,omitempty"`
 	Rules    []TrafficRule  `json:"rules,omitempty"`
@@ -74,6 +76,7 @@ type DHCP struct {
 // WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
 type WAN struct {
 	Port       string       `json:"port"`
+	Name       string       `json:"name,omitempty"` // needed if its port has another WAN, too
 	Path       int          `json:"path"`
 	Addressing string       `json:"addressing"` // dhcp, static or pppoe
 	Address    netip.Prefix `json:"address,omitzero"`
@@ -87,6 +90,35 @@ type WAN struct {
 	DownKbit   int          `json:"down_kbit,omitempty"`
 	UpKbit     int          `json:"up_kbit,omitempty"`
 	IPv6       string       `json:"ipv6,omitempty"` // "auto", or empty for none
+	// Only makes this the provider's voice or TV service instead of the internet:
+	// traffic to these addresses, and nothing else, uses it.
+	Only []netip.Prefix `json:"only,omitempty"`
+	// Domains are the provider's own names, such as those of its telephone service.
+	// Only DNS servers behind this WAN are asked for them, never another one.
+	Domains []string     `json:"domains,omitempty"`
+	DNS     []netip.Addr `json:"dns,omitempty"`  // instead of the servers DHCP names
+	PBit    int          `json:"pbit,omitempty"` // 802.1p priority of what we send, 0 to 7
+	DHCP    *WANDHCP     `json:"dhcp,omitempty"`
+}
+
+// WANDHCP is what a provider's DHCP server may want to hear, or tells.
+type WANDHCP struct {
+	VendorClass string `json:"vendor_class,omitempty"` // option 60
+	ClientID    string `json:"client_id,omitempty"`    // option 61, some providers use it as a login
+	// Routes takes the service's addresses from the provider (options 121 and
+	// 249), in addition to Only.
+	Routes bool `json:"routes,omitempty"`
+}
+
+// Through passes a VLAN of the provider to your own ports as it is, for the
+// provider's telephone or TV box. The router has no address in it. LAN and trunk
+// ports carry it by its name, like a network.
+type Through struct {
+	Name string `json:"name"`
+	Port string `json:"port"`           // the WAN port
+	VLAN int    `json:"vlan"`           // the provider's number
+	As   int    `json:"as,omitempty"`   // the number on your side, if it must be another one
+	PBit int    `json:"pbit,omitempty"` // 802.1p priority of what we send, 0 to 7
 }
 
 // Group is a named choice of WANs and VPNs for traffic rules.
@@ -208,7 +240,7 @@ func (c *Config) defaults() {
 	for i := range c.WANs {
 		w := &c.WANs[i]
 		w.Tier, w.Weight = max(w.Tier, 1), max(w.Weight, 1)
-		if len(w.Check) == 0 {
+		if len(w.Check) == 0 && !w.Service() { // the internet is not behind a voice service
 			w.Check = DefaultChecks
 		}
 	}
@@ -251,9 +283,9 @@ func (c *Config) Network(name string) *Network {
 	return nil
 }
 
-func (c *Config) WAN(port string) *WAN {
+func (c *Config) WAN(name string) *WAN {
 	for i := range c.WANs {
-		if c.WANs[i].Port == port {
+		if c.WANs[i].ID() == name {
 			return &c.WANs[i]
 		}
 	}
@@ -264,7 +296,9 @@ func (c *Config) WAN(port string) *WAN {
 func (c *Config) AllGroups() []Group {
 	def := Group{Name: DefaultGroup, WhenAllDown: "keep"}
 	for _, w := range c.WANs {
-		def.Members = append(def.Members, Member{WAN: w.Port, Tier: w.Tier, Weight: w.Weight})
+		if !w.Service() {
+			def.Members = append(def.Members, Member{WAN: w.ID(), Tier: w.Tier, Weight: w.Weight})
+		}
 	}
 	return append([]Group{def}, c.Groups...)
 }
@@ -317,6 +351,17 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	carries := maps.Clone(nets) // what a LAN port can have
+	for _, x := range c.Through {
+		if !labelRe.MatchString(x.Name) || x.Name == "any" || x.Name == "internet" || carries[x.Name] {
+			bad("the name %q is not valid, or already used", x.Name)
+		}
+		if n := x.Inside(); n < 1 || n > 4094 || vlans[n] {
+			bad("%s: VLAN %d is out of range, or one of your networks has it: set another one with \"as\"", x.Name, n)
+		}
+		carries[x.Name], vlans[x.Inside()] = true, true
+	}
+
 	ports, macs, carried := map[string]string{}, map[string]bool{}, map[string]bool{}
 	for _, p := range c.Ports {
 		if !portName.MatchString(p.Name) || reserved.MatchString(p.Name) {
@@ -333,12 +378,12 @@ func (c *Config) Validate() error {
 		if p.MTU != 0 && (p.MTU < 1280 || p.MTU > 9216) {
 			bad("port %s: MTU must be between 1280 and 9216", p.Name)
 		}
-		if p.Network != "" && !nets[p.Network] {
+		if p.Network != "" && !carries[p.Network] {
 			bad("port %s: network %q does not exist", p.Name, p.Network)
 		}
 		on := map[string]bool{}
 		for _, t := range p.Tagged {
-			if !nets[t] {
+			if !carries[t] {
 				bad("port %s: network %q does not exist", p.Name, t)
 			}
 			if t == p.Network || on[t] {
@@ -376,57 +421,82 @@ func (c *Config) Validate() error {
 	}
 
 	paths, withWAN := map[int]bool{}, map[string]bool{}
+	type tag struct {
+		port string
+		vlan int
+	}
+	tags, inUse := map[tag]bool{}, map[string]bool{}
+	take := func(port string, vlan int) bool {
+		t := tag{port, vlan}
+		ok := ports[port] == "wan" && !tags[t]
+		tags[t], inUse[port] = true, true
+		return ok
+	}
+	internet := false
 	for _, w := range c.WANs {
-		if ports[w.Port] != "wan" || withWAN[w.Port] {
-			bad("WAN %s: there is no port with the role wan, or it is used twice", w.Port)
+		if !take(w.Port, w.VLAN) {
+			bad("WAN %s: %s is not a port with the role wan, or something else uses its VLAN %d, too", w.ID(), w.Port, w.VLAN)
 		}
-		withWAN[w.Port] = true
+		if _, dup := ports[w.Name]; dup || withWAN[w.ID()] || (w.Name != "" && (!portName.MatchString(w.Name) || reserved.MatchString(w.Name))) {
+			bad("WAN %s: a port or another WAN has this name, or it is not valid. A second WAN on a port needs a name of its own", w.ID())
+		}
+		errs = append(errs, w.validateService(c)...)
+		internet = internet || !w.Service()
+		withWAN[w.ID()] = true
 		if w.Path < 1 || w.Path > 250 || paths[w.Path] {
-			bad("WAN %s: path %d is out of range or used twice", w.Port, w.Path)
+			bad("WAN %s: path %d is out of range or used twice", w.ID(), w.Path)
 		}
 		paths[w.Path] = true
 		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) {
-			bad("WAN %s: weight, tier or line rates are not valid", w.Port)
+			bad("WAN %s: weight, tier or line rates are not valid", w.ID())
 		}
 		for _, a := range w.Check {
 			if !a.Is4() {
-				bad("WAN %s: check target %s is not IPv4", w.Port, a)
+				bad("WAN %s: check target %s is not IPv4", w.ID(), a)
 			}
 		}
 		if w.VLAN < 0 || w.VLAN > 4094 {
-			bad("WAN %s: VLAN %d is out of range", w.Port, w.VLAN)
+			bad("WAN %s: VLAN %d is out of range", w.ID(), w.VLAN)
 		}
 		if w.Addressing != "pppoe" && (w.Username != "" || w.Password != "") {
-			bad("WAN %s: a user name and password are only for PPPoE", w.Port)
+			bad("WAN %s: a user name and password are only for PPPoE", w.ID())
 		}
 		switch w.Addressing {
 		case "pppoe":
 			errs = append(errs, w.validateLogin()...)
 		case "dhcp":
 			if w.Address.IsValid() || w.Gateway.IsValid() {
-				bad("WAN %s: DHCP and a fixed address exclude each other", w.Port)
+				bad("WAN %s: DHCP and a fixed address exclude each other", w.ID())
 			}
 		case "static":
 			if !w.Address.IsValid() || !w.Address.Addr().Is4() || !w.Gateway.Is4() || w.Gateway == w.Address.Addr() {
-				bad("WAN %s: a fixed address needs an IPv4 address and gateway", w.Port)
+				bad("WAN %s: a fixed address needs an IPv4 address and gateway", w.ID())
 				continue
 			}
 			for _, n := range c.Networks {
 				if n.Address.IsValid() && n.Address.Overlaps(w.Address) {
-					bad("WAN %s overlaps network %s", w.Port, n.Name)
+					bad("WAN %s overlaps network %s", w.ID(), n.Name)
 				}
 			}
 		default:
-			bad("WAN %s: unknown addressing %q", w.Port, w.Addressing)
+			bad("WAN %s: unknown addressing %q", w.ID(), w.Addressing)
+		}
+	}
+	for _, x := range c.Through {
+		if x.PBit < 0 || x.PBit > 7 {
+			bad("%s: the priority must be between 0 and 7", x.Name)
+		}
+		if x.VLAN < 1 || x.VLAN > 4094 || !take(x.Port, x.VLAN) {
+			bad("%s: %s is not a port with the role wan, or something else uses its VLAN %d, too", x.Name, x.Port, x.VLAN)
 		}
 	}
 	for name, role := range ports {
-		if role == "wan" && !withWAN[name] {
+		if role == "wan" && !inUse[name] {
 			bad("port %s has the role wan but no WAN settings", name)
 		}
 	}
-	if len(c.WANs) == 0 {
-		bad("at least one WAN is required")
+	if !internet {
+		bad("at least one WAN for the internet is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)

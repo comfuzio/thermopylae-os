@@ -2,7 +2,7 @@
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
-  import { exitOf, freePath, isReserved, networksVia, portName, sendNetwork, usesOfExit } from '../lib/edit.ts'
+  import { exitOf, isService, freePath, isReserved, nameOf, networksVia, portName, sendNetwork, usesOfExit } from '../lib/edit.ts'
   import type { VPN } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
@@ -102,7 +102,7 @@
     {#if f.nets.length}<p class="note row kill"><Icon name="lock" /> <span>{t.vpn.kill}</span></p>{/if}
     <Advanced open={!!errors.mtu}>
       <dl><dt>{t.vpn.server}</dt><dd>{f.v.endpoint}</dd><dt>{t.vpn.address}</dt><dd>{f.v.address}</dd><dt>{t.vpn.address6}</dt><dd>{f.v.address6 || t.vpn.no6}</dd><dt>{t.vpn.dns}</dt><dd>{f.v.dns || t.diff.none}</dd></dl>
-      <Field label={t.vpn.via}>{#snippet children(a)}<select {...a} bind:value={f!.v.via}><option value="">{t.vpn.viaAuto}</option>{#each d.wans as w (w.port)}<option>{w.port}</option>{/each}</select>{/snippet}</Field>
+      <Field label={t.vpn.via}>{#snippet children(a)}<select {...a} bind:value={f!.v.via}><option value="">{t.vpn.viaAuto}</option>{#each d.wans.filter((w) => !isService(w)) as w (nameOf(w))}<option>{nameOf(w)}</option>{/each}</select>{/snippet}</Field>
       <Field label={t.vpn.mtu} error={errors.mtu}>{#snippet children(a)}<input {...a} bind:value={f!.mtu} inputmode="numeric" />{/snippet}</Field>
     </Advanced>
   </Editor>

@@ -2,10 +2,134 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+// ID is the name rules, groups and forwards use for a WAN: its own, or its port's.
+func (w *WAN) ID() string {
+	if w.Name != "" {
+		return w.Name
+	}
+	return w.Port
+}
+
+// Inside is the VLAN on the router's own bridge and on trunk ports.
+func (t *Through) Inside() int {
+	if t.As != 0 {
+		return t.As
+	}
+	return t.VLAN
+}
+
+// Dev is the interface that connects the provider's VLAN to the bridge.
+func (t *Through) Dev() string { return fmt.Sprintf("thru.%d", t.Inside()) }
+
+// InsideVLAN is the VLAN of whatever a LAN port can carry, or 0.
+func (c *Config) InsideVLAN(name string) int {
+	if n := c.Network(name); n != nil {
+		return n.VLAN
+	}
+	for _, t := range c.Through {
+		if t.Name == name {
+			return t.Inside()
+		}
+	}
+	return 0
+}
+
+// WANsOn returns the WANs that share a port.
+func (c *Config) WANsOn(port string) (on []WAN) {
+	for _, w := range c.WANs {
+		if w.Port == port {
+			on = append(on, w)
+		}
+	}
+	return on
+}
+
+// Service tells whether this is a service of the provider, not the internet.
+func (w *WAN) Service() bool { return len(w.Only) > 0 || w.DHCP != nil && w.DHCP.Routes }
+
+// Usable tells whether a provider may name this range as part of its service. It
+// must not take over the internet or your networks.
+func (c *Config) Usable(p netip.Prefix) bool {
+	if !p.IsValid() || !p.Addr().Is4() || p.Bits() < 8 || p.Addr().IsLoopback() || p.Addr().IsMulticast() {
+		return false
+	}
+	for _, n := range c.Networks {
+		if n.Address.IsValid() && n.Address.Overlaps(p) {
+			return false
+		}
+	}
+	return true
+}
+
+var option = regexp.MustCompile(`^[ -~]{1,200}$`)
+
+func (w *WAN) validateService(c *Config) (errs []error) {
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WAN "+w.ID()+": "+f, a...)) }
+	for _, p := range w.Only {
+		if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 {
+			bad("only: %s is not an IPv4 range", p)
+			continue
+		}
+		for _, n := range c.Networks {
+			if n.Address.IsValid() && n.Address.Overlaps(p) {
+				bad("only: %s overlaps your network %s", p, n.Name)
+			}
+		}
+	}
+	if w.PBit < 0 || w.PBit > 7 || (w.PBit > 0 && w.VLAN == 0) {
+		bad("the priority must be between 0 and 7, and needs a VLAN")
+	}
+	if d := w.DHCP; d != nil {
+		if w.Addressing != "dhcp" {
+			bad("DHCP options are only for DHCP")
+		}
+		for what, s := range map[string]string{"vendor class": d.VendorClass, "client ID": d.ClientID} {
+			if s != "" && !option.MatchString(s) {
+				bad("the %s must be plain text, up to 200 characters", what)
+			}
+		}
+		if d.ClientID == Hidden {
+			bad("the client ID is hidden, and the router has none for this connection")
+		}
+	}
+	if len(w.Domains) > 0 && !w.Service() {
+		bad("domains are only for a service of the provider")
+	}
+	if len(w.DNS) > 0 && len(w.Domains) == 0 {
+		bad("DNS servers need the domains they are for")
+	}
+	if len(w.Domains) > 0 && len(w.DNS) == 0 && w.Addressing != "dhcp" {
+		bad("without DHCP, the domains need a DNS server in \"dns\"")
+	}
+	for i, x := range w.Domains {
+		if !dnsName.MatchString(x) || !strings.Contains(x, ".") || strings.Contains(x, "..") {
+			bad("%q is not a domain", x)
+		}
+		for _, o := range c.WANs {
+			for j, y := range o.Domains {
+				if x == y && (o.ID() != w.ID() || i != j) {
+					bad("the domain %s is there twice", x)
+				}
+			}
+		}
+	}
+	for _, a := range w.DNS {
+		if !a.Is4() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() {
+			bad("the DNS server %s is not a usable IPv4 address", a)
+		}
+	}
+	if w.Service() && w.IPv6 != "" {
+		bad("IPv6 is only for internet connections, not for a service of the provider")
+	}
+	return errs
+}
 
 // VLANDev is the interface for the tagged traffic of the WAN with this path. Port
 // names have no dot, so it cannot collide with one.
@@ -28,7 +152,7 @@ func (w *WAN) Dev() string {
 }
 
 func (w *WAN) validateLogin() (errs []error) {
-	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WAN "+w.Port+": "+f, a...)) }
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WAN "+w.ID()+": "+f, a...)) }
 	if w.Address.IsValid() || w.Gateway.IsValid() {
 		bad("PPPoE and a fixed address exclude each other")
 	}
@@ -50,6 +174,18 @@ func (w *WAN) validateLogin() (errs []error) {
 // connection. The same user name counts most, then the same path: a port can
 // get a new name.
 func (w *WAN) takePassword(old []*Config) {
+	hidden := w.DHCP != nil && w.DHCP.ClientID == Hidden
+	for _, o := range old { // like the password, from the same name or path
+		if o == nil || !hidden {
+			continue
+		}
+		for _, x := range o.WANs {
+			if (x.ID() == w.ID() || x.Path == w.Path) && x.DHCP != nil && x.DHCP.ClientID != "" && x.DHCP.ClientID != Hidden {
+				w.DHCP.ClientID, hidden = x.DHCP.ClientID, false
+				break
+			}
+		}
+	}
 	if w.Password != Hidden {
 		return
 	}
@@ -69,7 +205,7 @@ func (w *WAN) takePassword(old []*Config) {
 			if x.Path == w.Path {
 				score += 2
 			}
-			if x.Port == w.Port {
+			if x.ID() == w.ID() {
 				score++
 			}
 			if score > best {
