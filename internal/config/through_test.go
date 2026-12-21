@@ -123,3 +123,26 @@ func TestUsable(t *testing.T) {
 		}
 	}
 }
+
+func TestTVForYourNetworks(t *testing.T) {
+	tv := strings.Replace(triple, `"only": ["10.99.0.0/16"]}`, `"only": ["10.99.0.0/16"]},
+  {"port": "wan1", "name": "iptv", "path": 3, "vlan": 838, "addressing": "dhcp", "only": ["10.36.0.0/16"], "tv": ["lan"]}`, 1)
+	c, err := Parse([]byte(tv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := c.TVWAN(); w == nil || w.ID() != "iptv" {
+		t.Errorf("TV comes from iptv: %+v", w)
+	}
+	for _, x := range []struct{ old, new, want string }{
+		{`"tv": ["lan"]`, `"tv": ["guest"]`, `there is no network "guest"`},
+		{`"tv": ["lan"]`, `"tv": ["lan", "lan"]`, "lan is there twice"},
+		{`"tv": ["lan"]`, `"tv": ["tv"]`, `there is no network "tv"`},
+		{`"password": "secret"`, `"password": "secret", "tv": ["lan"]`, "from one connection only"},
+	} {
+		_, err := Parse([]byte(strings.Replace(tv, x.old, x.new, 1)))
+		if err == nil || !strings.Contains(err.Error(), x.want) {
+			t.Errorf("%s: got %v, want %q", x.new, err, x.want)
+		}
+	}
+}

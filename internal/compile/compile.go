@@ -194,6 +194,10 @@ func Ruleset(c *config.Config) string {
 			}
 		}
 	}
+	if w := c.TVWAN(); w != nil {
+		p("    # TV streams the networks asked for; the router routes only those.")
+		p("    iifname %q ip daddr 224.0.0.0/4 oifname { %s } meta l4proto udp accept", w.Dev(), quote(tvDevs(c, w)))
+	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
 	p("  chain input {\n    type filter hook input priority filter; policy drop;")
 	p("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop")
@@ -202,6 +206,9 @@ func Ruleset(c *config.Config) string {
 	p("    iifname @egress_ifs udp sport 67 udp dport 68 accept")
 	p("    iifname @egress_ifs ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept")
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
+	if w := c.TVWAN(); w != nil {
+		p("    iifname { %q, %s } meta l4proto igmp accept", w.Dev(), quote(tvDevs(c, w)))
+	}
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
@@ -568,6 +575,13 @@ func overlays(c *config.Config) []overlay {
 	}
 	if b := c.NetBird; b != nil {
 		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + c.NetBirdRange().String()}, b.Manage, b.Networks})
+	}
+	return out
+}
+
+func tvDevs(c *config.Config, w *config.WAN) (out []string) {
+	for _, n := range w.TV {
+		out = append(out, c.Network(n).Dev())
 	}
 	return out
 }
