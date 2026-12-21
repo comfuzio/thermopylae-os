@@ -6,7 +6,10 @@ An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm
 
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
-**Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, with Tailscale as the first, can be added as packages. There is no signed release yet: we are preparing the first one, as early access. You set it up on the console, and then use the web interface.
+> [!WARNING]
+> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has never run on real router hardware. Every version before 1.0 is early access. Version 0.1.0 will be supported until 31 July 2027, and keeps working after that.
+
+**Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
@@ -41,7 +44,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | What | Where |
 |---|---|
-| The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
+| The first early-access release: the owner's keys, and a test of the signed image on Proxmox and on a mini PC | |
 | The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |

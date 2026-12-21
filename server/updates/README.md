@@ -11,6 +11,7 @@ Routers ask once a day, unless the owner turned that off, and show a notice with
 | `compose.yaml` | Caddy, serving static files only: read-only, no capabilities beyond the web ports |
 | `Caddyfile` | `/stable/` and `/pool/` only, no directory listings, no access log |
 | `publish` | Uploads a signed release from the machine where it was signed |
+| `publish-sources` | Uploads the source code of a release, to `https://download.thermopylae-os.eu/source/`: see [release](../../release/README.md) |
 | `publish-packages` | The same for optional packages, into `stable/packages/`: see [packages](../../packages/README.md) |
 
 ## Run the server

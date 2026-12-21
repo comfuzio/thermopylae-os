@@ -91,6 +91,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-unsigned", path: unsigned, retention-days: 30 }
+      # Its source code, about 2 GB, while Fedora still has all of it.
+      - name: Source of the release build
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          build/in-container.sh bash release/sources "/work/release/${GITHUB_REF_NAME#v}" /work/sources
+          docker cp thermopylae-build:/work/sources sources
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-source", path: sources, retention-days: 30, compression-level: 0 }
       # After the upload, so that an image that does not boot can still be looked at.
       # Without KVM on the runner, the VM is emulated and takes much longer.
       # BOOT_RUNS repeats it, to find out how reliable the emulated boot is.

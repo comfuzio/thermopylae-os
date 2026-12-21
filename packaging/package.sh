@@ -21,12 +21,13 @@ build_installer() {
     --package-cache-dir /work/cache --cache-directory /work/mkosi-cache --incremental=yes \
     --package-directory "${RPMS_DIR:-/work/rpms}" --package kernel --secure-boot=no --force build
   mkdir -p "$(dirname "$installer")"; mv "$tmp/thermopylae-installer.efi" "$installer"
+  mkdir -p "$out/sources"; mv "$tmp/sources.installer" "$out/sources/installer.txt" # for release/sources
 }
 
 for kind in "$@"; do case $kind in
 installer)
   build_installer
-  (cd "$out" && sha256sum -- installer/thermopylae-installer.efi >> BUNDLE.SHA256SUMS);;
+  (cd "$out" && sha256sum -- installer/thermopylae-installer.efi sources/installer.txt >> BUNDLE.SHA256SUMS);;
 qcow2)
   qemu-img convert -c -O qcow2 "$raw" "$dist/$name.qcow2"
   qemu-img resize -q "$dist/$name.qcow2" 16G;;

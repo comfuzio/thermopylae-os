@@ -5,7 +5,7 @@ One small server in Helsinki (Hetzner, arm64, 2 cores, 4 GB of memory, 40 GB of 
 | Name | What |
 |---|---|
 | `updates.thermopylae-os.eu` | Signed updates for routers, see [server/updates](../updates/README.md) |
-| `download.thermopylae-os.eu` | Signed images |
+| `download.thermopylae-os.eu` | Signed images, and in `source/` the source code of everything in them |
 | `git.thermopylae-os.eu` | A read-only copy of the source, with Forgejo, updated every hour from GitHub |
 | `thermopylae-os.eu`, `www` | The website, behind Cloudflare |
 

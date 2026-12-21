@@ -32,7 +32,7 @@ updates.thermopylae-os.eu {
 download.thermopylae-os.eu {
 	import common
 	root * /srv/download
-	file_server
+	file_server browse
 }
 
 git.thermopylae-os.eu {

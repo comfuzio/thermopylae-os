@@ -31,6 +31,7 @@ try:
     assert "\x1b[" in screen, "no colours"
     screen = vm.run(r"agetty --show-issue 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'")
     assert f"thermopylae-os {version} (slot A), up less than an hour" in screen, "version and slot are missing"
+    assert "Testing   early access" in screen, "early access is not said"
     assert "Setup     not done yet" in screen, "a new router should say that setup is not done"
     step("firewall closed"); assert "policy drop" in vm.run("nft list chain inet thermopylae input")
     vm.run("echo persisted > /etc/test-file; rm -f /root/x; echo hi > /root/x; sync")
