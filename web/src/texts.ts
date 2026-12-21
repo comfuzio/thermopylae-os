@@ -82,7 +82,17 @@ export const t = {
   },
 
   internet: {
-    title: 'Internet', intro: 'To add a connection, give a port the role Internet.',
+    title: 'Internet', intro: 'One provider can send internet, telephone and TV over one port, each in a VLAN of its own. For another provider, give a port the role Internet.',
+    add: 'Add a VLAN', services: 'Telephone and TV from your provider', goes: 'Goes to', passed: 'Passed through', nowhere: 'No port yet',
+    kind: 'What is in it?', kinds: {
+      box: ['Telephone or TV, for the provider\'s box', 'The box gets a port of its own and works as if it were plugged into the fibre. It cannot reach your networks.'],
+      voice: ['Telephone, for your own phone', 'Your phone stays in your network, and the router passes its calls to the provider.'],
+      internet: ['Internet', 'Another connection, shared or as a backup.'],
+    } as Record<'box' | 'voice' | 'internet', [string, string]>,
+    on: 'Internet port', vlanAsk: 'The number your provider uses for it. If you don\'t know it, look at your provider\'s router or ask there.', name: 'Name', nameHint: 'For example tv or voice.', needsVlan: 'Another connection already uses this port without a VLAN.',
+    out: 'Comes out at port', outHint: 'Plug the box in there. For a switch, choose it as a tagged network under Ports instead.', outNone: 'Choose later, under Ports', instead: (n: string) => `now ${n}`,
+    as: 'VLAN on your side', asHint: 'Only needed if one of your networks has the same number.', asTaken: 'One of your networks already has this number. Enter another one for your side.',
+    only: 'Addresses of the telephone service', onlyHint: 'Your provider\'s telephone servers, for example 10.99.0.0/16. Only traffic to them goes this way.', onlyNeeded: 'Enter addresses such as 10.99.0.0/16.', checkNone: 'Leave this empty, unless you know an address there that answers.',
     addressing: 'Address', dhcp: 'From the provider (DHCP)', pppoe: 'With a user name and password (PPPoE)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
     speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds, or none.',
     tier: 'Priority', tierHint: 'The router uses the working connections with the lowest number. Give a backup a higher number.', weight: 'Share', weightHint: 'How much traffic it gets, compared with others of the same priority.',
@@ -240,11 +250,12 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { community: 'shared list', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
+  fields: {
+    port: 'port', only: 'only for', as: 'VLAN on your side', community: 'shared list', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
     package: (n: string) => `Package ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
-    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
+    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, through: (n: string) => `Provider service ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`,
     gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
     rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
     kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },

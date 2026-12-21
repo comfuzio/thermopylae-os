@@ -122,7 +122,7 @@ class Router {
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ port: w.port, up: !this.down.has(w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
+      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
@@ -213,7 +213,7 @@ class Router {
 
   problems(c: Config): string[] {
     const out: string[] = []
-    const nets = new Set(c.networks.map((n) => n.name))
+    const nets = new Set([...c.networks, ...(c.through ?? [])].map((n) => n.name))
     for (const p of c.ports) {
       if (p.role === 'lan' && !p.network) out.push(`port ${p.name}: a LAN port needs exactly one network, untagged`)
       for (const n of [p.network, ...(p.tagged ?? [])]) if (n && !nets.has(n)) out.push(`port ${p.name}: network "${n}" does not exist`)
@@ -221,7 +221,7 @@ class Router {
     const carried = new Set(c.ports.flatMap((p) => [p.network, ...(p.tagged ?? [])]))
     if (!c.networks.some((n) => n.management && carried.has(n.name))) out.push('no LAN port carries a management network, so you would lock yourself out')
     if (!c.wans.length) out.push('at least one WAN is required')
-    const exits = new Set(['default', ...c.wans.map((w) => w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
+    const exits = new Set(['default', ...c.wans.map((w) => w.name ?? w.port), ...(c.vpns ?? []).map((v) => v.name), ...(c.groups ?? []).map((g) => g.name)])
     for (const [i, r] of (c.rules ?? []).entries()) if (!exits.has(r.via)) out.push(`traffic rule ${i + 1}: "${r.via}" is not a WAN, VPN or group`)
     const subnets = new Map<number, string>()
     for (const n of c.networks) {
@@ -255,7 +255,7 @@ class Router {
     for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
-      this.set(w.port, !refused)
+      this.set(w.name ?? w.port, !refused)
       if (w.password) w.password = 'hidden'
     }
     this.stored.set(to, hidden)

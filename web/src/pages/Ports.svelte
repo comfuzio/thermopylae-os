@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { app } from '../lib/app.svelte.ts'
-  import { clone, freeName, freePath, isReserved, portName, renameExit, usesOfExit } from '../lib/edit.ts'
+  import { carried, clone, freeName, freePath, isReserved, onPort, portName, renameExit, usesOfExit, usesOfNetwork } from '../lib/edit.ts'
   import { bits } from '../lib/format.ts'
   import type { Port, Role } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -16,7 +16,12 @@
   let edit = $state<{ p: Port; was: Port | null; mtu: string } | null>(null)
   let errors = $state<Record<string, string>>({})
   const seen = $derived(app.status?.ports.find((p) => p.mac === edit?.p.mac))
-  const uses = $derived(edit?.was?.role === 'wan' && edit.p.role !== 'wan' ? usesOfExit(d, edit.was.name) : [])
+  const uses = $derived(edit?.was?.role === 'wan' && edit.p.role !== 'wan' ? usesOf(edit.was.name) : [])
+  /** Who needs what this port brings. */
+  function usesOf(port: string): string[] {
+    const { wans, through } = onPort(d, port)
+    return [...wans.flatMap((w) => usesOfExit(d, w)), ...through.flatMap((x) => usesOfNetwork(d, x))]
+  }
 
   function open(mac: string) {
     errors = {}
@@ -32,12 +37,12 @@
   function role(r: string) {
     if (r === 'lan' && !edit!.p.network) edit!.p.network = d.networks[0]?.name ?? ''
   }
-  function tag(n: string, on: boolean) { edit!.p.tagged = d.networks.map((x) => x.name).filter((x) => (x === n ? on : edit!.p.tagged!.includes(x))) }
+  function tag(n: string, on: boolean) { edit!.p.tagged = carried(d).map((x) => x.name).filter((x) => (x === n ? on : edit!.p.tagged!.includes(x))) }
 
   function save(): boolean {
     const { p, was, mtu } = edit!
     const e: Record<string, string> = {}
-    const others = [...d.ports.filter((x) => x.mac !== p.mac).map((x) => x.name), ...d.vpns.map((v) => v.name), ...d.groups.map((g) => g.name)]
+    const others = [...d.ports.filter((x) => x.mac !== p.mac).map((x) => x.name), ...d.vpns.map((v) => v.name), ...d.groups.map((g) => g.name), ...d.wans.flatMap((w) => w.name ?? [])]
     if (!portName.test(p.name)) e.name = t.errors.portName
     else if (isReserved(p.name)) e.name = t.errors.reserved
     else if (others.includes(p.name)) e.name = t.errors.taken
@@ -54,12 +59,15 @@
     const i = d.ports.findIndex((x) => x.mac === p.mac)
     if (i >= 0) d.ports[i] = next
     else d.ports.push(next)
-    if (p.role === 'wan' && !d.wans.some((w) => w.port === p.name)) {
+    if (p.role === 'wan' && ![...d.wans, ...d.through].some((x) => x.port === p.name)) {
       // Choosing another role and coming back must give the same connection again.
       const before = app.base!.wans.find((w) => w.port === (app.base!.ports.find((x) => x.mac === p.mac)?.name ?? ''))
       d.wans.push(before ? { ...clone(before), port: p.name } : { port: p.name, path: freePath(d), addressing: 'dhcp' })
     }
-    if (p.role !== 'wan') d.wans = d.wans.filter((w) => w.port !== p.name)
+    if (p.role !== 'wan') {
+      d.wans = d.wans.filter((w) => w.port !== p.name)
+      d.through = d.through.filter((x) => x.port !== p.name)
+    }
     return true
   }
 </script>
@@ -78,11 +86,11 @@
         {#if errors.role}<p class="bad small" role="alert">{errors.role}</p>{/if}
       </fieldset>
       {#if edit.p.role === 'lan'}
-        <Field label={t.ports.network} error={errors.network}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}>{#each d.networks as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
+        <Field label={t.ports.network} error={errors.network}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}>{#each carried(d) as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
       {:else if edit.p.role === 'trunk'}
-        <Field label={t.ports.untagged}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}><option value="">{t.ports.noUntagged}</option>{#each d.networks as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
+        <Field label={t.ports.untagged}>{#snippet children(a)}<select {...a} bind:value={edit!.p.network}><option value="">{t.ports.noUntagged}</option>{#each carried(d) as n (n.name)}<option value={n.name}>{n.name} (VLAN {n.vlan})</option>{/each}</select>{/snippet}</Field>
         <fieldset><legend>{t.ports.tagged}</legend>
-          {#each d.networks.filter((n) => n.name !== edit!.p.network) as n (n.name)}<Check label="{n.name} (VLAN {n.vlan})" checked={edit.p.tagged!.includes(n.name)} onchange={(on) => tag(n.name, on)} />{/each}
+          {#each carried(d).filter((n) => n.name !== edit!.p.network) as n (n.name)}<Check label="{n.name} (VLAN {n.vlan})" checked={edit.p.tagged!.includes(n.name)} onchange={(on) => tag(n.name, on)} />{/each}
           {#if errors.tagged}<p class="bad small" role="alert">{errors.tagged}</p>{/if}
         </fieldset>
       {/if}

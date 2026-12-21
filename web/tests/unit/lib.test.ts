@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { address, clone, complete, exitOf, freePath, freeSubnet, networkProblem, older, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -49,6 +49,18 @@ describe('editing', () => {
     const c = base()
     renameExit(c, 'wan1', 'fibre'); renameNetwork(c, 'iot', 'things')
     expect(JSON.stringify(c)).not.toMatch(/wan1|"iot"/)
+  })
+  it('keeps several VLANs of one port together', () => {
+    const c = base()
+    c.wans.push({ port: 'wan1', name: 'voice', path: 4, vlan: 837, addressing: 'dhcp', only: ['10.99.0.0/16'] })
+    c.through.push({ name: 'tv', port: 'wan1', vlan: 836 })
+    c.rules.push({ dest: '10.99.7.7/32', via: 'voice' }); c.ports[3]!.tagged!.push('tv')
+    expect(onPort(c, 'wan1')).toEqual({ wans: ['wan1', 'voice'], through: ['tv'] })
+    expect(exits(c)).toContain('voice'); expect(carried(c).at(-1)).toEqual({ name: 'tv', vlan: 836 })
+    renameExit(c, 'wan1', 'fibre'); renameExit(c, 'voice', 'phone'); renameNetwork(c, 'tv', 'telly')
+    expect(JSON.stringify(c)).not.toMatch(/wan1|"voice"|"tv"/)
+    unplug(c, 'iot'); expect(c.ports[3]).toMatchObject({ role: 'trunk', tagged: ['telly'] })
+    unplug(c, 'telly'); expect(c.ports[3]).toMatchObject({ role: 'lan', network: 'lan' }); expect(c.ports[3]!.tagged).toBeUndefined()
   })
   it('knows what is in use', () => {
     expect(usesOfExit(base(), 'wan1')).toEqual(['VPN sweden', 'routing rule 1', 'port forward 443'])

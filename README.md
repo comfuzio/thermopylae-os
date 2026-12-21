@@ -4,6 +4,8 @@ An immutable router and firewall OS for Proxmox VE and bare metal, amd64 and arm
 
 **Website: [thermopylae-os.eu](https://thermopylae-os.eu)** · Source, also hosted in the EU: [git.thermopylae-os.eu](https://git.thermopylae-os.eu/comfuzio/thermopylae-os), a read-only copy updated every hour
 
+**Internet, telephone and TV on one fibre port.** Many providers, such as Vodafone and Nova in Greece, send each of them in a VLAN of its own over the same line, and many routers accept only one VLAN there. thermopylae-os takes [as many as your provider uses](#several-vlans-from-one-provider), so the provider's router can go. LAN ports carry several VLANs, too.
+
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
 **Status:** early development, for testing only. It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, with Tailscale as the first, can be added as packages. There is no signed release yet: we are preparing the first one, as early access. You set it up on the console, and then use the web interface.
@@ -22,6 +24,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Area | What it does |
 |---|---|
 | Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
+| **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN. A VLAN can pass through to a port for the provider's telephone or TV box, kept apart from your networks, or your own phone can use it. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
@@ -132,6 +135,18 @@ thermo restart           # start it, when it suits you
 ```
 
 Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
+
+### Several VLANs from one provider
+
+Under Settings, Internet:
+
+1. Open the connection and enter the VLAN of the internet, for example 835, with your user name and password if the provider uses PPPoE.
+2. Choose "Add a VLAN", then "Telephone or TV, for the provider's box", its number, a name, and the port where the box is plugged in.
+3. For a telephone of your own instead, choose "Telephone, for your own phone" and enter the addresses of the provider's telephone servers.
+
+Your provider knows the numbers, and its router usually shows them. In Greece, users report 835 for the internet and 837 for telephone at Vodafone; others differ. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
+
+Tested with a simulated provider: PPPoE in one VLAN, telephone and TV in two more, and a multicast TV stream. Not tested yet on a real line. TV on ordinary devices in your own networks, without the provider's box, does not work yet. [All fields](docs/configuration.md#several-vlans-from-one-provider)
 
 ### PPPoE
 

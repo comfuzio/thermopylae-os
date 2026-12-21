@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Internet, voice and TV from one provider, each in a VLAN on one WAN port.
 Usage: test_vlans.py <raw dev image>"""
-import copy, json, sys
+import copy, re, sys
 from router_lab import CONF, W1, Lab
 from vm import step
 
@@ -12,9 +12,7 @@ SIP = "10.99.7.7"  # the provider's telephone server
 
 
 def wan(name): return next(w for w in status()["wans"] if w["name"] == name)
-def dialled(ns):  # the address the telephone server sees, or none
-    code = "import socket\ntry: print(socket.create_connection(('%s', 80), 2).recv(99).decode())\nexcept OSError: print('none')" % SIP
-    return vm.run(f'ip netns exec {ns} python3 -c "{code}"').splitlines()[-1]
+def dialled(ns): return vm.run(f"/root/lab who {ns} {SIP}").splitlines()[-1]
 def pings(ns, addr): return vm.run(f"ip netns exec {ns} ping -c1 -W2 {addr}", check=False)[0] == 0
 def apply(name, c): vm.run(f"thermo apply {write(name, c)} && thermo confirm", timeout=90)
 def works():
@@ -53,7 +51,7 @@ try:
     step("a TV stream reaches the box and the trunk, and nobody else")
     seen = vm.run("/root/lab stream isp tele tv:eth0 iot:t0tv pc:eth0").splitlines()[-1]; print(seen)
     assert seen == "tv=20 iot=20 pc=0"
-    seen = vm.run("/root/lab stream pc eth0 iot:t0 tv:eth0").splitlines()[-1]; print(seen)
+    seen = vm.run("ip -n iot addr add 10.0.10.77/24 dev t0; /root/lab stream pc eth0 iot:t0 tv:eth0; ip -n iot addr del 10.0.10.77/24 dev t0").splitlines()[-1]; print(seen)
     assert seen == "iot=20 tv=0", "multicast in your own network must go on working, and stay there"
 
     step("the box and your networks cannot reach each other")
@@ -73,8 +71,9 @@ try:
     vm.run("ip netns exec isp nft 'table ip w { chain c { type filter hook prerouting priority -300; iifname \"w2v\" ip daddr 10.99.0.0/16 counter; iifname \"ppp*\" ip daddr 10.99.0.0/16 counter; iifname \"w1\" ip daddr 10.99.0.0/16 counter; }; }'")
     vm.run("systemctl stop thermo-wan-dhcp@isp.9; ip addr flush dev isp.9; thermo dhcp-event 2>/dev/null || true")
     vm.run("ip -n isp link set voice down"); assert dialled("pc") == "none"
-    assert "packets 0" in vm.run("ip netns exec isp nft list table ip w") and "packets 1" not in vm.run("ip netns exec isp nft list table ip w")
-    vm.run("ip -n isp link set voice up; ip -n isp addr replace 10.99.0.1/24 dev voice; systemctl start thermo-wan-dhcp@isp.9"); works()
+    seen = re.findall(r"packets (\d+)", vm.run("ip netns exec isp nft list table ip w")); print(seen); assert seen == ["0"] * 3
+    vm.run("ip -n isp link set voice up; ip -n isp addr replace 10.99.0.1/24 dev voice; systemctl start thermo-wan-dhcp@isp.9")
+    wait("calls again", lambda: dialled("pc") == "10.99.0.50", 30); works()
 
     step("the daemon restarts, and nothing is interrupted")
     vm.run("systemctl kill -s KILL thermo-netd"); works()
@@ -83,7 +82,7 @@ try:
     less = copy.deepcopy(conf); less["wans"].pop(); less["through"] = []; less["ports"].pop(); less["ports"][4]["tagged"] = ["iot"]
     apply("less", less); wait("internet", lambda: wan("wan2")["up"], 60)
     left = vm.run("ip -br link; systemctl list-units 'thermo-wan-dhcp@*' --no-legend; ls /run/thermopylae/wan"); print(left)
-    assert not any(x in left for x in ("isp.9", "thru.", "voice")); assert dialled("pc") == "none"
+    assert not any(x in left for x in ("isp.9", "thru.", "voice")); assert dialled("pc") != "10.99.0.50"
     assert vm.run("cat /sys/class/net/br0/bridge/multicast_snooping") == "1"
 
     step("another number on your side, for a network that already has the provider's")

@@ -178,8 +178,9 @@ triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, an
     ip -n isp link add link w2 name "$dev" type vlan id "$vlan"; ip -n isp addr add "$addr/24" dev "$dev"; ip -n isp link set "$dev" up
   done
   ip -n isp addr add 10.99.7.7/32 dev lo   # the telephone server
+  ip netns exec isp nft 'table ip tv { chain c { type filter hook prerouting priority -300; iifname != { "tele", "lo" } ip daddr 10.36.0.0/24 drop; }; }'   # TV only inside its VLAN
   cat > /root/isp-triple.json <<'EOF'
-{"Dhcp4": {"interfaces-config": {"interfaces": ["voice", "tele"]}, "lease-database": {"type": "memfile", "persist": false},
+{"Dhcp4": {"interfaces-config": {"interfaces": ["voice", "tele"], "service-sockets-max-retries": 1000000, "service-sockets-retry-wait-time": 1000}, "lease-database": {"type": "memfile", "persist": false},
  "subnet4": [{"id": 1, "subnet": "10.99.0.0/24", "interface": "voice", "pools": [{"pool": "10.99.0.50 - 10.99.0.50"}], "option-data": [{"name": "routers", "data": "10.99.0.1"}]},
              {"id": 2, "subnet": "10.36.0.0/24", "interface": "tele", "pools": [{"pool": "10.36.0.20 - 10.36.0.29"}], "option-data": [{"name": "routers", "data": "10.36.0.1"}]}]}}
 EOF
@@ -244,7 +245,7 @@ replug)   # pull the PC's network card out of the router and put it back
   ip link set p3 netns pc name eth0; ip -n pc link set eth0 up
   ;;
 dhcp)     # ask the router for an address
-  ip netns exec "$2" dhcpcd -4 -1 -q -c /bin/true -t 30 eth0
+  ip netns exec "$2" dhcpcd -4 -1 -L -q -c /bin/true -t 30 eth0
   ;;
 serve)    # every "internet" address answers with the address it was asked from
   exec ip netns exec "$2" python3 - "$2" <<'EOF'
@@ -285,6 +286,13 @@ def get(i):
     except OSError: return "none"
 with concurrent.futures.ThreadPoolExecutor(40) as x: c = collections.Counter(x.map(get, range(1, 41)))
 print(" ".join(f"{k}={v}" for k, v in sorted(c.items())))
+EOF
+  ;;
+who)      # the address that server $3 sees when $2 connects to it, or "none"
+  ip netns exec "$2" python3 - "$3" <<'EOF'
+import socket, sys
+try: print(socket.create_connection((sys.argv[1], 80), 2).recv(99).decode())
+except OSError: print("none")
 EOF
   ;;
 open)     # can $2 connect to address $3 port $4?

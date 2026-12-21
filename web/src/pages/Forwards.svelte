@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte.ts'
+  import { nameOf } from '../lib/edit.ts'
   import { parseIP, parsePrefix } from '../lib/ip.ts'
   import type { Forward } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -15,7 +16,7 @@
     errors = {}
     const x = d.forwards[at]
     f = x ? { at, wan: x.wan, protocol: x.protocol, port: String(x.port), to: x.to, toPort: String(x.to_port), who: x.from?.length ? 'lists' : 'all', from: [...(x.from ?? [])] }
-      : { at, wan: d.wans[0]?.port ?? '', protocol: 'tcp', port: '', to: '', toPort: '', who: 'all', from: [] }
+      : { at, wan: d.wans[0] ? nameOf(d.wans[0]) : '', protocol: 'tcp', port: '', to: '', toPort: '', who: 'all', from: [] }
   }
   function save(): boolean {
     const x = f!, e: Record<string, string> = {}
@@ -47,7 +48,7 @@
 </Page>
 {#if f}
   <Editor title={t.forwards.one} onclose={() => (f = null)} onsave={save} onremove={f.at >= 0 ? () => { d.forwards.splice(f!.at, 1) } : undefined}>
-    <Field label={t.forwards.wan}>{#snippet children(a)}<select {...a} bind:value={f!.wan}>{#each [...d.wans.map((w) => w.port), ...d.vpns.map((v) => v.name)] as w (w)}<option>{w}</option>{/each}</select>{/snippet}</Field>
+    <Field label={t.forwards.wan}>{#snippet children(a)}<select {...a} bind:value={f!.wan}>{#each [...d.wans.map(nameOf), ...d.vpns.map((v) => v.name)] as w (w)}<option>{w}</option>{/each}</select>{/snippet}</Field>
     <div class="pair">
       <Field label={t.forwards.protocol}>{#snippet children(a)}<select {...a} bind:value={f!.protocol}><option value="tcp">TCP</option><option value="udp">UDP</option></select>{/snippet}</Field>
       <Field label={t.forwards.port} error={errors.port}>{#snippet children(a)}<input {...a} bind:value={f!.port} inputmode="numeric" />{/snippet}</Field>

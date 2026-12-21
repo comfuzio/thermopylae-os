@@ -253,6 +253,63 @@ test('log in to a provider with PPPoE', async ({ page: p }) => {
   await expect(p.getByText('203.0.113.77/32')).toBeVisible()
 })
 
+test('internet, telephone and TV on one port', async ({ page: p }) => {
+  await open(p, '/settings/internet')
+  const box = p.getByRole('dialog')
+  // TV for the provider's box, on a port of its own.
+  await button(p, 'Add a VLAN').click()
+  await box.getByLabel('Internet port').selectOption('wan2')
+  await box.getByLabel('Name').fill('tv')
+  await button(p, 'Done').click()
+  await expect(box.getByText('Enter a number from 1 to 4094.')).toBeVisible()
+  await box.getByLabel('VLAN', { exact: true }).fill('836')
+  await box.getByLabel('Comes out at port').selectOption('spare')
+  await button(p, 'Done').click()
+  const row = (n: string) => p.getByRole('row').filter({ has: button(p, n) })
+  await expect(row('tv')).toContainText('wan2, VLAN 836')
+  await expect(row('tv')).toContainText('spare')
+
+  // Voice for an own phone. The number of the TV is taken.
+  await button(p, 'Add a VLAN').click()
+  await box.getByRole('radio', { name: 'Telephone, for your own phone' }).check()
+  await box.getByLabel('Internet port').selectOption('wan2')
+  await box.getByLabel('Name', { exact: true }).fill('voice')
+  await box.getByLabel('VLAN', { exact: true }).fill('836')
+  await button(p, 'Done').click()
+  await expect(box.getByText('This VLAN is already used.')).toBeVisible()
+  await expect(box.getByText('Enter addresses such as 10.99.0.0/16.')).toBeVisible()
+  await box.getByLabel('VLAN', { exact: true }).fill('837')
+  await box.getByLabel('Addresses of the telephone service').fill('10.99.0.0/16')
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Internet connection voice: new, port wan2, only for 10.99.0.0/16', { exact: false })).toBeVisible()
+  await expect(p.getByText('Provider service tv: new, port wan2, VLAN 836')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await box.getByText('Close', { exact: true }).click()
+  await expect(row('voice')).toContainText('10.99.0.50/24')
+  await p.getByRole('link', { name: 'Dashboard' }).click()
+  await expect(p.getByRole('heading', { name: 'voice' })).toBeVisible()
+  await expect(p.getByText('Online', { exact: true })).toBeVisible()
+
+  // A port that brings something in use keeps its role.
+  await expect(p.getByRole('button', { name: /^Port wan2/ })).toContainText('VLAN 836, 837')
+  await p.getByRole('button', { name: /^Port wan2/ }).click()
+  await box.getByRole('radio', { name: 'Disabled' }).check()
+  await button(p, 'Done').click()
+  await expect(box.getByRole('alert')).toContainText('port spare')
+  await button(p, 'Cancel').click()
+
+  // Without the TV, its port is free again.
+  await p.getByRole('link', { name: 'Settings' }).click()
+  await p.getByRole('link', { name: 'Internet', exact: true }).click()
+  await button(p, 'tv').click()
+  await button(p, 'Delete').click()
+  await expect(row('tv')).toHaveCount(0)
+  await p.getByRole('link', { name: 'Ports', exact: true }).click()
+  await expect(p.getByRole('button', { name: /^Port spare/ })).toContainText('Disabled')
+})
+
 test('IPv6 for networks and internet connections', async ({ page: p }) => {
   await open(p, '/settings/networks')
   const row = (n: string) => p.getByRole('row').filter({ has: button(p, n) })

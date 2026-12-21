@@ -1,20 +1,36 @@
 // Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
 import { isGateway, overlap, parsePrefix } from './ip.ts'
-import type { Config, Network, Rule } from './types.ts'
+import type { Config, Network, Rule, WAN } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
+export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
+export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
 const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
+/** What rules call a WAN: its own name, or its port's. */
+export const nameOf = (w: WAN) => w.name ?? w.port
+/** Everything a LAN port can carry, with its VLAN on this side. */
+export const carried = (c: Draft) => [...c.networks.map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+/** What a WAN port brings, by name. */
+export const onPort = (c: Draft, port: string) => ({ wans: c.wans.filter((w) => w.port === port).map(nameOf), through: c.through.filter((x) => x.port === port).map((x) => x.name) })
+/** Nothing carries this any more. A port that had nothing else is disabled. */
+export function unplug(c: Draft, name: string) {
+  for (const p of c.ports) {
+    if (p.network !== name && !p.tagged?.includes(name)) continue
+    if (p.network === name) delete p.network
+    p.tagged = p.tagged?.filter((x) => x !== name) ?? []
+    if (!p.tagged.length) { delete p.tagged; p.role = p.network ? 'lan' : 'disabled' }
+  }
+}
+
 /** Every way out of the router that a rule can name. */
-export const exits = (c: Draft) => [...c.wans.map((w) => w.port), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
+export const exits = (c: Draft) => [...c.wans.map(nameOf), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
 
 /** Where something is used, in words. What is in use cannot be deleted: for
  * example, a VPN that disappears would send its networks to the open internet,
@@ -42,7 +58,7 @@ export const usesOfList = (c: Draft, name: string) => [
 ]
 
 export function renameNetwork(c: Draft, from: string, to: string) {
-  for (const n of c.networks) if (n.name === from) n.name = to
+  for (const n of [...c.networks, ...c.through]) if (n.name === from) n.name = to
   for (const p of c.ports) {
     if (p.network === from) p.network = to
     if (p.tagged) p.tagged = p.tagged.map((x) => (x === from ? to : x))
@@ -58,7 +74,8 @@ export function renameNetwork(c: Draft, from: string, to: string) {
 /** Renames a WAN port, a VPN or a group everywhere. */
 export function renameExit(c: Draft, from: string, to: string) {
   for (const p of c.ports) if (p.name === from) p.name = to
-  for (const w of c.wans) if (w.port === from) w.port = to
+  for (const w of c.wans) if (w.name === from) w.name = to
+  for (const x of [...c.wans, ...c.through]) if (x.port === from) x.port = to
   for (const v of c.vpns) {
     if (v.name === from) v.name = to
     if (v.via === from) v.via = to
@@ -116,7 +133,7 @@ export function suggestNetwork(c: Draft): Network {
   for (let vlan = 10; vlan < 255; vlan += 10) {
     const address = `10.0.${vlan}.1/24`
     const p = parsePrefix(address)!
-    if (!c.networks.some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
+    if (!carried(c).some((n) => n.vlan === vlan) && !taken.some((x) => overlap(x, p)))
       return { name: '', vlan, address, dhcp: { start: `10.0.${vlan}.100`, end: `10.0.${vlan}.200` }, ...ipv6 }
   }
   return { name: '', vlan: 2, address: '', ...ipv6 }
