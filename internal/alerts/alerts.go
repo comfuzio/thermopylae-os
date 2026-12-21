@@ -85,7 +85,7 @@ func (m Message) Text(details bool) string {
 func summary(a Alert) string {
 	switch a.Kind {
 	case WANDown, WANUp:
-		return "the internet connection " + a.Subject + " went up or down"
+		return "the connection " + a.Subject + " went up or down"
 	case VPNDown, VPNUp:
 		return "the VPN " + a.Subject + " went up or down"
 	}

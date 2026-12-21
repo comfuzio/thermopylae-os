@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
-  import { isReserved, label, renameExit, usesOfExit } from '../lib/edit.ts'
+  import { isReserved, label, nameOf, renameExit, usesOfExit } from '../lib/edit.ts'
   import { parseIP, parsePorts, parsePrefix } from '../lib/ip.ts'
   import type { Group, Rule } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -42,7 +42,7 @@
   let g = $state<{ was: string; name: string; down: string; members: { wan: string; on: boolean; tier: string; weight: string }[] } | null>(null)
   function openGroup(x: Group | null) {
     errors = {}
-    g = { was: x?.name ?? '', name: x?.name ?? '', down: x?.when_all_down ?? 'block', members: [...d.wans.map((w) => w.port), ...d.vpns.map((v) => v.name)].map((wan) => {
+    g = { was: x?.name ?? '', name: x?.name ?? '', down: x?.when_all_down ?? 'block', members: [...d.wans.map(nameOf), ...d.vpns.map((v) => v.name)].map((wan) => {
       const m = x?.members.find((y) => y.wan === wan)
       return { wan, on: !!m, tier: String(m?.tier ?? 1), weight: String(m?.weight ?? 1) }
     }) }
@@ -85,7 +85,7 @@
   <Editor title={t.rules.one} onclose={() => (r = null)} onsave={saveRule} onremove={r.at >= 0 ? () => { d.rules.splice(r!.at, 1) } : undefined}>
     <Field label={t.rules.network}>{#snippet children(a)}<select {...a} bind:value={r!.network}><option value="">{t.rules.any}</option>{#each d.networks as n (n.name)}<option>{n.name}</option>{/each}</select>{/snippet}</Field>
     <Field label={t.rules.via} hint={t.rules.dnsHint}>{#snippet children(a)}<select {...a} bind:value={r!.via}><option value="default">{t.rules.automatic}</option>
-      <optgroup label={t.rules.exits.wans}>{#each d.wans as w (w.port)}<option>{w.port}</option>{/each}</optgroup>
+      <optgroup label={t.rules.exits.wans}>{#each d.wans as w (nameOf(w))}<option>{nameOf(w)}</option>{/each}</optgroup>
       {#if d.vpns.length}<optgroup label={t.rules.exits.vpns}>{#each d.vpns as v (v.name)}<option>{v.name}</option>{/each}</optgroup>{/if}
       {#if d.groups.length}<optgroup label={t.rules.exits.groups}>{#each d.groups as x (x.name)}<option>{x.name}</option>{/each}</optgroup>{/if}</select>{/snippet}</Field>
     <Advanced open={!!(r.source || r.dest || r.protocol)}>

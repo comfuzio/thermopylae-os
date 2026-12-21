@@ -67,7 +67,7 @@ func NPT6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) strin
 			continue
 		}
 		for _, n := range nets {
-			to, ok := n.Own[w.Port]
+			to, ok := n.Own[w.ID()]
 			if !ok {
 				continue
 			}

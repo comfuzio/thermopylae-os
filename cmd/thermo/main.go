@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -36,6 +38,10 @@ const slow = 3 * time.Minute // applying waits for the kernel and for systemd
 const usage = `thermo: manage this router
 
   thermo setup                  first setup, with questions
+  thermo ssh-key [-user NAME]   who may log in over SSH
+  thermo ssh-key add github:NAME
+                                let someone in with their public keys, from GitHub,
+                                codeberg:NAME, or a pasted key
   thermo status [-json]         ports, internet connections, pending change
   thermo show [-secrets] [N]    print configuration N (default: the running one)
   thermo check FILE             check a configuration without using it
@@ -48,7 +54,28 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
+  thermo package                optional programs, installed or not
+  thermo package install [-t SECONDS] NAME [FILE]
+                                install or update one, from our server or a file;
+                                needs confirming
+  thermo package remove [-t SECONDS] NAME
+                                remove one, and keep its data; needs confirming
+  thermo package wipe NAME      delete the data of a removed one
+  thermo tailscale login [-key FILE]
+                                join a tailnet, with a link or an auth key
+  thermo tailscale logout
+  thermo netbird login [-key FILE]
+                                join a NetBird network, with a link or a setup key
+  thermo netbird logout
   thermo lists                  premade address lists for port forwards
+  thermo update                 look for a new version of the system
+  thermo update install         install it; it starts at the next restart
+  thermo restart                restart the router
+  thermo cloud                  the link to the thermopylae-os cloud, which is optional
+  thermo cloud link [-no-updates] CODE
+                                link this router, with a code from the cloud
+  thermo cloud unlink
+  thermo cloud updates on|off   whether the cloud may start updates
   thermo version
 `
 
@@ -62,8 +89,11 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
+		"crowdsec-run": func([]string) error { return crowdsec.Run() },
+		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
-		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
+		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"version": func([]string) error { fmt.Println(version); return nil },
 		"help":    func([]string) error { fmt.Print(usage); return nil },
@@ -105,6 +135,8 @@ func runNetd([]string) error {
 		return err
 	}
 	d.Boot()
+	d.Updates()
+	d.Console()
 	// In order, and without keeping the DHCP or PPPoE client waiting: we may be
 	// waiting for it.
 	events := make(chan func() error, 64)
@@ -118,6 +150,8 @@ func runNetd([]string) error {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			d.Reconcile()
+			d.Updates()
+			d.Console()
 		}
 	}()
 	ready()
@@ -163,8 +197,18 @@ func runNetd([]string) error {
 			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	}
+	rpc.ServeAPI(rpc.NetdView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		s, err := d.Status()
+		if err != nil {
+			return nil, err
+		}
+		return s.WithoutSecrets(), nil
+	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "status", "check", "prepare":
@@ -184,8 +228,9 @@ func runNetd([]string) error {
 			}
 			return d.Events(after), nil
 		}
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePackages(d, op, decode)
 	})
+	rpc.ServeAPI(rpc.NetdCloud, serveCloud(d))
 	return rpc.Serve(l, serve)
 }
 
@@ -237,6 +282,16 @@ func runGuard([]string) error {
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	}
+	rpc.ServeAPI(rpc.GuardView, func(op string, decode func(any) error) (any, error) {
+		if op != "status" {
+			return nil, fmt.Errorf("only the status can be read here")
+		}
+		s, err := g.Status()
+		if s.Pending != nil {
+			s.Pending.Nonce = "" // only its author knows it
+		}
+		return s, err
+	})
 	rpc.ServeAPI(rpc.GuardAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "commit", "revert":
@@ -276,6 +331,8 @@ func dhcpEvent([]string) error {
 			return err
 		}
 		gw, _, _ := strings.Cut(os.Getenv("new_routers"), " ")
+		gw, e.Lease.Routes = netd.ClasslessRoutes(gw, os.Getenv("new_classless_static_routes"), os.Getenv("new_ms_classless_static_routes"))
+		e.Lease.DNS = os.Getenv("new_domain_name_servers")
 		if e.Lease.Gateway, err = netip.ParseAddr(gw); err != nil {
 			return fmt.Errorf("the provider sent no gateway: %w", err)
 		}
@@ -283,7 +340,15 @@ func dhcpEvent([]string) error {
 	default: // STOP comes from us, the others do not matter
 		return nil
 	}
-	return rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+	// dhcpcd tells each change once. While the daemon restarts, wait for it, or
+	// the news would be lost until the next renewal.
+	for try := 0; ; try++ {
+		err := rpc.Call(rpc.Netd, "dhcp", e, nil, 10*time.Second)
+		if away := new(net.OpError); !errors.As(err, &away) || away.Op != "dial" || try == 20 {
+			return err
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // dhcp6Event is called by the IPv6 client of a WAN, dhcpcd -6, for router
@@ -381,12 +446,17 @@ func status(args []string) error {
 		Pending *store.Pending `json:"pending"`
 		Left    float64        `json:"left"`
 	}
-	if err := rpc.Call(rpc.Netd, "status", nil, &s.Status, 30*time.Second); err != nil {
-		return rootHint(err)
+	// Without root, through the sockets for the group thermo-view.
+	netdSock, guardSock := rpc.Netd, rpc.Guard
+	if os.Geteuid() != 0 {
+		netdSock, guardSock = rpc.NetdView, rpc.GuardView
+	}
+	if err := rpc.Call(netdSock, "status", nil, &s.Status, 30*time.Second); err != nil {
+		return viewHint(err)
 	}
 	var g guard.Status
-	if err := rpc.Call(rpc.Guard, "status", nil, &g, 10*time.Second); err != nil {
-		return err
+	if err := rpc.Call(guardSock, "status", nil, &g, 10*time.Second); err != nil {
+		return viewHint(err)
 	}
 	s.Pending, s.Left = g.Pending, g.Left
 	if len(args) > 0 && args[0] == "-json" {
@@ -395,6 +465,17 @@ func status(args []string) error {
 	fmt.Printf("Configuration %d (%s)\n", s.Gen, s.Mode)
 	if s.Pending != nil {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
+	}
+	if u := s.System; u != nil {
+		printSupport(*u, false)
+		if u.Failed != "" {
+			fmt.Printf("Version %s of the system did not start, so %s runs again\n", u.Failed, u.Version)
+		}
+		if u.Ready != "" {
+			fmt.Printf("Version %s of the system is installed and starts with: thermo restart\n", u.Ready)
+		} else if u.Update != "" {
+			fmt.Printf("Version %s of the system is available: thermo update\n", u.Update)
+		}
 	}
 	fmt.Println("\nPorts")
 	for _, p := range s.Ports {
@@ -418,7 +499,72 @@ func status(args []string) error {
 		if w.Problem != "" {
 			state += ": " + w.Problem
 		}
-		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
+		fmt.Printf("  %-12s %-18s %s\n", w.Name, w.Address, state)
+		if w.Address6 != "" || w.Prefix6 != "" {
+			fmt.Printf("  %-12s IPv6 %s, prefix %s\n", "", cmp.Or(w.Address6, "no address"), cmp.Or(w.Prefix6, "none"))
+		}
+	}
+	shown := false
+	for _, n := range s.Networks {
+		if n.NoIPv6 == "IPv6 is off for this network" || (len(n.IPv6) == 0 && n.NoIPv6 == "") {
+			continue
+		}
+		if !shown {
+			fmt.Println("\nIPv6 in the networks")
+			shown = true
+		}
+		if len(n.IPv6) > 0 {
+			fmt.Printf("  %-12s %s\n", n.Name, strings.Join(n.IPv6, ", "))
+		} else if n.NoIPv6 == "the provider gave an address but no prefix" {
+			fmt.Printf("  %-12s none: %s. If this router is behind another router, turn on prefix delegation (DHCPv6-PD) there.\n", n.Name, n.NoIPv6)
+		} else {
+			fmt.Printf("  %-12s none: %s\n", n.Name, n.NoIPv6)
+		}
+	}
+	if t := s.Tailscale; t != nil {
+		fmt.Println("\nTailscale")
+		switch t.State {
+		case "up":
+			fmt.Printf("  up, as %s, %s, other devices online: %d\n", t.Name, strings.Join(t.Address, " "), t.Devices)
+		case "login":
+			fmt.Println("  not logged in: thermo tailscale login")
+		case "approval":
+			fmt.Println("  waiting until an administrator of the tailnet approves this router")
+		default:
+			fmt.Println("  " + t.State)
+		}
+		if t.Health != "" {
+			fmt.Println("  " + t.Health)
+		}
+	}
+	if b := s.NetBird; b != nil {
+		fmt.Println("\nNetBird")
+		switch b.State {
+		case "up":
+			fmt.Printf("  up, as %s, %s, other peers connected: %d\n", b.Name, b.Address, b.Devices)
+		case "login":
+			fmt.Println("  not logged in: thermo netbird login")
+		case "stopped":
+			fmt.Println("  stopped: " + b.Problem)
+		default:
+			fmt.Println("  " + b.State)
+		}
+		if b.Problem != "" && b.State != "stopped" {
+			fmt.Println("  " + b.Problem)
+		}
+	}
+	if g := s.CrowdSec; g != nil {
+		fmt.Println("\nCrowdSec")
+		if g.State != "on" {
+			fmt.Println("  starting")
+		}
+		if g.Problem != "" {
+			fmt.Println("  " + g.Problem)
+		}
+		fmt.Printf("  blocked: %d noticed by this router, %d from the shared list; refused packets: %d\n", len(g.Noticed), g.Community, g.Refused)
+		for _, b := range g.Noticed[:min(len(g.Noticed), 10)] {
+			fmt.Printf("  %-40s until %s\n", b.Address, b.Until.Local().Format("15:04"))
+		}
 	}
 	for i, v := range s.VPNs {
 		if i == 0 {
@@ -483,6 +629,13 @@ func vpn(args []string) error {
 	return nil
 }
 
+func viewHint(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("this needs root, or membership in the group thermo-view: usermod -aG thermo-view NAME")
+	}
+	return err
+}
+
 func rootHint(err error) error {
 	if errors.Is(err, os.ErrPermission) {
 		return errors.New("this needs root: use sudo thermo")
@@ -510,7 +663,7 @@ func show(args []string) error {
 	}
 	c, _, err := disk.Load(n)
 	if err != nil {
-		return err
+		return rootHint(err)
 	}
 	if !secrets {
 		c = c.WithoutSecrets()
@@ -593,11 +746,27 @@ func showLists([]string) error {
 }
 
 func confirm([]string) error {
+	var s netd.Status
+	known := rpc.Call(rpc.Netd, "status", nil, &s, slow) == nil
+	before := s.Confirmed
 	var gen int
 	if err := rpc.Call(rpc.Guard, "confirm", "", &gen, slow); err != nil {
 		return rootHint(err)
 	}
 	fmt.Printf("Configuration %d is now permanent.\n", gen)
+	// A login at the provider takes some seconds. Say so if nothing works after them.
+	internet := func(l netd.Line) bool { return l.Role == "internet" }
+	for try := 0; known && slices.ContainsFunc(s.Lines, internet); try++ {
+		if slices.ContainsFunc(s.Lines, func(l netd.Line) bool { return internet(l) && l.State == "up" }) {
+			break
+		}
+		if try == 10 {
+			fmt.Printf("Warning: no internet connection works now. To go back: thermo restore %d\n", before)
+			break
+		}
+		time.Sleep(time.Second)
+		known = rpc.Call(rpc.Netd, "status", nil, &s, slow) == nil
+	}
 	return nil
 }
 

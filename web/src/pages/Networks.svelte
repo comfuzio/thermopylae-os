@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
-  import { clone, exitOf, freeSubnet, isReserved, label, networkProblem, renameNetwork, suggestNetwork, usesOfNetwork } from '../lib/edit.ts'
+  import { carried, clone, exitOf, freeSubnet, isReserved, label, networkProblem, renameNetwork, suggestNetwork, usesOfNetwork } from '../lib/edit.ts'
   import { parseIP, parsePrefix, suggestRange } from '../lib/ip.ts'
   import type { Network } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -50,10 +50,10 @@
     const others = d.networks.filter((n) => n !== self)
     if (!label.test(x.name)) e.name = t.errors.name
     else if (isReserved(x.name)) e.name = t.errors.reserved
-    else if (others.some((n) => n.name === x.name)) e.name = t.errors.taken
+    else if (carried(d).some((n) => n.name === x.name && n.name !== x.was)) e.name = t.errors.taken
     const vlan = Number(x.vlan)
     if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) e.vlan = t.errors.number(1, 4094)
-    else if (others.some((n) => n.vlan === vlan)) e.vlan = t.errors.vlan
+    else if (carried(d).some((n) => n.vlan === vlan && n.name !== x.was)) e.vlan = t.errors.vlan
     const n: Network = { name: x.name, vlan, address: x.address.trim(), ...(x.management ? { management: true } : {}) }
     if (x.ipv6) {
       const subnet = Number(x.subnet)

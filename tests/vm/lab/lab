@@ -108,6 +108,12 @@ EOF
   systemd-run -q --unit isp-ra ip netns exec isp radvd -n -m stderr -C /root/isp-radvd.conf -p /run/isp-radvd.pid
   systemd-run -q --unit isp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-dhcp6.json
   ;;
+v6-noprefix)  # the same providers on $2 and $3, with addresses but no prefixes for the networks, as many routers in front of a router do
+  "$0" v6-servers "$2" "$3" 2001:db8:a00:: 2001:db8:b01::
+  jq 'del(.Dhcp6.subnet6[]."pd-pools")' /root/isp-dhcp6.json > /root/isp-dhcp6.new && mv /root/isp-dhcp6.new /root/isp-dhcp6.json
+  systemctl stop isp-dhcp6; systemctl reset-failed isp-dhcp6 2>/dev/null || true
+  systemd-run -q --unit isp-dhcp6 -E KEA_PIDFILE_DIR=/run/isp-dhcp6 -E KEA_LOCKFILE_DIR=/run/isp-dhcp6 -E KEA_DHCP_DATA_DIR=/run/isp-dhcp6 ip netns exec isp kea-dhcp6 -c /root/isp-dhcp6.json
+  ;;
 foreign)  # counters: dropped as foreign at provider 1, at provider 2, and IPv6 that reached the internet
   ip netns exec isp nft -j list table inet foreign | jq -r '[.. | .counter? // empty | .packets | tostring] | join(" ")'
   ;;
@@ -165,6 +171,137 @@ EOF
   mkdir -p /run/isp-dhcp; chmod 750 /run/isp-dhcp
   systemd-run -q --unit isp-dhcp -E KEA_PIDFILE_DIR=/run/isp-dhcp -E KEA_LOCKFILE_DIR=/run/isp-dhcp -E KEA_DHCP_DATA_DIR=/run/isp-dhcp ip netns exec isp kea-dhcp4 -c /root/isp-dhcp.json
   ;;
+triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, and a TV box is plugged into the router
+  ip -n isp link set w2 mtu 1508
+  for x in "voice $2 10.99.0.1" "tele $3 10.36.0.1"; do
+    read -r dev vlan addr <<< "$x"
+    ip -n isp link add link w2 name "$dev" type vlan id "$vlan"; ip -n isp addr add "$addr/24" dev "$dev"; ip -n isp link set "$dev" up
+  done
+  ip -n isp addr add 10.99.7.7/32 dev lo   # the telephone server
+  ip netns exec isp nft 'table ip tv { chain c { type filter hook prerouting priority -300; iifname != { "tele", "lo" } ip daddr 10.36.0.0/24 drop; }; }'   # TV only inside its VLAN
+  cat > /root/isp-triple.json <<'EOF'
+{"Dhcp4": {"interfaces-config": {"interfaces": ["voice", "tele"], "service-sockets-max-retries": 1000000, "service-sockets-retry-wait-time": 1000}, "lease-database": {"type": "memfile", "persist": false},
+ "subnet4": [{"id": 1, "subnet": "10.99.0.0/24", "interface": "voice", "pools": [{"pool": "10.99.0.50 - 10.99.0.50"}], "option-data": [{"name": "routers", "data": "10.99.0.1"}]},
+             {"id": 2, "subnet": "10.36.0.0/24", "interface": "tele", "pools": [{"pool": "10.36.0.20 - 10.36.0.29"}], "option-data": [{"name": "routers", "data": "10.36.0.1"}]}]}}
+EOF
+  mkdir -p /run/isp-triple; chmod 750 /run/isp-triple
+  systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
+  ip netns add tv; ip -n tv link set lo up
+  ip link add r-tv address 02:00:00:00:00:05 type veth peer name p5
+  ip link set p5 netns tv name eth0; ip -n tv link set eth0 up
+  ;;
+voice)    # what voice says over DHCP from now on: $2 = DNS server, $3 = routes "range=gateway,...", $4 = option they are in, $5 = seconds a lease lasts
+  python3 - "$2" "$3" "$4" "$5" <<'EOF'
+import ipaddress, json, sys
+dns, routes, code, seconds = sys.argv[1:]
+c = json.load(open("/root/isp-triple.json")); s = c["Dhcp4"]["subnet4"][0]; b = b""
+for r in filter(None, routes.split(",")):
+    net, gw = r.split("="); net = ipaddress.ip_network(net)
+    b += bytes([net.prefixlen]) + net.network_address.packed[:(net.prefixlen + 7) // 8] + ipaddress.ip_address(gw).packed
+s["option-data"] = [{"name": "routers", "data": "10.99.0.1"}, {"name": "domain-name-servers", "data": dns}]
+if b: s["option-data"].append({"code": int(code), "csv-format": False, "data": b.hex(), "always-send": True})
+s.update({"valid-lifetime": int(seconds), "renew-timer": int(seconds) // 2, "rebind-timer": int(seconds) * 7 // 8})
+json.dump(c, open("/root/isp-triple.json", "w"))
+EOF
+  systemctl stop isp-triple 2>/dev/null || true; systemctl reset-failed isp-triple 2>/dev/null || true
+  systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
+  ;;
+names)    # DNS servers of the voice service on these addresses; they note who asked what in /root/names.log
+  shift; for a; do ip -n isp addr replace "$a/32" dev lo; done
+  cat > /root/names.py <<'EOF'
+import socket, sys, threading
+def serve(addr):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((addr, 53))
+    while True:
+        q, who = s.recvfrom(4000); i, labels = 12, []
+        while q[i]: labels.append(q[i + 1:i + 1 + q[i]].decode()); i += 1 + q[i]
+        end, a = i + 5, q[i + 1:i + 3] == b"\0\1"
+        open("/root/names.log", "a").write(f"{addr} {who[0]} {'.'.join(labels)}\n")
+        s.sendto(q[:2] + b"\x81\x80\0\1" + (b"\0\1" if a else b"\0\0") + bytes(4) + q[12:end] + (b"\xc0\x0c\0\1\0\1\0\0\0\x05\0\4\x0a\x63\x07\x07" if a else b""), who)
+for a in sys.argv[1:]: threading.Thread(target=serve, args=(a,)).start()
+EOF
+  systemd-run -q --unit isp-names ip netns exec isp python3 /root/names.py "$@"
+  ;;
+resolve)  # ask DNS server $3 from namespace $2 for the address of $4
+  ip netns exec "$2" python3 - "$3" "$4" <<'EOF'
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(4)
+name = b"".join(bytes([len(x)]) + x.encode() for x in sys.argv[2].split("."))
+try:
+    s.sendto(bytes.fromhex("123401000001000000000000") + name + b"\0\0\1\0\1", (sys.argv[1], 53)); d = s.recv(999)
+    print("refused" if d[3] & 15 == 5 else socket.inet_ntoa(d[-4:]) if d[7] else f"error {d[3] & 15}")
+except OSError: print("none")
+EOF
+  ;;
+talk)     # the internet sends the PC a number every 20 ms over one TCP connection, until "talked"
+  cat > /root/talk.py <<'EOF'
+import signal, socket, sys, time
+if sys.argv[1] == "server":
+    s = socket.create_server(("192.0.2.9", 90)); c = s.accept()[0]; n = 0
+    while True: n += 1; c.sendall(b"%08d" % n); time.sleep(.02)
+got, gap, last, state = 0, 0, None, "open"
+def end(*_): print(f"numbers={got} order={'ok' if ok else 'wrong'} longest_gap_ms={gap * 1000:.0f} connection={state}", flush=True); sys.exit()
+signal.signal(signal.SIGTERM, end); ok = True; f = socket.create_connection(("192.0.2.9", 90)).makefile("rb")
+while True:
+    try: b = f.read(8)
+    except OSError as e: b, state = b"", str(e)
+    if not b: state = "closed" if state == "open" else state; signal.pause()
+    now = time.monotonic(); gap = max(gap, now - last) if last else 0; last = now; got += 1; ok &= int(b) == got
+EOF
+  for u in talk-server talk-pc talk-ping; do systemctl stop $u 2>/dev/null || true; systemctl reset-failed $u 2>/dev/null || true; done
+  rm -f /root/talk.log /root/ping.log
+  systemd-run -q --unit talk-server ip netns exec isp python3 /root/talk.py server; sleep 1
+  systemd-run -q --unit talk-pc -p StandardOutput=file:/root/talk.log ip netns exec pc python3 /root/talk.py pc
+  systemd-run -q --unit talk-ping -p KillSignal=SIGINT -p StandardOutput=file:/root/ping.log ip netns exec pc ping -i 0.05 192.0.2.50
+  ;;
+talked)   # what arrived of it, and of the pings that ran beside it
+  systemctl stop talk-pc talk-ping || true; cat /root/talk.log; grep transmitted /root/ping.log
+  ;;
+stream)   # 20 packets of television, from $2 on $3; how many arrive at each "namespace:interface" after that?
+  from=$2 dev=$3; shift 3
+  for x; do
+    ip netns exec "${x%:*}" python3 - "${x#*:}" > "/run/stream-${x%:*}" <<'EOF' &
+import socket, struct, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("239.1.2.3", 5000))
+s.setsockopt(socket.SOL_SOCKET, 25, sys.argv[1].encode())
+s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton("239.1.2.3") + bytes(4) + struct.pack("i", socket.if_nametoindex(sys.argv[1])))
+n, end = 0, time.time() + 5; s.settimeout(.2)
+while time.time() < end:
+    try: s.recv(2000); n += 1
+    except OSError: pass
+print(n)
+EOF
+  done
+  sleep 2
+  ip netns exec "$from" python3 - "$dev" <<'EOF'
+import socket, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, 25, sys.argv[1].encode())
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 8)
+for _ in range(20): s.sendto(bytes(1316), ("239.1.2.3", 5000)); time.sleep(.02)
+EOF
+  wait
+  for x; do echo "${x%:*}=$(cat "/run/stream-${x%:*}")"; done | xargs
+  ;;
+frame)    # does a frame to Ethernet address $4 get from $2 (namespace:interface) to $3?
+  ip netns exec "${3%:*}" python3 - "${3#*:}" "$4" <<'EOF' &
+import socket, sys, time
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); s.bind((sys.argv[1], 0)); s.settimeout(.2)
+s.setsockopt(263, 1, __import__("struct").pack("iHH8s", socket.if_nametoindex(sys.argv[1]), 1, 0, b""))   # promiscuous
+want, end, seen = bytes.fromhex(sys.argv[2].replace(":", "")), time.time() + 3, "no"
+while time.time() < end:
+    try: f = s.recv(2000)
+    except OSError: continue
+    if f[:6] == want and b"spanning" in f: seen = "yes"
+print(seen)
+EOF
+  sleep 1
+  ip netns exec "${2%:*}" python3 - "${2#*:}" "$4" <<'EOF'
+import socket, sys
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW); s.bind((sys.argv[1], 0))
+s.send(bytes.fromhex(sys.argv[2].replace(":", "")) + s.getsockname()[4] + b"\x88\xb5" + b"spanning tree".ljust(60))
+EOF
+  wait
+  ;;
 pppoe-stop)
   systemctl stop pppoe-server 2>/dev/null || true; systemctl reset-failed pppoe-server 2>/dev/null || true
   ip -n isp link del w2v 2>/dev/null || true
@@ -175,7 +312,7 @@ replug)   # pull the PC's network card out of the router and put it back
   ip link set p3 netns pc name eth0; ip -n pc link set eth0 up
   ;;
 dhcp)     # ask the router for an address
-  ip netns exec "$2" dhcpcd -4 -1 -q -c /bin/true -t 30 eth0
+  ip netns exec "$2" dhcpcd -4 -1 -L -q -c /bin/true -t 30 eth0
   ;;
 serve)    # every "internet" address answers with the address it was asked from
   exec ip netns exec "$2" python3 - "$2" <<'EOF'
@@ -216,6 +353,13 @@ def get(i):
     except OSError: return "none"
 with concurrent.futures.ThreadPoolExecutor(40) as x: c = collections.Counter(x.map(get, range(1, 41)))
 print(" ".join(f"{k}={v}" for k, v in sorted(c.items())))
+EOF
+  ;;
+who)      # the address that server $3 sees when $2 connects to it, or "none"
+  ip netns exec "$2" python3 - "$3" <<'EOF'
+import socket, sys
+try: print(socket.create_connection((sys.argv[1], 80), 2).recv(99).decode())
+except OSError: print("none")
 EOF
   ;;
 open)     # can $2 connect to address $3 port $4?

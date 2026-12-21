@@ -22,6 +22,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
 	"github.com/comfuzio/thermopylae-os/internal/compile"
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -32,6 +33,10 @@ const runDir = "/run/thermopylae"
 type Lease struct {
 	Address netip.Prefix `json:"address"`
 	Gateway netip.Addr   `json:"gateway"`
+	// Lists with spaces between, so that leases can be compared: the provider's
+	// DNS servers, and its routes as "range gateway" pairs.
+	DNS    string `json:"dns,omitempty"`
+	Routes string `json:"routes,omitempty"`
 }
 
 // applied records what the kernel was told, so that restarting this daemon or
@@ -59,13 +64,25 @@ type Daemon struct {
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 
-	down map[string]bool // WANs and VPNs whose health check fails
-	news news
-	live map[string]bool // WANs and VPNs new connections may use, as last told to nftables
+	down  map[string]bool // WANs and VPNs whose health check fails
+	news  news
+	known map[string][]netip.Prefix // addresses of the provider's services, see learned
+	since map[string]time.Time      // when each working WAN began to work
+	live  map[string]bool           // WANs and VPNs new connections may use, as last told to nftables
 	// For PPPoE: the interface each connection has, and why it has none.
 	sessions, problems map[string]string
-	listed             string // version of the premade lists in use
-	stop               func() // ends the health checks
+	listed             string            // version of the premade lists in use
+	stop               func()            // ends the health checks
+	missing            map[string]string // why packages do not run
+	tailnet            *TailscaleStatus  // nil: not installed
+	mesh               *NetBirdStatus    // nil: not installed
+	netbirdLink        string            // the login link, while someone may use it
+	guards             *CrowdSecStatus   // nil: not installed
+	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
+	system             *SystemStatus     // nil: not updated from here
+	asked              time.Time         // when we last looked for an update by ourselves
+	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
+	order              *CloudOrder       // the last one
 }
 
 func New(s store.Store) *Daemon {
@@ -76,6 +93,13 @@ func New(s store.Store) *Daemon {
 		json.Unmarshal(b, &d.state)
 	}
 	d.listed = listState()
+	d.since = map[string]time.Time{}
+	if b, err := os.ReadFile(runDir + "/since.json"); err == nil {
+		json.Unmarshal(b, &d.since)
+	}
+	if b, err := os.ReadFile(d.knownFile()); err == nil {
+		json.Unmarshal(b, &d.known)
+	}
 	files, _ := filepath.Glob(runDir + "/wan/*.json")
 	for _, f := range files {
 		var l Lease
@@ -167,6 +191,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 	if err := canPPPoE(c); err != nil {
 		return nil, err
 	}
+	if err := havePackages(c); err != nil {
+		return nil, err
+	}
 	ls, err := links()
 	if err != nil {
 		return nil, err
@@ -217,14 +244,30 @@ func match(c *config.Config, ls []link, strict bool) (map[string]string, error) 
 // plan describes everything about a port that needs the port to be rebuilt when it changes.
 func plan(c *config.Config, p config.Port) string {
 	s := fmt.Sprintf("%s %s mtu=%d", p.MAC, p.Role, p.MTU)
-	if n := c.Network(p.Network); n != nil {
-		s += fmt.Sprintf(" untagged=%d", n.VLAN)
+	if n := c.InsideVLAN(p.Network); n != 0 {
+		s += fmt.Sprintf(" untagged=%d", n)
 	}
 	for _, t := range p.Tagged {
-		s += fmt.Sprintf(" tagged=%d", c.Network(t).VLAN)
+		s += fmt.Sprintf(" tagged=%d", c.InsideVLAN(t))
 	}
-	if w := c.WAN(p.Name); w != nil {
-		s += wanPlan(w)
+	wans := c.WANsOn(p.Name)
+	if slices.ContainsFunc(wans, isPPPoE) {
+		s += " pppoe" // it changes the size of the port's packets
+	}
+	for _, w := range wans {
+		if w.VLAN == 0 {
+			s += wanPlan(&w) // it uses the port itself
+		}
+	}
+	for _, w := range wans {
+		if w.VLAN > 0 {
+			s += partMark + wanPlan(&w)
+		}
+	}
+	for _, t := range c.Through {
+		if t.Port == p.Name {
+			s += partMark + throughPlan(&t)
+		}
 	}
 	return s
 }
@@ -242,16 +285,33 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 
 	want, changed, closed := map[string]string{}, []config.Port{}, []string{}
+	type vlans struct {
+		port        string
+		gone, added []string
+	}
+	var some []vlans // ports where only VLANs change
 	for _, p := range c.Ports {
 		if nics[p.Name] == "" {
 			continue
 		}
 		want[p.Name] = plan(c, p)
 		if d.state.Ports[p.Name] != want[p.Name] || nics[p.Name] != p.Name {
+			if gone, added, ok := onlyVLANs(d.state.Ports[p.Name], want[p.Name]); ok && nics[p.Name] == p.Name {
+				some = append(some, vlans{p.Name, gone, added})
+				for _, part := range slices.Concat(gone, added) {
+					closed = append(closed, devsOf(part)...)
+				}
+				continue
+			}
 			changed = append(changed, p)
 			closed = append(closed, p.Name, nics[p.Name])
-			if w := c.WAN(p.Name); w != nil {
+			for _, w := range c.WANsOn(p.Name) {
 				closed = append(closed, w.Base(), w.Dev())
+			}
+			for _, t := range c.Through {
+				if t.Port == p.Name {
+					closed = append(closed, t.Dev())
+				}
 			}
 		}
 	}
@@ -292,13 +352,38 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 
 	var s script
+	// Stop the connections first: the interfaces of PPPoE come and go with them.
+	fresh := map[string]bool{} // WANs that start from nothing
 	for _, name := range closed {
 		stopWAN(name, old.Ports[name])
+		for _, w := range wansOf(old.Ports[name]) {
+			fresh[w] = true
+		}
+		for _, w := range c.WANsOn(name) {
+			fresh[w.ID()] = true
+		}
+	}
+	for _, x := range some {
+		for _, part := range x.gone {
+			stopVLANs(part)
+		}
+		for _, part := range slices.Concat(x.gone, x.added) {
+			for _, w := range wansOf(part) {
+				fresh[w] = true
+			}
+		}
+	}
+	for name := range fresh {
 		delete(d.leases, name)
 		d.storeLease6(name, Lease6{}) // its prefix is gone with it
 		delete(d.down, name)
 		delete(d.sessions, name)
 		delete(d.problems, name)
+	}
+	if ls, err = links(); err != nil {
+		return err
+	}
+	for _, name := range closed {
 		if find(ls, name) == nil {
 			continue
 		}
@@ -323,15 +408,22 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if find(ls, "br0") == nil {
 		s.do("ip", "link add br0 address", bridgeMAC(), "type", "bridge", "vlan_filtering", "1", "vlan_default_pvid", "0")
 	}
+	// Television is multicast. Of the VLANs on the bridge, the kernel would learn
+	// from one provider's questions who listens, and forget the listeners in your
+	// networks, where nobody asks. So each port gets all multicast of its VLANs.
+	s.do("ip", "link set br0 type bridge mcast_snooping", map[bool]string{true: "0", false: "1"}[len(c.Through) > 0])
 	s.do("ip", "link set br0 up")
 	d.networks(&s, c, ls)
 	for _, p := range changed {
 		d.port(&s, c, p)
 	}
+	for _, x := range some {
+		d.addVLANs(&s, c, x.port, x.added)
+	}
 	d.rules(&s, c)
 	for _, w := range c.WANs {
 		if w.Addressing == "pppoe" && index(w.Dev()) == "" {
-			delete(d.leases, w.Port) // it ended while this daemon was not looking
+			delete(d.leases, w.ID()) // it ended while this daemon was not looking
 		}
 		d.routes(&s, c, w)
 	}
@@ -350,7 +442,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c) + d.learned(c)); err != nil {
 		return err
 	}
 	for name := range d.leases6 {
@@ -360,14 +452,24 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.sync6() // never a reason to undo the configuration
 	for _, w := range c.WANs {
-		if slices.Contains(closed, w.Port) {
+		if fresh[w.ID()] {
 			forget(w.Path)
 		}
 	}
 	for _, path := range stale {
 		forget(path)
 	}
+	d.stamp()
 	d.mainRoute()
+	d.blocking(c)
+	again := d.crowdsecSettings(c)
+	d.packages(c)
+	if again && d.missing["crowdsec"] == "" {
+		d.guards = nil // "starting", until it answers again
+		if err := service("restart", crowdsecUnit); err != nil {
+			log.Print(err)
+		}
+	}
 	if err := d.services(c, files); err != nil {
 		return err
 	}
@@ -384,7 +486,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		return err
 	}
 	d.monitor()
-	log.Printf("generation %d is active (%s), %d port(s) rebuilt", gen, mode, len(changed))
+	log.Printf("generation %d is active (%s), %d port(s) rebuilt", gen, mode, len(changed)+len(some))
 	switch mode {
 	case "normal":
 		d.news.add("info", "Configuration %d is running", gen)
@@ -537,11 +639,10 @@ func (d *Daemon) port(s *script, c *config.Config, p config.Port) {
 	mtu := p.MTU
 	if mtu == 0 {
 		mtu = 1500
-		if w := c.WAN(p.Name); w != nil && w.Addressing == "pppoe" {
-			// Room for the PPPoE header, so that packets can have the usual size. Not
-			// every card can do it, and not every provider: pppd finds out.
-			if _, err := run("", "ip", "link", "set", "dev", p.Name, "mtu", "1508"); err == nil {
-				mtu = 1508
+		if slices.ContainsFunc(c.WANsOn(p.Name), isPPPoE) {
+			// Not every card can do it, and not every provider: pppd finds out.
+			if _, err := run("", "ip", "link", "set", "dev", p.Name, "mtu", fmt.Sprint(pppoeMTU)); err == nil {
+				mtu = pppoeMTU
 			}
 		}
 	}
@@ -549,15 +650,15 @@ func (d *Daemon) port(s *script, c *config.Config, p config.Port) {
 	switch p.Role {
 	case "lan", "trunk":
 		s.do("ip", "link set dev", p.Name, "master", "br0")
-		if n := c.Network(p.Network); n != nil {
-			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(n.VLAN), "pvid", "untagged")
+		if n := c.InsideVLAN(p.Network); n != 0 {
+			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(n), "pvid", "untagged")
 		}
 		for _, t := range p.Tagged {
-			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(c.Network(t).VLAN))
+			s.do("bridge", "vlan add dev", p.Name, "vid", fmt.Sprint(c.InsideVLAN(t)))
 		}
 		s.do("ip", "link set up dev", p.Name)
 	case "wan":
-		d.startWAN(s, p, *c.WAN(p.Name), mtu)
+		d.startWANs(s, c, p, mtu)
 	}
 }
 
@@ -640,7 +741,7 @@ func (d *Daemon) gateway(w config.WAN) netip.Addr {
 	if w.Addressing == "static" {
 		return w.Gateway
 	}
-	return d.leases[w.Port].Gateway
+	return d.leases[w.ID()].Gateway
 }
 
 // routes fills a path's table. Its last entry stops traffic when the path is gone.
@@ -658,6 +759,7 @@ func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
 		// "unicast", or this would remove the unreachable entry instead.
 		run("", "ip", "route", "del", "unicast", "default", "table", table)
 	}
+	d.serviceRoutes(w, table)
 }
 
 // nextHop is how a route names the way through a WAN.
@@ -690,14 +792,14 @@ func (d *Daemon) mainRoute() {
 	var best *config.WAN
 	rank := func(w *config.WAN) int {
 		r := w.Tier*1000 - w.Weight
-		if !d.live[w.Port] {
+		if !d.live[w.ID()] {
 			r += 1 << 20 // better a doubtful way out than none
 		}
 		return r
 	}
 	for i := range d.cfg.WANs {
 		w := &d.cfg.WANs[i]
-		if d.gateway(*w).IsValid() && (best == nil || rank(w) < rank(best)) {
+		if !w.Service() && d.gateway(*w).IsValid() && (best == nil || rank(w) < rank(best)) {
 			best = w
 		}
 	}
@@ -731,6 +833,7 @@ func (d *Daemon) refresh() {
 	}
 	before := d.live
 	d.live = now
+	d.stamp()
 	d.mainRoute()
 	if !reflect.DeepEqual(before, now) {
 		// Which prefixes devices should prefer follows the working WANs.
@@ -747,6 +850,9 @@ func (d *Daemon) refresh() {
 		}
 		log.Printf("%s is %s", e.Name, map[bool]string{true: "up", false: "down"}[now[e.Name]])
 		what, up, down := "Internet connection", alerts.WANUp, alerts.WANDown
+		if w := d.cfg.WAN(e.Name); w != nil && w.Service() {
+			what = "Provider service"
+		}
 		if d.cfg.VPN(e.Name) != nil {
 			what, up, down = "VPN", alerts.VPNUp, alerts.VPNDown
 		}
@@ -780,12 +886,22 @@ func (d *Daemon) DHCP(dev string, l Lease) error {
 	if d.cfg != nil {
 		for _, w := range d.cfg.WANs {
 			if w.Addressing == "dhcp" && w.Dev() == dev {
-				port = w.Port
+				port = w.ID()
 			}
 		}
 	}
 	if port == "" {
 		return fmt.Errorf("%s is not a DHCP WAN", dev)
+	}
+	// dhcpcd only talks to the provider. If it also set the address, it would put
+	// the provider's routes beside your networks, where they come before everything.
+	if old := d.leases[port].Address; old.IsValid() && old != l.Address {
+		run("", "ip", "addr", "del", old.String(), "dev", dev)
+	}
+	if l.Address.IsValid() {
+		if _, err := run("", "ip", "addr", "replace", l.Address.String(), "broadcast", "+", "dev", dev); err != nil {
+			return err
+		}
 	}
 	return d.lease(port, l)
 }
@@ -813,6 +929,14 @@ func (d *Daemon) lease(port string, l Lease) error {
 			log.Print(err) // only forwards by the public address suffer
 		}
 	}
+	if w := d.cfg.WAN(port); w.Service() {
+		if err := nft(d.learned(d.cfg)); err != nil {
+			log.Print(err)
+		}
+	}
+	if err := d.serviceDNS(d.cfg, true); err != nil {
+		log.Print(err)
+	}
 	d.refresh()
 	return s.err
 }
@@ -822,7 +946,7 @@ func (d *Daemon) addresses(c *config.Config) string {
 	s := ""
 	for _, w := range c.WANs {
 		if w.Addressing != "static" {
-			s += compile.AddressUpdate(c, w.Port, d.leases[w.Port].Address.Addr())
+			s += compile.AddressUpdate(c, w.ID(), d.leases[w.ID()].Address.Addr())
 		}
 	}
 	return s
@@ -852,6 +976,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	}()
 	changed, err := writeFile(dir+"unbound.conf", files["unbound.conf"])
 	if err != nil {
+		return err
+	}
+	if err := d.serviceDNS(c, !changed); err != nil {
 		return err
 	}
 	verb := map[bool]string{true: "restart", false: "start"}
@@ -885,6 +1012,11 @@ func verify(c *config.Config, nics map[string]string) error {
 			return fmt.Errorf("port %s is not in the expected state", p.Name)
 		}
 	}
+	for _, t := range c.Through {
+		if l := find(ls, t.Dev()); nics[t.Port] != "" && (l == nil || l.Master != "br0") {
+			return fmt.Errorf("%s is not connected to its ports", t.Name)
+		}
+	}
 	for _, n := range c.Networks {
 		if have, err := addresses(n.Dev()); err != nil || !slices.Equal(have, []netip.Prefix{n.Address}) {
 			return fmt.Errorf("network %s does not have its address", n.Name)
@@ -903,6 +1035,9 @@ func (d *Daemon) factory() error {
 	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service", "thermo-ra.service"} {
 		service("stop", u)
 	}
+	d.packages(new(config.Config))
+	d.blocking(new(config.Config))
+	d.tailnet, d.mesh, d.netbirdLink, d.guards = nil, nil, "", nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")
@@ -918,6 +1053,10 @@ func (d *Daemon) factory() error {
 	run("", "nft", "delete", "table", "inet", "thermopylae_transition")
 	os.RemoveAll(runDir + "/wan")
 	os.RemoveAll(runDir + "/wan6")
+	os.RemoveAll(runDir + "/dhcp")
+	os.Remove(runDir + "/since.json")
+	os.Remove(d.knownFile())
+	d.since, d.known = map[string]time.Time{}, nil
 	d.leases6, d.live6, d.nets6, d.retry6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}, false
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")

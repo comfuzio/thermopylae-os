@@ -2,7 +2,7 @@
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
-  import { exitOf, freePath, isReserved, networksVia, portName, sendNetwork, usesOfExit } from '../lib/edit.ts'
+  import { exitOf, isService, freePath, isReserved, nameOf, networksVia, portName, sendNetwork, usesOfExit } from '../lib/edit.ts'
   import type { VPN } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
@@ -12,9 +12,12 @@
   import Editor from '../ui/Editor.svelte'
   import Field from '../ui/Field.svelte'
   import Icon from '../ui/Icon.svelte'
+  import NetBird from '../ui/NetBird.svelte'
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
+  import Tailscale from '../ui/Tailscale.svelte'
   const d = $derived(app.draft!)
+  const has = (name: string) => d.packages.some((p) => p.name === name)
   const live = (name: string) => app.status?.vpns.find((v) => v.name === name)
   const broken = $derived(d.vpns.filter((v) => live(v.name)?.up === false && app.base && networksVia(app.base, v.name).length))
 
@@ -68,6 +71,7 @@
   {#snippet action()}<Add label={t.vpn.add} onclick={() => (adding = true)} />{/snippet}
   {#each broken as v (v.name)}<p class="note warn" role="status">{t.vpn.offline(networksVia(app.base!, v.name).join(', '))}</p>{/each}
   <div class="card">
+    <h2>{t.vpn.providers}</h2>
     {#if d.vpns.length}<table class="table">
       <thead><tr><th>{t.vpn.name}</th><th>{t.vpn.status}</th><th>{t.vpn.server}</th><th>{t.vpn.networks}</th></tr></thead>
       <tbody>{#each d.vpns as v (v.name)}<tr class="open" onclick={() => open(v)}>
@@ -75,6 +79,9 @@
       </tr>{/each}</tbody></table>
     {:else}<p class="empty">{t.vpn.empty}</p>{/if}
   </div>
+  {#if has('tailscale')}<Tailscale />{/if}
+  {#if has('netbird')}<NetBird />{/if}
+  {#if app.status?.system && (!has('tailscale') || !has('netbird'))}<p class="soft small">{t.vpn.more(['tailscale', 'netbird'].filter((n) => !has(n)).map((n) => (n === 'netbird' ? t.netbird.title : t.tailscale.title)).join(t.vpn.or))} <a href="/settings/packages">{t.nav.packages}</a></p>{/if}
 </Page>
 {#if adding}
   <Dialog side title={t.vpn.add} onclose={closeAdd}>
@@ -102,12 +109,13 @@
     {#if f.nets.length}<p class="note row kill"><Icon name="lock" /> <span>{t.vpn.kill}</span></p>{/if}
     <Advanced open={!!errors.mtu}>
       <dl><dt>{t.vpn.server}</dt><dd>{f.v.endpoint}</dd><dt>{t.vpn.address}</dt><dd>{f.v.address}</dd><dt>{t.vpn.address6}</dt><dd>{f.v.address6 || t.vpn.no6}</dd><dt>{t.vpn.dns}</dt><dd>{f.v.dns || t.diff.none}</dd></dl>
-      <Field label={t.vpn.via}>{#snippet children(a)}<select {...a} bind:value={f!.v.via}><option value="">{t.vpn.viaAuto}</option>{#each d.wans as w (w.port)}<option>{w.port}</option>{/each}</select>{/snippet}</Field>
+      <Field label={t.vpn.via}>{#snippet children(a)}<select {...a} bind:value={f!.v.via}><option value="">{t.vpn.viaAuto}</option>{#each d.wans.filter((w) => !isService(w)) as w (nameOf(w))}<option>{nameOf(w)}</option>{/each}</select>{/snippet}</Field>
       <Field label={t.vpn.mtu} error={errors.mtu}>{#snippet children(a)}<input {...a} bind:value={f!.mtu} inputmode="numeric" />{/snippet}</Field>
     </Advanced>
   </Editor>
 {/if}
 <style>
+  .card h2 { padding: 16px 14px 6px; }
   .drop { display: grid; justify-items: center; gap: 8px; padding: 22px; border: 1.5px dashed var(--line-strong); border-radius: 10px; } .over { background: var(--accent-soft); border-color: var(--accent); }
   .drop label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   legend { font-weight: 500; padding: 0; } fieldset p { margin-bottom: 6px; } .kill { flex-wrap: nowrap; }

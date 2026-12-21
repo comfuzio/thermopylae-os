@@ -130,6 +130,54 @@ func (s *Server) Handler() http.Handler {
 		answer(w, l, err)
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
+	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
+		var p netd.PackagesStatus
+		err := s.Call(rpc.NetdAPI, "packages", nil, &p, quick)
+		answer(w, &p, err)
+	})
+	for path, op := range map[string]string{"fetch": "package-fetch", "wipe": "package-wipe"} {
+		private.HandleFunc("POST /api/packages/"+path, func(w http.ResponseWriter, r *http.Request) {
+			var q struct {
+				Name string `json:"name"`
+			}
+			if read(w, r, &q) {
+				answer(w, nil, s.Call(rpc.NetdAPI, op, q.Name, nil, time.Minute))
+			}
+		})
+	}
+	private.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
+		var u netd.UpdateStatus
+		err := s.Call(rpc.NetdAPI, "update", nil, &u, quick)
+		answer(w, &u, err)
+	})
+	for path, op := range map[string]string{"update/check": "update-check", "update/install": "update-install", "restart": "restart"} {
+		private.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
+			answer(w, nil, s.Call(rpc.NetdAPI, op, nil, nil, time.Minute))
+		})
+	}
+	private.HandleFunc("POST /api/tailscale/login", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Key string `json:"key"` // an auth key; empty: the status gets a link
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "tailscale-login", q.Key, nil, time.Minute))
+		}
+	})
+	private.HandleFunc("POST /api/tailscale/logout", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "tailscale-logout", nil, nil, time.Minute))
+	})
+	private.HandleFunc("POST /api/netbird/login", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Key string `json:"key"` // a setup key; empty: the status gets a link
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "netbird-login", q.Key, nil, 2*time.Minute))
+		}
+	})
+	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
+	})
+	s.cloudRoutes(private)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "there is no such request")

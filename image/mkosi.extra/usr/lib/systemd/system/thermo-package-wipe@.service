@@ -1,0 +1,12 @@
+[Unit]
+Description=Delete the data of the package %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo package-unit wipe %i
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib
+ProtectHome=yes
+PrivateNetwork=yes

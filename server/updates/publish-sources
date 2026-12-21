@@ -1,0 +1,39 @@
+#!/bin/bash
+# Publish the source code of a release, for anyone who gets the programs. Do it
+# before the release itself.
+#   server/updates/publish-sources DIR TARGET
+# DIR      what release/sources made
+# TARGET   the download directory, user@host:/srv/download, or a local directory
+# Everything goes to TARGET/source. Files that several versions share are there
+# once, and nothing is ever removed.
+set -euo pipefail
+[ $# = 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+target=$2
+cd "$1"
+compgen -G '*_sources.sha256' > /dev/null || { echo "$1 has no list of sources" >&2; exit 1; }
+sha256sum --quiet --strict -c -- *_sources.sha256 || { echo "the files do not match their list: not published" >&2; exit 1; }
+names=$(cat -- *_sources.sha256 | sed 's/^[0-9a-f]* [ *]//' | sort -u)
+mapfile -t files <<<"$names"
+for f in "${files[@]}"; do
+	[[ $f =~ ^[A-Za-z0-9][A-Za-z0-9._+~^-]*$ ]] || { echo "unexpected file name: $f" >&2; exit 1; }
+done
+case $target in
+*:*) host=${target%%:*} root=${target#*:}; remote() { ssh "$host" sh -s -- "$@"; } ;;
+*) host="" root=$target; remote() { sh -s -- "$@"; } ;;
+esac
+remote "$root" <<'EOF'
+mkdir -p "$1/source/.incoming"
+EOF
+rsync -t --ignore-existing --chmod=F644 -- "${files[@]}" "${host:+$host:}$root/source/"
+# The lists last, and only if everything on them is there: a list is a promise.
+rsync -t --chmod=F644 -- *_sources.sha256 "${host:+$host:}$root/source/.incoming/"
+remote "$root" <<'EOF'
+set -eu
+cd "$1/source"
+for l in .incoming/*_sources.sha256; do
+	sha256sum --quiet --strict -c "$l" || { echo "the files on the server do not match ${l#*/}" >&2; exit 1; }
+	mv "$l" .
+	echo "published: source/${l#*/}"
+done
+rmdir .incoming
+EOF
