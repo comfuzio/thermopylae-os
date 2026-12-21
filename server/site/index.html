@@ -70,7 +70,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests, but not on real router hardware yet. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on.</p></div></section>
 <section class="band"><div>
   <h2>Internet, telephone and TV on one port</h2>
-  <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. Many routers accept only one VLAN there, so the provider’s box has to stay. This one takes as many as your provider uses.</p>
+  <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. thermopylae-os takes as many as your provider uses, with the numbers you enter, on Proxmox VE or a PC you choose. No account, no licence to buy, and no cloud needed.</p>
   <svg class="lines" viewBox="0 0 560 270" role="img" aria-label="One fibre from the provider carries three VLANs into one port of the router. Internet goes to your networks, telephone to your phone, and TV to the provider’s TV box on a port of its own.">
     <path d="M100 135H200" stroke="var(--line)" stroke-width="42"/>
     <g fill="none" stroke-width="7"><path d="M100 123H290C320 123 320 45 350 45H372" stroke="var(--blue)"/><path d="M100 135H372" stroke="var(--go)"/><path d="M100 147H290C320 147 320 225 350 225H372" stroke="var(--tv)"/></g>
@@ -79,11 +79,14 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
     <g fill="var(--soft)" text-anchor="middle" font-size="17"><text x="150" y="84">1 fibre,</text><text x="150" y="104">3 VLANs</text><text x="465" y="65">your networks</text><text x="465" y="155">your phone or theirs</text><text x="465" y="245">the provider’s box</text></g>
   </svg>
   <div class="grid">
-    <div><h3>For the provider’s box</h3><p>Its VLAN comes out at a port you choose. The box works as if it were plugged into the fibre, and cannot reach your networks.</p></div>
-    <div><h3>For your own phone</h3><p>It stays in your network. Only its calls go to the provider’s telephone service.</p></div>
+    <div><h3>For the provider’s box</h3><p>Its VLAN comes out at a port you choose. The box works as if it were plugged into the fibre, past the router’s firewall, and cannot reach your networks.</p></div>
+    <div><h3>For your own phone</h3><p>It stays in your network. Only its calls go to the telephone service, through the firewall and with their own priority.</p></div>
+    <div><h3>Its own DNS</h3><p>Names of the telephone service are asked in its VLAN, of the provider’s server. If that is down, the question stops and never goes out over the internet.</p></div>
+    <div><h3>One change, one service</h3><p>Edit telephone while a download keeps running. A change nobody confirms is undone.</p></div>
+    <div><h3>Each one visible</h3><p>You see each VLAN and its state. For internet and telephone also since when they work.</p></div>
     <div><h3>On your side, too</h3><p>One LAN port carries several networks to a switch or access point, each in its VLAN.</p></div>
   </div>
-  <p style="margin-top:22px;color:var(--soft)">Tested with a simulated provider, not on a real line yet. The numbers are your provider’s.</p>
+  <p style="margin-top:22px;color:var(--soft)">Tested in a lab with a simulated provider, not on any provider’s real line yet.</p>
 </div></section>
 <section class="band"><div>
   <h2>Mistakes undo themselves</h2>
