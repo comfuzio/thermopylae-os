@@ -73,7 +73,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)],
     ], b.networks, a.networks),
     ...named(t.diff.wan, nameOf, nameOf, [
-      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)],
+      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)],
       [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.client_id && t.diff.set, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],

@@ -62,6 +62,12 @@ describe('editing', () => {
     unplug(c, 'iot'); expect(c.ports[3]).toMatchObject({ role: 'trunk', tagged: ['telly'] })
     unplug(c, 'telly'); expect(c.ports[3]).toMatchObject({ role: 'lan', network: 'lan' }); expect(c.ports[3]!.tagged).toBeUndefined()
   })
+  it('keeps the networks that get TV', () => {
+    const c = base()
+    c.wans.push({ port: 'wan1', name: 'iptv', path: 4, vlan: 836, addressing: 'dhcp', only: ['10.36.0.0/16'], tv: ['iot'] })
+    expect(usesOfNetwork(c, 'iot')).toContain('the TV of iptv')
+    renameNetwork(c, 'iot', 'things'); expect(c.wans.at(-1)!.tv).toEqual(['things'])
+  })
   it('knows what is in use', () => {
     expect(usesOfExit(base(), 'wan1')).toEqual(['VPN sweden', 'routing rule 1', 'port forward 443'])
     expect(usesOfExit(base(), 'sweden')).toEqual(['group private'])

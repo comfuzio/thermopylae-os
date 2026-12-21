@@ -89,6 +89,37 @@ try:
     other = copy.deepcopy(conf); other["networks"][1]["vlan"] = TV; other["through"][0]["as"] = 90
     apply("other", other); vm.run("ip -n iot link del t0tv; ip -n iot link add link t0 name t0tv type vlan id 90; ip -n iot addr add 10.36.0.30/24 dev t0tv; ip -n iot link set t0tv up")
     works(); assert pings("iot", "10.36.0.1")
+
+    step("TV on your own devices, without the provider's box")
+    tv = copy.deepcopy(conf); tv["through"] = []; tv["ports"].pop(); tv["ports"][4]["tagged"] = ["iot"]
+    tv["wans"].append({"port": "wan2", "name": "iptv", "path": 10, "vlan": TV, "addressing": "dhcp", "only": ["10.36.0.0/24"], "tv": ["lan"]})
+    vm.run("ip -n iot link del t0tv"); apply("tv", tv); wait("TV line", lambda: wan("iptv")["up"], 60)
+    joined = lambda: "239.1.2.3" in vm.run("ip maddr show dev isp.10")
+    def watch(*who):
+        out = vm.run(f"/root/lab stream isp tele {' '.join(who)} > /run/watch & sleep 4; thermo tv; ip maddr show dev isp.10; wait; cat /run/watch", timeout=60)
+        print(out); return out
+    out = watch("pc:eth0", "iot:eth0")
+    assert out.splitlines()[-1] == "pc=20 iot=0", "the stream goes to the network that has TV, and only there"
+    assert "239.1.2.3        watched in br0.10" in out and "stream 239.1.2.3 from 10.36.0.1" in out and "239.1.2.3" in out.split("TV comes in")[1]
+    wait("the provider hears that nobody watches", lambda: not joined(), 15)
+    assert watch("iot:eth0").splitlines()[-1] == "iot=0" and not joined(), "a network without TV must not ask the provider"
+    assert pings("pc", "10.36.0.1"), "the program guide and other TV servers"
+
+    step("TV for a device that speaks only IGMPv2")
+    vm.run("ip netns exec pc sysctl -qw net.ipv4.conf.eth0.force_igmp_version=2")
+    assert watch("pc:eth0").splitlines()[-1] == "pc=20"; wait("left", lambda: not joined(), 15)
+    vm.run("ip netns exec pc sysctl -qw net.ipv4.conf.eth0.force_igmp_version=0")
+
+    step("TV after the TV service and the daemon restart")
+    vm.run("systemctl restart thermo-tv; systemctl kill -s KILL thermo-netd"); wait("TV line", lambda: wan("iptv")["up"], 60)
+    assert watch("pc:eth0").splitlines()[-1] == "pc=20"
+
+    step("without TV, nothing of it remains")
+    tv["wans"][-1].pop("tv"); apply("no-tv", tv)
+    wait("stopped", lambda: vm.run("systemctl is-active thermo-tv", check=False)[1].strip() == "inactive", 20)
+    rules = vm.run("nft list ruleset"); assert "igmp" not in rules and "224.0.0.0/4" not in rules
+    assert "No TV" in vm.run("thermo tv"), "it must not show what was watched before"
+    assert watch("pc:eth0").splitlines()[-1] == "pc=0"
     print("VLAN TEST PASSED")
 finally:
     vm.kill()
