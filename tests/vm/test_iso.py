@@ -61,6 +61,7 @@ for kind in media:
     step(f"install from {kind}")
     vm = make(kind, disk).start()
     try:
+        vm.p.expect(rb"EARLY ACCESS: this version is for testing", timeout=120)
         vm.p.expect(rb"Disk to install to: ", timeout=120)
         names = [l.split()[0] for l in vm.p.before.decode(errors="replace").splitlines() if " GB " in l and "too small" not in l]
         print("offered:", names); assert len(names) == 1

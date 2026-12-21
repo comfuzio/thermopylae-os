@@ -89,6 +89,9 @@ func consoleText(s consoleState) string {
 	}
 	b.WriteString(strings.ReplaceAll(string(paint(bold, head))+", up "+uptime(s.Up), `\`, `\\`) + "\n")
 
+	if early(s.Version) {
+		line(yellow, "Testing", "early access: not for production, keep another router ready")
+	}
 	if s.Config == nil {
 		line(yellow, "Setup", "not done yet: log in here and run thermo setup")
 		return b.String()

@@ -43,6 +43,7 @@ func TestConsoleScreen(t *testing.T) {
 	t.Log("\n" + got)
 	for _, want := range []string{
 		"thermopylae-os 0.2.0 (slot A), up 3 days\n",
+		"Testing   early access: not for production, keep another router ready\n",
 		"Internet  wan1   192.168.50.150/24    up    2001:db8:100::/56\n",
 		"Internet  wan2   no address           down\n",
 		"VPN       sweden 10.64.0.2            up\n",
@@ -59,6 +60,14 @@ func TestConsoleScreen(t *testing.T) {
 	for _, not := range []string{"Pending", "safe mode", "did not start", "https://10.0.20.1"} {
 		if strings.Contains(got, not) {
 			t.Errorf("should not show %q", not)
+		}
+	}
+}
+
+func TestEarlyAccess(t *testing.T) {
+	for v, want := range map[string]bool{"0.1.0": true, "0.10.2": true, "1.0.0": false, "10.0.1": false, "": false} {
+		if got := words(consoleState{Version: v, Status: &Status{}}); strings.Contains(got, "early access") != want || early(v) != want {
+			t.Errorf("%q: %s", v, got)
 		}
 	}
 }

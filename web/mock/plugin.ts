@@ -173,7 +173,7 @@ class Router {
   }
   system() {
     const { version, ready } = this, failed = this.control.failed ?? ''
-    return { version, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
+    return { version, early: true, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
   }
   update(): Update {
     let install: Progress = { busy: false }

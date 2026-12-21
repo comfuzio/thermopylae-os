@@ -43,6 +43,7 @@ test('log in, look around, log out', async ({ page: p }) => {
   await expect(p.getByRole('alert')).toHaveText('wrong user name or password')
   await login(p)
   await expect(p.getByText('198.51.100.2/24')).toBeVisible()
+  await expect(p.getByText('Early access')).toHaveAttribute('title', /for testing/)
   await steer(p, { down: ['wan2', 'sweden'] })
   await expect(p.getByText('Online, but a connection is down')).toBeVisible()
   await expect(p.getByText('The VPN is down, so guest is offline.', { exact: false })).toBeVisible()
@@ -51,6 +52,9 @@ test('log in, look around, log out', async ({ page: p }) => {
     await p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name }).click()
     await expect(p.locator('main h1')).toBeVisible()
   }
+  await p.getByRole('link', { name: 'System' }).click()
+  await expect(p.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://download.thermopylae-os.eu/source/')
+  expect(await (await p.request.get('/licenses.txt')).text()).toContain('AGPL-3.0')
   await button(p, 'Log out').click()
   await expect(button(p, 'Log in')).toBeVisible()
 })

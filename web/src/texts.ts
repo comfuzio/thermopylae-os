@@ -23,6 +23,7 @@ export const t = {
     confirm: 'Log in to keep the change you just made.',
   },
   banner: {
+    early: 'Early access', earlyHint: 'This version is for testing. Do not depend on it, and keep another router ready.',
     recovery: 'The latest configuration does not work, so the router runs an older one. Correct the settings below and apply them again.',
     rescue: 'No configuration works. Only your own networks are running, without internet. Correct the settings and apply them.',
     factory: 'This router is not set up yet. Connect a screen and keyboard, or use the serial console, and follow the setup.',
@@ -132,6 +133,7 @@ export const t = {
     needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
   },
   system: {
+    source: 'Licences', sourceHint: 'thermopylae-os is free software. The source code of everything in it is on our server, for every version.', sourceLink: 'Source code', licences: 'Licences of the web interface',
     title: 'System', hostname: 'Name of the router', hostnameHint: 'Lower case letters, digits and -',
     resolver: 'DNS', resolverHint: 'How the router looks up names on the internet. Networks that use a VPN ask through the VPN instead.',
     eu: 'DNS4EU, encrypted', euHint: 'A European service, without filtering.', quad9: 'Quad9, encrypted', quad9Hint: 'A Swiss foundation. Blocks known malicious sites.', direct: 'The router itself', directHint: 'Asks the servers responsible for each name, unencrypted. Some providers interfere with this.', custom: 'Other encrypted servers', customHint: 'One per line, as address@name, for example 9.9.9.9@dns.quad9.net',
