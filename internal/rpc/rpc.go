@@ -24,6 +24,11 @@ const (
 	GuardAPI = "/run/thermopylae/api/guard.sock"
 	Auth     = "/run/thermopylae/api/auth.sock" // opened by systemd
 
+	// To thermo-cloud, which systemd starts when someone asks; and from it, for
+	// the little that the cloud may know and ask.
+	Cloud     = "/run/thermopylae/api/cloud.sock"
+	NetdCloud = "/run/thermopylae/cloud/netd.sock"
+
 	// Members of the group thermo-view may open these: the status, read only,
 	// without secrets.
 	NetdView  = "/run/thermopylae/view/netd.sock"

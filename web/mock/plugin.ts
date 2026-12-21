@@ -20,6 +20,10 @@ export interface Control {
   mode?: Status['mode']
   /** A version that did not start. */
   failed?: string
+  /** How near the end of support is. */
+  support?: 'soon' | 'ended'
+  /** The cloud removed this router. */
+  removed?: boolean
   down?: string[]
   still?: boolean // nothing goes down by itself
 }
@@ -85,6 +89,7 @@ class Router {
   version = '0.1.0'
   ready = ''
   installing = 0
+  cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
 
   constructor() {
     this.stored.set(1, start())
@@ -168,7 +173,7 @@ class Router {
   }
   system() {
     const { version, ready } = this, failed = this.control.failed ?? ''
-    return { version, ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
+    return { version, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
   }
   update(): Update {
     let install: Progress = { busy: false }
@@ -326,6 +331,16 @@ export function mock(): Plugin {
         if (r.installed(body.name)) return fail(409, 'this package is installed, please remove it first')
         Object.assign(r.pk[body.name]!, { data: false, state: 'login' })
         return send(204)
+      case 'GET /api/cloud': {
+        const report = { name: 'gate', version: r.update().version, arch: 'amd64', uptime: 90000, wans: [{ name: 'wan1', up: true }, { name: 'wan2', up: true }], allowed: r.cloud.updates }
+        return send(200, { supported: true, report, ...r.cloud, ...(r.control.removed ? { linked: false, ended: 'The router was removed from its account in the cloud on 2026-12-20.' } : {}), ...(r.cloud.linked && !r.control.removed ? { sent: { report, boot: '5f1c', wait: true } } : {}) })
+      }
+      case 'POST /api/cloud/link':
+        if (body.code === 'WRONG') return fail(422, 'the cloud says: this code is not valid, or older than 15 minutes')
+        r.cloud = { linked: true, updates: body.updates, account: 'Anna', since: new Date().toISOString(), contact: new Date().toISOString() }
+        return send(204)
+      case 'POST /api/cloud/unlink': r.cloud = { linked: false, updates: false }; return send(200, { told: false })
+      case 'POST /api/cloud/updates': r.cloud.updates = body.on; return send(204)
       case 'GET /api/update': return send(200, r.update())
       case 'POST /api/update/check': return send(204)
       case 'POST /api/update/install': r.installing = Date.now(); return send(204)

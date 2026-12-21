@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
 	})
+	s.cloudRoutes(private)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "there is no such request")

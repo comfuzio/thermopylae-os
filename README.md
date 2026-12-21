@@ -30,7 +30,9 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
 | Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
-| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale is the first, also with your own Headscale server. None is published yet: that needs the release keys |
+| End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
+| Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
+| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. None is published yet: that needs the release keys |
 | Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
@@ -40,8 +42,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | What | Where |
 |---|---|
 | The first early-access release: the owner's keys, the sources that go with it, and a test of the signed image on Proxmox | |
-| NetBird, as the second package | [#63](https://github.com/comfuzio/thermopylae-os/pull/63) |
-| CrowdSec, as the third package | [#64](https://github.com/comfuzio/thermopylae-os/pull/64) |
+| The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
 | A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
 | Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
@@ -130,7 +131,7 @@ thermo update install    # put it into the other slot; the router keeps working
 thermo restart           # start it, when it suits you
 ```
 
-Nothing is installed, and the router never restarts, unless you say so. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
+Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
 
 ### PPPoE
 
@@ -227,7 +228,8 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
-- The cloud agent and `thermo etc reset` do not exist yet.
+- The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
+- `thermo etc reset` does not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - No test on real hardware, on Hetzner, or with cloud-init data.

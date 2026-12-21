@@ -134,6 +134,12 @@ func consoleText(s consoleState) string {
 		}
 	}
 	if u := s.Status.System; u != nil {
+		switch u.Support {
+		case "soon":
+			line(yellow, "Support", "this early version is supported until %s, please update", u.SupportEnd)
+		case "ended":
+			line(red, "Warning", "support for this early version ended on %s, please update", u.SupportEnd)
+		}
 		if u.Failed != "" {
 			line(yellow, "Warning", "version %s did not start, so this one runs again", u.Failed)
 		}
@@ -225,10 +231,12 @@ func bootID() string {
 	return strings.TrimSpace(string(b))
 }
 
-func osVersion() string {
+func osVersion() string { return osRelease("IMAGE_VERSION") }
+
+func osRelease(field string) string {
 	b, _ := os.ReadFile("/etc/os-release")
 	for _, l := range strings.Split(string(b), "\n") {
-		if v, ok := strings.CutPrefix(l, "IMAGE_VERSION="); ok {
+		if v, ok := strings.CutPrefix(l, field+"="); ok {
 			return strings.Trim(v, `"'`)
 		}
 	}

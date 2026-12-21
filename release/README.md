@@ -47,7 +47,7 @@ From then on, CI builds every image with these public keys, so the image's keyri
 
 ## Each release
 
-**0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, at most 64 KiB, for people and not for developers: routers show it before they install the version. It is signed with the rest. Without it, CI refuses to build the release.
+**0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, at most 64 KiB, for people and not for developers: routers show it before they install the version. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
 
 **1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It uploads the result as `thermopylae-os-<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
 

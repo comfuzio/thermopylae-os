@@ -67,6 +67,11 @@ const usage = `thermo: manage this router
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
+  thermo cloud                  the link to the thermopylae-os cloud, which is optional
+  thermo cloud link [-no-updates] CODE
+                                link this router, with a code from the cloud
+  thermo cloud unlink
+  thermo cloud updates on|off   whether the cloud may start updates
   thermo version
 `
 
@@ -82,7 +87,7 @@ func main() {
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
-		"update":       update, "restart": restart,
+		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -221,6 +226,7 @@ func runNetd([]string) error {
 		}
 		return servePackages(d, op, decode)
 	})
+	rpc.ServeAPI(rpc.NetdCloud, serveCloud(d))
 	return rpc.Serve(l, serve)
 }
 
@@ -447,6 +453,7 @@ func status(args []string) error {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
 	}
 	if u := s.System; u != nil {
+		printSupport(*u, false)
 		if u.Failed != "" {
 			fmt.Printf("Version %s of the system did not start, so %s runs again\n", u.Failed, u.Version)
 		}
