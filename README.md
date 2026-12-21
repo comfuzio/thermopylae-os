@@ -198,7 +198,7 @@ The first command compiles the kernel and is only needed when `kernel/` changes.
 |---|---|
 | `.qcow2` | Any KVM host, or `qm importdisk` |
 | `vzdump-qemu-*.vma.zst` | Proxmox: copy to `/var/lib/vz/dump/`, then `qmrestore <file> <vmid> --unique 1 --storage <storage>` |
-| `.iso` | Bare metal, from a DVD, a USB stick, or as a file on a Ventoy stick (in its normal mode) |
+| `.iso` | Bare metal, from a DVD, a USB stick (Rufus: both of its modes work), or as a file on a Ventoy stick (in its normal mode) |
 
 To try it without building an image, run it in Docker: see [docker/README.md](docker/README.md).
 
