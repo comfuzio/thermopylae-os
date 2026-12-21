@@ -82,7 +82,7 @@ def snapshot():
         "nft": vm.run("nft list ruleset"),
         "rules": vm.run("ip -4 rule; ip -6 rule"),
         "routes": vm.run("ip -4 route show table all | grep -v ' wt0' | grep -v '^local 100\\.\\|^broadcast 100\\.'; ip -6 route show table all | grep -v ' wt0' | grep -v '^local fe80::'"),  # those change at every boot
-        "dns": vm.run("cat /etc/resolv.conf; resolvectl dns 2>/dev/null | grep -v '(wt0)' || true"),
+        "dns": vm.run("cat /etc/resolv.conf; resolvectl dns 2>/dev/null | grep -v '(wt0)' | sed 's/^Link [0-9]* /Link /' || true"),  # a port can get another number at a boot
         "sysctl": vm.run("cd /proc/sys/net; for f in ipv4/ip_forward ipv4/conf/*/rp_filter ipv4/conf/*/src_valid_mark ipv4/conf/*/accept_redirects ipv6/conf/*/forwarding ipv6/conf/*/accept_ra netfilter/nf_conntrack_acct; do "
                          "case $f in *wt0*) ;; *) echo $f=$(cat $f);; esac; done"),
         "etc": vm.run("ls /etc/ssh/ssh_config.d /etc/iproute2 2>&1; find /etc -newer /root/before -xdev 2>/dev/null | grep -v '^/etc/thermopylae\\|^/etc$\\|^/etc/.pwd.lock$' || true"),

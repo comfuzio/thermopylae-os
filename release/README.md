@@ -99,7 +99,13 @@ server/updates/publish-sources /work/sources root@download.thermopylae-os.eu:/sr
 PUBRING=release/keys/import-pubring.pgp server/updates/publish 0.2.0/update user@updates.thermopylae-os.eu:/srv/updates stable x86-64
 ```
 
-Upload `dist/` with its `SHA256SUMS.gpg` wherever the downloads live. Do steps 1 to 5 once per architecture.
+Upload `dist/` with its `SHA256SUMS.gpg` to a release on GitHub. That is free: each file must be smaller than 2 GB, and there is no limit for all of them together or for the downloads. It doesn't matter that GitHub is not in Europe: the files hold no personal data, and the signature shows whether they were changed. Do steps 1 to 5 once per architecture.
+
+**Which versions stay online:** the newest and the one before it. Nothing older than 0.1.0 is ever published, because the link to the cloud starts there. Whoever needs an older version builds it from its tag. After a release:
+
+1. On GitHub, delete the downloads of the version before the previous one. Keep its tag and its notes.
+2. On our server, remove its snapshot in `/srv/updates/snapshots`, then the files in `/srv/updates/pool` that no snapshot uses any more: `find /srv/updates/pool -type f -links 1` lists them. Look at the list before you delete anything.
+3. The same for its source in `/srv/download/source`, but only after its downloads are gone, and only files that are in no remaining `*_sources.sha256` list.
 
 Wherever a release is announced, say that it is **early access**, as all versions before 1.0 are, and name `https://download.thermopylae-os.eu/source/` next to the downloads. The system says the first by itself: in the installer, during setup, on the console, in the web interface, and in the notes of the Proxmox VM.
 
