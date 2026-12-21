@@ -6,6 +6,8 @@ import type { Status } from '../../src/lib/types.ts'
 const steer = (p: Page, c: Control) => p.request.post('/mock', { data: c })
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' })
 
+const tab = (p: Page, name: string) => p.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click()
+
 async function login(p: Page) {
   await p.getByLabel('User name').fill('admin')
   await p.getByLabel('Password').fill('correct')
@@ -413,6 +415,8 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await card.getByRole('button', { name: 'Install' }).click()
   await expect(card.getByText(/Downloading… \d+ of 44 MB/)).toBeVisible()
   await expect(card.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
+  await card.getByRole('link', { name: 'Log in and settings' }).click()
+  await expect(p.getByRole('heading', { name: 'VPN', level: 1 })).toBeVisible()
   await settings.getByLabel('Manage this router from the tailnet').check()
   await settings.getByLabel('home').check()
   await button(p, 'Review and apply').click()
@@ -421,7 +425,6 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await button(p, 'Close').last().click()
-  await expect(card.getByText('Installed, 1.106.6')).toBeVisible()
   await expect(settings.getByText('Not logged in')).toBeVisible()
   await button(p, 'Log in').click()
   await expect(p.getByRole('link', { name: 'Open the login page' })).toHaveAttribute('href', 'https://login.tailscale.com/a/0123456789ab')
@@ -431,6 +434,9 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await p.getByLabel('Or use an auth key').fill('tskey')
   await button(p, 'Use the key').click()
   await expect(settings.getByText('100.64.0.7', { exact: false })).toBeVisible()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/vpn-tailscale.png`, fullPage: true })
+  await tab(p, 'Packages')
+  await expect(card.getByText('Installed, 1.106.6')).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/packages.png`, fullPage: true })
   await button(p, 'Remove').click()
   await apply(p)
@@ -442,12 +448,13 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await expect(button(p, 'Delete its data')).toBeHidden()
 })
 
-test('install NetBird: what its server can still do, log in, and not with Tailscale', async ({ page: p }) => {
+test('install NetBird: what its server can still do, log in, and next to Tailscale', async ({ page: p }) => {
   await open(p, '/settings/packages')
   const card = p.getByRole('region', { name: 'NetBird', exact: true }), settings = p.getByRole('region', { name: 'NetBird: Settings' })
   await expect(card.getByText('NetBird GmbH, Germany', { exact: false })).toBeVisible()
   await card.getByRole('button', { name: 'Install' }).click()
   await expect(card.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
+  await card.getByRole('link', { name: 'Log in and settings' }).click()
   // Said before anything is applied.
   await expect(settings.getByText('NetBird\'s own access policies do not apply on this router.', { exact: false })).toBeVisible()
   const server = settings.getByRole('group', { name: 'What the NetBird server can still do' })
@@ -468,7 +475,6 @@ test('install NetBird: what its server can still do, log in, and not with Tailsc
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await button(p, 'Close').last().click()
-  await expect(card.getByText('Installed, 0.85.2')).toBeVisible()
   await expect(settings.getByText('Not logged in')).toBeVisible()
   await button(p, 'Log in').click()
   await expect(p.getByRole('link', { name: 'Open the login page' })).toHaveAttribute('href', 'https://login.netbird.io/activate?user_code=ABCD-EFGH')
@@ -480,14 +486,29 @@ test('install NetBird: what its server can still do, log in, and not with Tailsc
   await expect(settings.getByText('100.92.4.17')).toBeVisible()
   await expect(p.getByLabel('Or use a setup key')).toBeHidden()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird.png`, fullPage: true })
-  // Both at once is refused, here and by the router.
+  // Both at once need different addresses, which the page and the router say.
+  await tab(p, 'Packages')
+  await expect(card.getByText('Installed, 0.85.2')).toBeVisible()
   const ts = p.getByRole('region', { name: 'Tailscale', exact: true })
   await ts.getByRole('button', { name: 'Install' }).click()
-  await expect(settings.getByText('Tailscale and NetBird cannot run together for now', { exact: false })).toBeVisible()
+  await expect(ts.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
+  await tab(p, 'VPN')
+  await expect(settings.getByText('To run both, first give NetBird another range in its dashboard', { exact: false })).toBeVisible()
   await button(p, 'Review and apply').click()
   await expect(p.getByText('The router does not accept this configuration:')).toBeVisible()
-  await expect(p.getByText('both use the addresses 100.64.0.0/10', { exact: false })).toBeVisible()
+  await expect(p.getByText('both use addresses in 100.64.0.0/10', { exact: false })).toBeVisible()
   await expect(button(p, 'Apply changes')).toBeDisabled()
+  await p.keyboard.press('Escape')
+  const range = settings.getByLabel('Address range of your NetBird network')
+  await range.fill('10.100.0.5/16')
+  await expect(settings.getByText('This must be a private network of /24 or larger')).toBeVisible()
+  await range.fill('10.100.0.0/16')
+  await expect(settings.getByText('To run both', { exact: false })).toBeHidden()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird-range.png`, fullPage: true })
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('NetBird: address range automatic → 10.100.0.0/16')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
 })
 
 test('install CrowdSec, choose the shared list, and never block an address', async ({ page: p }) => {

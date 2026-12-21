@@ -34,6 +34,7 @@
   const badHost = $derived(!!d.tailscale?.hostname && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.tailscale.hostname))
 </script>
 <section class="card pad stack" aria-label="{t.tailscale.title}: {t.nav.settings}">
+  <h2>{t.tailscale.title}</h2>
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if !running || !s}<p class="soft">{running ? t.tailscale.states.starting : t.tailscale.first}</p>
   {:else}

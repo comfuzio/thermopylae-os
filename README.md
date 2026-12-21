@@ -118,7 +118,7 @@ The kill-switch covers everything the devices send to the internet. Other things
 
 ### Tailscale, NetBird and CrowdSec
 
-Optional programs are packages, under Settings, Packages, or:
+Optional programs are packages. Install, update and remove them under Settings, Packages. Then log in to Tailscale and NetBird, and choose what they may reach, under Settings, VPN. On the console:
 
 ```
 sudo thermo package                    # what there is
@@ -132,7 +132,7 @@ A package is one image with our signature, which the router checks every time th
 
 At first, nothing is open to your tailnet. You decide whether it may manage the router (SSH and the web interface only) and which of your networks it may reach. To use your own Headscale server instead of Tailscale's, set `"tailscale": {"control_url": "https://..."}` before you log in. Tailscale sends no logs to its makers, and does not change the router's DNS or firewall.
 
-NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Tailscale and NetBird cannot run together yet, as both use 100.64.0.0/10.
+NetBird works the same way, with `"netbird": {"management_url": "https://..."}` for your own server. The router turns off NetBird's own firewall, DNS and routes, NetBird SSH, remote desktop and remote jobs, checks this at every start and every login, and stops NetBird if anything is not as it set it. So NetBird's access policies do not apply on the router: only the router's settings decide what NetBird peers reach, and only from NetBird's addresses. What a NetBird server can still do: collect traffic logs of the router's NetBird connections (this cannot be switched off on the router), check whether files or programs it names exist, and disconnect the router. Both use the addresses 100.64.0.0/10. To run them together, give NetBird another range in its dashboard, then set [the same range](docs/configuration.md#netbird) on the router.
 
 CrowdSec notices who tries many ports of the router from the internet, and the router refuses new connections from that address for four hours. It needs no login: `thermo package install crowdsec`, and `thermo status` shows whom it blocks. CrowdSec itself runs without any rights: it reads which connections the firewall refused, and the router does the blocking, in a firewall table of its own. Your own networks, your providers' gateways and the addresses you name are never blocked, and your devices still reach a blocked address. Since all ports are closed anyway, it helps mostly if you have port forwards. At first it talks to nobody. You can also choose to receive the list of addresses that other users of CrowdSec noticed, or to share what your router notices: see [the settings](docs/configuration.md#crowdsec) for what that means.
 
@@ -253,7 +253,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- Tailscale and NetBird can be installed as packages, but there are no signed packages on our server yet. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
+- Tailscale and NetBird can be installed as packages, but those on our server carry a test signature until the first release, so only test builds take them. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
 - ZeroTier, a VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.

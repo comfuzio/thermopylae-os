@@ -113,7 +113,7 @@ export const t = {
   },
 
   vpn: {
-    title: 'VPN', intro: 'Send a network through a WireGuard provider.', add: 'Add a VPN', empty: 'No VPN yet. Get a WireGuard file from your provider and add it here.',
+    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale or NetBird.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
@@ -161,7 +161,7 @@ export const t = {
 
   packages: {
     title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
-    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
+    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', settings: 'Log in and settings', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
     checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
     installed: (v: string) => `Installed, ${v}`, not: 'Not installed', planned: 'Not applied yet', newer: 'Update available',
     loading: (a: number, b: number) => `Downloading… ${Math.floor(a / 1048576)} of ${Math.ceil(b / 1048576)} MB`, preparing: 'Downloading and checking…',
@@ -226,13 +226,14 @@ export const t = {
     server: 'What the NetBird server can still do', serverList: [
       'Collect traffic logs: when it turns them on, the router sends records of its NetBird connections to that server. This cannot be switched off on the router.',
       'Check whether files or programs that it names exist on the router. It learns only whether they exist.',
-      'Disconnect the router from the NetBird network, or give it another address.',
+      'Disconnect the router from the NetBird network, or give it another address. If that address is outside the range set here, the router stops NetBird.',
     ],
     cannot: 'It cannot open the router, run commands, use NetBird SSH or remote desktop, update NetBird, or change the router\'s firewall, routes or DNS: the router turns all of that off and checks it at every start.',
     manage: 'Manage this router from NetBird', manageHint: 'Opens this page and SSH to the peers in your NetBird network. Nothing else is open to them.',
     networks: 'Networks that NetBird peers may reach', networksHint: 'In NetBird, also add a network route for them through this router. Devices in these networks cannot open connections to NetBird peers.',
     url: 'Your own server', urlHint: 'For example https://netbird.example.eu. Leave this empty to use NetBird\'s.', badUrl: 'This must look like https://netbird.example.eu', hostname: 'Name in NetBird', hostnameHint: 'Used when the router joins. Leave this empty to use the name of the router.',
-    first: 'Apply the change first. Then you can log in here.', together: 'Tailscale and NetBird cannot run together for now: both use the same addresses.',
+    first: 'Apply the change first. Then you can log in here.', together: 'Tailscale and NetBird both use the addresses 100.64.0.0/10. To run both, first give NetBird another range in its dashboard, under Settings, Networks, for example 10.100.0.0/16. Then enter the same range under Advanced.',
+    range: 'Address range of your NetBird network', rangeHint: 'Leave this empty unless you changed it in the NetBird dashboard, under Settings, Networks. Change it there first: all devices in it then get new addresses.', badRange: 'This must be a private network of /24 or larger, like 10.100.0.0/16',
   },
 
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
@@ -262,7 +263,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,

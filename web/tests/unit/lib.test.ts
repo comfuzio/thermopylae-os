@@ -4,7 +4,7 @@ import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -293,6 +293,10 @@ describe('packages', () => {
     removePackage(c, 'tailscale')
     expect([c.packages, c.tailscale]).toEqual([[], undefined])
     expect([older('1.9', '1.10'), older('2.0', '1.99')]).toEqual([true, false])
+  })
+  it('the range of a NetBird network', () => {
+    for (const x of ['10.100.0.0/16', '172.16.0.0/12', '192.168.7.0/24', '100.64.0.0/10', '100.70.0.0/16']) expect(badNetBirdRange(x), x).toBe(false)
+    for (const x of ['10.100.0.1/16', '10.100.0.0/25', '172.0.0.0/8', '8.8.0.0/16', '0.0.0.0/0', '10.100.0.0', 'fd00::/64', 'x']) expect(badNetBirdRange(x), x).toBe(true)
   })
   it('NetBird, the same way', () => {
     expect(texts(base(), (c) => { setPackage(c, 'netbird', '0.85.2'); c.netbird = { manage: true, management_url: 'https://nb.example.eu', networks: [c.networks[0]!.name] } })).toEqual([

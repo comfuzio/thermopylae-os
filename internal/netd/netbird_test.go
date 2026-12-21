@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -175,6 +176,31 @@ func TestNetBirdChecksBeforeConnecting(t *testing.T) {
 				t.Error("it connected before the check")
 			}
 		})
+	}
+}
+
+func TestNetBirdStaysInItsRange(t *testing.T) {
+	for _, x := range []struct {
+		from string
+		ok   bool
+	}{{"", true}, {"100.112.0.0/16", true}, {"10.100.0.0/16", false}, {"100.112.3.0/24", false}} { // it has 100.112.3.4/16
+		nb := &config.NetBird{}
+		if x.from != "" {
+			nb.Range = netip.MustParsePrefix(x.from)
+		}
+		f := &fakeNetBird{status: "Connected", loginOK: true}
+		g := newGRPC(f.serve(t), "daemon.DaemonService")
+		fakeSystem(t, "41", "")
+		s, err := (&netbirdRun{}).step(context.Background(), g, netbirdWanted(&config.Config{NetBird: nb}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.ok != (s.State == "up") || !x.ok && (s.State != "stopped" || !strings.Contains(s.Problem, "100.112.0.0/16") || !strings.Contains(s.Problem, x.from)) {
+			t.Errorf("%q: %+v", x.from, s)
+		}
+	}
+	if (netbirdWant{from: config.Tailnet}).misplaced("nonsense") == "" {
+		t.Error("an address that cannot be read is accepted")
 	}
 }
 

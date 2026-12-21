@@ -31,6 +31,17 @@ type NetBird struct {
 	Hostname      string   `json:"hostname,omitempty"`       // when it joins; empty: the router's
 	Manage        bool     `json:"manage,omitempty"`         // SSH and the web interface, from NetBird
 	Networks      []string `json:"networks,omitempty"`       // that NetBird peers may reach
+	// Range is where the NetBird network takes its addresses from, as set in
+	// its dashboard. Left out: Tailnet, NetBird's default.
+	Range netip.Prefix `json:"range,omitzero"`
+}
+
+// NetBirdRange is Range with its default.
+func (c *Config) NetBirdRange() netip.Prefix {
+	if c.NetBird == nil || !c.NetBird.Range.IsValid() {
+		return Tailnet
+	}
+	return c.NetBird.Range
 }
 
 // CrowdSec is whom the router keeps out, besides those it notices itself.
@@ -69,7 +80,8 @@ const (
 	NetBirdCloud = "https://api.netbird.io:443"
 )
 
-// Tailnet is where tailnets take their addresses from. NetBird does, too.
+// Tailnet is where tailnets take their addresses from. NetBird does, too,
+// unless its network has another range.
 var Tailnet = netip.MustParsePrefix("100.64.0.0/10")
 
 // TailnetV6 is where Tailscale, and Headscale unless told otherwise, take
@@ -118,16 +130,16 @@ func (c *Config) validatePackages() (errs []error) {
 		}
 		seen[p.Name] = true
 	}
-	if seen["tailscale"] && seen["netbird"] {
-		bad("Tailscale and NetBird cannot run together for now: both use the addresses %s", Tailnet)
+	if seen["tailscale"] && seen["netbird"] && c.NetBirdRange().Overlaps(Tailnet) {
+		bad("Tailscale and NetBird both use addresses in %s: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird", Tailnet)
 	}
-	for _, name := range []string{"tailscale", "netbird"} {
+	for name, r := range map[string]netip.Prefix{"tailscale": Tailnet, "netbird": c.NetBirdRange()} {
 		if !seen[name] {
 			continue
 		}
 		for _, n := range c.Networks {
-			if n.Address.IsValid() && n.Address.Overlaps(Tailnet) {
-				bad("network %s uses addresses that %s needs (%s), please change that network", n.Name, packages.Find(name).Title, Tailnet)
+			if n.Address.IsValid() && n.Address.Overlaps(r) {
+				bad("network %s uses addresses that %s needs (%s), please change that network", n.Name, packages.Find(name).Title, r)
 			}
 		}
 	}
@@ -186,12 +198,47 @@ func (c *Config) validateNetBird(installed bool) (errs []error) {
 	if b.ManagementURL != "" && !serverURL(b.ManagementURL) {
 		bad("netbird: the server must look like https://netbird.example.eu")
 	}
+	if r := b.Range; r.IsValid() {
+		errs = append(errs, c.validateRange(r)...)
+	}
 	on := map[string]bool{}
 	for _, n := range b.Networks {
 		if c.Network(n) == nil || on[n] {
 			bad("netbird: network %q does not exist, or is there twice", n)
 		}
 		on[n] = true
+	}
+	return errs
+}
+
+// validateRange checks a range that a NetBird network was moved to. NetBird
+// itself takes /24 or larger. Private addresses only: anything else would take
+// a part of the internet away from the router.
+func (c *Config) validateRange(r netip.Prefix) (errs []error) {
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("netbird: the range "+f, a...)) }
+	private := false
+	for _, p := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", Tailnet.String()} {
+		q := netip.MustParsePrefix(p)
+		private = private || q.Bits() <= r.Bits() && q.Contains(r.Addr())
+	}
+	if !private || r.Bits() > 24 || r != r.Masked() {
+		bad("%s must be a private one of /24 or larger, like 10.100.0.0/16", r)
+		return errs
+	}
+	for _, w := range c.WANs {
+		if w.Address.IsValid() && w.Address.Overlaps(r) {
+			bad("%s overlaps WAN %s", r, w.ID())
+		}
+		for _, p := range w.Only {
+			if p.IsValid() && p.Overlaps(r) {
+				bad("%s overlaps what WAN %s is for", r, w.ID())
+			}
+		}
+	}
+	for _, v := range c.VPNs {
+		if r.Contains(v.Address) || r.Contains(v.DNS) {
+			bad("%s contains an address of VPN %s", r, v.Name)
+		}
 	}
 	return errs
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -73,10 +74,13 @@ var netbirdSwitches = []netbirdSwitch{
 }
 
 // netbirdWant is what the configuration asks of NetBird.
-type netbirdWant struct{ server, name string }
+type netbirdWant struct {
+	server, name string
+	from         netip.Prefix // where its addresses must be
+}
 
 func netbirdWanted(c *config.Config) netbirdWant {
-	w := netbirdWant{server: config.NetBirdCloud, name: c.Hostname}
+	w := netbirdWant{server: config.NetBirdCloud, name: c.Hostname, from: c.NetBirdRange()}
 	if b := c.NetBird; b != nil {
 		if b.ManagementURL != "" {
 			w.server = strings.TrimSuffix(b.ManagementURL, "/")
@@ -86,6 +90,24 @@ func netbirdWanted(c *config.Config) netbirdWant {
 		}
 	}
 	return w
+}
+
+// misplaced tells what is wrong with the address and the size of the network
+// that the server gave this router, or "". Elsewhere it could take over the
+// addresses of your own networks or of Tailscale, and our firewall would not
+// let anybody in.
+func (w netbirdWant) misplaced(address string) string {
+	p, err := netip.ParsePrefix(address)
+	if a, e := netip.ParseAddr(address); e == nil {
+		p, err = netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	if err == nil && p.Bits() >= w.from.Bits() && w.from.Contains(p.Addr()) {
+		return ""
+	}
+	if err == nil {
+		address = p.Masked().String()
+	}
+	return fmt.Sprintf("its network uses the addresses %s, and the router expects them in %s: enter the range that NetBird's dashboard shows under Settings, Networks", address, w.from)
 }
 
 // profile names the profile and the user in every request: the default one, as root.
@@ -276,7 +298,8 @@ func (r *netbirdRun) step(ctx context.Context, g *grpcClient, w netbirdWant) (*N
 	}
 	s := &NetBirdStatus{}
 	full := st.sub(2)
-	if me := full.sub(3); len(me) > 0 {
+	me := full.sub(3)
+	if len(me) > 0 {
 		s.Address, _, _ = strings.Cut(me.str(1), "/")
 		s.Name = strings.TrimSuffix(me.str(4), ".")
 	}
@@ -305,6 +328,12 @@ func (r *netbirdRun) step(ctx context.Context, g *grpcClient, w netbirdWant) (*N
 				return stopped(why), nil
 			}
 			r.connected = true
+		}
+		// The server can give it another address at any time.
+		if a := me.str(1); a != "" {
+			if why := w.misplaced(a); why != "" {
+				return stopped(why), nil
+			}
 		}
 		s.State = "up"
 	case "Idle":
