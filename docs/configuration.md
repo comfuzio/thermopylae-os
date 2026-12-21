@@ -97,7 +97,8 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `tier` | *Optional*, default 1, up to 100. The working WANs with the lowest tier carry the traffic, the others wait as backup. |
 | `weight` | *Optional*, default 1, up to 100. The share of new connections among WANs of the same tier. |
 | `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
-| `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
+| `down_kbit`, `up_kbit` | *Optional*, both or neither, up to 40000000. What the provider really delivers. They turn on smart queues (CAKE), which shape at 90% of the download and 95% of the upload, see [Smart queues](#smart-queues). |
+| `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
@@ -105,6 +106,16 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
 | `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
 | `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+
+### Smart queues
+
+When a download or upload fills the line, packets wait in a queue. Without smart queues that queue is in the provider's box, and every call, game and web page waits behind the download ("bufferbloat"). With them, the router sends a little slower than the line, so the queue is in the router. There CAKE gives every connection and every device its fair share, and short packets go first.
+
+- Enter the speeds the line really delivers, for example from a speed test without anything else running. Too high, and the queue moves back to the provider. Too low, and you lose speed.
+- Changing the speeds, the line or `off` does not interrupt the connection.
+- `link` adds the bytes the line itself puts around each packet: `ethernet` (default: fibre, Ethernet and most others, 38 bytes), `docsis` (cable, 18), `vdsl` (VDSL2, 22, PTM) and `adsl` (ADSL, 32, in ATM cells). PPPoE adds 8 bytes and a `vlan` 4 by themselves.
+- The web interface can measure the delay under load, before and after: **Internet**, the connection, **Test the delay**. It loads the line for about 20 seconds from speed.cloudflare.com.
+- On a fast line, shaping costs processor time: an older or small router may not reach the full speed with smart queues on.
 
 ### Several VLANs from one provider
 

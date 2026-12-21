@@ -106,7 +106,15 @@ export const t = {
     onlyTv: 'Addresses of the TV service', onlyTvHint: 'Your provider\'s other TV servers, such as the program guide, for example 10.36.0.0/16.',
     only: 'Addresses of the telephone service', onlyHint: 'Your provider\'s telephone servers, for example 10.99.0.0/16. Only traffic to them goes this way.', onlyNeeded: 'Enter addresses such as 10.99.0.0/16, or take them from the provider.', checkNone: 'Leave this empty, unless you know an address there that answers.',
     addressing: 'Address', dhcp: 'From the provider (DHCP)', pppoe: 'With a user name and password (PPPoE)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
-    speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds, or none.',
+    speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds.',
+    queues: 'Smart queues', queuesHint: 'Keeps calls and games smooth while something large is loading. The router sends a little slower than the line, so that the waiting happens here.',
+    speedsHint: 'What your provider really delivers, for example from a speed test while nothing else runs.',
+    link: 'Kind of line', linkHint: (bytes: number) => `The router counts ${bytes} bytes more for every packet, as the line does. PPPoE and a VLAN are included.`,
+    links: { ethernet: 'Fibre, Ethernet or other', docsis: 'Cable (DOCSIS)', vdsl: 'VDSL', adsl: 'ADSL' },
+    delay: 'Delay under load', delayIntro: 'Measures how long a ping takes while the line is full: first without load, then while downloading, then while uploading. Run it with smart queues off and on to compare. It takes about 25 seconds and loads the line from speed.cloudflare.com.',
+    test: 'Test the delay', testing: 'Measuring, about 25 seconds…', without: 'Without smart queues', with: 'With smart queues', notYet: 'Not tested yet',
+    idle: (ms: string) => `${ms} ms without load`, loaded: (down: string, up: string) => `+${down} ms while downloading, +${up} ms while uploading`, reached: (down: string, up: string) => `↓ ${down}  ↑ ${up} Mbit/s`,
+    grades: { good: 'Good', fair: 'Noticeable', bad: 'Bad' } as Record<'good' | 'fair' | 'bad', string>,
     tier: 'Priority', tierHint: 'The router uses the working connections with the lowest number. Give a backup a higher number.', weight: 'Share', weightHint: 'How much traffic it gets, compared with others of the same priority.',
     check: 'Test addresses', checkHint: 'The router pings these to see whether the connection works. Leave this empty for the default.',
     status: 'Status', role: 'Use', port: 'Port',
@@ -266,7 +274,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,

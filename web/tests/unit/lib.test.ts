@@ -4,6 +4,7 @@ import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { grade, overhead } from '../../src/lib/queues.ts'
 import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -322,5 +323,29 @@ describe('packages', () => {
     setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
+  })
+})
+
+describe('smart queues', () => {
+  it('counts the bytes of the line as the router does', () => {
+    expect(overhead('ethernet', false, false)).toBe(38)
+    expect(overhead('vdsl', true, true)).toBe(34)
+    expect(overhead('adsl', true, false)).toBe(40)
+    expect(overhead('docsis', false, true)).toBe(22)
+  })
+  it('grades the delay by the worse direction', () => {
+    const x = { wan: 'wan1', time: '', shaped: false, idle_ms: 10, down_ms: 25, up_ms: 12, down_kbit: 1, up_kbit: 1 }
+    expect(grade(x)).toBe('good')
+    expect(grade({ ...x, up_ms: 90 })).toBe('fair')
+    expect(grade({ ...x, down_ms: 400 })).toBe('bad')
+  })
+  it('says when they change', () => {
+    const b = base(), a = clone(b)
+    Object.assign(a.wans[0]!, { down_kbit: 100000, up_kbit: 20000, queues: { link: 'vdsl' } })
+    const text = diff(b, a).map((c) => c.text)
+    expect(text).toContain('Internet connection wan1: smart queues off → on')
+    expect(text).toContain('Internet connection wan1: kind of line Fibre, Ethernet or other → VDSL')
+    const c = clone(a); c.wans[0]!.queues = { off: true, link: 'vdsl' }
+    expect(diff(a, c).map((x) => x.text)).toEqual(['Internet connection wan1: smart queues on → off'])
   })
 })

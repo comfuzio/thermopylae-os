@@ -12,8 +12,8 @@
     {"name": "iot", "vlan": 20, "address": "10.0.20.1/24", "dhcp": {"start": "10.0.20.100", "end": "10.0.20.200"}}
   ],
   "wans": [
-    {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "weight": 2, "down_kbit": 100000, "up_kbit": 20000},
-    {"port": "wan2", "path": 2, "addressing": "dhcp"}
+    {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "weight": 2, "down_kbit": 100000, "up_kbit": 20000, "queues": {"link": "vdsl"}},
+    {"port": "wan2", "path": 2, "addressing": "dhcp", "queues": {"off": true}}
   ],
   "vpns": [
     {"name": "mullvad", "path": 10, "via": "wan1", "endpoint": "vpn.example.com:51820", "address": "10.64.0.2", "dns": "10.64.0.1",

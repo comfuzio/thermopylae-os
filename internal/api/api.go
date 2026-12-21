@@ -177,6 +177,21 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
 	})
+	private.HandleFunc("GET /api/queues/test", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.QueueTests
+		err := s.Call(rpc.NetdAPI, "queue-tests", nil, &q, quick)
+		answer(w, &q, err)
+	})
+	private.HandleFunc("POST /api/queues/test", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			WAN string `json:"wan"` // the speed test server is always ours to choose
+		}
+		if read(w, r, &q) {
+			var t netd.QueueTest
+			err := s.Call(rpc.NetdAPI, "queue-test", netd.QueueTestArgs{WAN: q.WAN}, &t, 2*time.Minute)
+			answer(w, &t, err)
+		}
+	})
 	s.cloudRoutes(private)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -64,6 +66,10 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(f.pending)
 		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
+	}
+	if op == "queue-test" {
+		f.asked = fmt.Sprintf("%s %+v", op, args)
+		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
 	}
 	if op == "package-fetch" || op == "tailscale-login" || op == "netbird-login" {
 		f.asked = op + " " + args.(string)
@@ -226,6 +232,17 @@ func TestPackages(t *testing.T) {
 	if f.asked != "netbird-login setup" {
 		t.Error(f.asked)
 	}
+}
+
+// The web interface can start a test of the delay, but not choose its server.
+func TestQueueTest(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/queues/test", `{"wan":"wan1"}`)
+	b.want(204, "POST", "/api/login", right)
+	if out := b.want(200, "POST", "/api/queues/test", `{"wan":"wan1"}`); !strings.Contains(out, `"down_ms":300`) || f.asked != "queue-test {WAN:wan1 Server:}" {
+		t.Error(out, f.asked)
+	}
+	b.want(400, "POST", "/api/queues/test", `{"wan":"wan1","server":"http://evil.example"}`)
 }
 
 func TestParseVPN(t *testing.T) {

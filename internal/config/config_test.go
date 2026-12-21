@@ -53,6 +53,9 @@ func TestFull(t *testing.T) {
 		{`"hostname"`, `"hostnam"`, "unknown field"},
 		{`"to": "iot", "action"`, `"to": "iot", "protocol": "tcp; drop", "action"`, "unknown protocol"},
 		{`"to_lists": ["office"`, `"to_lists": ["nobody"`, "does not exist"},
+		{`"link": "vdsl"`, `"link": "fiber"`, "ethernet, docsis, vdsl or adsl"},
+		{`"queues": {"off": true}`, `"queues": {}`, "need the download and upload speeds"},
+		{`"up_kbit": 20000`, `"up_kbit": 40000001`, "line rates are not valid"},
 	} {
 		changed := strings.Replace(string(raw), x.old, x.new, 1)
 		if changed == string(raw) {

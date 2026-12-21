@@ -8,6 +8,8 @@ export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
+  /** Smart queues: on with the speeds, unless off. */
+  queues?: { off?: boolean; link?: Link }
   /** The provider's voice service instead of the internet: only for these addresses. */
   only?: string[]
   /** Its own names, and who knows them. */
@@ -18,6 +20,11 @@ export interface WAN {
   /** The networks that get its TV streams. One WAN at most. */
   tv?: string[]
 }
+/** The kind of line, for the bytes it adds to each packet. */
+export type Link = 'ethernet' | 'docsis' | 'vdsl' | 'adsl'
+/** The delay through a WAN without load and while downloading or uploading, in ms. */
+export interface QueueTest { wan: string; time: string; shaped: boolean; idle_ms: number; down_ms: number; up_ms: number; down_kbit: number; up_kbit: number }
+export interface QueueTests { running?: string; last: QueueTest[] }
 /** One VLAN of a provider, as it is now. */
 export interface Line { name: string; port: string; role: 'internet' | 'service' | 'bridge'; vlan_id: number; mode: string; pbit: number; state: 'up' | 'down'; up_since?: string }
 /** A VLAN of the provider that goes to your own ports as it is. */
