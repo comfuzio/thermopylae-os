@@ -159,6 +159,16 @@ export const t = {
     generation: 'Running configuration',
   },
 
+  settings: {
+    title: 'Settings file', intro: 'Keep the settings of this router in a file, for a reinstall or a new router. The file holds the passwords of your internet connections and the keys of your VPNs, encrypted with a password you choose. Without it nobody can read the file, not even us. Packages and their logins, such as Tailscale, are not in it.',
+    save: 'Save the settings', password: 'Password for the file', passwordHint: 'At least 10 characters. Write it down: without it, the file is lost.', again: 'The same password again', download: 'Download the file',
+    short: 'The password needs at least 10 characters.', notSame: 'The two passwords are not the same.',
+    load: 'Load settings from a file', loadHint: 'They go into the editor first. Nothing changes on the router until you review and apply them, and they are undone unless you keep them.',
+    file: 'Settings file', filePassword: 'Password of the file', open: 'Open', noFile: 'Choose a file first.', tooLarge: 'This file is too large to be a settings file.',
+    from: (router: string, gen: number, made: string, version: string) => `Settings of ${router}, configuration ${gen}, saved on ${made} by version ${version}.`,
+    replaces: 'Your changes that are not applied yet are replaced.', use: 'Load into the editor',
+  },
+
   packages: {
     title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
     install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', settings: 'Log in and settings', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
