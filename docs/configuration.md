@@ -100,6 +100,7 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
 | `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
+| `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
@@ -108,13 +109,14 @@ One for each connection to a provider. A port with the role `wan` can have sever
 
 ### Several VLANs from one provider
 
-Many providers send internet, telephone and TV over one fibre, each in a VLAN of its own. All of them can come in on one `wan` port. Per VLAN there are three ways:
+Many providers send internet, telephone and TV over one fibre, each in a VLAN of its own. All of them can come in on one `wan` port. Per VLAN there are four ways:
 
 | You have | Use |
 |---|---|
 | The internet | A WAN with `vlan` |
 | The provider's own telephone or TV box | `through`: the VLAN comes out at a port of yours, and the box works as if it were plugged into the fibre |
 | Your own telephone or telephone system | A second WAN with `vlan`, `name` and `only` |
+| TV on your own devices, without the provider's box | A WAN with `vlan`, `name`, `only` and `tv`: see [TV in your networks](#tv-in-your-networks) |
 
 `through` entries:
 
@@ -141,9 +143,27 @@ Internet over PPPoE in VLAN 835, voice in 837 for your own telephone, and TV in 
 
 The numbers are your provider's: ask there, or look at its router. The addresses for `only` are those of its telephone servers. If they have names that only the provider's DNS server knows, put those in `domains`, and let the telephone use the router as its DNS server.
 
-Not yet: TV streams on ordinary devices in your own networks, which would need an IGMP proxy. A device that asks another DNS server than the router, or whose network uses a VPN, does not get the names in `domains` either.
+A device that asks another DNS server than the router, or whose network uses a VPN, does not get the names in `domains` either.
 
 Changing, adding or removing one VLAN leaves the others on its port alone: open connections go on. The whole port is interrupted when its untagged connection changes, or when it gets its first PPPoE connection or loses its last, which changes the size of its packets.
+
+#### TV in your networks
+
+With `tv`, a TV, a set-top box or a computer in your own networks can watch the provider's TV, without the provider's box in front of it. Such TV comes as multicast: a device asks for a channel (IGMP), and the router asks the provider for it in its place, then routes the stream to the networks that asked, and nowhere else. Inside a network, the router's switch sends it only to the ports where someone watches. When the last one stops, the router tells the provider, and the stream stops.
+
+```json
+{"port": "wan1", "name": "iptv", "path": 3, "vlan": 836, "addressing": "dhcp", "dhcp": {"routes": true},
+ "only": ["10.36.0.0/16"], "tv": ["lan"]}
+```
+
+`only`, or `dhcp.routes`, are for the provider's other TV servers, such as the program guide: ask the provider, or let its DHCP server say them. `thermo tv` shows who watches which channel.
+
+Good to know:
+
+- What the provider's box needs besides the streams, such as a login of its own, a device of yours may not have. Many providers' TV apps and boxes work only with their own equipment.
+- A stream of a channel comes into the router once, and goes once into each network that watches it. Wi-Fi carries multicast slowly: a TV on a cable is better.
+- Streams are not protected by the router's VPN: a network that sends everything through a VPN still gets TV from the provider directly.
+- Only IPv4, as almost every provider sends TV.
 
 #### DHCP options
 

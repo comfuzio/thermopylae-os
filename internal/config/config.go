@@ -100,6 +100,9 @@ type WAN struct {
 	DNS     []netip.Addr `json:"dns,omitempty"`  // instead of the servers DHCP names
 	PBit    int          `json:"pbit,omitempty"` // 802.1p priority of what we send, 0 to 7
 	DHCP    *WANDHCP     `json:"dhcp,omitempty"`
+	// TV names the networks that get this connection's TV streams (multicast):
+	// a device there asks for a channel, and the router asks the provider.
+	TV []string `json:"tv,omitempty"`
 }
 
 // WANDHCP is what a provider's DHCP server may want to hear, or tells.
@@ -442,6 +445,7 @@ func (c *Config) Validate() error {
 			bad("WAN %s: a port or another WAN has this name, or it is not valid. A second WAN on a port needs a name of its own", w.ID())
 		}
 		errs = append(errs, w.validateService(c)...)
+		errs = append(errs, w.validateTV(c)...)
 		internet = internet || !w.Service()
 		withWAN[w.ID()] = true
 		if w.Path < 1 || w.Path > 250 || paths[w.Path] {
