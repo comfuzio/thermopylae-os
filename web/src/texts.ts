@@ -113,7 +113,7 @@ export const t = {
   },
 
   vpn: {
-    title: 'VPN', intro: 'Send a network through a WireGuard provider.', add: 'Add a VPN', empty: 'No VPN yet. Get a WireGuard file from your provider and add it here.',
+    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale or NetBird.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
@@ -161,7 +161,7 @@ export const t = {
 
   packages: {
     title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
-    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
+    install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', settings: 'Log in and settings', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
     checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
     installed: (v: string) => `Installed, ${v}`, not: 'Not installed', planned: 'Not applied yet', newer: 'Update available',
     loading: (a: number, b: number) => `Downloading… ${Math.floor(a / 1048576)} of ${Math.ceil(b / 1048576)} MB`, preparing: 'Downloading and checking…',

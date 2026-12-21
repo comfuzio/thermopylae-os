@@ -5,9 +5,7 @@
   import type { Package, Packages } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Page from '../ui/Page.svelte'
-  import TailscaleCard from '../ui/Tailscale.svelte'
   import CrowdSecCard from '../ui/CrowdSec.svelte'
-  import NetBirdCard from '../ui/NetBird.svelte'
   const d = $derived(app.draft!)
   let all = $state<Packages | null>(null), problem = $state('')
   // What to put into the draft once it has arrived.
@@ -76,12 +74,11 @@
           {#if !plan}<button class="button primary" disabled={loading || !p.latest} onclick={() => install(p)}>{t.packages.install}</button>
           {:else if p.latest && older(plan, p.latest)}<button class="button primary" disabled={loading} onclick={() => install(p)}>{t.packages.update(p.latest)}</button>{/if}
           {#if plan}{#each p.versions.filter((v) => older(v, plan) && !p.unsafe.includes(v)) as v (v)}<button class="button" onclick={() => setPackage(d, p.name, v)}>{t.packages.back(v)}</button>{/each}
-            <button class="button danger" onclick={() => removePackage(d, p.name)}>{t.packages.remove}</button>{/if}
+            <button class="button danger" onclick={() => removePackage(d, p.name)}>{t.packages.remove}</button>
+            {#if p.name !== 'crowdsec'}<a class="button" href="/settings/vpn">{t.packages.settings}</a>{/if}{/if}
         </div>
         {#if !p.version && !plan && p.data}<div class="note spread"><span>{t.packages.data}</span><button class="button danger" onclick={() => wipe(p)}>{t.packages.wipe}</button></div>{/if}
       </section>
-      {#if p.name === 'tailscale' && plan}<TailscaleCard />{/if}
-      {#if p.name === 'netbird' && plan}<NetBirdCard />{/if}
       {#if p.name === 'crowdsec' && plan}<CrowdSecCard />{/if}
     {/each}
     <p class="soft small">{all.checked ? t.packages.checked(all.checked) : t.packages.never}</p>

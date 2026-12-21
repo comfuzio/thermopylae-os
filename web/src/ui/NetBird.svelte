@@ -40,6 +40,7 @@
   const badHost = $derived(!!d.netbird?.hostname && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.netbird.hostname))
 </script>
 <section class="card pad stack" aria-label="{t.netbird.title}: {t.nav.settings}">
+  <h2>{t.netbird.title}</h2>
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if clash}<p class="note bad" role="alert">{t.netbird.together}</p>{/if}
   {#if !running || !s}<p class="soft">{running ? t.netbird.states.starting : t.netbird.first}</p>
