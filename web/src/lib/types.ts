@@ -10,9 +10,16 @@ export interface WAN {
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
   /** The provider's voice service instead of the internet: only for these addresses. */
   only?: string[]
+  /** Its own names, and who knows them. */
+  domains?: string[]; dns?: string[]
+  /** 802.1p, 0 to 7 */
+  pbit?: number
+  dhcp?: { vendor_class?: string; client_id?: string; routes?: boolean }
 }
+/** One VLAN of a provider, as it is now. */
+export interface Line { name: string; port: string; role: 'internet' | 'service' | 'bridge'; vlan_id: number; mode: string; pbit: number; state: 'up' | 'down'; up_since?: string }
 /** A VLAN of the provider that goes to your own ports as it is. */
-export interface Through { name: string; port: string; vlan: number; as?: number }
+export interface Through { name: string; port: string; vlan: number; as?: number; pbit?: number }
 export interface VPN {
   name: string; path: number; via?: string; endpoint: string; address: string; address6?: string; dns?: string
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
@@ -41,6 +48,7 @@ export interface Config {
 export interface Status {
   gen: number; confirmed: number; mode: 'factory' | 'normal' | 'recovery' | 'rescue'
   ports: { name: string; mac: string; state: string; role?: Role }[]
+  lines: Line[]
   wans: { name: string; port: string; service?: boolean; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]

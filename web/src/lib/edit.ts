@@ -15,6 +15,8 @@ export const isReserved = (name: string) => reserved.test(name)
 
 /** What rules call a WAN: its own name, or its port's. */
 export const nameOf = (w: WAN) => w.name ?? w.port
+/** A service of the provider, such as voice, and not the internet. */
+export const isService = (w: WAN) => !!w.only?.length || !!w.dhcp?.routes
 /** Everything a LAN port can carry, with its VLAN on this side. */
 export const carried = (c: Draft) => [...c.networks.map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
 /** What a WAN port brings, by name. */
