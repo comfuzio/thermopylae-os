@@ -38,6 +38,10 @@ const slow = 3 * time.Minute // applying waits for the kernel and for systemd
 const usage = `thermo: manage this router
 
   thermo setup                  first setup, with questions
+  thermo ssh-key [-user NAME]   who may log in over SSH
+  thermo ssh-key add github:NAME
+                                let someone in with their public keys, from GitHub,
+                                codeberg:NAME, or a pasted key
   thermo status [-json]         ports, internet connections, pending change
   thermo show [-secrets] [N]    print configuration N (default: the running one)
   thermo check FILE             check a configuration without using it
@@ -89,7 +93,7 @@ func main() {
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
-		"setup": setup, "status": status, "show": show, "check": check, "apply": apply,
+		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"version": func([]string) error { fmt.Println(version); return nil },
 		"help":    func([]string) error { fmt.Print(usage); return nil },

@@ -33,6 +33,9 @@ try:
     assert f"thermopylae-os {version} (slot A), up less than an hour" in screen, "version and slot are missing"
     assert "Testing   early access" in screen, "early access is not said"
     assert "Setup     not done yet" in screen, "a new router should say that setup is not done"
+    step("a device that is plugged in does not write over what someone types")
+    out = vm.run("echo '<6>PLUGGED-IN' > /dev/kmsg; echo '<3>BAD-CABLE' > /dev/kmsg; sleep 1; dmesg | grep -cE 'PLUGGED-I[N]|BAD-CABL[E]'")
+    assert out.splitlines()[-1] == "2" and "] PLUGGED" not in out and "] BAD" not in out, out
     step("firewall closed"); assert "policy drop" in vm.run("nft list chain inet thermopylae input")
     vm.run("echo persisted > /etc/test-file; rm -f /root/x; echo hi > /root/x; sync")
     mid = vm.run("cat /etc/machine-id")
