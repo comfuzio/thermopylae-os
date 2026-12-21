@@ -26,6 +26,10 @@ export interface VPN {
   name: string; path: number; via?: string; endpoint: string; address: string; address6?: string; dns?: string
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
 }
+/** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
+export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
+/** The WireGuard server, for your own phone or laptop. */
+export interface WireGuard { port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
 export interface Group { name: string; members: Member[]; when_all_down?: 'block' | 'default' }
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
@@ -41,7 +45,7 @@ export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: str
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
-  vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
+  vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
@@ -56,6 +60,8 @@ export interface Status {
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
+  /** seen: when each device last connected, in Unix seconds; 0: not since the router started. */
+  wireguard?: { peers: { name: string; seen: number }[] }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
   system?: System
   pending: { from: number; to: number } | null

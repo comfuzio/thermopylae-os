@@ -3,6 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import { WG_RANGE, wgClash } from '../src/lib/ip.ts'
 import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
@@ -58,6 +59,8 @@ const start = (): Config => ({
 })
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** A pretend WireGuard key: random, the right length. */
+const fakeKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 /** The tunnel's IPv6 address, if it carries all IPv6. */
 const this6 = (address?: string, allowed?: string) => {
   const a6 = address?.split(',').map((x) => x.trim().split('/')[0]!).find((x) => x.includes(':'))
@@ -90,6 +93,8 @@ class Router {
   ready = ''
   installing = 0
   cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
+  // Keys of the WireGuard server, by public key; the router's own under "".
+  keys = new Map<string, string>()
 
   constructor() {
     this.stored.set(1, start())
@@ -130,6 +135,7 @@ class Router {
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
       ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
       ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })).filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418 } } : {}),
+      ...(c.wireguard ? { wireguard: { peers: (c.wireguard.peers ?? []).map((p, i) => ({ name: p.name, seen: i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0 })) } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -235,6 +241,13 @@ class Router {
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
     const has = (n: string) => c.packages?.some((p) => p.name === n)
+    if (c.wireguard) {
+      const names = (c.wireguard.peers ?? []).map((p) => p.name)
+      if (new Set(names).size !== names.length) out.push('WireGuard server: a device name is used twice')
+      if (has('netbird') && (c.wireguard.port ?? 51821) === 51820) out.push('WireGuard server: NetBird uses port 51820, please choose another one, like 51821')
+      const range = c.wireguard.range ?? WG_RANGE, clash = wgClash(range, c)
+      if (clash) out.push(`WireGuard server: the range ${range} overlaps ${clash}`)
+    }
     if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
     return out
   }
@@ -255,6 +268,7 @@ class Router {
     const to = this.next++
     const hidden = copy(config)
     for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
+    if (hidden.wireguard) this.wireguard(hidden)
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
@@ -266,6 +280,31 @@ class Router {
     this.run(to)
     if (this.control.cutOnApply) this.cut = true
     return to
+  }
+  /** What the router does when it stores a WireGuard server: its defaults, and keys made once. */
+  wireguard(c: Config) {
+    const w = c.wireguard!
+    w.port ??= c.packages?.some((p) => p.name === 'netbird') ? 51821 : 51820
+    w.range ??= '10.255.0.0/24'
+    w.range6 ??= 'fd3c:9e4b:1a07::/64'
+    if (!this.keys.has('')) this.keys.set('', fakeKey())
+    w.private_key = 'hidden'
+    const base = w.range.split('/')[0]!.split('.').slice(0, 3).join('.')
+    for (const [i, p] of (w.peers ?? []).entries()) {
+      p.address ??= `${base}.${i + 2}`
+      if (!p.public_key) { p.public_key = fakeKey(); this.keys.set(p.public_key, fakeKey()) }
+      if (this.keys.has(p.public_key)) p.private_key = 'hidden'
+    }
+  }
+  peerFile(name: string): [number, unknown] {
+    const c = this.config, w = c.wireguard, p = w?.peers?.find((x) => x.name === name)
+    if (!w || !p) return [404, { error: `there is no device "${name}", or it is not applied yet` }]
+    const server = w.range!.split('/')[0]!.replace(/\d+$/, '1'), six = (n: string) => w.range6!.replace('::/64', `::${n}`)
+    const host = w.host || '203.0.113.40'
+    const allowed = p.reach === 'all' ? '0.0.0.0/0, ::/0' : [`${server}/32`, `${six('1')}/128`, ...(p.reach === 'networks' ? (p.networks ?? []).map((n) => c.networks.find((x) => x.name === n)!.address.replace(/\.\d+\//, '.0/')) : [])].join(', ')
+    const text = [`# ${p.name}, to reach ${c.hostname} from anywhere. Made by thermopylae-os.`, '[Interface]', this.keys.has(p.public_key!) ? `PrivateKey = ${this.keys.get(p.public_key!)}` : '# PrivateKey = the key this device made itself',
+      `Address = ${p.address}/32, ${six(p.address!.split('.')[3]!)}/128`, ...(p.reach === 'router' ? [] : [`DNS = ${server}`]), '', '[Peer]', `PublicKey = ${fakeKey()}`, `AllowedIPs = ${allowed}`, `Endpoint = ${host.includes(':') ? `[${host}]` : host}:${w.port}`, 'PersistentKeepalive = 25', ''].join('\n')
+    return [200, { name: `${c.hostname.slice(0, 15)}.conf`, text, ...(w.host ? {} : { note: 'The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS) is better.' }) }]
   }
   confirm() {
     clearTimeout(this.timer)
@@ -410,6 +449,8 @@ export function mock(): Plugin {
         return
       }
     }
+    const peer = /^GET \/api\/wireguard\/([^/]+)$/.exec(key)
+    if (peer) { const [status, v] = r.peerFile(decodeURIComponent(peer[1]!)); return send(status, v) }
     const old = /^GET \/api\/config\/(\d+)$/.exec(key)
     if (old) {
       const config = r.stored.get(Number(old[1]))

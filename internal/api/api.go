@@ -130,6 +130,11 @@ func (s *Server) Handler() http.Handler {
 		answer(w, l, err)
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
+	private.HandleFunc("GET /api/wireguard/{peer}", func(w http.ResponseWriter, r *http.Request) {
+		var f netd.PeerFile
+		err := s.Call(rpc.NetdAPI, "peer-file", r.PathValue("peer"), &f, quick)
+		answer(w, &f, err)
+	})
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
 		var p netd.PackagesStatus
 		err := s.Call(rpc.NetdAPI, "packages", nil, &p, quick)

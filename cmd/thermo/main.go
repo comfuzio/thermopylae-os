@@ -56,6 +56,7 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
+  thermo vpn peer NAME          the WireGuard file of a device of the server
   thermo package                optional programs, installed or not
   thermo package install [-t SECONDS] NAME [FILE]
                                 install or update one, from our server or a file;
@@ -192,6 +193,12 @@ func runNetd([]string) error {
 			}
 			events <- func() error { return d.DHCP6(e) }
 			return nil, nil
+		case "peer-file":
+			var name string
+			if err := decode(&name); err != nil {
+				return nil, err
+			}
+			return d.PeerFile(name)
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -214,7 +221,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare":
+		case "status", "check", "prepare", "peer-file":
 			return serve(op, decode)
 		case "config":
 			var gen int
@@ -587,8 +594,19 @@ func vpn(args []string) error {
 	seconds := f.Int("t", 60, "seconds to confirm, 30 to 600")
 	network := f.String("for", "", "network that uses nothing but this VPN")
 	via := f.String("via", "", "WAN that carries the tunnel")
+	if len(args) == 2 && args[0] == "peer" {
+		var p netd.PeerFile
+		if err := rpc.Call(rpc.Netd, "peer-file", args[1], &p, 30*time.Second); err != nil {
+			return rootHint(err)
+		}
+		if p.Note != "" {
+			fmt.Fprintln(os.Stderr, p.Note)
+		}
+		fmt.Print(p.Text)
+		return nil
+	}
 	if len(args) == 0 || args[0] != "import" {
-		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE")
+		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE, or thermo vpn peer NAME")
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err

@@ -151,7 +151,8 @@ type Status struct {
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
 	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
 	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
-	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
+	WireGuard *WireGuardStatus `json:"wireguard,omitempty"` // the server, if it is on
+	System    *SystemStatus    `json:"system,omitempty"`    // missing where the system is not updated from here
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -177,7 +178,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system, WireGuard: wireguardStatus(d.cfg)}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}

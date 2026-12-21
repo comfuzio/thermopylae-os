@@ -53,6 +53,9 @@ func (c *Config) WithoutSecrets() *Config {
 			v.PresharedKey = Hidden
 		}
 	}
+	if c.WireGuard != nil {
+		out.WireGuard = c.WireGuard.withoutSecrets()
+	}
 	return &out
 }
 
@@ -62,6 +65,9 @@ func (c *Config) WithoutSecrets() *Config {
 func (c *Config) takeSecrets(old []*Config) {
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)
+	}
+	if c.WireGuard != nil {
+		c.WireGuard.takeSecrets(old)
 	}
 	for i := range c.VPNs {
 		v := &c.VPNs[i]

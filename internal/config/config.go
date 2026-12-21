@@ -19,19 +19,21 @@ import (
 )
 
 type Config struct {
-	Version  int            `json:"version"`
-	Hostname string         `json:"hostname"`
-	Ports    []Port         `json:"ports"`
-	Networks []Network      `json:"networks"`
-	WANs     []WAN          `json:"wans"`
-	Through  []Through      `json:"through,omitempty"`
-	VPNs     []VPN          `json:"vpns,omitempty"`
-	Groups   []Group        `json:"groups,omitempty"`
-	Rules    []TrafficRule  `json:"rules,omitempty"`
-	Lists    []List         `json:"lists,omitempty"`
-	Forwards []Forward      `json:"forwards,omitempty"`
-	Firewall []FirewallRule `json:"firewall,omitempty"`
-	DNS      DNS            `json:"dns,omitzero"`
+	Version  int       `json:"version"`
+	Hostname string    `json:"hostname"`
+	Ports    []Port    `json:"ports"`
+	Networks []Network `json:"networks"`
+	WANs     []WAN     `json:"wans"`
+	Through  []Through `json:"through,omitempty"`
+	VPNs     []VPN     `json:"vpns,omitempty"`
+	// WireGuard is the server for your own devices, see wireguard.go.
+	WireGuard *WireGuard     `json:"wireguard,omitempty"`
+	Groups    []Group        `json:"groups,omitempty"`
+	Rules     []TrafficRule  `json:"rules,omitempty"`
+	Lists     []List         `json:"lists,omitempty"`
+	Forwards  []Forward      `json:"forwards,omitempty"`
+	Firewall  []FirewallRule `json:"firewall,omitempty"`
+	DNS       DNS            `json:"dns,omitzero"`
 
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
@@ -216,6 +218,7 @@ func ParseWith(data []byte, old ...*Config) (*Config, error) {
 		return nil, errors.New("configuration: unexpected data after the document")
 	}
 	c.takeSecrets(old)
+	c.makeKeys()
 	c.defaults()
 	return c, c.Validate()
 }
@@ -256,6 +259,7 @@ func (c *Config) defaults() {
 			v.Check = DefaultChecks
 		}
 	}
+	c.wireGuardDefaults()
 	for i := range c.Groups {
 		g := &c.Groups[i]
 		if g.WhenAllDown == "" {
@@ -504,6 +508,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
+	errs = append(errs, c.validateWireGuard()...)
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
 	}

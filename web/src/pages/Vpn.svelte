@@ -16,6 +16,7 @@
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   import Tailscale from '../ui/Tailscale.svelte'
+  import WireGuardServer from '../ui/WireGuardServer.svelte'
   const d = $derived(app.draft!)
   const has = (name: string) => d.packages.some((p) => p.name === name)
   const live = (name: string) => app.status?.vpns.find((v) => v.name === name)
@@ -79,6 +80,7 @@
       </tr>{/each}</tbody></table>
     {:else}<p class="empty">{t.vpn.empty}</p>{/if}
   </div>
+  <WireGuardServer />
   {#if has('tailscale')}<Tailscale />{/if}
   {#if has('netbird')}<NetBird />{/if}
   {#if app.status?.system && (!has('tailscale') || !has('netbird'))}<p class="soft small">{t.vpn.more(['tailscale', 'netbird'].filter((n) => !has(n)).map((n) => (n === 'netbird' ? t.netbird.title : t.tailscale.title)).join(t.vpn.or))} <a href="/settings/packages">{t.nav.packages}</a></p>{/if}

@@ -4,7 +4,7 @@ import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, proposeRange, wgClash, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -322,5 +322,36 @@ describe('packages', () => {
     setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
+  })
+})
+
+describe('WireGuard server', () => {
+  it('finds a range that clashes with nothing', () => {
+    expect(proposeRange(base())).toBe('')
+    const home = { ...base(), networks: [...base().networks, { name: 'odd', vlan: 30, address: '10.255.0.1/16' }] }
+    expect(wgClash('10.255.0.0/24', home)).toBe('odd')
+    expect(proposeRange(home)).toBe('10.254.0.0/24')
+    expect(wgClash('100.70.0.0/24', base())).toBe('Tailscale')
+    expect(wgClash('10.100.1.0/24', { ...base(), netbird: { range: '10.100.0.0/16' } })).toBe('NetBird')
+    expect(wgClash('10.100.1.0/24', base())).toBe('')
+  })
+  it('checks ranges and hands out addresses', () => {
+    expect(['10.255.0.0/24', '10.255.0.1/24', '10.0.0.0/8', '10.9.9.0/30', '100.64.0.0/24', '172.16.4.0/22'].map(badWgRange)).toEqual([false, true, true, true, true, false])
+    expect(nextPeerAddress('10.255.0.0/24', [])).toBe('10.255.0.2')
+    expect(nextPeerAddress('10.255.0.0/24', ['10.255.0.2', '10.255.0.4'])).toBe('10.255.0.3')
+    expect(nextPeerAddress('10.255.0.0/30', ['10.255.0.2'])).toBe('')
+  })
+  it('says what changes, and keeps networks in step', () => {
+    const b = base()
+    b.wireguard = { peers: [{ name: 'phone', address: '10.255.0.2', reach: 'networks', networks: ['iot'], public_key: 'p1', private_key: 'hidden' }] }
+    expect(texts(b, (a) => { a.wireguard!.peers![0]!.reach = 'all'; delete a.wireguard!.peers![0]!.networks; a.wireguard!.host = 'home.example.eu' })).toEqual([
+      'WireGuard server: address for devices the internet address of the moment → home.example.eu',
+      'WireGuard device phone: may reach the router and iot → everything, also the internet',
+    ])
+    expect(texts(b, (a) => { a.wireguard!.peers!.push({ name: 'laptop', address: '10.255.0.3', reach: 'router' }) })).toEqual(['WireGuard device laptop: new, name laptop, address 10.255.0.3, may reach only the router'])
+    expect(texts(b, (a) => { delete a.wireguard })).toEqual(['WireGuard server: deleted', 'WireGuard device phone: deleted'])
+    expect(usesOfNetwork(b, 'iot')).toContain('WireGuard device phone')
+    renameNetwork(b, 'iot', 'things')
+    expect(b.wireguard.peers![0]!.networks).toEqual(['things'])
   })
 })

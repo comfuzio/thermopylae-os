@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale } from './types.ts'
+import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Tailscale, WireGuard } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -51,6 +51,7 @@ export const sayExit = (via: string) => (via === 'default' ? t.rules.automatic :
 export const sayRule = (r: Rule) => t.diff.rule(r.network ?? r.source ?? t.rules.anyone, [r.network && r.source ? r.source : '', traffic(r.protocol, r.ports), r.dest ? t.rules.to(r.dest) : ''].filter(Boolean).join(' '), sayExit(r.via))
 export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === 'internet' ? t.rules.internet : p)
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
+export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
 export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
 
 export function diff(before: Draft, after: Draft): Line[] {
@@ -86,6 +87,12 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
       [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
     ], b.vpns, a.vpns),
+    ...named(() => t.wg.title, () => 'x', () => 'x', [
+      [f.port, (x) => String(x.port ?? 51820)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
+    ], b.wireguard ? [b.wireguard] : [], a.wireguard ? [a.wireguard] : [] as WireGuard[]),
+    ...named(t.diff.peer, (p) => p.public_key || `new ${p.name}`, (p) => p.name, [
+      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.reach, (p) => sayReach(p)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+    ], b.wireguard?.peers ?? [], a.wireguard?.peers ?? []),
     ...named(t.diff.group, (g) => g.name, (g) => g.name, [
       [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
       [f.allDown, (g) => (g.when_all_down === 'default' ? t.groups.fallback : t.groups.block)],

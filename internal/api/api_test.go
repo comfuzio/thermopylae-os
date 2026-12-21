@@ -65,6 +65,12 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
 	}
+	if op == "peer-file" {
+		if args.(string) != "phone" {
+			return &rpc.Error{Text: "there is no device", Code: 404}
+		}
+		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
+	}
 	if op == "package-fetch" || op == "tailscale-login" || op == "netbird-login" {
 		f.asked = op + " " + args.(string)
 		return nil
@@ -278,4 +284,14 @@ func TestRates(t *testing.T) {
 	if got["wan1"] != (rate{8000, 2000}) || got["lan1"] != (rate{}) || len(got) != 2 {
 		t.Errorf("%+v", got)
 	}
+}
+
+func TestPeerFile(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/wireguard/phone", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/wireguard/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
+		t.Error(got)
+	}
+	b.want(404, "GET", "/api/wireguard/nope", "")
 }
