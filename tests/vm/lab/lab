@@ -171,6 +171,69 @@ EOF
   mkdir -p /run/isp-dhcp; chmod 750 /run/isp-dhcp
   systemd-run -q --unit isp-dhcp -E KEA_PIDFILE_DIR=/run/isp-dhcp -E KEA_LOCKFILE_DIR=/run/isp-dhcp -E KEA_DHCP_DATA_DIR=/run/isp-dhcp ip netns exec isp kea-dhcp4 -c /root/isp-dhcp.json
   ;;
+triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, and a TV box is plugged into the router
+  ip -n isp link set w2 mtu 1508
+  for x in "voice $2 10.99.0.1" "tele $3 10.36.0.1"; do
+    read -r dev vlan addr <<< "$x"
+    ip -n isp link add link w2 name "$dev" type vlan id "$vlan"; ip -n isp addr add "$addr/24" dev "$dev"; ip -n isp link set "$dev" up
+  done
+  ip -n isp addr add 10.99.7.7/32 dev lo   # the telephone server
+  cat > /root/isp-triple.json <<'EOF'
+{"Dhcp4": {"interfaces-config": {"interfaces": ["voice", "tele"]}, "lease-database": {"type": "memfile", "persist": false},
+ "subnet4": [{"id": 1, "subnet": "10.99.0.0/24", "interface": "voice", "pools": [{"pool": "10.99.0.50 - 10.99.0.50"}], "option-data": [{"name": "routers", "data": "10.99.0.1"}]},
+             {"id": 2, "subnet": "10.36.0.0/24", "interface": "tele", "pools": [{"pool": "10.36.0.20 - 10.36.0.29"}], "option-data": [{"name": "routers", "data": "10.36.0.1"}]}]}}
+EOF
+  mkdir -p /run/isp-triple; chmod 750 /run/isp-triple
+  systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
+  ip netns add tv; ip -n tv link set lo up
+  ip link add r-tv address 02:00:00:00:00:05 type veth peer name p5
+  ip link set p5 netns tv name eth0; ip -n tv link set eth0 up
+  ;;
+stream)   # 20 packets of television, from $2 on $3; how many arrive at each "namespace:interface" after that?
+  from=$2 dev=$3; shift 3
+  for x; do
+    ip netns exec "${x%:*}" python3 - "${x#*:}" > "/run/stream-${x%:*}" <<'EOF' &
+import socket, struct, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("239.1.2.3", 5000))
+s.setsockopt(socket.SOL_SOCKET, 25, sys.argv[1].encode())
+s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton("239.1.2.3") + bytes(4) + struct.pack("i", socket.if_nametoindex(sys.argv[1])))
+n, end = 0, time.time() + 5; s.settimeout(.2)
+while time.time() < end:
+    try: s.recv(2000); n += 1
+    except OSError: pass
+print(n)
+EOF
+  done
+  sleep 2
+  ip netns exec "$from" python3 - "$dev" <<'EOF'
+import socket, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, 25, sys.argv[1].encode())
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 8)
+for _ in range(20): s.sendto(bytes(1316), ("239.1.2.3", 5000)); time.sleep(.02)
+EOF
+  wait
+  for x; do echo "${x%:*}=$(cat "/run/stream-${x%:*}")"; done | xargs
+  ;;
+frame)    # does a frame to Ethernet address $4 get from $2 (namespace:interface) to $3?
+  ip netns exec "${3%:*}" python3 - "${3#*:}" "$4" <<'EOF' &
+import socket, sys, time
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); s.bind((sys.argv[1], 0)); s.settimeout(.2)
+s.setsockopt(263, 1, __import__("struct").pack("iHH8s", socket.if_nametoindex(sys.argv[1]), 1, 0, b""))   # promiscuous
+want, end, seen = bytes.fromhex(sys.argv[2].replace(":", "")), time.time() + 3, "no"
+while time.time() < end:
+    try: f = s.recv(2000)
+    except OSError: continue
+    if f[:6] == want and b"spanning" in f: seen = "yes"
+print(seen)
+EOF
+  sleep 1
+  ip netns exec "${2%:*}" python3 - "${2#*:}" "$4" <<'EOF'
+import socket, sys
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW); s.bind((sys.argv[1], 0))
+s.send(bytes.fromhex(sys.argv[2].replace(":", "")) + s.getsockname()[4] + b"\x88\xb5" + b"spanning tree".ljust(60))
+EOF
+  wait
+  ;;
 pppoe-stop)
   systemctl stop pppoe-server 2>/dev/null || true; systemctl reset-failed pppoe-server 2>/dev/null || true
   ip -n isp link del w2v 2>/dev/null || true

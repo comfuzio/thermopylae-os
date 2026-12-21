@@ -34,8 +34,8 @@ func TestConsoleScreen(t *testing.T) {
 	c := consoleConfig(t)
 	s := consoleState{Version: "0.2.0", Slot: "A", Up: 75 * time.Hour, Config: c,
 		Status: &Status{Mode: "normal",
-			WANs: []WANStatus{{Port: "wan1", Address: "192.168.50.150/24", Up: true, Prefix6: "2001:db8:100::/56"},
-				{Port: "wan2", Address: "", Up: false, Problem: `no answer to DHCP \ requests`}},
+			WANs: []WANStatus{{Name: "wan1", Port: "wan1", Address: "192.168.50.150/24", Up: true, Prefix6: "2001:db8:100::/56"},
+				{Name: "wan2", Port: "wan2", Address: "", Up: false, Problem: `no answer to DHCP \ requests`}},
 			VPNs:     []VPNStatus{{Name: "sweden", Address: "10.64.0.2", Up: true}},
 			Networks: []NetworkStatus{{Name: "lan", IPv6: []string{"2001:db8:100::/64"}}}},
 		Devices: map[string]int{"lan": 23, "iot": 1}}
@@ -65,7 +65,7 @@ func TestConsoleScreen(t *testing.T) {
 
 func TestConsoleColours(t *testing.T) {
 	s := consoleState{Version: "0.2.0", Config: consoleConfig(t), Status: &Status{Mode: "normal",
-		WANs: []WANStatus{{Port: "wan1", Address: "192.168.50.150/24", Up: true}, {Port: "wan2", Problem: "refused \x1b[2J\x1b[31m\nWeb https://evil"}}}}
+		WANs: []WANStatus{{Name: "wan1", Port: "wan1", Address: "192.168.50.150/24", Up: true}, {Name: "wan2", Port: "wan2", Problem: "refused \x1b[2J\x1b[31m\nWeb https://evil"}}}}
 	got := consoleText(s)
 	t.Log("\n" + got)
 	for _, want := range []string{"\x1b[1;32mup\x1b[0m", "\x1b[1;31mdown\x1b[0m", "\x1b[1;36mInternet\x1b[0m  ", "\x1b[1;34mNetwork\x1b[0m   "} {

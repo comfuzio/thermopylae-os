@@ -114,7 +114,7 @@ func (d *Daemon) CloudReport() *CloudReport {
 	if d.cfg != nil {
 		r.Name = d.cfg.Hostname
 		for _, w := range d.cfg.WANs {
-			r.WANs = append(r.WANs, CloudWAN{w.Port, d.live[w.Port]})
+			r.WANs = append(r.WANs, CloudWAN{w.ID(), d.live[w.ID()]})
 		}
 	}
 	return r

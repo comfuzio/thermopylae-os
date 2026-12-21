@@ -110,6 +110,11 @@ func Ruleset(c *config.Config) string {
 		p("  }")
 	}
 	p("  chain choose_path {")
+	for _, w := range c.WANs { // before your rules: nobody else can reach these addresses
+		for _, only := range w.Only {
+			p("    ip daddr %s ct mark set 0x%02x return", only.Masked(), w.Path)
+		}
+	}
 	for _, r := range c.Rules {
 		m := match(c, r)
 		if n := c.Path(r.Via); n > 0 {

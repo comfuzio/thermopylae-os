@@ -71,7 +71,7 @@ Status:
 ```json
 {"gen": 2, "confirmed": 1, "mode": "normal",
  "ports": [{"name": "wan1", "mac": "02:00:00:00:00:01", "state": "UP", "role": "wan"}],
- "wans": [{"port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
+ "wans": [{"name": "wan1", "port": "wan1", "address": "198.51.100.2/24", "gateway": "198.51.100.1", "up": true,
            "address6": "2001:db8:f1::100/128", "prefix6": "2001:db8:a00::/56", "up6": true}],
  "vpns": [{"name": "sweden", "address": "10.64.0.2", "endpoint": "se1.vpn.example:51820", "up": true}],
  "networks": [{"name": "lan", "ipv6": ["2001:db8:a00:a::/64"]}, {"name": "iot", "ipv6": [], "no_ipv6": "it uses the VPN sweden, which has no IPv6"}],
@@ -116,8 +116,10 @@ Configuration. This example uses every field; everything after `wans` is optiona
     {"port": "wan1", "path": 1, "addressing": "static", "address": "198.51.100.2/24", "gateway": "198.51.100.1",
      "tier": 1, "weight": 2, "check": ["9.9.9.9"], "down_kbit": 100000, "up_kbit": 20000, "ipv6": "auto"},
     {"port": "wan2", "path": 2, "addressing": "dhcp"},
-    {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7}
+    {"port": "wan3", "path": 3, "addressing": "pppoe", "username": "me@provider", "password": "hidden", "vlan": 7},
+    {"port": "wan3", "name": "voice", "path": 4, "addressing": "dhcp", "vlan": 8, "only": ["10.99.0.0/16"]}
   ],
+  "through": [{"name": "tv", "port": "wan3", "vlan": 9, "as": 90}],
   "vpns": [
     {"name": "sweden", "path": 10, "via": "wan1", "endpoint": "se1.vpn.example:51820", "address": "10.64.0.2", "address6": "fc00:bbbb::2", "dns": "10.64.0.1",
      "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "private_key": "hidden", "preshared_key": "hidden", "mtu": 1420, "check": ["9.9.9.9"]}

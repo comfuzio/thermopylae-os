@@ -115,7 +115,7 @@ func (c *Config) validateIPv6() (errs []error) {
 	}
 	for _, w := range c.WANs {
 		if w.IPv6 != "" && w.IPv6 != IPv6Auto {
-			bad("WAN %s: ipv6 must be auto, or left out", w.Port)
+			bad("WAN %s: ipv6 must be auto, or left out", w.ID())
 		}
 	}
 	for _, v := range c.VPNs {

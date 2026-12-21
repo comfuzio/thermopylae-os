@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ func wanPlan(w *config.WAN) string {
 	if w.VLAN > 0 {
 		s += fmt.Sprintf(" vlan=%d", w.VLAN)
 	}
+	if w.Name != "" {
+		s += " name=" + w.Name
+	}
 	if w.Addressing == "pppoe" {
 		s += fmt.Sprintf(" login=%x", sha256.Sum256([]byte(w.Username+"\x00"+w.Password)))
 	}
@@ -34,7 +38,23 @@ func wanPlan(w *config.WAN) string {
 	return s
 }
 
-var planPath = regexp.MustCompile(` path=(\d+) `)
+var (
+	planPath    = regexp.MustCompile(` path=(\d+) `)
+	planName    = regexp.MustCompile(` name=(\S+)`)
+	planThrough = regexp.MustCompile(` through=\d+>(\d+)`)
+)
+
+// pppoeMTU leaves room for the PPPoE header, so that packets can have the usual size.
+const pppoeMTU = 1508
+
+// wansOf returns the names of the WANs a port had according to its old plan.
+func wansOf(port, plan string) []string {
+	names := []string{port}
+	for _, m := range planName.FindAllStringSubmatch(plan, -1) {
+		names = append(names, m[1])
+	}
+	return names
+}
 
 // stopWAN ends what ran on a port according to its old plan. It waits for the
 // clients, or they might give the port its old address back.
@@ -42,31 +62,71 @@ func stopWAN(port, plan string) {
 	if !strings.Contains(plan, " wan ") {
 		return
 	}
-	units := []string{"thermo-pppoe@" + port + ".service", "thermo-wan-dhcp@" + port + ".service", v6Unit(port)}
+	units := []string{"thermo-wan-dhcp@" + port + ".service", v6Unit(port)}
+	names := wansOf(port, plan)
+	for _, name := range names {
+		units = append(units, "thermo-pppoe@"+name+".service")
+	}
 	var vlans []string
 	for _, m := range planPath.FindAllStringSubmatch(plan, -1) {
 		dev := config.VLANDev(m[1])
 		units, vlans = append(units, "thermo-wan-dhcp@"+dev+".service", v6Unit(dev), v6Unit("ppp."+m[1])), append(vlans, dev)
 	}
+	for _, m := range planThrough.FindAllStringSubmatch(plan, -1) {
+		vlans = append(vlans, "thru."+m[1])
+	}
 	run("", "systemctl", append([]string{"stop"}, units...)...)
 	for _, dev := range vlans {
 		run("", "ip", "link", "del", "dev", dev, "type", "vlan") // may not exist
 	}
-	os.Remove(filepath.Join(runDir, "wan", port+".json"))
-	os.Remove(filepath.Join(runDir, "ppp", port))
+	for _, name := range names {
+		os.Remove(filepath.Join(runDir, "wan", name+".json"))
+		os.Remove(filepath.Join(runDir, "ppp", name))
+	}
 }
 
-// startWAN builds the way out on a port that is down and empty.
-func (d *Daemon) startWAN(s *script, p config.Port, w config.WAN, mtu int) {
+// startWANs builds every way out on a port that is down and empty.
+func (d *Daemon) startWANs(s *script, c *config.Config, p config.Port, mtu int) {
 	s.do("ip", "link set up dev", p.Name)
-	base := w.Base()
-	if w.VLAN > 0 {
-		s.do("ip", "link add link", p.Name, "name", base, "type", "vlan", "id", fmt.Sprint(w.VLAN))
-		s.do("ip", "link set up dev", base)
-	}
+	wans := c.WANsOn(p.Name)
 	// Few network cards look into PPPoE packets, so all of them arrive on one
 	// core. Let the kernel look and spread the work.
-	spread(p.Name, w.Addressing == "pppoe")
+	spread(p.Name, slices.ContainsFunc(wans, isPPPoE))
+	for _, w := range wans {
+		d.startWAN(s, w, mtu)
+	}
+	for _, t := range c.Through {
+		if t.Port == p.Name {
+			through(s, t, mtu)
+		}
+	}
+}
+
+func isPPPoE(w config.WAN) bool { return w.Addressing == "pppoe" }
+
+// tagged adds an interface for one VLAN of a port. The room a port has for the
+// PPPoE header is not for the others.
+func tagged(s *script, port, dev string, vlan, mtu int) {
+	s.do("ip", "link add link", port, "name", dev, "mtu", fmt.Sprint(mtu), "type", "vlan", "id", fmt.Sprint(vlan))
+}
+
+func usual(mtu int) int {
+	if mtu == pppoeMTU {
+		return 1500
+	}
+	return mtu
+}
+
+func (d *Daemon) startWAN(s *script, w config.WAN, mtu int) {
+	base := w.Base()
+	if w.VLAN > 0 {
+		m := mtu
+		if !isPPPoE(w) {
+			m = usual(mtu)
+		}
+		tagged(s, w.Port, base, w.VLAN, m)
+		s.do("ip", "link set up dev", base)
+	}
 	switch w.Addressing {
 	case "static":
 		s.do("ip", "addr add", w.Address.String(), "dev", base)
@@ -78,16 +138,34 @@ func (d *Daemon) startWAN(s *script, p config.Port, w config.WAN, mtu int) {
 		}
 	case "pppoe": // its queues and IPv6 are set up once the connection exists
 		if s.err == nil {
-			s.err = writeSecret(filepath.Join(runDir, "ppp", p.Name), pppOptions(w, min(mtu-8, 1500)))
+			s.err = writeSecret(filepath.Join(runDir, "ppp", w.ID()), pppOptions(w, min(mtu-8, 1500)))
 		}
 		if s.err == nil {
-			s.err = service("restart", "thermo-pppoe@"+p.Name+".service")
+			s.err = service("restart", "thermo-pppoe@"+w.ID()+".service")
 		}
 		return
 	}
 	if s.err == nil {
 		s.err = startIPv6(w)
 	}
+}
+
+// through connects a VLAN of the provider with the ports that carry it. It has a
+// VLAN of its own on the bridge, without the router: nothing gets from there to
+// your networks or back.
+func through(s *script, t config.Through, mtu int) {
+	dev, vid := t.Dev(), fmt.Sprint(t.Inside())
+	tagged(s, t.Port, dev, t.VLAN, usual(mtu))
+	s.do("ip", "link set dev", dev, "addrgenmode", "none") // the router itself says nothing there
+	s.do("ip", "link set dev", dev, "master", "br0")
+	s.do("bridge", "vlan add dev", dev, "vid", vid, "pvid", "untagged")
+	// Switches talk to each other at these addresses. The provider's and yours must
+	// not: a provider may turn the line off when it hears another switch.
+	s.do("tc", "qdisc add dev", dev, "clsact")
+	for _, way := range []string{"ingress", "egress"} {
+		s.do("tc", "filter add dev", dev, way, "protocol", "all", "flower", "dst_mac", "01:80:c2:00:00:00/ff:ff:ff:ff:ff:f0", "action", "drop")
+	}
+	s.do("ip", "link set up dev", dev)
 }
 
 // shape sets up the smart queues of a WAN.
@@ -164,7 +242,7 @@ noaccomp
 nopcomp
 novj
 noccp
-`, w.Base(), w.Dev(), w.Port, quote.Replace(w.Username), quote.Replace(w.Password), mtu, mtu, ipv6cp(w))
+`, w.Base(), w.Dev(), w.ID(), quote.Replace(w.Username), quote.Replace(w.Password), mtu, mtu, ipv6cp(w))
 }
 
 // ipv6cp gives a PPPoE connection its IPv6 link. Addresses and the prefix come
@@ -196,7 +274,7 @@ func canPPPoE(c *config.Config) error {
 			continue
 		}
 		if _, err := exec.LookPath("pppd"); err != nil {
-			return errors.New("WAN " + w.Port + ": PPPoE is not available in the container edition")
+			return errors.New("WAN " + w.ID() + ": PPPoE is not available in the container edition")
 		}
 	}
 	return nil
@@ -253,19 +331,19 @@ func (d *Daemon) ppp(w config.WAN, exit string) error {
 	if !l.Gateway.IsValid() {
 		now = ""
 	}
-	if text := pppProblem(exit); now == "" && text != "" && d.problems[w.Port] != text {
-		d.problems[w.Port] = text
-		d.news.add("warning", "Internet connection %s: %s", w.Port, text)
+	if text := pppProblem(exit); now == "" && text != "" && d.problems[w.ID()] != text {
+		d.problems[w.ID()] = text
+		d.news.add("warning", "Internet connection %s: %s", w.ID(), text)
 	}
-	if d.leases[w.Port] == l && d.sessions[w.Port] == now {
+	if d.leases[w.ID()] == l && d.sessions[w.ID()] == now {
 		return nil
 	}
-	if d.sessions[w.Port] != now {
-		d.sessions[w.Port] = now
-		delete(d.down, w.Port) // a new connection works until checks say otherwise
+	if d.sessions[w.ID()] != now {
+		d.sessions[w.ID()] = now
+		delete(d.down, w.ID()) // a new connection works until checks say otherwise
 		if w.IPv6 == config.IPv6Auto {
 			// A new connection: what the last one learned is gone, and a new client starts.
-			d.storeLease6(w.Port, d.leases6[w.Port].update(Event6{What: "down"}, time.Now()))
+			d.storeLease6(w.ID(), d.leases6[w.ID()].update(Event6{What: "down"}, time.Now()))
 			if now == "" {
 				service("stop", v6Unit(v6Dev(w)))
 			} else if err := startIPv6(w); err != nil {
@@ -275,13 +353,13 @@ func (d *Daemon) ppp(w config.WAN, exit string) error {
 		}
 	}
 	if now != "" {
-		delete(d.problems, w.Port)
+		delete(d.problems, w.ID())
 		var s script
 		if shape(&s, w); s.err != nil {
 			log.Print(s.err)
 		}
 	}
-	return d.lease(w.Port, l)
+	return d.lease(w.ID(), l)
 }
 
 // pppProblem explains the exit status of pppd.

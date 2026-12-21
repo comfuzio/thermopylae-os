@@ -214,3 +214,17 @@ func assertOverlaySources(t *testing.T, r, dev string) {
 		}
 	}
 }
+
+func TestProviderService(t *testing.T) {
+	c := load(t)
+	c.WANs = append(c.WANs, config.WAN{Port: "wan1", Name: "voice", Path: 77, VLAN: 837, Addressing: "dhcp", Only: []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}, Tier: 1, Weight: 1})
+	r := Ruleset(c)
+	choose := r[strings.Index(r, "chain choose_path {"):]
+	if !strings.HasPrefix(choose, "chain choose_path {\n    ip daddr 10.99.0.0/16 ct mark set 0x4d return\n") {
+		t.Error("the service's addresses must come before all rules")
+	}
+	if strings.Count(r, "ct mark set 0x4d") != 1 {
+		t.Error("nothing else may use the service")
+	}
+	program(t, r, "nft", "-c", "-f", "-")
+}

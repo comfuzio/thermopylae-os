@@ -485,7 +485,7 @@ func status(args []string) error {
 		if w.Problem != "" {
 			state += ": " + w.Problem
 		}
-		fmt.Printf("  %-12s %-18s %s\n", w.Port, w.Address, state)
+		fmt.Printf("  %-12s %-18s %s\n", w.Name, w.Address, state)
 		if w.Address6 != "" || w.Prefix6 != "" {
 			fmt.Printf("  %-12s IPv6 %s, prefix %s\n", "", cmp.Or(w.Address6, "no address"), cmp.Or(w.Prefix6, "none"))
 		}

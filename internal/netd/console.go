@@ -94,7 +94,7 @@ func consoleText(s consoleState) string {
 		return b.String()
 	}
 	for _, w := range s.Status.WANs {
-		line(cyan, "Internet", "%-6s %-20s %s %s", w.Port, cmp.Or(w.Address, "no address"), upDown(w.Up, 5), cmp.Or(w.Prefix6, w.Address6))
+		line(cyan, map[bool]string{false: "Internet", true: "Service"}[w.Service], "%-6s %-20s %s %s", w.Name, cmp.Or(w.Address, "no address"), upDown(w.Up, 5), cmp.Or(w.Prefix6, w.Address6))
 	}
 	for _, v := range s.Status.VPNs {
 		line(magenta, "VPN", "%-6s %-20s %s", v.Name, v.Address, upDown(v.Up, 4))
@@ -130,7 +130,7 @@ func consoleText(s consoleState) string {
 	}
 	for _, w := range s.Status.WANs {
 		if !w.Up {
-			line(yellow, "Warning", "%s is down: %s", w.Port, cmp.Or(w.Problem, "no answer from the internet"))
+			line(yellow, "Warning", "%s is down: %s", w.Name, cmp.Or(w.Problem, "no answer from the internet"))
 		}
 	}
 	if u := s.Status.System; u != nil {
