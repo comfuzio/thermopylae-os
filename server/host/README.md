@@ -22,4 +22,4 @@ On Ubuntu 26.04, as root:
 5. Copy the two `thermopylae-update.*` files to `/etc/systemd/system`, then `systemctl enable --now thermopylae-update.timer`. It fetches fixed container versions every Sunday.
 6. Make the Forgejo administrator with `docker compose exec forgejo forgejo admin user create --admin ...`, then a pull mirror of the GitHub repository.
 
-Publish updates with [`server/updates/publish`](../updates/publish) to `/srv/updates`. Nothing deletes old releases, so watch the disk.
+Publish updates with [`server/updates/publish`](../updates/publish) to `/srv/updates`. Nothing deletes old releases by itself: after each release, follow "Which versions stay online" in [release/README.md](../../release/README.md).
