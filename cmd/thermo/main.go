@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
 var (
@@ -70,6 +72,7 @@ const usage = `thermo: manage this router
   thermo lists                  premade address lists for port forwards
   thermo etc diff [PATH]        what you changed in /etc, compared with the image
   thermo etc reset PATH...      at the next start, use the image's version again
+  thermo tv                     which TV channels your networks watch
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -90,7 +93,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
@@ -790,4 +793,37 @@ func history([]string) error {
 		fmt.Fprintln(w)
 	}
 	return w.Flush()
+}
+
+// runTV is thermo-tv.service: TV streams of a provider for your own networks.
+func runTV([]string) error {
+	c, err := tv.Load("/run/thermopylae/services/tv.json")
+	if err != nil {
+		return err
+	}
+	return tv.Run(c)
+}
+
+func showTV([]string) error {
+	var s tv.Status
+	b, err := os.ReadFile(tv.StatusFile)
+	if err != nil {
+		fmt.Println("No TV for your networks: no WAN has \"tv\", or it is not connected.")
+		return nil
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	fmt.Printf("TV comes in on %s.\n", s.Upstream)
+	if len(s.Groups) == 0 {
+		fmt.Println("Nobody watches now.")
+	}
+	groups := slices.Sorted(maps.Keys(s.Groups))
+	for _, g := range groups {
+		fmt.Printf("  %-16s watched in %s\n", g, strings.Join(s.Groups[g], ", "))
+	}
+	for _, x := range s.Streams {
+		fmt.Printf("  stream %s\n", x)
+	}
+	return nil
 }
