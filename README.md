@@ -268,6 +268,17 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
 
+## No warranty
+
+thermopylae-os is a free project in development, **not a finished product**, and will be for a long time. You use it at your own risk:
+
+- It comes as it is, without any warranty. Nobody promises that it works, that it is secure, or that it fits your purpose.
+- As far as the law allows, nobody who works on it is liable for damage from using it, such as a lost connection, lost data or a break-in. Sections 15 and 16 of the [license](LICENSE) say this in full.
+- There is no promise of support, of answers, or of further versions.
+- Don't use it where a failure can hurt people or cost a lot, such as emergency calls or medical devices. **If your telephone runs through this router, keep another way to call for help.**
+
+This takes away no right that the law gives you and that cannot be taken away.
+
 ## Contributing
 
 Help is welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [open tasks](https://github.com/comfuzio/thermopylae-os/issues?q=is%3Aopen+label%3A%22help+wanted%22).
