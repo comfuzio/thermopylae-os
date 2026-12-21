@@ -12,6 +12,7 @@ const list = (v?: unknown[]) => (v?.length ? v.join(', ') : t.diff.none)
 const onOff = (v: unknown) => (v ? t.on : t.off)
 const DEFAULT_CHECKS = '86.54.11.100, 9.9.9.9'
 const checks = (v?: string[]) => (!v?.length || list(v) === DEFAULT_CHECKS ? t.automatic : list(v))
+const secret = (v?: string) => (!v ? t.diff.none : v === 'hidden' ? t.diff.sameKey : t.diff.newKey)
 const rate = (v?: number) => (v ? `${v / 1000} Mbit/s` : t.diff.none)
 
 type Fields<T> = [string, (v: T) => string][]
@@ -94,9 +95,12 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
     ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
     ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
-    // The webhook is a secret: the review says only whether it changes.
+    // Webhooks, tokens and passwords are secrets: the review says only whether they change.
     ...named(t.diff.channel, (c) => c.name, (c) => c.name, [
-      [f.webhook, (c) => (c.url === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
+      [f.service, (c) => t.channels.types[c.type] ?? c.type], [f.webhook, (c) => secret(c.url)], [f.token, (c) => secret(c.token)], [f.chat, (c) => c.chat || t.diff.none],
+      [f.mailServer, (c) => (c.server ? `${c.server}:${c.port || (c.security === 'tls' ? 465 : 587)}, ${c.security === 'tls' ? 'TLS' : 'STARTTLS'}` : t.diff.none)],
+      [f.login, (c) => c.user || t.diff.none], [f.mailPassword, (c) => secret(c.password)], [f.from, (c) => c.from || t.diff.none], [f.to, (c) => list(c.to)],
+      [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
     ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
     ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
     ...named(() => 'Tailscale', () => 'x', () => 'x', [

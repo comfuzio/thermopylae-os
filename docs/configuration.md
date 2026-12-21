@@ -276,10 +276,20 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | Field | What it is |
 |---|---|
 | `name` | The channel's name, used once: lower-case letter first, then letters, digits or `_`; at most 24. |
-| `type` | `discord`. |
-| `url` | The webhook that Discord shows for the channel. Whoever has it can post there, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `type` | `discord`, `telegram`, `email`, or `push` (notifications in browsers that show the web interface). |
+| `url` | `discord` only. The webhook that Discord shows for the channel. Whoever has it can post there, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `token` | `telegram` only. The bot's token, as BotFather gives it: `123456789:AA…`. A secret, shown as `"hidden"`. |
+| `chat` | `telegram` only. Where the bot writes: a chat's number, such as `-1001234567890`, or a public channel's `@name`. The bot must be a member. |
+| `server` | `email` only. The mail server that sends, such as `smtp.example.com`. Mail is always encrypted; the router checks the server's certificate. |
+| `port` | `email` only. *Optional*: 587 with `starttls`, 465 with `tls`. |
+| `security` | `email` only. *Optional*: `starttls` (default) or `tls` (encrypted from the start). There is no unencrypted choice. |
+| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`. |
+| `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
+| `to` | `email` only. One to 10 addresses. |
 | `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
+
+A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them.
 
 ## Updates
 

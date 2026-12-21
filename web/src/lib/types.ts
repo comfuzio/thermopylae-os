@@ -35,8 +35,17 @@ export interface FirewallRule { from: string; to: string; protocol?: string; por
 
 export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'config.failed' | 'change.undone'
 export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'config.failed', 'change.undone']
-/** A place alerts are sent to. Its url is a secret: "hidden" when it comes from the router. */
-export interface AlertChannel { name: string; type: 'discord'; url: string; events: AlertKind[]; details?: boolean }
+export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
+export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
+/**
+ * A place alerts are sent to. Its secrets (url, token, password) are "hidden" when they come from the router.
+ * discord: url. telegram: token, chat. email: server, port, security, user, password, from, to. push: nothing more.
+ */
+export interface AlertChannel {
+  name: string; type: ChannelType; events: AlertKind[]; details?: boolean
+  url?: string; token?: string; chat?: string
+  server?: string; port?: number; security?: 'starttls' | 'tls'; user?: string; password?: string; from?: string; to?: string[]
+}
 
 export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
@@ -86,5 +95,6 @@ export interface Preset { name: string; title: string; url: string; ranges: numb
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
 export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }
-export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number }
+/** browsers: for push channels, how many browsers get them. */
+export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number; browsers?: number }
 export interface Alerts { alerts: Alert[]; channels: ChannelStatus[] }

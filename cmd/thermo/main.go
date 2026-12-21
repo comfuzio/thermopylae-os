@@ -54,6 +54,7 @@ const usage = `thermo: manage this router
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
   thermo alerts [-json]         alert channels and the latest alerts
+  thermo alerts test CHANNEL    send a test message to one channel
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
