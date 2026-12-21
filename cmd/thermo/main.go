@@ -70,6 +70,9 @@ const usage = `thermo: manage this router
                                 join a NetBird network, with a link or a setup key
   thermo netbird logout
   thermo lists                  premade address lists for port forwards
+  thermo dns                    DNS blocking: lists, what devices asked, what was blocked
+  thermo dns pause MINUTES|off  turn blocking off for a while, or on again
+  thermo dns update             download the block lists again now
   thermo tv                     which TV channels your networks watch
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
@@ -91,7 +94,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "blocklists-update": blocklistsUpdate, "vpn": vpn, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
@@ -137,6 +140,7 @@ func runNetd([]string) error {
 	if err != nil {
 		return err
 	}
+	go d.ServeDNSTap()
 	d.Boot()
 	d.Updates()
 	d.Console()
@@ -192,6 +196,16 @@ func runNetd([]string) error {
 			}
 			events <- func() error { return d.DHCP6(e) }
 			return nil, nil
+		case "dns":
+			return d.DNS(), nil
+		case "dns-pause":
+			var minutes int
+			if err := decode(&minutes); err != nil {
+				return nil, err
+			}
+			return nil, d.Pause(minutes)
+		case "dns-update":
+			return nil, d.UpdateLists()
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -214,7 +228,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare":
+		case "status", "check", "prepare", "dns", "dns-pause", "dns-update":
 			return serve(op, decode)
 		case "config":
 			var gen int
