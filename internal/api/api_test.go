@@ -15,6 +15,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -47,6 +48,10 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return nil
 	case "netd.sock status":
 		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
+	case "netd.sock ping":
+		f.asked = "ping " + args.(string)
+		return give(ping.History{Range: args.(string), Step: 6, Series: []ping.Series{{Key: ping.Key{Path: "wan1", Target: "gateway"}, Kind: "wan",
+			Points: []ping.Point{{Time: 1798538400, Sent: 3, Lost: 1, RTT: 1.5, Jitter: 0.5, Max: 2}}}}})
 	case "guard.sock status":
 		return give(guard.Status{Pending: f.pending, Left: 5})
 	case "netd.sock check", "netd.sock prepare":
@@ -225,6 +230,20 @@ func TestPackages(t *testing.T) {
 	b.want(204, "POST", "/api/netbird/login", `{"key":"setup"}`)
 	if f.asked != "netbird-login setup" {
 		t.Error(f.asked)
+	}
+}
+
+func TestPing(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "GET", "/api/ping", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/ping", ""); f.asked != "ping 1h" || !strings.Contains(got, `"target":"gateway"`) || !strings.Contains(got, `"ms":1.5`) {
+		t.Errorf("%s: %s", f.asked, got)
+	}
+	b.want(400, "GET", "/api/ping?range=2h", "")
+	got := b.want(200, "GET", "/api/ping.csv?range=7d", "")
+	if f.asked != "ping 7d" || got != "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms\n2026-12-29T10:00:00Z,wan1,wan,gateway,3,1,33.333,1.5,0.5,2\n" {
+		t.Errorf("%q", got)
 	}
 }
 

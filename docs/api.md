@@ -60,6 +60,8 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/netbird/logout` | | 204 |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
+| `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
+| `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
@@ -98,6 +100,16 @@ With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, ad
 With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"], "range": "10.100.0.0/16"}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from the addresses in `range` (default 100.64.0.0/10), and NetBird is stopped if its server gives the router another one. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused, unless `range` is outside 100.64.0.0/10.
 
 With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed and blocks now (`{address, reason, until}`, at most 100), `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
+
+Ping history. The health check pings each WAN's and VPN's `check` targets (by default DNS4EU and Quad9) every 2 seconds, and a WAN's gateway too; the gateway does not count for health, because some providers' gateways do not answer. The router keeps every 2 s for an hour, every minute for 7 days and every 15 minutes for a year, in `/var/lib/thermopylae/ping`, which survives restarts and updates. Each path and target takes 1.1 MB, and there are at most 24 (27 MB): beyond that the one written longest ago goes. Reading the history writes it out; otherwise a crash loses the last minute at most.
+
+```json
+{"range": "1h", "step": 6, "from": 1798534806, "to": 1798538406,
+ "series": [{"path": "wan1", "target": "gateway", "kind": "wan",
+             "points": [{"t": 1798538400, "sent": 3, "lost": 1, "ms": 1.5, "jitter": 0.5, "max": 2}]}]}
+```
+
+`step` is the seconds per point, chosen so that a series has at most about 720; `t` is the start of a step in Unix seconds. Steps without pings (the path had no connection, or the router was off) are left out: draw a gap where two points are more than one `step` apart. `ms` is the average time of the answers, `jitter` the average change between two answers in a row, `max` the slowest; all three are missing when every ping was lost. A series is listed for every target of the configuration that runs, also before it has points. `kind` is `wan` or `vpn`; a VPN has no gateway.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 

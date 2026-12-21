@@ -96,7 +96,7 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `vlan` | *Optional.* 1 to 4094, if the provider wants the internet tagged. Works with all three kinds of `addressing`. |
 | `tier` | *Optional*, default 1, up to 100. The working WANs with the lowest tier carry the traffic, the others wait as backup. |
 | `weight` | *Optional*, default 1, up to 100. The share of new connections among WANs of the same tier. |
-| `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
+| `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. Their latency, jitter and loss, and the gateway's, are kept for a year: see [api.md](api.md). |
 | `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |

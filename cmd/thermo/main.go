@@ -137,6 +137,7 @@ func runNetd([]string) error {
 	if err != nil {
 		return err
 	}
+	d.OpenPings()
 	d.Boot()
 	d.Updates()
 	d.Console()
@@ -224,6 +225,12 @@ func runNetd([]string) error {
 			return d.Configuration(gen)
 		case "lists":
 			return d.Lists(), nil
+		case "ping":
+			var span string
+			if err := decode(&span); err != nil {
+				return nil, err
+			}
+			return d.PingHistory(span)
 		case "events":
 			var after int64
 			if err := decode(&after); err != nil {

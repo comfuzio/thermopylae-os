@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -128,6 +129,20 @@ func (s *Server) Handler() http.Handler {
 			l[i].You = l[i].IP == me.Unmap()
 		}
 		answer(w, l, err)
+	})
+	private.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
+		h, err := s.pings(r)
+		answer(w, h, err)
+	})
+	private.HandleFunc("GET /api/ping.csv", func(w http.ResponseWriter, r *http.Request) {
+		h, err := s.pings(r)
+		if err != nil {
+			answer(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="ping-`+h.Range+`.csv"`)
+		h.CSV(w)
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +278,22 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 // ---- configuration
+
+// pings asks for the history of the health check's pings; range is 1h unless said.
+func (s *Server) pings(r *http.Request) (*ping.History, error) {
+	span := r.URL.Query().Get("range")
+	if span == "" {
+		span = "1h"
+	}
+	if _, ok := ping.Ranges[span]; !ok {
+		return nil, &rpc.Error{Text: "the range must be one of 1h, 1d, 7d, 30d, 1y", Code: 400}
+	}
+	var h ping.History
+	if err := s.Call(rpc.NetdAPI, "ping", span, &h, quick); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
 
 func (s *Server) config(w http.ResponseWriter, gen int) {
 	var c netd.Configuration

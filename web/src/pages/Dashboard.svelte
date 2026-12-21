@@ -6,6 +6,7 @@
   import Front from '../ui/Front.svelte'
   import Icon from '../ui/Icon.svelte'
   import Page from '../ui/Page.svelte'
+  import PingCard from '../ui/PingCard.svelte'
   import State from '../ui/State.svelte'
   import Throughput from '../ui/Throughput.svelte'
   const wans = $derived(app.status?.wans ?? [])
@@ -35,6 +36,7 @@
       </article>
     {/each}
   </div>
+  <PingCard />
   <section class="card pad"><h2 class="title">{t.dashboard.ports}</h2><Front onopen={(mac) => { history.replaceState({ port: mac }, ''); place.go('/ports'); history.replaceState({ port: mac }, '') }} /></section>
   <div class="two">
     <section class="card pad">

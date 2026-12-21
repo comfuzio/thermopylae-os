@@ -701,3 +701,46 @@ test('a draft for a provider, with priority, names and DHCP options', async ({ p
   await expect(row('voice')).toContainText('priority 5')
   await expect(p.getByText('1 change', { exact: true })).toBeVisible()
 })
+
+test('latency: the dashboard card, the history page, its ranges and CSV', async ({ page: p }) => {
+  await open(p, '/')
+  const card = p.getByRole('region', { name: /Latency/ })
+  const wan1 = card.locator('tr[data-path="wan1"]')
+  await expect(wan1).toContainText('86.54.11.100')
+  await expect(wan1).toContainText(/\d+ ms/)
+  await expect(card.locator('tr[data-path="sweden"]')).toBeVisible()
+  // Like tc netem adding 200 ms: the numbers of the last minutes follow.
+  await steer(p, { lag: { wan1: 200 } })
+  await p.reload()
+  await expect(p.getByRole('region', { name: /Latency/ }).locator('tr[data-path="wan1"] td').nth(1)).toHaveText(/^2\d\d ms$/)
+  await steer(p, { down: ['wan2'] })
+  await p.reload()
+  await expect(p.getByRole('region', { name: /Latency/ }).locator('tr[data-path="wan2"] td').nth(3)).toHaveText('100 %')
+
+  await p.getByRole('link', { name: 'Show history' }).click()
+  await expect(p.locator('main h1')).toHaveText('Latency')
+  await expect(p.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+  const section = p.locator('section[data-path="wan1"]')
+  await expect(section.getByRole('img', { name: 'Latency of wan1' })).toBeVisible()
+  await expect(section.locator('path[data-target="gateway"]').first()).toHaveAttribute('d', /^M/)
+  await expect(section.getByText('Gateway', { exact: true })).toBeVisible()
+  await expect(p.getByRole('radio', { name: 'Hour' })).toHaveAttribute('aria-checked', 'true')
+
+  const week = p.waitForRequest((r) => r.url().includes('/api/ping?range=7d'))
+  await p.getByRole('radio', { name: 'Week' }).click()
+  await week
+  await expect(p.getByRole('radio', { name: 'Week' })).toHaveAttribute('aria-checked', 'true')
+  await expect(section.getByRole('img', { name: 'Packet loss of wan1' })).toBeVisible()
+  const csv = p.getByRole('link', { name: 'Download as CSV' })
+  await expect(csv).toHaveAttribute('href', '/api/ping.csv?range=7d')
+  const r = await p.request.get('/api/ping.csv?range=7d')
+  expect(r.headers()['content-type']).toContain('text/csv')
+  const rows = (await r.text()).trim().split('\n')
+  expect(rows[0]).toBe('time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms')
+  expect(rows.some((l) => /^[\d-]+T[\d:]+Z,sweden,vpn,9\.9\.9\.9,/.test(l))).toBe(true)
+
+  // Hovering shows the values at that moment.
+  const box = (await section.getByRole('img', { name: 'Latency of wan1' }).boundingBox())!
+  await p.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  await expect(section.locator('.tip')).toContainText('86.54.11.100')
+})

@@ -26,6 +26,8 @@ export interface Control {
   removed?: boolean
   down?: string[]
   still?: boolean // nothing goes down by itself
+  /** Milliseconds added to the pings of a connection, like tc netem's delay. */
+  lag?: Record<string, number>
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -117,6 +119,36 @@ class Router {
     this.set('sweden', s % 150 < 110 || s % 150 > 125)
   }
 
+  /** A made-up history of the health check's pings, shaped like the router's. */
+  pings(range: string) {
+    const spans: Record<string, [number, number]> = { '1h': [3600, 2], '1d': [86400, 60], '7d': [604800, 60], '30d': [2592000, 900], '1y': [31536000, 900] }
+    const [secs, res] = spans[range]!
+    const step = Math.max(res, Math.ceil(secs / 720 / res) * res)
+    const now = Math.floor(Date.now() / 1000), to = (Math.floor(now / step) + 1) * step, from = to - secs
+    const born = Math.floor(this.began / 1000) - 3 * 86400 // the pretend router has run for three days
+    const c = this.config, eu = ['86.54.11.100', '9.9.9.9']
+    const want = [
+      ...c.wans.map((w) => ({ w, check: w.check?.length ? w.check : w.only?.length ? [] : eu })).filter((x) => x.check.length)
+        .flatMap(({ w, check }) => ['gateway', ...check].map((target) => ({ path: w.name || w.port, target, kind: 'wan' as const }))),
+      ...(c.vpns ?? []).flatMap((v) => (v.check?.length ? v.check : eu).map((target) => ({ path: v.name, target, kind: 'vpn' as const }))),
+    ]
+    const series = want.map((x, n) => {
+      const points = []
+      const base = x.target === 'gateway' ? 0.6 : (x.kind === 'vpn' ? 31 : 11) + (n % 3) * 4 + (x.path === 'wan2' ? 9 : 0)
+      for (let t = Math.max(from, Math.floor(born / step) * step); t < Math.min(to, now + 1); t += step) {
+        const recent = now - t < 300
+        const sent = Math.max(1, Math.round(Math.min(step, now - t + 1) / 2))
+        const down = recent && this.down.has(x.path) && x.target !== 'gateway'
+        const wave = Math.sin(t / 5400 + n) * 0.25 + 1
+        const lost = down ? sent : (t / step) % 97 === n % 97 ? Math.ceil(sent / 4) : 0
+        const extra = recent ? this.control.lag?.[x.path] ?? 0 : 0
+        const ms = Math.round((base * wave + extra) * 1000) / 1000
+        points.push(lost === sent ? { t, sent, lost } : { t, sent, lost, ms, jitter: Math.round(base * 0.08 * wave * 1000) / 1000, max: Math.round(ms * 1.6 * 1000) / 1000 })
+      }
+      return { ...x, points }
+    })
+    return { range, step, from, to, series }
+  }
   status(): Status {
     const c = this.config
     return {
@@ -324,6 +356,15 @@ export function mock(): Plugin {
       case 'GET /api/status': return send(200, r.status())
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
       case 'GET /api/history': return send(200, r.history)
+      case 'GET /api/ping': case 'GET /api/ping.csv': {
+        const range = new URL(q.url ?? '', 'http://x').searchParams.get('range') || '1h'
+        if (!['1h', '1d', '7d', '30d', '1y'].includes(range)) return fail(400, 'the range must be one of 1h, 1d, 7d, 30d, 1y')
+        const h = r.pings(range)
+        if (path === '/api/ping') return send(200, h)
+        const rows = h.series.flatMap((s) => s.points.map((p) => [new Date(p.t * 1000).toISOString().replace('.000', ''), s.path, s.kind, s.target, p.sent, p.lost, Math.round((p.lost * 100000) / p.sent) / 1000, p.ms ?? '', p.jitter ?? '', p.max ?? ''].join(',')))
+        a.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ping-${range}.csv"` })
+        return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
+      }
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
       case 'GET /api/packages': return send(200, r.packages())
