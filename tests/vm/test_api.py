@@ -77,7 +77,11 @@ try:
     code, v = call("POST", "/api/config", {"base": 1, "config": conf}); print(code, v); assert code == 409, "someone else's change was overwritten"
 
     step("undo on request")
-    b = ok("POST", "/api/config", {"base": a["gen"], "config": CONF}); ok("POST", "/api/config/rollback")
+    b = ok("POST", "/api/config", {"base": a["gen"], "config": CONF})
+    code, v = call("POST", "/api/restart"); print(code, v); assert code == 409, "a restart would undo the change"
+    ok("POST", "/api/config/rollback")
+    u = ok("GET", "/api/update"); print(u); assert u["supported"] and u["version"] == "0.1.0" and not u["install"]["busy"]
+    assert call("POST", "/api/update/install")[0] == 409, "there is nothing to install"
     assert ok("GET", "/api/status")["gen"] == a["gen"]
 
     step("a change that cuts off its author is undone")

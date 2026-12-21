@@ -57,6 +57,8 @@
     : c.reason === 'not confirmed in time' ? (c.lost && !c.moves ? t.apply.cut : t.apply.timeout)
     : t.apply.because(c.reason))
   const close = () => app.commit.close()
+  /** The router itself still answers, but no way to the internet works. */
+  const offline = $derived(c.reachable && !!app.status?.lines.some((l) => l.role === 'internet') && !app.status.lines.some((l) => l.role === 'internet' && l.state === 'up'))
 </script>
 
 {#if app.dirty && c.phase === 'idle'}
@@ -126,6 +128,7 @@
         <p role="status" class="state wrap" class:good={c.proven} class:warn={!c.reachable}>
           <Icon name={c.proven ? 'check' : c.reachable ? 'info' : 'warning'} size={18} />
           {c.proven ? t.apply.reachable : c.reachable ? t.apply.testing : t.apply.unreachable}</p>
+        {#if offline}<p class="note warn" role="status">{t.apply.offline}</p>{/if}
         {#if c.moves}<p class="note warn">{t.apply.moved}<br /><a href={link(c.moves, c.nonce)} target="_blank" rel="noopener">https://{c.moves}</a></p>
         {:else if !c.reachable}<p class="small soft">{t.apply.unreachableHint}</p>{/if}
       {/if}

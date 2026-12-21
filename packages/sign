@@ -1,0 +1,25 @@
+#!/bin/bash
+# Make signed images of what packages/build laid out, and the signed list of
+# them. Needs the key, and no internet: releases are signed on a machine that
+# is offline, with a key that signs packages only. CI signs with throwaway keys.
+#   packages/sign IN OUT KEY CERTIFICATE
+# OUT then goes to server/updates/publish-packages.
+set -euo pipefail
+[ $# -eq 4 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd); in=$(cd "$1" && pwd); key=$(realpath "$3"); crt=$(realpath "$4")
+(cd "$in" && sha256sum --quiet --strict -c CONTENT && diff <(find . -mindepth 2 ! -type d | LC_ALL=C sort) <(cut -c67- CONTENT | LC_ALL=C sort)) ||
+  { echo "the files are not those in CONTENT" >&2; exit 1; }
+rm -rf "$2"; mkdir -p "$2"; out=$(cd "$2" && pwd)
+list='[]'
+for tree in "$in"/*/; do
+  tree=${tree%/}; file=$(basename "$tree"); IFS=_ read -r name version arch <<< "$file"
+  SYSTEMD_REPART_MKFS_OPTIONS_EROFS="-zlz4hc,12 -C65536" systemd-repart --make-ddi=sysext --architecture="${arch/amd64/x86-64}" \
+    --copy-source="$tree" --private-key="$key" --certificate="$crt" "$out/$file.raw" > "$out/log" 2>&1 || { cat "$out/log" >&2; exit 1; }
+  rm "$out/log"
+  list=$(jq --arg n "$name" --arg v "$version" --arg a "$arch" --arg f "$file.raw" --argjson s "$(stat -c %s "$out/$file.raw")" \
+    --arg h "$(sha256sum "$out/$file.raw" | cut -d' ' -f1)" '. + [{name: $n, version: $v, arch: $a, file: $f, size: $s, sha256: $h}]' <<< "$list")
+done
+jq -Rn --argjson p "$list" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{date: $d, packages: $p, unsafe: [inputs | select(. != "" and (startswith("#") | not))]}' "$here/unsafe" > "$out/index.json"
+openssl dgst -sha256 -sign "$key" -out "$out/index.json.sig" "$out/index.json"
+openssl dgst -sha256 -verify <(openssl x509 -in "$crt" -pubkey -noout) -signature "$out/index.json.sig" "$out/index.json" > /dev/null || { echo "the key does not belong to the certificate" >&2; exit 1; }
+cat "$out/index.json"

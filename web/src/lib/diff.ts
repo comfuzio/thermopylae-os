@@ -1,9 +1,9 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { clone, renameExit, type Draft } from './edit.ts'
+import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, FirewallRule, Forward, Rule } from './types.ts'
+import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -72,12 +72,15 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)],
     ], b.networks, a.networks),
-    ...named(t.diff.wan, (w) => w.port, (w) => w.port, [
+    ...named(t.diff.wan, nameOf, nameOf, [
+      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)],
+      [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.client_id && t.diff.set, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
       [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.ipv6, (w) => onOff(w.ipv6)],
     ], b.wans, a.wans),
+    ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
       [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.address6, (v) => v.address6 || t.diff.none], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
@@ -91,7 +94,18 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.list, (l) => l.name, (l) => l.name, [[f.presets, (l) => list(l.presets)], [f.entries, (l) => list(l.entries)]], b.lists, a.lists),
     ...sentences(t.forwards.one, sayForward, b.forwards, a.forwards),
     ...sentences(t.firewall.one, sayFirewall, b.firewall, a.firewall),
+    ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
+    ...named(() => 'Tailscale', () => 'x', () => 'x', [
+      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
+    ], [b.tailscale ?? {}], [a.tailscale ?? {}] as Tailscale[]),
+    ...named(() => 'NetBird', () => 'x', () => 'x', [
+      [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.range, (x) => x.range || t.automatic], [f.control, (x) => x.management_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
+    ], [b.netbird ?? {}], [a.netbird ?? {}] as NetBird[]),
+    ...named(() => 'CrowdSec', () => 'x', () => 'x', [
+      [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],
+    ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
+    ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
 }
 

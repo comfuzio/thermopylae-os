@@ -1,0 +1,34 @@
+#!/bin/bash
+# Publish signed packages on the update server. Runs where they were signed,
+# never on the server. Routers check every signature themselves.
+#   server/updates/publish-packages DIR TARGET [CHANNEL]
+# DIR      what packages/sign made
+# TARGET   the server's root, user@host:/srv/updates, or a local directory
+# PKGCERT  the certificate routers check with (default /work/keys/packages.crt)
+# As with releases, CHANNEL/packages is a link that switches in one step.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+dir=$(cd "$1" && pwd); target=$2; channel=${3:-stable}; cert=${PKGCERT:-/work/keys/packages.crt}
+[[ $channel =~ ^[a-z0-9-]+$ ]] || { echo "bad channel" >&2; exit 2; }
+cd "$dir"
+openssl dgst -sha256 -verify <(openssl x509 -in "$cert" -pubkey -noout) -signature index.json.sig index.json > /dev/null 2>&1 ||
+  { echo "index.json is not signed with the key of $cert: not published" >&2; exit 1; }
+jq -r '.packages[] | .sha256 + "  " + .file' index.json | sha256sum --quiet --strict -c || { echo "the files do not match index.json: not published" >&2; exit 1; }
+mapfile -t files < <(jq -r '.packages[].file' index.json)
+for f in "${files[@]}"; do [[ $f =~ ^[A-Za-z0-9._-]+$ ]] || { echo "unexpected file name: $f" >&2; exit 1; }; done
+
+case $target in
+*:*) host=${target%%:*} root=${target#*:}; remote() { ssh "$host" sh -s -- "$@"; } ;;
+*) host="" root=$target; remote() { sh -s -- "$@"; } ;;
+esac
+snap=packages-$(date -u +%Y%m%dT%H%M%SZ)
+remote "$root" "$snap" "$channel" <<'EOF'
+mkdir -p "$1/snapshots/$2" "$1/$3"
+EOF
+rsync -t --chmod=F644 "${files[@]}" index.json index.json.sig "${host:+$host:}$root/snapshots/$snap/"
+remote "$root" "$snap" "$channel" <<'EOF'
+set -eu
+ln -sfn "../snapshots/$2" "$1/$3/.packages.new"
+mv -T "$1/$3/.packages.new" "$1/$3/packages"
+echo "published: $3/packages -> snapshots/$2"
+EOF

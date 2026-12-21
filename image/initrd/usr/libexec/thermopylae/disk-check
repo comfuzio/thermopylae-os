@@ -1,0 +1,45 @@
+#!/bin/bash
+# Runs in the initrd after systemd-repart. If /var could not be made because the
+# disk is too small, say so on the console and stop. Rebooting would not help:
+# both slots are on this disk.
+set -u
+[ -e /dev/disk/by-partlabel/thermopylae-var ] && exit 0
+
+# The disk the verified root came from, from sysfs: the initrd has few tools.
+disk=
+for dm in /sys/class/block/dm-*; do
+  [ "$(cat "$dm/dm/name" 2>/dev/null)" = root ] || continue
+  for s in "$dm"/slaves/*; do
+    disk=$(basename "$(readlink -f "/sys/class/block/$(basename "$s")/..")"); break
+  done
+done
+[ -n "$disk" ] && [ -r "/sys/class/block/$disk/size" ] || { echo "disk-check: cannot tell which disk this is" >&2; exit 0; }
+have=$(( $(cat "/sys/class/block/$disk/size") * 512 ))
+
+# What the layout needs: every partition at its smallest, plus room for alignment
+# and the partition tables.
+need=$((2 * 1024 * 1024))
+for f in /sysroot/usr/lib/repart.d/*.conf; do
+  v=; while IFS= read -r l; do [[ $l == SizeMinBytes=* ]] && v=${l#SizeMinBytes=}; done < "$f"
+  case $v in
+    *G) need=$((need + ${v%G} * 1024 * 1024 * 1024)) ;;
+    *M) need=$((need + ${v%M} * 1024 * 1024)) ;;
+    *K) need=$((need + ${v%K} * 1024)) ;;
+    [0-9]*) need=$((need + v)) ;;
+  esac
+done
+[ "$have" -lt "$need" ] || exit 0  # big enough: something else went wrong, the normal path reports it
+
+gb() { local t=$(( ($1 + 50000000) / 100000000 )); echo "$((t / 10)).$((t % 10))"; }  # GB, one decimal
+msg="
+thermopylae-os cannot start: the disk /dev/$disk is $(gb "$have") GB, and it needs at least $(gb "$need") GB.
+There is no room for /var, where the configuration is kept.
+
+Write the image to a larger disk, or make this virtual disk bigger (16 GB is
+recommended) and start again. Nothing on the disk was changed.
+"
+echo "$msg" > /dev/kmsg 2>/dev/null
+printf '%s\n' "$msg" > /dev/console
+# Halt, not reboot: the message stays on the screen.
+systemctl --no-block halt --force
+exit 1

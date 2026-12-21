@@ -49,7 +49,7 @@ func TestFirstGoesOutAtOnceRepeatsAreCombined(t *testing.T) {
 	m[0].Router = "gate"
 	text := m[0].Text(false)
 	t.Log(text)
-	for _, want := range []string{"gate: the internet connection wan1 went up or down 5 times between 14:01 and 14:09", "The last: internet connection wan1 is up"} {
+	for _, want := range []string{"gate: the connection wan1 went up or down 5 times between 14:01 and 14:09", "The last: internet connection wan1 is up"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("summary misses %q", want)
 		}

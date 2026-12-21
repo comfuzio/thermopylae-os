@@ -109,16 +109,16 @@ func (d *Daemon) DHCP6(e Event6) error {
 		return fmt.Errorf("%s is not a WAN with IPv6", e.Dev)
 	}
 	w := d.cfg.WANs[i]
-	before := d.leases6[w.Port]
+	before := d.leases6[w.ID()]
 	l := before.update(e, time.Now())
 	if reflect.DeepEqual(before, l) {
 		return nil // router advertisements repeat themselves every few minutes
 	}
 	if l.Prefix != before.Prefix && l.Prefix.IsValid() {
-		log.Printf("%s: delegated prefix %s", w.Port, l.Prefix)
-		d.news.add("info", "Internet connection %s: IPv6 prefix %s", w.Port, l.Prefix)
+		log.Printf("%s: delegated prefix %s", w.ID(), l.Prefix)
+		d.news.add("info", "Internet connection %s: IPv6 prefix %s", w.ID(), l.Prefix)
 	}
-	if err := d.storeLease6(w.Port, l); err != nil {
+	if err := d.storeLease6(w.ID(), l); err != nil {
 		return err
 	}
 	d.sync6()
@@ -142,8 +142,8 @@ func (d *Daemon) storeLease6(port string, l Lease6) error {
 func (d *Daemon) carries6() map[string]bool {
 	v6 := map[string]bool{}
 	for _, w := range d.cfg.WANs {
-		l := d.leases6[w.Port]
-		v6[w.Port] = w.IPv6 == config.IPv6Auto && l.Gateway.IsValid() && (l.Prefix.IsValid() || l.Address.IsValid())
+		l := d.leases6[w.ID()]
+		v6[w.ID()] = w.IPv6 == config.IPv6Auto && l.Gateway.IsValid() && (l.Prefix.IsValid() || l.Address.IsValid())
 	}
 	for _, v := range d.cfg.VPNs {
 		v6[v.Name] = v.Address6.IsValid()
@@ -243,12 +243,12 @@ func (d *Daemon) apply6() error {
 	secs := func(t time.Time) int { return max(0, int(t.Sub(now).Seconds())) }
 	delegated := map[int][]netip.Prefix{}
 	for _, w := range c.WANs {
-		l := d.leases6[w.Port]
+		l := d.leases6[w.ID()]
 		if w.IPv6 != config.IPv6Auto {
 			continue
 		}
 		l.Old = slices.DeleteFunc(l.Old, func(r Retired) bool { return !r.Until.After(now) })
-		d.leases6[w.Port] = l
+		d.leases6[w.ID()] = l
 		if l.Prefix.IsValid() {
 			delegated[w.Path] = append(delegated[w.Path], l.Prefix)
 		}
@@ -270,14 +270,14 @@ func (d *Daemon) apply6() error {
 			pref, reach := d.preferred6(n, v6)
 			ra.Default = reach
 			for _, w := range c.WANs {
-				l := d.leases6[w.Port]
+				l := d.leases6[w.ID()]
 				if w.IPv6 != config.IPv6Auto {
 					continue
 				}
 				if s, ok := config.Subnet64(l.Prefix, n.IPv6.Subnet); ok {
-					net.Own[w.Port], net.All = s, append(net.All, s)
+					net.Own[w.ID()], net.All = s, append(net.All, s)
 					p := 0
-					if pref[w.Port] {
+					if pref[w.ID()] {
 						p = secs(l.Preferred)
 					}
 					ra.Prefixes = append(ra.Prefixes, compile.Announce{Prefix: s, Valid: secs(l.Valid), Preferred: p})
@@ -363,7 +363,7 @@ func (d *Daemon) routes6(w config.WAN) {
 	if _, err := run("", "ip", "-6", "route", "replace", "unreachable", "default", "metric", "4294967295", "table", table); err != nil {
 		log.Print(err)
 	}
-	gw := d.leases6[w.Port].Gateway
+	gw := d.leases6[w.ID()].Gateway
 	if w.IPv6 == config.IPv6Auto && gw.IsValid() {
 		if _, err := run("", "ip", "-6", "route", "replace", "default", "via", gw.String(), "dev", v6Dev(w), "table", table); err != nil {
 			log.Print(err) // a PPPoE session can end at any moment
@@ -378,14 +378,14 @@ func (d *Daemon) mainRoute6() {
 	var best *config.WAN
 	rank := func(w *config.WAN) int {
 		r := w.Tier*1000 - w.Weight
-		if !d.live[w.Port] {
+		if !d.live[w.ID()] {
 			r += 1 << 20
 		}
 		return r
 	}
 	for i := range d.cfg.WANs {
 		w := &d.cfg.WANs[i]
-		if d.live6[w.Port] && (best == nil || rank(w) < rank(best)) {
+		if d.live6[w.ID()] && (best == nil || rank(w) < rank(best)) {
 			best = w
 		}
 	}
@@ -393,7 +393,7 @@ func (d *Daemon) mainRoute6() {
 		run("", "ip", "-6", "route", "del", "unicast", "default")
 		return
 	}
-	if _, err := run("", "ip", "-6", "route", "replace", "default", "via", d.leases6[best.Port].Gateway.String(), "dev", v6Dev(*best)); err != nil {
+	if _, err := run("", "ip", "-6", "route", "replace", "default", "via", d.leases6[best.ID()].Gateway.String(), "dev", v6Dev(*best)); err != nil {
 		log.Print(err)
 	}
 }

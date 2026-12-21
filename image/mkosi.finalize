@@ -4,6 +4,10 @@ r=$BUILDROOT
 
 rm -rf "$r/buildroot"   # left behind by the package manager
 
+# What this is made of, for release/sources.
+rpm --root "$r" -qa --qf '%{SOURCERPM}\n' | grep '\.src\.rpm$' | sort -u > "$OUTPUTDIR/sources.image"
+cp "$r"/usr/lib/modules/*/config "$OUTPUTDIR/kernel.config"
+
 # Writable locations live on /var.
 for p in "home var/home" "root var/roothome" "usr/local ../var/usrlocal"; do
   set -- $p; rm -rf "${r:?}/$1"; ln -s "$2" "$r/$1"
