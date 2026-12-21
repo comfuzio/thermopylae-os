@@ -14,9 +14,9 @@
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   const d = $derived(app.draft!)
-  /** box: a VLAN passed through to a port. voice: a WAN for the provider's telephone servers only. */
-  type Kind = 'internet' | 'voice' | 'box'
-  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
+  /** box: a VLAN passed through to a port. voice: a WAN for the provider's telephone servers only. tv: one for its TV, to your own devices. */
+  type Kind = 'internet' | 'voice' | 'tv' | 'box'
+  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; tv: string[]; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
   let errors = $state<Record<string, string>>({})
   const live = (w: WAN) => app.status?.wans.find((x) => x.name === nameOf(w))
   const automatic = '86.54.11.100, 9.9.9.9'
@@ -32,7 +32,7 @@
     errors = {}
     const check = (w.check ?? []).join(', ')
     f = {
-      kind: isService(w) ? 'voice' : 'internet', was: isNew ? '' : nameOf(w), port: w.port, name: w.name ?? '', out: '', only: (w.only ?? []).join(', '), as: '', pbit: String(w.pbit ?? 0), domains: (w.domains ?? []).join(', '), dns: (w.dns ?? []).join(', '), vendor: w.dhcp?.vendor_class ?? '', client: '', learn: !!w.dhcp?.routes,
+      kind: w.tv?.length ? 'tv' : isService(w) ? 'voice' : 'internet', was: isNew ? '' : nameOf(w), port: w.port, name: w.name ?? '', out: '', only: (w.only ?? []).join(', '), as: '', pbit: String(w.pbit ?? 0), domains: (w.domains ?? []).join(', '), dns: (w.dns ?? []).join(', '), tv: [...(w.tv ?? [])], vendor: w.dhcp?.vendor_class ?? '', client: '', learn: !!w.dhcp?.routes,
       addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: w.ipv6 === 'auto',
     }
   }
@@ -49,7 +49,7 @@
   function start(label: string) {
     const x = drafts.find((o) => o.label === label && o.kind === f!.kind)
     if (!x) return
-    Object.assign(f!, { vlan: String(x.vlan), pbit: String(x.pbit), domains: x.domains ?? '', ...(x.addressing ? { addressing: x.addressing } : {}), ...(plain || f!.name ? {} : { name: x.name }), learn: x.kind === 'voice' && !f!.only })
+    Object.assign(f!, { vlan: String(x.vlan), pbit: String(x.pbit), domains: x.domains ?? '', ...(x.addressing ? { addressing: x.addressing } : {}), ...(plain || f!.name ? {} : { name: x.name }), learn: (x.kind === 'voice' || x.kind === 'tv') && !f!.only })
   }
   const isPbit = (s: string) => /^[0-7]$/.test(s.trim() || '0')
   const since = (name: string) => app.status?.lines.find((l) => l.name === name)?.up_since
@@ -92,7 +92,7 @@
   function save(): boolean {
     if (f!.kind === 'box') return saveBox()
     const x = f!, e: Record<string, string> = {}
-    const voice = x.kind === 'voice'
+    const voice = x.kind === 'voice', tv = x.kind === 'tv', service = voice || tv
     if (x.addressing === 'static') {
       if (!parsePrefix(x.address.trim())) e.address = t.errors.prefix
       if (parseIP(x.gateway.trim()) === null || host(x.address.trim()) === x.gateway.trim()) e.gateway = t.errors.ip
@@ -111,15 +111,18 @@
     const only = x.only.split(/[\s,]+/).filter(Boolean)
     const words = (s: string) => s.split(/[\s,]+/).filter(Boolean)
     const domains = voice ? words(x.domains.toLowerCase()) : [], dns = voice ? words(x.dns) : []
-    const dhcp = x.addressing === 'dhcp', learn = voice && dhcp && x.learn
+    const dhcp = x.addressing === 'dhcp', learn = service && dhcp && x.learn
     if (!isPbit(x.pbit)) e.pbit = t.errors.number(0, 7)
     if (domains.some((o) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(o))) e.domains = t.internet.badDomain
     if (dns.some((o) => parseIP(o) === null)) e.dns = t.errors.ip
     else if (domains.length && !dns.length && !dhcp) e.dns = t.internet.dnsNeeded
     if (dhcp && [x.vendor, x.client].some((o) => o && !/^[ -~]{1,200}$/.test(o))) e.option = t.internet.plainText
-    if (voice && ((!only.length && !learn) || only.some((o) => !address(o) || o.includes(':')))) e.only = t.internet.onlyNeeded
+    if (service && ((!only.length && !learn) || only.some((o) => !address(o) || o.includes(':')))) e.only = t.internet.onlyNeeded
+    const other = d.wans.find((w) => w.tv?.length && nameOf(w) !== x.was)
+    if (tv && !x.tv.length) e.tv = t.internet.tvNeeded
+    else if (tv && other) e.tv = t.internet.tvTaken(nameOf(other))
     const rate = (s: string) => Math.round(Number(s.replace(',', '.')) * 1000)
-    const down = voice ? 0 : rate(x.down), up = voice ? 0 : rate(x.up)
+    const down = service ? 0 : rate(x.down), up = service ? 0 : rate(x.up)
     if (Number.isNaN(down) || Number.isNaN(up) || down < 0 || up < 0 || down > 0 !== up > 0) e.speed = t.internet.both
     const whole = (s: string) => Number.isInteger(Number(s)) && Number(s) >= 1 && Number(s) <= 100
     if (!whole(x.tier)) e.tier = t.errors.number(1, 100)
@@ -130,15 +133,16 @@
     if (Object.keys(e).length) return false
     const client = x.client || was.dhcp?.client_id || ''
     const options = dhcp ? { ...(x.vendor ? { vendor_class: x.vendor } : {}), ...(client ? { client_id: client } : {}), ...(learn ? { routes: true } : {}) } : {}
-    const same = !voice && !check.length && (was.check ?? []).join(', ') === automatic
+    const same = !service && !check.length && (was.check ?? []).join(', ') === automatic
     const next: WAN = {
       port: x.port, ...(plain ? {} : { name: x.name }), path: was.path, addressing: x.addressing as WAN['addressing'],
       ...(x.addressing === 'static' ? { address: x.address.trim(), gateway: x.gateway.trim() } : {}),
       ...(x.addressing === 'pppoe' ? { username: x.username.trim(), password } : {}), ...(vlan ? { vlan } : {}),
       ...(vlan && Number(x.pbit) ? { pbit: Number(x.pbit) } : {}), ...(domains.length ? { domains } : {}), ...(domains.length && dns.length ? { dns } : {}), ...(Object.keys(options).length ? { dhcp: options } : {}),
-      ...(voice ? (only.length ? { only: only.map((o) => (o.includes('/') ? o : `${o}/32`)) } : {}) : { tier: Number(x.tier), weight: Number(x.weight) }),
+      ...(service ? (only.length ? { only: only.map((o) => (o.includes('/') ? o : `${o}/32`)) } : {}) : { tier: Number(x.tier), weight: Number(x.weight) }),
+      ...(tv ? { tv: d.networks.map((n) => n.name).filter((n) => x.tv.includes(n)) } : {}),
       ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up } : {}),
-      ...(x.ipv6 && !voice ? { ipv6: 'auto' as const } : {}),
+      ...(x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
     }
     if (i < 0) d.wans.push(next)
     else {
@@ -183,7 +187,7 @@
           <tr class="open" onclick={() => open(w)}>
             <td><button class="link">{nameOf(w)}</button>{@render where(w)}</td>
             <td data-label={t.internet.status}><State up={live(w)?.up} />{#if since(nameOf(w))}<br /><span class="small soft">{t.internet.since(exact(since(nameOf(w))!))}</span>{/if}{#if live(w)?.address}<br /><span class="numbers small soft">{live(w)!.address}</span>{/if}</td>
-            <td data-label={t.internet.goes} class="numbers">{w.only?.join(', ') ?? ''}{#if w.dhcp?.routes}<span class="small soft"> {t.diff.learned}</span>{/if}{#if w.domains}<br /><span class="small soft">{w.domains.join(', ')}</span>{/if}</td>
+            <td data-label={t.internet.goes} class="numbers">{w.only?.join(', ') ?? ''}{#if w.dhcp?.routes}<span class="small soft"> {t.diff.learned}</span>{/if}{#if w.domains}<br /><span class="small soft">{w.domains.join(', ')}</span>{/if}{#if w.tv?.length}<br /><span class="small">{t.internet.tvTo(w.tv.join(', '))}</span>{/if}</td>
           </tr>{/each}
       </tbody>
     </table></div>
@@ -194,7 +198,7 @@
   <Editor title={!f.was ? t.internet.add : f.kind === 'internet' ? t.diff.wan(f.was) : t.diff.through(f.was)} onclose={() => (f = null)} onsave={save} {uses} onremove={!f.was || plain ? undefined : remove}>
     {#if !f.was}
       <fieldset><legend>{t.internet.kind}</legend>
-        {#each ['box', 'voice', 'internet'] as const as k (k)}<Check type="radio" label={t.internet.kinds[k][0]} hint={t.internet.kinds[k][1]} value={k} bind:group={f.kind as string} />{/each}
+        {#each ['box', 'voice', 'tv', 'internet'] as const as k (k)}<Check type="radio" label={t.internet.kinds[k][0]} hint={t.internet.kinds[k][1]} value={k} bind:group={f.kind as string} />{/each}
       </fieldset>
     {/if}
     {#if f.kind === 'internet' || !f.was}
@@ -210,8 +214,13 @@
       <Field label={t.internet.out} hint={t.internet.outHint}>{#snippet children(a)}<select {...a} bind:value={f!.out}><option value="">{t.internet.outNone}</option>{#each d.ports.filter((p) => p.role === 'lan' || p.role === 'disabled') as p (p.name)}<option value={p.name}>{p.name}{p.network && p.network !== f!.was ? ` (${t.internet.instead(p.network)})` : ''}</option>{/each}</select>{/snippet}</Field>
       <Advanced open={!!errors.as || !!errors.pbit}>{@render priority()}<Field label={t.internet.as} hint={t.internet.asHint} error={errors.as}>{#snippet children(a)}<input {...a} bind:value={f!.as} inputmode="numeric" placeholder={f!.vlan} />{/snippet}</Field></Advanced>
     {:else}
-      {#if f.kind === 'voice'}<Field label={t.internet.only} hint={t.internet.onlyHint} error={errors.only}>{#snippet children(a)}<input {...a} bind:value={f!.only} spellcheck="false" />{/snippet}</Field>
-        {#if f.addressing === 'dhcp'}<Check label={t.internet.learn} hint={t.internet.learnHint} bind:checked={f.learn} />{/if}
+      {#if f.kind === 'tv'}<fieldset><legend>{t.internet.tv}</legend><p class="soft small">{t.internet.tvHint}</p>
+          {#each d.networks as n (n.name)}<Check label={n.name} checked={f.tv.includes(n.name)} onchange={(on) => { f!.tv = on ? [...f!.tv, n.name] : f!.tv.filter((x) => x !== n.name) }} />{/each}
+          {#if errors.tv}<p class="small bad" role="alert">{errors.tv}</p>{/if}
+        </fieldset>{/if}
+      {#if f.kind === 'voice' || f.kind === 'tv'}<Field label={f.kind === 'tv' ? t.internet.onlyTv : t.internet.only} hint={f.kind === 'tv' ? t.internet.onlyTvHint : t.internet.onlyHint} error={errors.only}>{#snippet children(a)}<input {...a} bind:value={f!.only} spellcheck="false" />{/snippet}</Field>
+        {#if f.addressing === 'dhcp'}<Check label={t.internet.learn} hint={t.internet.learnHint} bind:checked={f.learn} />{/if}{/if}
+      {#if f.kind === 'voice'}
         <Field label={t.internet.domains} hint={t.internet.domainsHint} error={errors.domains}>{#snippet children(a)}<input {...a} bind:value={f!.domains} spellcheck="false" autocapitalize="none" />{/snippet}</Field>{/if}
       <fieldset><legend>{t.internet.addressing}</legend>
         <Check type="radio" label={t.internet.dhcp} value="dhcp" bind:group={f.addressing} /><Check type="radio" label={t.internet.pppoe} value="pppoe" bind:group={f.addressing} /><Check type="radio" label={t.internet.static} value="static" bind:group={f.addressing} />
@@ -242,7 +251,7 @@
           <Field label={t.internet.vendor} hint={t.internet.optionHint} error={errors.option}>{#snippet children(a)}<input {...a} bind:value={f!.vendor} spellcheck="false" />{/snippet}</Field>
           <Field label={t.internet.client} hint={t.internet.optionHint}>{#snippet children(a)}<input {...a} bind:value={f!.client} spellcheck="false" autocomplete="off" placeholder={d.wans.find((w) => nameOf(w) === f!.was)?.dhcp?.client_id ? t.internet.keep : ''} />{/snippet}</Field>
         {/if}
-        <Field label={t.internet.check} hint={f.kind === 'voice' ? t.internet.checkNone : t.internet.checkHint} error={errors.check}>{#snippet children(a)}<input {...a} bind:value={f!.check} placeholder={f!.kind === 'voice' ? '' : automatic} />{/snippet}</Field>
+        <Field label={t.internet.check} hint={f.kind !== 'internet' ? t.internet.checkNone : t.internet.checkHint} error={errors.check}>{#snippet children(a)}<input {...a} bind:value={f!.check} placeholder={f!.kind !== 'internet' ? '' : automatic} />{/snippet}</Field>
       </Advanced>
     {/if}
   </Editor>
