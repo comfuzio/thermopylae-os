@@ -3,6 +3,7 @@ package netd
 import (
 	"log"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/packages"
@@ -15,11 +16,15 @@ type SystemStatus struct {
 	Update  string `json:"update,omitempty"` // that could be installed
 	Ready   string `json:"ready,omitempty"`  // that is installed, and starts at the next restart
 	Failed  string `json:"failed,omitempty"` // that did not start three times, so this one runs again
+	Early   bool   `json:"early,omitempty"`  // early access: for testing, not to depend on
 	// The last day this version is supported, as 2027-07-31, or empty. Nothing
 	// stops working after it; it is only said.
 	SupportEnd string `json:"support_end,omitempty"`
 	Support    string `json:"support,omitempty"` // "soon" in the last 30 days, then "ended"
 }
+
+// early tells whether a version is early access: all before 1.0 are.
+func early(version string) bool { return strings.HasPrefix(version, "0.") }
 
 // support tells how near the end of a version's support is.
 func support(end string, now time.Time) string {
@@ -47,7 +52,7 @@ type UpdateStatus struct {
 }
 
 func systemStatus(running, latest, ready, failed string) SystemStatus {
-	s := SystemStatus{Version: running, Ready: ready, Failed: failed}
+	s := SystemStatus{Version: running, Ready: ready, Failed: failed, Early: early(running)}
 	newer := func(than string) bool { return than == "" || packages.Compare(latest, than) > 0 }
 	if latest != "" && newer(running) && newer(ready) && newer(failed) {
 		s.Update = latest
@@ -57,7 +62,7 @@ func systemStatus(running, latest, ready, failed string) SystemStatus {
 
 func (d *Daemon) Update() *UpdateStatus {
 	running := osVersion()
-	u := &UpdateStatus{Supported: packages.Supported(), SystemStatus: SystemStatus{Version: running}}
+	u := &UpdateStatus{Supported: packages.Supported(), SystemStatus: SystemStatus{Version: running, Early: early(running)}}
 	if !u.Supported {
 		return u
 	}

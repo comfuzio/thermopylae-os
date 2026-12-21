@@ -44,7 +44,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <main>
 <section class="band hero"><div>
   <h1>A router you can’t lock yourself out of</h1>
-  <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC.</p>
+  <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC. It is in early development, for testing only.</p>
   <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#today">What works today</a></div>
 </div></section>
 <svg class="pass" viewBox="0 0 1600 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A narrow pass between steep cliffs and the sea, closed by a wall with one gate. A road runs through the gate.">
@@ -67,7 +67,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <path d="M852 352V276a36 36 0 0 1 72 0V352Z" fill="var(--rock2)"/>
   <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
 </svg>
-<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests, but not on real router hardware yet. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on.</p></div></section>
+<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server and in many automated tests, but not on real router hardware yet. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
 <section class="band"><div>
   <h2>Internet, telephone and TV on one port</h2>
   <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. thermopylae-os takes as many as your provider uses, with the numbers you enter, on Proxmox VE or a PC you choose. No account, no licence to buy, and no cloud needed.</p>
@@ -111,13 +111,14 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
     <li>Internet, telephone and TV in several VLANs on one internet port</li>
     <li>VLANs, DHCP and DNS for your networks</li>
     <li>WireGuard to your VPN provider, from the provider’s own file</li>
+    <li>Tailscale, NetBird and CrowdSec as optional packages, tested in virtual machines. They come with the first release</li>
     <li>Secure Boot on Proxmox VE</li>
     <li>14 to 19 Gbit/s on one processor core, measured with large packets in virtual machines on a laptop</li>
   </ul></div>
   <div><h2>Being built now</h2><ul>
     <li>The first early-access release, signed on a computer that is never online</li>
-    <li>Tailscale as an optional package, also with your own Headscale server. It works in our tests</li>
-    <li>NetBird, then CrowdSec and ZeroTier, in the same way</li>
+    <li>A cloud, to see and update your routers from anywhere. It will be optional, and part of it paid. The router stays free and works without it</li>
+    <li>ZeroTier, as the next optional package</li>
     <li>Alerts in the browser and on Discord</li>
     <li>A WireGuard server, to reach home from outside</li>
   </ul><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#being-worked-on">Follow the work on GitHub</a></p></div>

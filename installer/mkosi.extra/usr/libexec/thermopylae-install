@@ -38,6 +38,7 @@ exec 9>&-
 [ $found = 0 ] || stop "the installation medium was not found. If it is on a stick that starts several systems, write it to a stick of its own."
 p=/run/media/payload; size=$(<$p/size)
 echo; echo "thermopylae-os $(<$p/version) installer"; echo
+case $(<$p/version) in 0.*) echo "EARLY ACCESS: this version is for testing. Do not depend on it, and keep"; echo "your old router ready."; echo;; esac
 
 # --- requirements
 [ -d /sys/firmware/efi ] || stop "this computer did not start in UEFI mode."

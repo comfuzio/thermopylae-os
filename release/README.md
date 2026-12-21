@@ -84,13 +84,24 @@ Close stick A **before** copying `/tmp/release/0.2.0/update` and `/tmp/release/0
 
 **Boot it before publishing.** On the build machine, restore the signed `vzdump-qemu-*.vma.zst` from `dist/` into a new Proxmox VM (or start the qcow2 under QEMU with OVMF's Secure Boot firmware) with **blank** firmware variables, the way a new router starts. It must enroll our keys on the first boot, start, and show `Secure Boot: enabled (user)` in `bootctl status`. If it doesn't, don't publish.
 
-**4. Publish**, from the build machine. `server/updates/publish` checks the signature again with the public key before anything goes online:
+**4. Publish the source first.** The image contains programs under the GPL and the AGPL, so whoever can download it must be able to download its source from the same place. On the build machine, in the build container, with the build from step 2:
+
+```
+release/sources /work/release/0.2.0 /work/sources
+server/updates/publish-sources /work/sources root@download.thermopylae-os.eu:/srv/download
+```
+
+`release/sources` collects about 2 GB: every source package of Fedora that the image, its boot file and the installer were made from, each with Fedora's signature; the kernel from kernel.org and its configuration; the two JavaScript libraries in the web interface; and our own source, exactly as it was built. It stops if anything is missing. CI does the same for a tag and keeps the result as `thermopylae-os-<tag>-<arch>-source`. Don't wait long: Fedora does not promise to keep every version. Files that didn't change since the last version are not uploaded again. Keep them for as long as the image can be downloaded.
+
+**5. Publish**, from the build machine. `server/updates/publish` checks the signature again with the public key before anything goes online:
 
 ```
 PUBRING=release/keys/import-pubring.pgp server/updates/publish 0.2.0/update user@updates.thermopylae-os.eu:/srv/updates stable x86-64
 ```
 
-Upload `dist/` with its `SHA256SUMS.gpg` wherever the downloads live. Do steps 1 to 4 once per architecture.
+Upload `dist/` with its `SHA256SUMS.gpg` wherever the downloads live. Do steps 1 to 5 once per architecture.
+
+Wherever a release is announced, say that it is **early access**, as all versions before 1.0 are, and name `https://download.thermopylae-os.eu/source/` next to the downloads. The system says the first by itself: in the installer, during setup, on the console, in the web interface, and in the notes of the Proxmox VM.
 
 ## Optional packages
 

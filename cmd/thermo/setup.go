@@ -66,7 +66,7 @@ func setup(args []string) error {
 		return errors.New("this needs root: use sudo thermo setup")
 	}
 	if first {
-		fmt.Print("\nWelcome to thermopylae-os. Press Enter to set up this router. ")
+		fmt.Print("\nWelcome to thermopylae-os.\n\nThis is an EARLY ACCESS version, for testing. Do not depend on it, and keep\nanother router ready.\n\nPress Enter to set up this router. ")
 		if _, err := in.ReadString('\n'); err != nil {
 			return err
 		}

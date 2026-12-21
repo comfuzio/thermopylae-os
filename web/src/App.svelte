@@ -72,7 +72,7 @@
     </nav>
     <div class="right">
       <header>
-        <strong class="host">{app.base?.hostname ?? t.product}</strong>
+        <div class="row"><strong class="host">{app.base?.hostname ?? t.product}</strong>{#if system?.early}<span class="tag warn" title={t.banner.earlyHint}>{t.banner.early}</span>{/if}</div>
         <div class="row tools">
           <button class="button plain icon" title="{t.nav.theme}: {t.nav.themes[theme.choice]}" aria-label="{t.nav.theme}: {t.nav.themes[theme.choice]}" onclick={() => theme.set(themes[(themes.indexOf(theme.choice) + 1) % 3]!)}><Icon name="theme" /></button>
           <button class="button plain icon" title={t.nav.logout} aria-label={t.nav.logout} onclick={() => app.logout()}><Icon name="logout" /></button>
