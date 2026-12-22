@@ -309,11 +309,13 @@ slow)     # the line of wan1 becomes slow, with a long queue in the provider's b
   ip netns exec isp tc qdisc replace dev w1 clsact
   ip netns exec isp tc filter replace dev w1 ingress pref 1 matchall action mirred egress redirect dev ifbu
   ;;
-speed)    # a speed test server, at http://100.64.9.2:8080, that speaks like speed.cloudflare.com. It is one hop behind
-          # the provider, as on the internet: on the provider's own host, TCP Small Queues would keep
-          # its packets out of the queue in front of w1, and the line would show little bufferbloat.
+speed)    # a speed test server, at http://100.64.9.2:8080, that speaks like speed.cloudflare.com, one hop behind the
+          # provider. It sends with CUBIC, as most servers do: the router's own BBR, which this namespace would
+          # inherit, fills the queue in front of w1 only at first and then empties it. It sends packets of the
+          # size on a real line: the queue counts packets, and one of 64 KB would count as one.
+  ip netns exec vps ethtool -K eth0 tso off gso off
   cat > /root/speed.py <<'EOF'
-import http.server, socketserver, urllib.parse
+import http.server, socket, socketserver, urllib.parse
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -335,7 +337,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 n -= len(b)
         except OSError: return
         self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
-class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True; allow_reuse_address = True
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True; allow_reuse_address = True
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_CONGESTION, b"cubic"); super().server_bind()
 S(("100.64.9.2", 8080), H).serve_forever()
 EOF
   systemctl stop isp-speed 2>/dev/null || true; systemctl reset-failed isp-speed 2>/dev/null || true
