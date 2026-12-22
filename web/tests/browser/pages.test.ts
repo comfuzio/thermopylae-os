@@ -549,6 +549,28 @@ test('Telegram and email channels: checked, applied, and their secrets kept', as
   await button(p, 'Close').last().click()
   await mail.getByRole('button', { name: 'Send test' }).click()
   await expect(p.getByRole('status').filter({ hasText: 'A test message went to mail' })).toBeVisible()
+
+  // The kept password never goes to another server: the page asks for it again,
+  await mail.getByRole('button', { name: 'mail' }).click()
+  await p.getByLabel('Mail server').fill('smtp.other.example')
+  const moved = 'The server, port, security or user changed, so the current password is not sent there. Enter the password again.'
+  await expect(p.getByText(moved)).toBeVisible()
+  await expect(p.getByText('Leave it empty to keep the current password.')).toBeHidden()
+  await button(p, 'Done').click()
+  await expect(p.getByText(moved)).toBeVisible()
+  // and so does the router, when a configuration says "hidden" all the same.
+  const running = (await (await p.request.get('/api/config')).json()).config
+  const mailConfig = running.alerts.channels.find((c: { name: string }) => c.name === 'mail')
+  expect(mailConfig.password).toBe('hidden')
+  mailConfig.server = 'smtp.other.example'
+  const check = await p.request.post('/api/config/check', { data: { config: running } })
+  expect(check.status()).toBe(422)
+  expect(await check.text()).toContain('the old password is never sent anywhere else')
+  // Back on the same server, it is kept.
+  await p.getByLabel('Mail server').fill('smtp.example.com')
+  await expect(p.getByText('Leave it empty to keep the current password.')).toBeVisible()
+  await button(p, 'Done').click()
+  await expect(p.getByLabel('Mail server')).toBeHidden()
 })
 
 test('browser notifications: this browser signs up, gets a test, and stops', async ({ page: p }) => {
