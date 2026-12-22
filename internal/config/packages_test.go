@@ -63,3 +63,31 @@ func TestPackages(t *testing.T) {
 		t.Error(c.Packages)
 	}
 }
+
+func TestZeroTier(t *testing.T) {
+	base := `{"version":1,"ports":[{"name":"wan1","mac":"02:00:00:00:00:01","role":"wan"},{"name":"lan1","mac":"02:00:00:00:00:02","role":"lan","network":"lan"}],
+		"networks":[{"name":"lan","vlan":10,"address":"10.0.10.1/24","management":true}],"wans":[{"port":"wan1","path":1,"addressing":"dhcp"}],EXTRA}`
+	zt := `"packages":[{"name":"zerotier","version":"1.16.2"}],"zerotier":[`
+	ok := `{"name":"office","id":"8056c2e21c000001","range":"10.147.17.0/24","manage":true,"networks":["lan"]}`
+	for _, x := range []struct{ extra, problem string }{
+		{zt + ok + `]`, ""},
+		{zt + ok + `,{"name":"lab","id":"8056c2e21c000002","range":"10.147.18.0/24"}]`, ""},
+		{`"zerotier":[` + ok + `]`, "zerotier: the package is not installed"},
+		{zt + `{"name":"Office","id":"8056c2e21c000001","range":"10.147.17.0/24"}]`, "not valid"},
+		{zt + `{"name":"averylongname1","id":"8056c2e21c000001","range":"10.147.17.0/24"}]`, "not valid"},
+		{zt + `{"name":"office","id":"8056C2E21C000001","range":"10.147.17.0/24"}]`, "not a network ID"},
+		{zt + ok + `,{"name":"lab","id":"8056c2e21c000001","range":"10.147.18.0/24"}]`, "there twice"},
+		{zt + ok + `,{"name":"office","id":"8056c2e21c000002","range":"10.147.18.0/24"}]`, "used twice"},
+		{zt + `{"name":"office","id":"8056c2e21c000001","range":"8.8.8.0/24"}]`, "must be a private network"},
+		{zt + `{"name":"office","id":"8056c2e21c000001","range":"10.147.17.1/24"}]`, "must be a private network"},
+		{zt + `{"name":"office","id":"8056c2e21c000001"}]`, "must be a private network"},
+		{zt + `{"name":"office","id":"8056c2e21c000001","range":"10.147.17.0/24","networks":["nope"]}]`, "does not exist"},
+		{zt + `{"name":"office","id":"8056c2e21c000001","range":"10.0.0.0/16"}]`, "network lan (10.0.10.0/24) and ZeroTier network office (10.0.0.0/16) overlap: change the address of network lan"},
+		{zt + ok + `,{"name":"lab","id":"8056c2e21c000002","range":"10.147.0.0/16"}]`, "ZeroTier network office (10.147.17.0/24) and ZeroTier network lab (10.147.0.0/16) overlap"},
+	} {
+		_, err := Parse([]byte(strings.Replace(base, "EXTRA", x.extra, 1)))
+		if (err == nil) != (x.problem == "") || (err != nil && !strings.Contains(err.Error(), x.problem)) {
+			t.Errorf("%s: got %v, want %q", x.extra, err, x.problem)
+		}
+	}
+}

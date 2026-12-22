@@ -17,8 +17,10 @@
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   import Tailscale from '../ui/Tailscale.svelte'
+  import ZeroTier from '../ui/ZeroTier.svelte'
   const d = $derived(app.draft!)
   const has = (name: string) => d.packages.some((p) => p.name === name)
+  const meshes = ['tailscale', 'netbird', 'zerotier'] as const
   const live = (name: string) => app.status?.vpns.find((v) => v.name === name)
   const broken = $derived(d.vpns.filter((v) => live(v.name)?.up === false && app.base && networksVia(app.base, v.name).length))
 
@@ -85,7 +87,8 @@
   </div>
   {#if has('tailscale')}<Tailscale />{/if}
   {#if has('netbird')}<NetBird />{/if}
-  {#if app.status?.system && (!has('tailscale') || !has('netbird'))}<p class="soft small">{t.vpn.more(['tailscale', 'netbird'].filter((n) => !has(n)).map((n) => (n === 'netbird' ? t.netbird.title : t.tailscale.title)).join(t.vpn.or))} <a href="/settings/packages">{t.nav.packages}</a></p>{/if}
+  {#if has('zerotier')}<ZeroTier />{/if}
+  {#if app.status?.system && meshes.some((n) => !has(n))}<p class="soft small">{t.vpn.more(meshes.filter((n) => !has(n)).map((n) => t[n].title).join(t.vpn.or))} <a href="/settings/packages">{t.nav.packages}</a></p>{/if}
 </Page>
 {#if adding}
   <Dialog side title={t.vpn.add} onclose={closeAdd}>
