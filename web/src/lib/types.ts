@@ -58,7 +58,7 @@ export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
-  dns?: { tls_upstreams?: string[] }
+  dns?: { tls_upstreams?: string[]; servers?: string[] }
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
@@ -116,6 +116,7 @@ export interface ToolResult {
   speed?: { down: number; up: number }
   findings?: Finding[]
 }
+export interface ProblemReport { made: string; version: string; hardware: string; hidden: boolean; sections: { name: string; text: string }[] }
 export interface Captures { running: Capture | null; files: Capture[] }
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }

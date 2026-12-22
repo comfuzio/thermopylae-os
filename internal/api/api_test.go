@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,6 +104,9 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return nil
 	case "tools":
 		return give(nil)
+	case "report":
+		f.asked = fmt.Sprint(op, " ", args)
+		return give(map[string]any{"version": "0.1.0", "sections": []any{}})
 	case "tool":
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)

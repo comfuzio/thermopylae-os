@@ -185,6 +185,9 @@ type DNS struct {
 	// TLSUpstreams are asked over DNS-over-TLS, as "address@name". Empty means
 	// the router resolves names itself.
 	TLSUpstreams []string `json:"tls_upstreams,omitempty"`
+	// Servers are your own, such as a Pi-hole, asked in plain text instead. They
+	// are trusted: what they answer, or block, is not checked again.
+	Servers []netip.Addr `json:"servers,omitempty"`
 }
 
 // EncryptedDNS is what the setup chooses: DNS4EU without filtering. Plain DNS is
@@ -630,8 +633,30 @@ func (c *Config) Validate() error {
 	for _, u := range c.DNS.TLSUpstreams {
 		addr, name, ok := strings.Cut(u, "@")
 		a, err := netip.ParseAddr(addr)
-		if !ok || err != nil || a.Zone() != "" || !dnsName.MatchString(name) {
+		_, ip := netip.ParseAddr(name)
+		// Without a dot it is a name that was not finished, and OpenSSL refuses one letter.
+		if !ok || err != nil || a.Zone() != "" || !dnsName.MatchString(name) || !strings.Contains(name, ".") || ip == nil {
 			bad("DNS upstream %q must look like 9.9.9.9@dns.quad9.net", u)
+		}
+	}
+	if len(c.DNS.Servers) > 0 && len(c.DNS.TLSUpstreams) > 0 {
+		bad("DNS: choose either your own servers or encrypted ones, or some names would pass by your own")
+	}
+	if len(c.DNS.Servers) > 4 {
+		bad("DNS: at most 4 servers of your own")
+	}
+	for i, a := range c.DNS.Servers {
+		own := slices.ContainsFunc(c.Networks, func(n Network) bool { return n.Address.Addr() == a })
+		for _, w := range c.WANs {
+			own = own || w.Address.IsValid() && w.Address.Addr() == a
+		}
+		switch {
+		case !a.Is4() || !a.IsGlobalUnicast() || a.As4()[0] == 0 || a.As4()[0] >= 240:
+			bad("DNS server %s must be the IPv4 address of a server", a)
+		case own:
+			bad("DNS server %s is this router itself, which would ask itself forever", a)
+		case slices.Contains(c.DNS.Servers[:i], a):
+			bad("DNS server %s is there twice", a)
 		}
 	}
 	errs = append(errs, c.validateAlerts()...)
