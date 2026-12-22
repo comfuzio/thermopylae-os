@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { app } from '../lib/app.svelte.ts'
-  import { carried, vlans, clone, freeName, freePath, isReserved, onPort, portName, renameExit, usesOfExit, usesOfNetwork } from '../lib/edit.ts'
-  import { bits } from '../lib/format.ts'
+  import { carried, vlans, clone, freeName, freePath, isReserved, onPort, portName, renameExit, slow, usesOfExit, usesOfNetwork } from '../lib/edit.ts'
+  import { bits, link } from '../lib/format.ts'
   import type { Port, Role } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Advanced from '../ui/Advanced.svelte'
@@ -14,8 +14,11 @@
   const d = $derived(app.draft!)
   const roles: Role[] = ['wan', 'lan', 'trunk', 'disabled']
   let edit = $state<{ p: Port; was: Port | null; mtu: string } | null>(null)
+  let speed = $state('0')
   let errors = $state<Record<string, string>>({})
   const seen = $derived(app.status?.ports.find((p) => p.mac === edit?.p.mac))
+  /** Also the chosen one, if the card is missing now. */
+  const speeds = $derived([...new Set([...(seen?.speeds ?? []), ...(edit?.p.speed ? [edit.p.speed] : [])])].sort((a, b) => a - b))
   const loops = $derived((app.status?.ports ?? []).filter((p) => p.loop))
   /** Networks on more than one port: between those, the router is a switch. */
   const switched = $derived(carried(d).map((n) => ({ name: n.name, ports: d.ports.filter((p) => (p.role === 'lan' || p.role === 'trunk') && (p.network === n.name || p.tagged?.includes(n.name))).map((p) => p.name) })).filter((n) => n.ports.length > 1))
@@ -30,6 +33,7 @@
     errors = {}
     const was = d.ports.find((p) => p.mac === mac)
     const found = app.status?.ports.find((p) => p.mac === mac)
+    speed = String(was?.speed ?? 0)
     const p: Port = was ? clone(was) : { name: portName.test(found?.name ?? '') ? found!.name : freeName(d.ports.map((x) => x.name), 'port'), mac, role: 'lan', network: vlans(d)[0]?.name ?? '' }
     edit = { p: { tagged: [], network: '', ...p }, was: was ?? null, mtu: p.mtu ? String(p.mtu) : '' }
   }
@@ -58,7 +62,7 @@
     if (Object.keys(e).length) return false
     if (was && was.name !== p.name) renameExit(d, was.name, p.name)
     const carries = p.role === 'lan' || p.role === 'trunk'
-    const next: Port = { name: p.name, mac: p.mac, role: p.role, ...(carries && p.network ? { network: p.network } : {}), ...(p.role === 'trunk' ? { tagged } : {}), ...(mtu ? { mtu: Number(mtu) } : {}) }
+    const next: Port = { name: p.name, mac: p.mac, role: p.role, ...(carries && p.network ? { network: p.network } : {}), ...(p.role === 'trunk' ? { tagged } : {}), ...(mtu ? { mtu: Number(mtu) } : {}), ...(p.speed ? { speed: p.speed } : {}) }
     const i = d.ports.findIndex((x) => x.mac === p.mac)
     if (i >= 0) d.ports[i] = next
     else d.ports.push(next)
@@ -88,10 +92,12 @@
   {#if edit}
     <Editor title={t.diff.port(edit.was?.name ?? edit.p.name)} onclose={() => (edit = null)} onsave={save}>
       <dl>
-        <dt>{t.ports.link}</dt><dd><span class="state"><span class="dot" class:up={seen?.state === 'UP'}></span>{!seen ? t.ports.missing : seen.state === 'UP' ? t.ports.up : t.ports.down}</span></dd>
+        <dt>{t.ports.link}</dt><dd><span class="state"><span class="dot" class:up={seen?.state === 'UP'}></span>{!seen ? t.ports.missing : seen.state === 'UP' ? (seen.speed ? t.ports.speedNow(link(seen.speed), !!seen.half) : t.ports.up) : t.ports.down}</span></dd>
         {#if seen}<dt>{t.ports.now}</dt><dd class="numbers">↓ {bits(app.now[seen.name]?.rx_bps ?? 0)} &nbsp; ↑ {bits(app.now[seen.name]?.tx_bps ?? 0)}</dd>{/if}
         <dt>{t.ports.mac}</dt><dd class="mono">{edit.p.mac}</dd>
       </dl>
+      {#if slow(seen) && !edit.p.speed}<p class="note small">{t.ports.slow(link(seen!.speed!), link(Math.max(...seen!.speeds!)))}</p>{/if}
+      <Field label={t.ports.name} hint={t.errors.portName} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={edit!.p.name} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
       <fieldset>
         <legend>{t.ports.role}</legend>
         {#each roles as r (r)}<Check type="radio" label={t.roles[r]} hint={t.ports.roleHint[r]} value={r} bind:group={edit.p.role as string} onpick={role} />{/each}
@@ -106,8 +112,10 @@
           {#if errors.tagged}<p class="bad small" role="alert">{errors.tagged}</p>{/if}
         </fieldset>
       {/if}
-      <Advanced open={!!errors.name || !!errors.mtu}>
-        <Field label={t.ports.name} hint={t.errors.portName} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={edit!.p.name} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
+      {#if speeds.length > 1 && edit.p.role !== 'disabled'}
+        <Field label={t.ports.speed} hint={t.ports.speedHint}>{#snippet children(a)}<select {...a} bind:value={speed} onchange={() => (edit!.p.speed = Number(speed))}><option value="0">{t.ports.speedAuto}</option>{#each speeds as s (s)}<option value={String(s)}>{t.ports.speedOnly(link(s))}</option>{/each}</select>{/snippet}</Field>
+      {/if}
+      <Advanced open={!!errors.mtu}>
         <Field label={t.ports.mtu} hint={t.ports.mtuHint} error={errors.mtu}>{#snippet children(a)}<input {...a} bind:value={edit!.mtu} inputmode="numeric" placeholder="1500" />{/snippet}</Field>
       </Advanced>
     </Editor>

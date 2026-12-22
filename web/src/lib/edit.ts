@@ -201,3 +201,5 @@ export function makeContainerNetwork(c: Draft) {
     return
   }
 }
+/** Whether a link runs far below what the port can do, as with a cable that has only 4 wires. */
+export const slow = (p?: { speed?: number; speeds?: number[] }) => !!p?.speed && p.speed <= 100 && Math.max(0, ...(p.speeds ?? [])) >= 1000

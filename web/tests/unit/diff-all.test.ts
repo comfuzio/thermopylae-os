@@ -13,7 +13,7 @@ import fields from './config-fields.json'
 const everything: Config = {
   version: 1, hostname: 'gate',
   ports: [
-    { name: 'wan1', mac: '02:00:00:00:00:01', role: 'wan', mtu: 1500 },
+    { name: 'wan1', mac: '02:00:00:00:00:01', role: 'wan', mtu: 1500, speed: 1000 },
     { name: 'lan1', mac: '02:00:00:00:00:03', role: 'trunk', network: 'lan', tagged: ['iot'] },
   ],
   networks: [

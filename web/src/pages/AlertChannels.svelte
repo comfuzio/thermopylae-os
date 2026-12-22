@@ -36,7 +36,7 @@
   function open(c: AlertChannel | null) {
     errors = {}
     f = {
-      was: c?.name ?? '', type: c?.type ?? 'discord', name: c?.name ?? '', events: [...(c?.events ?? ['wan.down', 'wan.up', 'vpn.down', 'config.failed', 'change.undone'])], details: !!c?.details,
+      was: c?.name ?? '', type: c?.type ?? 'discord', name: c?.name ?? '', events: [...(c?.events ?? ['wan.down', 'wan.up', 'vpn.down', 'port.unstable', 'config.failed', 'change.undone'])], details: !!c?.details,
       url: '', keptUrl: c?.url ?? '', token: '', keptToken: c?.token ?? '', password: '', keptPassword: c?.password ?? '',
       chat: c?.chat ?? '', server: c?.server ?? '', port: c?.port ? String(c.port) : '', security: c?.security ?? 'starttls', user: c?.user ?? '', from: c?.from ?? '', to: (c?.to ?? []).join('\n'),
       keptFor: '',

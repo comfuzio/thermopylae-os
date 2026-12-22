@@ -80,6 +80,7 @@
   "ports[].name",
   "ports[].network",
   "ports[].role",
+  "ports[].speed",
   "ports[].tagged[]",
   "rules[].dest",
   "rules[].network",
