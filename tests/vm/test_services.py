@@ -169,7 +169,8 @@ find /run/thermopylae /etc /var/lib/thermopylae -type f -perm /044 ! -path '/etc
     vm.run("sync"); vm.kill(); assert lab.up() == "running"
     vm.run(f"/root/lab pppoe pppoe-secret {NET} 1500 198.18.5.10 v6; ip -n isp addr add {SIP}/32 dev lo"); vm.run("/root/lab dhcp pc", timeout=60)
     wait("internet", lambda: up("wan2") and online(), 90); assert not up("voice") and dialled() == "none", "a call before voice works must not take the internet"
-    vm.run(f"ip -n isp addr del {SIP}/32 dev lo; /root/lab triple {VOICE} {TV}; /root/lab names {DNS1}; /root/lab voice {DNS1} 10.99.7.0/24=10.99.0.1 121 20")
+    # DHCP starts once, with everything it says: a router that asks earlier gets a lease for two hours, without DNS and routes.
+    vm.run(f"ip -n isp addr del {SIP}/32 dev lo; /root/lab triple {VOICE} {TV} later; /root/lab names {DNS1}; /root/lab voice {DNS1} 10.99.7.0/24=10.99.0.1 121 20")
     wait("everything", lambda: up("wan2") and up("voice") and online() and dialled() == "10.99.0.50" and asked("boot.ims.vodafone.gr") == SIP, 90)
 
     step("a network card that refuses 1508 bytes")

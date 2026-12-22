@@ -167,8 +167,8 @@ func Ruleset(c *config.Config) string {
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
-	for _, r := range c.Firewall {
-		m := "iifname @lan_ifs "
+	for i, r := range c.Firewall {
+		m, name := "iifname @lan_ifs ", fmt.Sprintf(`comment "rule %d"`, i+1) // see tools/blocked.go
 		if r.From != "any" {
 			m = fmt.Sprintf("iifname %q ", c.Network(r.From).Dev())
 		}
@@ -180,10 +180,10 @@ func Ruleset(c *config.Config) string {
 			m += fmt.Sprintf("oifname %q ", c.Network(r.To).Dev())
 		}
 		if len(r.ToLists) == 0 {
-			p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+			p("    %s%s%s %s", m, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 		for _, l := range r.ToLists { // a set per list: nftables cannot join them in one match
-			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
+			p("    %sip daddr @list_%s %s%s %s", m, l, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 	}
 	// Answers belong to a known connection. Devices cannot start one towards the tailnet.
@@ -543,6 +543,17 @@ func unbound(c *config.Config) string {
 	p("  # Public names must not point into your networks (DNS rebinding).")
 	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
 		p("  private-address: %s", x)
+	}
+	if len(c.DNS.Servers) > 0 {
+		p("  # Your own server is trusted. It may block names, which no signature allows.\n  module-config: \"iterator\"")
+		p("  # Names that exist only at home may point there.\n  local-zone: \"home.arpa\" nodefault")
+		for _, d := range []string{"home.arpa", "internal", "lan", "home", "localdomain"} {
+			p("  private-domain: %q", d)
+		}
+		p("forward-zone:\n  name: \".\"\n  forward-first: no")
+		for _, a := range c.DNS.Servers {
+			p("  forward-addr: %s", a)
+		}
 	}
 	if len(c.DNS.TLSUpstreams) > 0 {
 		p("  tls-system-cert: yes\nforward-zone:\n  name: \".\"\n  forward-tls-upstream: yes")
