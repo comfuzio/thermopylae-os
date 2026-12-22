@@ -4,15 +4,23 @@
 #   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
 #   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
 # GENERATION   which generation of keys these are (default 1); see release/rotate-keys
+# PREVIOUS     from generation 2 on: the keys of the generation before. Its
+#              Secure Boot keys are taken over, as routers have them enrolled.
 # VALID_YEARS  how long they may sign (default 10), written into generation.json
 # Release keys are never made anywhere else, and this script refuses to make
 # them on a computer with a network route. See release/README.md.
 set -euo pipefail
 test=no
 [ "${1:-}" = --test ] && { test=yes; shift; }
-[ $# = 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
-dir=$1; generation=${GENERATION:-1}; years=${VALID_YEARS:-10}
+[ $# = 1 ] || { sed -n '2,12p' "$0" >&2; exit 2; }
+dir=$1; generation=${GENERATION:-1}; years=${VALID_YEARS:-10}; previous=${PREVIOUS:-}
 [[ $generation =~ ^[1-9][0-9]*$ && $years =~ ^[1-9][0-9]?$ ]] || { echo "GENERATION and VALID_YEARS must be numbers" >&2; exit 2; }
+if [ "$generation" = 1 ]; then
+	[ -z "$previous" ] || { echo "generation 1 has no generation before it: leave PREVIOUS out" >&2; exit 2; }
+elif [ ! -s "$previous/generation.json" ] || [ "$(jq .generation "$previous/generation.json")" != $((generation - 1)) ]; then
+	echo "Generation $generation needs PREVIOUS: the keys of generation $((generation - 1)), for their Secure Boot keys." >&2
+	exit 2
+fi
 if [ $test = yes ]; then
 	label="TEST, NOT FOR RELEASES"
 else
@@ -30,7 +38,19 @@ umask 077
 mkdir -p "$dir/gnupg" "$dir/auto"
 export GNUPGHOME=$dir/gnupg
 
-# Secure Boot. The firmware ignores the expiry date; 100 years keeps tools quiet.
+# Secure Boot. Generations don't change it: routers only start what keys in
+# their firmware signed, so the next generation takes these over as they are.
+if [ -n "$previous" ]; then
+	for f in secureboot.key secureboot.crt secureboot-backup.key secureboot-backup.crt auto/PK.auth auto/KEK.auth auto/db.auth; do
+		[ -s "$previous/$f" ] || { echo "$previous has no $f" >&2; exit 1; }
+		if [ -e "$dir/$f" ]; then
+			cmp -s "$previous/$f" "$dir/$f" || { echo "$dir/$f differs from $previous/$f: Secure Boot keys never change with a generation" >&2; exit 1; }
+		else
+			cp -p "$previous/$f" "$dir/$f"
+		fi
+	done
+fi
+# The firmware ignores the expiry date; 100 years keeps tools quiet.
 for which in primary backup; do
 	name=secureboot; [ $which = primary ] || name=secureboot-$which
 	[ -e "$dir/$name.key" ] && continue

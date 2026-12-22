@@ -2,7 +2,7 @@
   // Containers on the router itself. SPDX-License-Identifier: AGPL-3.0-or-later
   import { get, message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { clone, freeContainerAddress, makeContainerNetwork, vlans } from '../lib/edit.ts'
+  import { clone, freeContainerAddress, imageName, makeContainerNetwork, vlans } from '../lib/edit.ts'
   import type { Container, ContainerState } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
@@ -37,7 +37,7 @@
     if (!/^[a-z][a-z0-9_]{0,23}$/.test(name)) e.name = t.errors.name
     else if (d.containers.some((o, i) => i !== x.at && o.name === name)) e.name = t.errors.taken
     const image = x.image.trim()
-    if (!/^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:\d{1,5})?(\/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$/.test(image)) e.image = c.badImage
+    if (!imageName.test(image)) e.image = c.badImage
     if (!x.address.trim()) e.address = c.full
     const ports = x.ports.split(/[\s,]+/).filter(Boolean)
     const bad = ports.find((p) => !/^\d{1,5}(-\d{1,5})?(\/(tcp|udp))?$/.test(p))
