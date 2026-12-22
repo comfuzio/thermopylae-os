@@ -68,7 +68,7 @@ func TestUses(t *testing.T) {
 	for _, u := range c.Uses() {
 		got = append(got, u.String()+" "+u.Range.String())
 	}
-	want := "network lan 10.0.10.0/24,network iot 10.0.20.0/24,WAN wan1 198.51.100.0/24,VPN mullvad 10.64.0.2/32,VPN mullvad 10.64.0.1/32,NetBird 10.100.0.0/16"
+	want := "network lan 10.0.10.0/24,network iot 10.0.20.0/24,network apps 10.89.0.0/24,WAN wan1 198.51.100.0/24,VPN mullvad 10.64.0.2/32,VPN mullvad 10.64.0.1/32,NetBird 10.100.0.0/16"
 	if strings.Join(got, ",") != want {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, ","), want)
 	}

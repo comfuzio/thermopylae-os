@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte.ts'
   import { exact } from '../lib/format.ts'
-  import { address, carried, clone, freePath, isReserved, isService, label, nameOf, portName, renameExit, renameNetwork, unplug, usesOfExit } from '../lib/edit.ts'
+  import { address, carried, vlans, clone, freePath, isReserved, isService, label, nameOf, portName, renameExit, renameNetwork, unplug, usesOfExit } from '../lib/edit.ts'
   import { drafts, unknown } from '../lib/providers.ts'
   import { host, parseIP, parsePrefix } from '../lib/ip.ts'
   import { conflictsOf } from '../lib/ranges.ts'
@@ -222,7 +222,7 @@
       <Advanced open={!!errors.as || !!errors.pbit}>{@render priority()}<Field label={t.internet.as} hint={t.internet.asHint} error={errors.as}>{#snippet children(a)}<input {...a} bind:value={f!.as} inputmode="numeric" placeholder={f!.vlan} />{/snippet}</Field></Advanced>
     {:else}
       {#if f.kind === 'tv'}<fieldset><legend>{t.internet.tv}</legend><p class="soft small">{t.internet.tvHint}</p>
-          {#each d.networks as n (n.name)}<Check label={n.name} checked={f.tv.includes(n.name)} onchange={(on) => { f!.tv = on ? [...f!.tv, n.name] : f!.tv.filter((x) => x !== n.name) }} />{/each}
+          {#each vlans(d) as n (n.name)}<Check label={n.name} checked={f.tv.includes(n.name)} onchange={(on) => { f!.tv = on ? [...f!.tv, n.name] : f!.tv.filter((x) => x !== n.name) }} />{/each}
           {#if errors.tv}<p class="small bad" role="alert">{errors.tv}</p>{/if}
         </fieldset>{/if}
       {#if f.kind === 'voice' || f.kind === 'tv'}<Field label={f.kind === 'tv' ? t.internet.onlyTv : t.internet.only} hint={f.kind === 'tv' ? t.internet.onlyTvHint : t.internet.onlyHint} error={errors.only}>{#snippet children(a)}<input {...a} bind:value={f!.only} spellcheck="false" />{/snippet}</Field>

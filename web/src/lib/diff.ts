@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Suricata, Tailscale, ZeroTierNet } from './types.ts'
+import type { Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Rule, Suricata, Tailscale, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -102,6 +102,11 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.login, (c) => c.user || t.diff.none], [f.mailPassword, (c) => secret(c.password)], [f.from, (c) => c.from || t.diff.none], [f.to, (c) => list(c.to)],
       [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
     ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
+    ...named(t.diff.container, (x) => x.name, (x) => x.name, [
+      [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
+      [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
+      [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
+    ], b.containers, a.containers),
     ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
     ...named(() => 'Tailscale', () => 'x', () => 'x', [
       [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],

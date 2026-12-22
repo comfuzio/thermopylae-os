@@ -76,7 +76,7 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 	case "crowdsec-enroll":
 		return nil, d.CrowdSecEnroll(arg)
 	}
-	return nil, fmt.Errorf("unknown operation %q", op)
+	return serveContainers(d, op, decode)
 }
 
 // CrowdSecBlock is an address or a network to block by hand, and for how long.

@@ -301,3 +301,34 @@ func TestTV(t *testing.T) {
 		t.Error("without TV, nothing of it")
 	}
 }
+
+func TestContainerRules(t *testing.T) {
+	c := load(t)
+	r := Ruleset(c)
+	for _, want := range []string{
+		`set lan_ifs { type ifname; elements = { "br0.10", "br0.20", "ct-apps" } }`,
+		`iifname { "br0.10", "br0.20" } oifname "ct-apps" ip daddr 10.89.0.10 tcp dport { 80, 8000-8100 } accept`,
+		`iifname { "br0.10", "br0.20" } oifname "ct-apps" ip daddr 10.89.0.10 udp dport { 53 } accept`,
+		`iifname "wan2" fib daddr type local tcp dport 8080 dnat ip to 10.89.0.10:80`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "10.89.0.11") {
+		t.Error("a stopped container is not reachable")
+	}
+	// Never the router's own SSH or web interface, and never another network by itself.
+	for _, l := range strings.Split(r, "\n") {
+		if strings.Contains(l, "dport { 22, 443 }") && strings.Contains(l, "ct-apps") || strings.Contains(l, `iifname "ct-apps"`) {
+			t.Errorf("too open: %s", l)
+		}
+	}
+	if !strings.Contains(string(kea(c)), "br0.10") || strings.Contains(string(kea(c)), "ct-apps") {
+		t.Error("no DHCP for containers")
+	}
+	if !strings.Contains(unbound(c), "interface: 10.89.0.1\n  access-control: 10.89.0.0/24 allow") {
+		t.Error("containers ask the router for names")
+	}
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true, "wan2": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+}

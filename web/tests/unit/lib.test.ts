@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
@@ -374,5 +374,25 @@ describe('packages', () => {
     const c = clone(b); c.suricata = { mode: 'ips' }
     removePackage(c, 'suricata')
     expect([c.packages, c.suricata]).toEqual([[], undefined])
+  })
+  it('containers: their own network, addresses, names and the change summary', () => {
+    const c = base()
+    expect(freeContainerAddress(c)).toBeNull()
+    c.networks.push({ name: 'apps', vlan: 0, address: '10.89.0.1/24' })
+    makeContainerNetwork(c)
+    const net = c.networks.find((n) => n.kind === 'containers')!
+    expect([net.name, net.address]).toEqual(['apps1', '10.89.1.1/24'])
+    // A network for containers is not a VLAN: ports cannot carry it.
+    expect(vlans(c).map((n) => n.name)).not.toContain('apps1')
+    expect(carried(c).map((n) => n.name)).not.toContain('apps1')
+    expect(freeContainerAddress(c)).toBe('10.89.1.2')
+    c.containers.push({ name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps1', address: '10.89.1.2', ports: ['80'], from: ['lan'], memory_mb: 128 })
+    expect(freeContainerAddress(c)).toBe('10.89.1.3')
+    expect(usesOfNetwork(c, 'apps1')).toEqual(['container web'])
+    expect(usesOfNetwork(c, 'lan')).toContain('container web')
+    renameNetwork(c, 'lan', 'home')
+    expect(c.containers[0]!.from).toEqual(['home'])
+    expect(texts(base(), (x) => { x.networks.push(clone(net)); x.containers = clone(c.containers) })).toContain(
+      'Container web: new, image docker.io/library/nginx:1.27, address apps1, 10.89.1.2, ports 80, reachable from home, memory 128 MB, processors 1, runs on')
   })
 })

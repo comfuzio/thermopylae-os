@@ -1,0 +1,8 @@
+[Unit]
+Description=User IDs and a size limit for containers
+After=local-fs.target systemd-sysusers.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/thermo container-setup
