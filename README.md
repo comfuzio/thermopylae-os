@@ -195,7 +195,7 @@ The router answers on `https://` at its own address, for networks that may manag
 
 ### DNS
 
-The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check.
+The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check. For a DNS server of your own, such as a Pi-hole, choose "Your own server" under Settings, System (`dns.servers`).
 
 ## Build
 

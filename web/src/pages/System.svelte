@@ -8,23 +8,30 @@
   import Settings from '../ui/Settings.svelte'
   const d = $derived(app.draft!)
   const known: Record<string, string[]> = { eu: ['86.54.11.100@unfiltered.joindns4.eu', '86.54.11.200@unfiltered.joindns4.eu'], quad9: ['9.9.9.9@dns.quad9.net', '149.112.112.112@dns.quad9.net'], direct: [] }
-  const servers = $derived(d.dns.tls_upstreams ?? [])
-  const named = $derived(Object.keys(known).find((k) => known[k]!.join() === servers.join()) ?? 'custom')
-  let custom = $state(false) // chosen, but nothing valid entered yet
-  const choice = $derived(custom ? 'custom' : named)
+  const servers = $derived(d.dns.tls_upstreams ?? []), mine = $derived(d.dns.servers ?? [])
+  const named = $derived(mine.length ? 'own' : Object.keys(known).find((k) => known[k]!.join() === servers.join()) ?? 'custom')
+  let picked = $state('') // chosen, but nothing valid entered yet
+  const choice = $derived(picked || named)
   let text = $state('')
-  const bad = $derived(text.split(/[\s,]+/).filter(Boolean).find((x) => { const [ip = '', name = ''] = x.split('@'); return parseIP(ip) === null || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name) }))
+  const words = (x: string) => x.split(/[\s,]+/).filter(Boolean)
+  const bad = $derived(words(text).find((x) => { const [ip = '', name = ''] = x.split('@'); return parseIP(ip) === null || (choice === 'own' ? x !== ip : !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) }))
   const hostOK = $derived(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.hostname))
+  // One kind of server at a time, or some names would pass by your own.
+  function use(own: string[], tls: string[]) {
+    if (own.length) d.dns.servers = own; else delete d.dns.servers
+    if (tls.length || !own.length) d.dns.tls_upstreams = tls; else delete d.dns.tls_upstreams
+  }
   function choose(c: string) {
-    custom = c === 'custom'
-    if (custom) text = servers.join('\n')
-    else d.dns.tls_upstreams = [...known[c]!]
+    picked = c === 'custom' || c === 'own' ? c : ''
+    if (picked) text = (c === 'own' ? mine : servers).join('\n')
+    else use([], [...known[c]!])
   }
   function typed() {
-    const all = text.split(/[\s,]+/).filter(Boolean)
-    if (!bad && all.length) d.dns.tls_upstreams = all
+    const all = words(text)
+    if (bad || !all.length) return
+    if (choice === 'own') use(all, []); else use([], all)
   }
-  $effect(() => { if (named === 'custom' && !custom) { custom = true; text = servers.join('\n') } })
+  $effect(() => { if ((named === 'custom' || named === 'own') && !picked) { picked = named; text = (named === 'own' ? mine : servers).join('\n') } })
 </script>
 <Page title={t.system.title}>
   <div class="card pad stack">
@@ -35,6 +42,8 @@
     <Check type="radio" label={t.system.eu} hint={t.system.euHint} value="eu" group={choice} onpick={choose} />
     <Check type="radio" label={t.system.quad9} hint={t.system.quad9Hint} value="quad9" group={choice} onpick={choose} />
     <Check type="radio" label={t.system.direct} hint={t.system.directHint} value="direct" group={choice} onpick={choose} />
+    <Check type="radio" label={t.system.own} hint={t.system.ownHint} value="own" group={choice} onpick={choose} />
+    {#if choice === 'own'}<div class="in"><Field label={t.system.ownAddress} hint={t.system.ownAddressHint} error={bad ? t.system.badOwn(bad) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} oninput={typed} rows="2" spellcheck="false"></textarea>{/snippet}</Field></div>{/if}
     <Check type="radio" label={t.system.custom} value="custom" group={choice} onpick={choose} />
     {#if choice === 'custom'}<div class="in"><Field label={t.vpn.server} hint={t.system.customHint} error={bad ? t.system.badServer(bad) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} oninput={typed} rows="3" spellcheck="false"></textarea>{/snippet}</Field></div>{/if}
   </fieldset></div>
