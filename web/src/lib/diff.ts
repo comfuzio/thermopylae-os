@@ -2,6 +2,7 @@
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
+import { link } from './format.ts'
 import { host } from './ip.ts'
 import type { Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Rule, Suricata, Tailscale, ZeroTierNet } from './types.ts'
 
@@ -68,7 +69,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...(b.hostname !== a.hostname ? [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.name, b.hostname, a.hostname) }] : []),
     ...renamed.map(([from, to]) => ({ kind: 'change' as const, text: t.diff.changed(t.diff.port(from), f.name, from, to) })),
     ...named(t.diff.port, (p) => p.mac, (p) => p.name, [
-      [f.role, (p) => t.roles[p.role]], [f.network, (p) => p.network || t.diff.none], [f.tagged, (p) => list(p.tagged)], [f.mtu, (p) => (p.mtu ? String(p.mtu) : t.automatic)],
+      [f.role, (p) => t.roles[p.role]], [f.network, (p) => p.network || t.diff.none], [f.tagged, (p) => list(p.tagged)], [f.mtu, (p) => (p.mtu ? String(p.mtu) : t.automatic)], [f.speed, (p) => (p.speed ? link(p.speed) : t.automatic)],
     ], b.ports, a.ports),
     ...named(t.diff.network, (n) => n.name, (n) => n.name, [
       [f.address, (n) => n.address], [f.vlan, (n) => String(n.vlan)], [f.dhcp, (n) => (n.dhcp ? `${n.dhcp.start} – ${n.dhcp.end}` : t.off)],
@@ -148,10 +149,10 @@ export function impact(b: Draft, a: Draft, address: string, me?: Client): Impact
   const at = b.networks.find((n) => host(n.address) === address)
   const atThen = at && a.networks.find((n) => n.name === at.name || n.vlan === at.vlan)
   const moves = at && atThen && host(atThen.address) !== address ? host(atThen.address) : null
-  const carriers = (c: Draft) => c.ports.filter((p) => p.network === mine?.name || p.tagged?.includes(mine?.name ?? '')).map((p) => [p.mac, p.role, p.network, p.tagged, p.mtu])
+  const carriers = (c: Draft) => c.ports.filter((p) => p.network === mine?.name || p.tagged?.includes(mine?.name ?? '')).map((p) => [p.mac, p.role, p.network, p.tagged, p.mtu, p.speed])
   const port = me?.port ? b.ports.find((p) => p.name === me.port) : undefined
   // Names do not matter, and neither does what other ports do if we know ours.
-  const own = (c: Draft) => { const p = c.ports.find((x) => x.mac === port!.mac); return p && [p.role, p.network, p.tagged, p.mtu] }
+  const own = (c: Draft) => { const p = c.ports.find((x) => x.mac === port!.mac); return p && [p.role, p.network, p.tagged, p.mtu, p.speed] }
   const risky = !mine || !then || !!moves || then.address !== mine.address || then.vlan !== mine.vlan || !then.management ||
     (port ? !same(own(b), own(a)) : !same(carriers(b), carriers(a)))
   const resets = !same(b.rules, a.rules) || !same(b.groups, a.groups)

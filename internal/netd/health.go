@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,6 +178,11 @@ type PortStatus struct {
 	MAC   string `json:"mac"`
 	State string `json:"state"`
 	Role  string `json:"role"` // empty if not configured
+	// In Mbit/s: what the link has now, if it is up and the card tells, and
+	// what the card can be set to.
+	Speed  int   `json:"speed,omitempty"`
+	Half   bool  `json:"half,omitempty"` // half duplex
+	Speeds []int `json:"speeds,omitempty"`
 	// A cable connects this port to another one of the same network.
 	Loop *LoopStatus `json:"loop,omitempty"`
 }
@@ -253,7 +260,12 @@ func (d *Daemon) Status() (*Status, error) {
 		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
-			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
+			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State, Speeds: d.speeds(l.Name)}
+			if l.State == "UP" {
+				p.Speed = max(0, sysInt(l.Name, "speed"))
+				b, _ := os.ReadFile(filepath.Join(sysNet, l.Name, "duplex"))
+				p.Half = strings.TrimSpace(string(b)) == "half"
+			}
 			if d.cfg != nil {
 				if c := d.cfg.Port(l.Name); c != nil {
 					p.Role = c.Role

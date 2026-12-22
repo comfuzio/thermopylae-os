@@ -69,6 +69,7 @@
         {#if !p.version && all.free_mb < p.memory_mb * 4}<p class="note warn">{t.packages.tight}</p>{/if}
         {#if loading}<p role="status" class="soft">{p.fetch.size ? t.packages.loading(p.fetch.done ?? 0, p.fetch.size) : t.packages.preparing}</p><progress max={p.fetch.size || undefined} value={p.fetch.size ? p.fetch.done : undefined} aria-label={p.title}></progress>
         {:else if p.fetch.error}<p class="note bad" role="alert">{p.fetch.error}</p>{/if}
+        {#if !plan && !p.latest}<p class="note">{t.packages.unknown}</p>{/if}
         {#if plan && plan !== p.version}<p class="note" role="status">{t.packages.ready}{#if p.latest && older(plan, p.latest)} {t.packages.old(plan)}{/if}</p>{/if}
         <div class="row">
           {#if !plan}<button class="button primary" disabled={loading || !p.latest} onclick={() => install(p)}>{t.packages.install}</button>
