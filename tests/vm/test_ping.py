@@ -59,8 +59,11 @@ try:
     t0 = now() + 4; time.sleep(64)
     h = history()
     sent, lost, ms, jitter = seen(h, "wan1", "192.0.2.1", t0); print("wan1", sent, lost, f"{ms:.1f} ms, jitter up to {jitter} ms")
-    assert sent >= 25 and 1 <= lost <= sent // 2 and 130 < ms < 250 and jitter > 3, (sent, lost, ms, jitter)
-    assert seen(h, "wan1", "gateway", t0)[2] > 130, "the gateway's answers come through the same delay"
+    assert sent >= 25 and 130 < ms < 250 and jitter > 3, (sent, ms, jitter)
+    gsent, glost, gms, _ = seen(h, "wan1", "gateway", t0); print("wan1's gateway", gsent, glost, f"{gms:.1f} ms")
+    assert gms > 130, "the gateway's answers come through the same delay"
+    # Both together: of 28 pings, none is lost by chance in one of 500 runs; of 56, in one of 250,000.
+    assert 1 <= lost + glost <= (sent + gsent) // 2, (sent, lost, gsent, glost)
     sent, lost, ms, _ = seen(h, "wan2", "192.0.2.1", t0); print("wan2", sent, lost, f"{ms:.2f} ms")
     assert sent >= 25 and lost == 0 and ms < 20, "wan2 is not affected"
 
@@ -72,8 +75,11 @@ try:
     step("as CSV, and the day's view in minutes")
     code, text = call("/api/ping.csv?range=1d"); rows = text.strip().splitlines(); print(rows[0]); print(rows[1])
     assert code == 200 and rows[0] == "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms"
-    slow = [r.split(",") for r in rows[1:] if r.split(",")[1:4] == ["wan1", "wan", "192.0.2.1"] and r.split(",")[7] and float(r.split(",")[7]) > 100]
-    print(len(slow), "slow minutes"); assert slow and all(int(r[5]) <= int(r[4]) for r in slow)
+    # The day's points last two minutes, so one may hold slow and normal pings: its slowest ping tells, and the sums must agree.
+    wan1 = [r.split(",") for r in rows[1:] if r.split(",")[1:4] == ["wan1", "wan", "192.0.2.1"]]; slow = [r for r in wan1 if r[9] and float(r[9]) > 130]
+    print(len(slow), "points with slow pings:", slow); assert slow and sum(int(r[5]) for r in slow) >= 1 and all(int(r[5]) <= int(r[4]) for r in wan1)
+    hour, whole = seen(history(), "wan1", "192.0.2.1"), seen(history("1d"), "wan1", "192.0.2.1"); print("hour", hour, "day", whole)
+    assert 0 <= whole[0] - hour[0] <= 5 and whole[1] == hour[1] and abs(whole[2] - hour[2]) < 5, "the day's view holds the same pings"
     day = history("1d"); assert day["step"] == 120
 
     step("the history survives a restart of the daemon, and a crash")

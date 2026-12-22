@@ -74,6 +74,18 @@ export const t = {
     name: 'Name', network: 'Network', untagged: 'Network without a tag', noUntagged: 'None', tagged: 'Tagged networks', mtu: 'MTU', mtuHint: 'Leave this empty unless you use jumbo frames.',
     mac: 'Network card', inUse: (u: string) => `This internet connection is in use by ${u}. Change those first.`,
     needsTagged: 'Choose at least one tagged network.', needsNetwork: 'Choose a network.', link: 'Link', now: 'Now', you: 'You are connected here',
+    loop: (port: string, other: string, networks: string) => `${port} and ${other} are connected to each other, for example by two cables to the same switch. This makes a loop, so ${networks} is blocked on ${port}. Remove one of the two cables, and it works again within half a minute.`,
+    looped: 'Loop',
+    switch: 'Your router also works as a switch',
+    switchIntro: 'Ports in the same network reach each other directly:',
+    switchMore: 'What to know about this',
+    switchHints: [
+      'The processor carries this traffic, where a real switch has a chip for it. Large copies between two of your devices take power away from VPNs and the internet connection.',
+      'When the router restarts, for example for an update, devices on these ports cannot reach each other either.',
+      'The firewall does not look at traffic inside one network. To keep devices apart, put them in different networks.',
+      'Connect a switch with one cable only. If two make a loop, the router blocks one of them by itself. It cannot see loops inside your own switches.',
+      'For many devices, or large copies all day, connect a real switch to one port.',
+    ],
   },
 
   networks: {
@@ -377,7 +389,7 @@ export const t = {
     server: 'Mail server', serverHint: 'Such as smtp.example.com. Mail is always encrypted, and the server\'s certificate is checked.', serverBad: 'A name or an address, without a port.',
     security: 'Encryption', starttls: 'STARTTLS, port 587', tls: 'TLS, port 465',
     port: 'Port', portHint: 'Leave it empty for the usual port.', portBad: 'A port is 1 to 65535.',
-    user: 'User', password: 'Password', passwordKeep: 'Leave it empty to keep the current password.', login: 'Give both a user and a password, or neither.',
+    user: 'User', password: 'Password', passwordKeep: 'Leave it empty to keep the current password.', passwordMoved: 'The server, port, security or user changed, so the current password is not sent there. Enter the password again.', login: 'Give both a user and a password, or neither.',
     from: 'From', fromHint: 'Many mail servers accept only their own addresses here.', to: 'To', toHint: 'One address per line, at most 10.', addressBad: (a: string) => `${a || 'This'} is not an email address.`, toNeeded: 'Send to one address, and at most 10.',
     pushHint: 'Browsers that show this web interface get the alerts as notifications, also with the tab closed. Apply the channel, then turn them on in each browser on this page.',
     push: {

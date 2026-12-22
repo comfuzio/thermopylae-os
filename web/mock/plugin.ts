@@ -29,6 +29,7 @@ export interface Control {
   still?: boolean // nothing goes down by itself
   /** Milliseconds added to the pings of a connection, like tc netem's delay. */
   lag?: Record<string, number>
+  loop?: boolean // a cable connects trunk1 to lan1
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -70,6 +71,10 @@ const this6 = (address?: string, allowed?: string) => {
   return a6 && allowed?.split(',').some((x) => ['::/0', '::0/0'].includes(x.trim())) ? { address6: a6 } : {}
 }
 
+/** Where a mail password goes: as the router, it is kept only for the same server, port, security and user. */
+const mailTarget = (a: { server?: string; port?: number; security?: string; user?: string }) =>
+  [a.server?.toLowerCase(), a.port || (a.security === 'tls' ? 465 : 587), a.security || 'starttls', a.user].join(' ')
+
 class Router {
   stored = new Map<number, Config>()
   gen = 1
@@ -80,7 +85,8 @@ class Router {
   events: Event[] = []
   alerts: Alert[] = []
   // The real secrets behind "hidden", by channel and field.
-  secrets = new Map<string, Partial<Record<'url' | 'token' | 'password', string>>>([['team', { url: 'https://discord.com/api/webhooks/1/mock' }]])
+  // `target` is where the password was entered for (see mailTarget).
+  secrets = new Map<string, Partial<Record<'url' | 'token' | 'password' | 'target', string>>>([['team', { url: 'https://discord.com/api/webhooks/1/mock' }]])
   /** Browsers signed up for push channels: endpoints by channel. */
   browsers = new Map<string, Set<string>>()
   sessions = new Set<string>()
@@ -196,7 +202,7 @@ class Router {
     const c = this.config
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
-      ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
+      ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role, ...(this.control.loop && p.name === 'trunk1' ? { loop: { with: 'lan1', networks: ['home'] } } : {}) })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
       wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       lines: [...c.wans.map((w) => { const down = this.down.has(w.name ?? w.port); return { name: w.name ?? w.port, port: w.port, role: w.only || w.dhcp?.routes ? 'service' as const : 'internet' as const, vlan_id: w.vlan ?? 0, mode: w.addressing, pbit: w.pbit ?? 0, state: down ? 'down' as const : 'up' as const, ...(down ? {} : { up_since: new Date(Date.now() - 3600_000).toISOString() }) } }),
         ...(c.through ?? []).map((x) => ({ name: x.name, port: x.port, role: 'bridge' as const, vlan_id: x.vlan, mode: 'bridge', pbit: x.pbit ?? 0, state: 'up' as const }))],
@@ -328,7 +334,8 @@ class Router {
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
     for (const a of c.alerts?.channels ?? []) {
       const old = this.config.alerts?.channels?.find((x) => x.name === a.name)?.type === a.type ? this.secrets.get(a.name) ?? {} : {}
-      for (const k of ['url', 'token', 'password'] as const) if (a[k] === 'hidden' && !old[k]) out.push(`alert channel ${a.name}: the ${k === 'url' ? 'webhook' : k === 'token' ? 'bot token' : 'password'} is not known: enter it again`)
+      if (a.password === 'hidden' && old.password && old.target !== mailTarget(a)) out.push(`alert channel ${a.name}: the mail server, port, security or user changed, and the old password is never sent anywhere else: enter it again`)
+      else for (const k of ['url', 'token', 'password'] as const) if (a[k] === 'hidden' && !old[k]) out.push(`alert channel ${a.name}: the ${k === 'url' ? 'webhook' : k === 'token' ? 'bot token' : 'password'} is not known: enter it again`)
       if (a.type === 'discord' && a.url !== 'hidden' && !a.url?.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
       if (a.type === 'telegram' && a.token !== 'hidden' && !/^\d+:[\w-]{20,}$/.test(a.token ?? '')) out.push(`alert channel ${a.name}: the bot token looks like 123456789:AA… as BotFather gave it`)
       if (a.type === 'email' && !a.to?.length) out.push(`alert channel ${a.name}: send to one address, and at most 10`)
@@ -369,6 +376,7 @@ class Router {
     for (const c of hidden.alerts?.channels ?? []) {
       const s = { ...(this.config.alerts?.channels?.find((x) => x.name === c.name)?.type === c.type ? this.secrets.get(c.name) : {}) }
       for (const k of ['url', 'token', 'password'] as const) if (c[k]) { if (c[k] !== 'hidden') s[k] = c[k]; c[k] = 'hidden' }
+      if (c.type === 'email') s.target = mailTarget(c)
       this.secrets.set(c.name, s)
     }
     if (hidden.wireguard) this.wireguard(hidden)

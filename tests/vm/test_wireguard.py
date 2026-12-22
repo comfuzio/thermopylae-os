@@ -157,7 +157,7 @@ with open(sys.argv[2], "a", buffering=1) as f:
     vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
     vm.run("thermo apply /root/wide.json")   # and no confirm
     hold("roam1", iot)
-    lab.wait("the undo", lambda: '"reach": "router"' in vm.run("thermo show | jq -M '.wireguard.peers[] | select(.name == \"phone\")'"), 120)
+    lab.wait("the undo", lambda: vm.run("thermo show | jq -r '.wireguard.peers[] | select(.name == \"phone\").reach'").splitlines()[-1] == "router", 120)
     lab.wait("the phone's connection ends", lambda: last("roam1", iot) == "dead", 15)
     assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
 

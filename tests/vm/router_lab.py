@@ -58,7 +58,7 @@ class Lab:
             try: return test()
             except AssertionError: return False   # a daemon is restarting
         while not ok():
-            assert time.time() < end, f"gave up waiting: {what}\n" + self.vm.run("thermo status; journalctl -u 'thermo-*' -n 30 --no-pager")
+            assert time.time() < end, f"gave up waiting: {what}\n" + self.vm.run("thermo status; journalctl -u 'thermo-*' -n 30 --no-pager; echo 'The providers:'; journalctl -u 'isp-*' -n 30 --no-pager")
             time.sleep(1)
 
     def sources(self, ns):

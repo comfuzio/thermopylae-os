@@ -1,18 +1,21 @@
 #!/bin/bash
 # Revoke a key, if it may have been copied. Routers then refuse everything it
-# signed from SINCE on, and anything it introduced from then on. A key of the
-# same generation signs this: usually the other one, the backup of a stolen
-# primary. Publish it at once with server/updates/publish-keys.
-#   release/revoke-key KEYS CHAIN KEY SINCE REASON [primary|backup]
+# signs, whatever date it writes, and drop what only it introduced. The update
+# keys of the same generation sign this: the backup may revoke any key, the
+# primary only itself and the primary package key. Publish it at once with
+# server/updates/publish-keys.
+#   release/revoke-key KEYS CHAIN KEY SINCE REASON [both|primary|backup]
 # KEYS    the generation the key belongs to (a stick), see release/lib.sh
 # KEY     an updates fingerprint, or the SHA-256 of a package certificate, from generation.json
-# SINCE   from when its signatures no longer count, as 2027-05-01T00:00:00Z.
-#         If you do not know when it was copied, take the day the key was made.
+# SINCE   when it was copied, as 2027-05-01T00:00:00Z, as far as you know. Routers
+#         only show it: a revoked key counts for nothing, whatever the date.
 # REASON  a few words that routers show
-# Signed with the backup key unless told otherwise. Offline, as every use of a key.
+# Signed with both keys unless told otherwise, so the revocation stays even if
+# the other key is revoked later. Offline, as every use of a key.
 set -euo pipefail
-[ $# -ge 5 ] || { sed -n '2,13p' "$0" >&2; exit 2; }
-keys=$(cd "$1" && pwd); chain=$2; key=$3; since=$4; reason=$5; which=${6:-backup}
+[ $# -ge 5 ] || { sed -n '2,15p' "$0" >&2; exit 2; }
+keys=$(cd "$1" && pwd); chain=$2; key=$3; since=$4; reason=$5; which=${6:-both}
+case $which in both) signers="primary backup" ;; primary | backup) signers=$which ;; *) echo "both, primary or backup" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=release/lib.sh
 . "$here/lib.sh"
@@ -23,5 +26,5 @@ jq -e --arg k "$key" '[.updates[].fingerprint, .packages[].sha256] | index($k)' 
 [ -s "$chain" ] || echo '{"statements": []}' > "$chain"
 statement=$(jq -c -n --argjson g "$(jq .generation "$keys/generation.json")" --arg k "$key" --arg s "$since" --arg r "$reason" \
 	'{type: "thermopylae-keys", kind: "revoke", generation: $g, key: $k, since: $s, reason: $r}')
-add_statement "$keys" "$chain" "$statement" "$which"
-echo "$key is revoked from $since in $chain. Publish it now: server/updates/publish-keys, and commit it to release/keys/."
+add_statement "$keys" "$chain" "$statement" $signers
+echo "$key is revoked in $chain. Publish it now: server/updates/publish-keys, and commit it to release/keys/."

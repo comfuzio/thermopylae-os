@@ -71,6 +71,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 - `wan` ports carry no networks of yours, and each needs an entry in `wans` or `through`.
 - `network` and `tagged` may also name an entry in [`through`](#several-vlans-from-one-provider).
 - `disabled` ports are down.
+- Ports that carry the same network work as a switch: their devices reach each other directly, past the firewall. The processor carries this traffic. If two such ports are connected to each other, for example by two cables to one switch, the router blocks that network on the port that comes later in the list, until the loop is gone. To notice it, the router sends a small broadcast (Ethernet type 0x88B5) out of these ports every 5 seconds. It does not use the spanning tree protocol, and does not see loops inside your own switches.
 - At least one `lan` or `trunk` port must carry a network with `management: true`, or you would lock yourself out.
 
 ## Networks
@@ -269,7 +270,7 @@ A rule without `dest`, `protocol` and `ports` covers all traffic of its devices:
 | Field | What it is |
 |---|---|
 | `name` | List name rules, unique. |
-| `presets` | *Optional.* Premade lists, refreshed daily: `bunny`, `cloudflare`, `cloudfront`, `fastly`, `gcore`, `quiccloud`. Only those in use are fetched. |
+| `presets` | *Optional.* Premade lists, refreshed daily: `betterstack`, `bunny`, `cloudflare`, `cloudfront`, `fastly`, `gcore`, `github` (webhooks), `mollie`, `pingdom`, `quiccloud`, `statuscake`, `stripe` (webhooks), `uptimerobot`. Only those in use are fetched. |
 | `entries` | *Optional.* Your own IPv4 addresses and ranges, `"192.0.2.7"` or `"203.0.113.0/24"`. |
 
 A list needs at least one preset or entry. A list in use cannot be deleted.
@@ -326,7 +327,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `server` | `email` only. The mail server that sends, such as `smtp.example.com`. Mail is always encrypted; the router checks the server's certificate. |
 | `port` | `email` only. *Optional*: 587 with `starttls`, 465 with `tls`. |
 | `security` | `email` only. *Optional*: `starttls` (default) or `tls` (encrypted from the start). There is no unencrypted choice. |
-| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`. |
+| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
 | `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
@@ -445,7 +446,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | Field | What it is |
 |---|---|
 | `name` | Like a network name. Unique. Podman and the journal know the container by it, and its service is `thermo-container@<name>`. |
-| `image` | The image with its registry, such as `docker.io/library/nginx:1.27` or `ghcr.io/home-assistant/home-assistant:stable`, so that Podman never has to guess where it comes from. May end in `@sha256:...`. It is downloaded the first time the container starts. |
+| `image` | The image with its registry, such as `docker.io/library/nginx:1.27` or `ghcr.io/home-assistant/home-assistant:stable`, so that Podman never has to guess where it comes from. Each part starts with a letter or a digit. May end in `@sha256:...`. It is downloaded the first time the container starts. |
 | `network` | A network with `"kind": "containers"`. |
 | `address` | Its fixed IPv4 address there: not the router's, and not used by another container. |
 | `ports` | *Optional.* What the networks in `from` may reach: `"80"` (TCP), `"53/udp"`, `"8000-8100/tcp"`. |
@@ -461,6 +462,7 @@ How the router keeps routing:
 - All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
 - They get a small share of the processors whenever the router's own programs need them.
 - Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
-- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, so that they cannot fill the disk under the configuration.
+- Containers in one network reach each other, on every port, like devices of one network. Give a container that should be alone a network of its own.
+- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.

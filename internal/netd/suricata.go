@@ -88,7 +88,7 @@ func (d *Daemon) suricata(ctx context.Context) {
 		s.Mode = d.cfg.SuricataMode()
 		d.mu.Unlock()
 		if st != nil {
-			s.State, s.Problem, s.Rules, s.Packets, s.Missed, s.Blocked = st.State, st.Problem, st.Rules, st.Packets, st.Missed, st.Blocked
+			s.State, s.Problem, s.Rules, s.Packets, s.Missed, s.Blocked = suricataState(st, s.Mode), st.Problem, st.Rules, st.Packets, st.Missed, st.Blocked
 			if st.Alerts != nil {
 				s.Alerts = st.Alerts
 			}
@@ -133,6 +133,16 @@ func (d *Daemon) suricata(ctx context.Context) {
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// suricataState is what Suricata does in the mode that is configured. What the
+// one before the restart reported does not count: it may have watched only, and
+// until the new one runs, nothing is blocked.
+func suricataState(st *suricata.Status, mode string) string {
+	if st.State == "on" && st.Mode != mode {
+		return "starting"
+	}
+	return st.State
 }
 
 func ruleDate(s *suricata.RuleSet) string {

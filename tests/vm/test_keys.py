@@ -2,9 +2,10 @@
 """New signing keys over the years (internal/keys), with throwaway keys only: a
 forged rotation is refused; a router two generations of keys behind walks the
 chain and installs an update; keys that expired give a clear message, and can
-still introduce the next ones; a revoked key is refused.
+still introduce the next ones; a revoked key is refused, and introduces no keys
+even with a signature dated before its revocation.
 Usage: test_keys.py <out dir>   Needs the dev builds 0.1.0 and 0.1.1 of build-fixtures.sh."""
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, time
 from vm import ARCH, VM, clone, online, step
 
 out, root, work = sys.argv[1], "/work/vm/keys-updates", "/work/vm/keys"
@@ -18,9 +19,9 @@ def sh(cmd, **env):
     return p.stdout
 
 
-def keys(name, generation, valid_until=None):
+def keys(name, generation, previous=None, valid_until=None):
     d = f"{work}/{name}"
-    sh(f"bash release/create-keys --test {d}", GENERATION=str(generation))
+    sh(f"bash release/create-keys --test {d}", GENERATION=str(generation), PREVIOUS=previous or "")
     if valid_until:  # before it signs or is signed: it is part of the statement
         sh(f"jq --arg u {valid_until} '.valid_until = $u' {d}/generation.json > {d}/g && mv {d}/g {d}/generation.json")
     return d
@@ -51,7 +52,7 @@ caddy = subprocess.Popen(["caddy", "run", "--config", "server/updates/Caddyfile"
 vm = VM(clone(f"{out}/0.1.0-dev/thermopylae-os_0.1.0.raw", "/work/vm/keys.qcow2"), "keys").start()
 ukis = lambda: vm.run("ls /boot/EFI/Linux").split()
 system = lambda: json.loads(vm.run("thermo status -json"))["system"]
-generation = lambda: vm.run("grep -o '\"generation\": [0-9]*' /var/lib/thermopylae/keys/trust.json | tail -1")
+generation = lambda: '"generation": %d' % json.loads(vm.run("cat /var/lib/thermopylae/keys/trust.json"))["generations"][-1]["generation"]
 
 
 def check(ok):
@@ -65,7 +66,8 @@ try:
     assert json.loads(vm.run("cat /usr/share/thermopylae/keys/generation.json"))["generation"] == 1
 
     step("a forged rotation is refused")
-    s1, s2 = keys("stranger1", 1), keys("stranger2", 2)
+    s1 = keys("stranger1", 1)
+    s2 = keys("stranger2", 2, s1)
     forged = f"{work}/forged.json"
     sh(f"bash release/rotate-keys {s1} {s2} {forged}")
     serve(s2, forged)
@@ -78,7 +80,8 @@ try:
     assert rc != 0 and ukis() == ["thermopylae-os_0.1.0.efi"]
 
     step("a router two generations of keys behind updates")
-    g2, g3 = keys("gen2", 2), keys("gen3", 3)
+    g2 = keys("gen2", 2, gen1)
+    g3 = keys("gen3", 3, g2)
     rotate(gen1, g2); rotate(g2, g3, "backup")
     # The stranger's statement stays in the chain: it must not get in the way.
     sh(f"jq -s '{{statements: (.[0].statements + .[1].statements)}}' {chain} {forged} > {work}/both.json")
@@ -93,17 +96,20 @@ try:
     assert any(u.startswith("thermopylae-os_0.1.1") for u in ukis()), ukis()
 
     step("an expired key gives a clear message")
-    g4 = keys("gen4", 4, "2020-12-31")
+    g4 = keys("gen4", 4, g3, "2020-12-31")
     rotate(g3, g4)
     serve(g4)
     txt = check(False)
     assert "with key" in txt and "which was valid only until 2020-12-31. Nothing was installed" in txt, txt
     assert "generation 4, expired on 2020-12-31" in txt
-    assert any("expired on 2020-12-31" in w for w in system().get("keys", []))
+    for _ in range(15):  # the router looks at this every few seconds
+        if any("expired on 2020-12-31" in w for w in system().get("keys", [])): break
+        time.sleep(1)
+    else: raise AssertionError(system())
     vm.run("for i in $(seq 10); do grep -q 'Keys' /run/thermopylae/console.issue && ok=1 && break; sleep 1; done; [ -n \"$ok\" ]", timeout=20)
 
     step("expired keys still introduce the next ones")
-    g5 = keys("gen5", 5)
+    g5 = keys("gen5", 5, g4)
     rotate(g4, g5)
     serve(g5)
     txt = check(True)
@@ -117,6 +123,20 @@ try:
     txt = check(False)
     assert "which was revoked on 2020-01-01 (a test). Nothing was installed" in txt
     assert "thermopylae-1" in vm.run("ls /etc/verity.d"), "the package certificates of older generations stay"
+
+    step("a revoked key introduces no keys, whatever date it writes")
+    thief = keys("thief6", 6, g5)
+    stolen = f"{work}/stolen.json"
+    shutil.copy(chain, stolen)
+    # Dated before the revocation's own date, as a thief would.
+    with open(f"{g5}/gnupg/gpg.conf", "w") as f:
+        f.write("faked-system-time 20190601T000000!\nignore-time-conflict\n")
+    sh(f"bash release/rotate-keys {g5} {thief} {stolen} primary")
+    os.remove(f"{g5}/gnupg/gpg.conf")
+    serve(thief, stolen)
+    txt = check(False)
+    assert "is refused" in txt and generation() == '"generation": 5', txt
+    assert "new keys that are not signed with keys this router trusts" in txt
     print("KEYS TEST PASSED")
 finally:
     vm.kill(); caddy.terminate()

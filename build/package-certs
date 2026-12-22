@@ -1,0 +1,25 @@
+#!/bin/bash
+# The package certificates an image trusts (/usr/lib/verity.d): those of its
+# generation of keys, without any that the chain revokes. A router can't take
+# a certificate out of its image later, so a revoked one never goes in.
+#   build/package-certs GENERATION.JSON CHAIN.JSON DIR
+# Writes DIR/packages.crt and DIR/packages-backup.crt, for those not revoked.
+set -euo pipefail
+[ $# = 3 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
+generation=$1; chain=$2; dir=$3
+# Before the first statement there is no chain.
+statements='{"statements": []}'; [ ! -s "$chain" ] || statements=$(cat "$chain")
+revoked=$(jq -c --argjson g "$(jq .generation "$generation")" \
+	'[.statements[].statement | @base64d | fromjson | select(.type == "thermopylae-keys" and .kind == "revoke" and .generation == $g) | .key]' <<< "$statements")
+mkdir -p "$dir"
+n=0
+while IFS=$'\t' read -r role sum; do
+	if jq -e --arg k "$sum" 'index($k)' <<< "$revoked" >/dev/null; then
+		echo "left out: the $role package certificate, revoked in $chain" >&2
+		continue
+	fi
+	name=packages; [ "$role" = primary ] || name=packages-$role
+	jq -r --arg r "$role" '.packages[] | select(.role == $r) | .certificate' "$generation" > "$dir/$name.crt"
+	n=$((n + 1))
+done < <(jq -r '.packages[] | [.role, .sha256] | @tsv' "$generation")
+[ $n -gt 0 ] || { echo "every package certificate of $generation is revoked" >&2; exit 1; }

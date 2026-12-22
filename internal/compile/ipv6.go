@@ -153,7 +153,10 @@ func Radvd(ras []RA) string {
 			if preferred == 0 {
 				preferred, decrement = 1, "off"
 			}
-			p("  prefix %s {\n    AdvOnLink on;\n    AdvAutonomous on;\n    AdvValidLifetime %d;\n    AdvPreferredLifetime %d;\n    DecrementLifetimes %s;\n  };", a.Prefix, a.Valid, preferred, decrement)
+			// radvd refuses its whole configuration if one prefix is valid for less
+			// time than it is preferred, as one that just ran out would be.
+			valid := max(a.Valid, preferred)
+			p("  prefix %s {\n    AdvOnLink on;\n    AdvAutonomous on;\n    AdvValidLifetime %d;\n    AdvPreferredLifetime %d;\n    DecrementLifetimes %s;\n  };", a.Prefix, valid, preferred, decrement)
 		}
 		p("};")
 	}
