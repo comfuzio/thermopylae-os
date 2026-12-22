@@ -55,7 +55,7 @@ export interface Config {
 
 export interface Status {
   gen: number; confirmed: number; mode: 'factory' | 'normal' | 'recovery' | 'rescue'
-  ports: { name: string; mac: string; state: string; role?: Role }[]
+  ports: { name: string; mac: string; state: string; role?: Role; loop?: { with: string; networks: string[] } }[]
   lines: Line[]
   wans: { name: string; port: string; service?: boolean; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]

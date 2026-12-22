@@ -67,6 +67,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 - `wan` ports carry no networks of yours, and each needs an entry in `wans` or `through`.
 - `network` and `tagged` may also name an entry in [`through`](#several-vlans-from-one-provider).
 - `disabled` ports are down.
+- Ports that carry the same network work as a switch: their devices reach each other directly, past the firewall. The processor carries this traffic. If two such ports are connected to each other, for example by two cables to one switch, the router blocks that network on the port that comes later in the list, until the loop is gone. To notice it, the router sends a small broadcast (Ethernet type 0x88B5) out of these ports every 5 seconds. It does not use the spanning tree protocol, and does not see loops inside your own switches.
 - At least one `lan` or `trunk` port must carry a network with `management: true`, or you would lock yourself out.
 
 ## Networks

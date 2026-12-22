@@ -264,6 +264,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 ## Not done or not tested yet
 
+- Several ports in one network work as a switch, and the router stops loops between its own ports. This was tested in VMs only, and how fast it is on real hardware has not been measured.
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
