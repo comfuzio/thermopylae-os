@@ -43,5 +43,8 @@
     {"from": "iot", "to": "internet", "protocol": "tcp", "ports": ["25"], "action": "drop"},
     {"from": "lan", "to": "internet", "to_lists": ["office", "web_visitors"], "protocol": "tcp", "ports": ["443"], "action": "accept"}
   ],
-  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]}
+  "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]},
+  "alerts": {"channels": [
+    {"name": "team", "type": "discord", "url": "https://discord.com/api/webhooks/1/example", "events": ["wan.down", "wan.up", "config.failed"]}
+  ]}
 }

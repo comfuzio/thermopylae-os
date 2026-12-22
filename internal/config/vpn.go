@@ -53,6 +53,7 @@ func (c *Config) WithoutSecrets() *Config {
 			v.PresharedKey = Hidden
 		}
 	}
+	out.hideAlertSecrets()
 	return &out
 }
 
@@ -60,6 +61,7 @@ func (c *Config) WithoutSecrets() *Config {
 // server counts more than the order: a configuration that goes back to an
 // earlier server needs the key that belonged to it.
 func (c *Config) takeSecrets(old []*Config) {
+	c.takeAlertSecrets(old)
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)
 	}

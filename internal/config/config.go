@@ -32,6 +32,7 @@ type Config struct {
 	Forwards []Forward      `json:"forwards,omitempty"`
 	Firewall []FirewallRule `json:"firewall,omitempty"`
 	DNS      DNS            `json:"dns,omitzero"`
+	Alerts   Alerts         `json:"alerts,omitzero"`
 
 	Packages  []Package  `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
@@ -627,6 +628,7 @@ func (c *Config) Validate() error {
 			bad("DNS upstream %q must look like 9.9.9.9@dns.quad9.net", u)
 		}
 	}
+	errs = append(errs, c.validateAlerts()...)
 	return errors.Join(errs...)
 }
 

@@ -77,6 +77,38 @@ test('apply a change and keep it', async ({ page: p }) => {
   await expect(p.locator('header').getByText('pass')).toBeVisible()
 })
 
+test('save the settings in a file, and load them again', async ({ page: p }) => {
+  await open(p, '/')
+  await p.getByRole('link', { name: 'Settings' }).click()
+  await p.getByRole('link', { name: 'System' }).click()
+  await p.getByLabel('Password for the file').fill('short')
+  await p.getByLabel('The same password again').fill('short')
+  await button(p, 'Download the file').click()
+  await expect(p.getByText('The password needs at least 10 characters.')).toBeVisible()
+  await p.getByLabel('Password for the file').fill('correct-horse-42')
+  await p.getByLabel('The same password again').fill('correct-horse-43')
+  await button(p, 'Download the file').click()
+  await expect(p.getByText('The two passwords are not the same.')).toBeVisible()
+  await p.getByLabel('The same password again').fill('correct-horse-42')
+  const [download] = await Promise.all([p.waitForEvent('download'), button(p, 'Download the file').click()])
+  expect(download.suggestedFilename()).toMatch(/^gate-settings-\d{4}-\d\d-\d\d\.json$/)
+  const file = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c))
+  await expect(p.getByLabel('Password for the file')).toHaveValue('')
+
+  await p.getByLabel('Name of the router').fill('pass')
+  await p.getByLabel('Settings file', { exact: true }).setInputFiles({ name: 'gate.json', mimeType: 'application/json', buffer: file })
+  await p.getByLabel('Password of the file').fill('wrong-password')
+  await button(p, 'Open').click()
+  await expect(p.getByText('the password is wrong, or the file was changed')).toBeVisible()
+  await p.getByLabel('Password of the file').fill('correct-horse-42')
+  await button(p, 'Open').click()
+  await expect(p.getByText(/^Settings of gate, configuration \d+, saved on .+ by version 0\.1\.0\.$/)).toBeVisible()
+  await expect(p.getByText('Your changes that are not applied yet are replaced.')).toBeVisible()
+  await button(p, 'Load into the editor').click()
+  await expect(p.getByLabel('Name of the router')).toHaveValue('gate')
+  await expect(button(p, 'Review and apply')).toBeHidden()
+})
+
 test('undo a change, and still have the draft', async ({ page: p }) => {
   await open(p, '/')
   await rename(p, 'pass')
@@ -427,6 +459,41 @@ test('a phone', async ({ page: p }) => {
   await expect(p.getByText('Changes saved')).toBeVisible()
   const s: Status = await (await p.request.get('/api/status')).json()
   expect(s.pending).toBeNull()
+})
+
+test('alerts are listed, counted until seen', async ({ page: p }) => {
+  await open(p, '/devices')
+  await steer(p, { down: ['wan2'] })
+  const bell = p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: /Alerts/ })
+  await expect(bell.getByLabel('1 new')).toBeVisible({ timeout: 15_000 }) // the page asks every 10 seconds
+  await bell.click()
+  await expect(p.getByRole('cell', { name: /Internet connection wan2 is down/ })).toBeVisible()
+  await expect(bell.getByLabel('1 new')).toBeHidden()
+  await expect(p.getByText('Working')).toBeVisible() // the channel "team"
+})
+
+test('an alert channel: checked, applied, refused, and a test says why', async ({ page: p }) => {
+  await open(p, '/settings/channels')
+  await button(p, 'New channel').click()
+  await p.getByLabel('Name', { exact: true }).fill('ops')
+  await p.getByLabel('Webhook').fill('http://discord.com/api/webhooks/2/x')
+  await button(p, 'Done').click()
+  await expect(p.getByText('A webhook starts with https://')).toBeVisible()
+  await p.getByLabel('Webhook').fill('https://discord.com/api/webhooks/2/bad')
+  await button(p, 'Done').click()
+  await expect(p.getByRole('cell', { name: 'Apply the change first, then send a test.' })).toBeVisible()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Alert channel ops: new, webhook new')).toBeVisible()
+  await expect(p.getByText('/api/webhooks/2/bad')).toBeHidden() // the webhook is a secret, also here
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  const row = p.getByRole('row', { name: /^ops/ })
+  await expect(row.getByText('Refused')).toBeVisible({ timeout: 15_000 })
+  await row.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'Unknown Webhook' })).toBeVisible()
+  await p.getByRole('row', { name: /^team/ }).getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'A test message went to team' })).toBeVisible()
 })
 
 test('install Tailscale, log in, and remove it again', async ({ page: p }) => {

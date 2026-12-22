@@ -43,6 +43,8 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/history` | | `[{time, from, to, result, reason}]`, result is `confirmed`, `reverted` or `failed`; newest first, at most 100 |
 | `GET /api/config/{gen}` | | `{gen, config}`, or 404 if it is too old; to go back, post this as a new configuration |
 | `GET /api/lists` | | premade lists: `[{name, title, url, ranges}]`, `ranges` is a count |
+| `GET /api/alerts` | | `{alerts, channels}`: the router's alerts, newest first, at most 500, `[{id, time, kind, subject, level, text}]`; and each channel's state, `[{name, state, error, last_sent, waiting}]`, state is `ok`, `retrying` or `refused` |
+| `POST /api/alerts/test` | `{channel}` | 204 when the channel took a test message; 422 with the channel's answer when it did not. Uses the running configuration |
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
 | `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
@@ -137,6 +139,7 @@ Configuration. This example uses every field; everything after `wans` is optiona
   "firewall": [{"from": "lan", "to": "iot", "protocol": "tcp", "ports": ["80"], "action": "accept"},
                {"from": "any", "to": "internet", "to_lists": ["web"], "action": "drop"}],
   "dns": {"tls_upstreams": ["9.9.9.9@dns.quad9.net"]},
+  "alerts": {"channels": [{"name": "team", "type": "discord", "url": "https://discord.com/api/webhooks/…", "events": ["wan.down", "wan.up"]}]},
   "updates": {"check": "daily"}
 }
 ```
@@ -154,6 +157,7 @@ Rules worth checking in the browser (the router checks all of them again):
 - To send a whole network through a VPN, put `{"network": "iot", "via": "sweden"}` **first** in `rules`. Only rules without `dest`, `protocol` and `ports` also take the DNS questions along.
 - Changing `rules` or `groups` ends all open connections. Say so before applying.
 - `when_all_down` is `block` (default) or `default`. `via` of a rule is a WAN port name, a VPN name, a group name or `default`. Group members can be WANs and VPNs.
+- Alert channels are off until one is added. `type` is `discord` for now; its `url` is the channel's webhook, `https://` only, and shown as `hidden` like the other secrets. `events` chooses from `wan.down`, `wan.up`, `vpn.down`, `vpn.up`, `config.failed` and `change.undone`. `details: true` allows addresses and device names in its messages. Repeats about the same WAN or VPN within 10 minutes become one summary, and a channel gets at most 20 messages an hour.
 - A forward without `from` accepts everyone. `from` names entries of `lists`. A list needs at least one preset or entry.
 - Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
