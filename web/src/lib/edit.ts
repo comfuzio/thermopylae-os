@@ -53,6 +53,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
     ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
+    ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -70,6 +71,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
   if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const w of c.wans) if (w.tv) w.tv = w.tv.map((x) => (x === from ? to : x))
+  for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to

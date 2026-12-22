@@ -17,6 +17,7 @@
   import Firewall from './pages/Firewall.svelte'
   import Forwards from './pages/Forwards.svelte'
   import Lists from './pages/Lists.svelte'
+  import Blocking from './pages/Blocking.svelte'
   import Packages from './pages/Packages.svelte'
   import Cloud from './pages/Cloud.svelte'
   import System from './pages/System.svelte'
@@ -25,7 +26,7 @@
   const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/blocking', t.nav.blocking, Blocking], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
   ] as const
   const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/history': History }
   const inSettings = $derived(place.path.startsWith('/settings'))

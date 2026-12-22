@@ -34,30 +34,32 @@ type Preset struct {
 	About   string `json:"about"`
 	License string `json:"license"`
 	URL     string `json:"url"`
+	// Names is about how many names it has. The DNS server keeps them all in memory.
+	Names int `json:"names"`
 }
 
 // Presets can be chosen by name. Each is free to use, and its licence is shown.
 var Presets = []Preset{
 	{"hagezi_light", "HaGeZi Light", "Ads, tracking and malware. Breaks almost nothing.", "GPL-3.0",
-		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"},
+		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt", 110_000},
 	{"hagezi_normal", "HaGeZi Normal", "Also more trackers, scams and phishing.", "GPL-3.0",
-		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt"},
+		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt", 200_000},
 	{"hagezi_pro", "HaGeZi Pro", "Blocks more. Now and then a website needs an allowed name.", "GPL-3.0",
-		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"},
+		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt", 240_000},
 	{"hagezi_threats", "HaGeZi Threats", "Malware, scams and phishing only.", "GPL-3.0",
-		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt"},
+		"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt", 880_000},
 	{"stevenblack", "Steven Black's hosts", "Ads and malware, from many sources.", "MIT",
-		"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"},
+		"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", 90_000},
 	{"adguard", "AdGuard DNS filter", "Ads and tracking, made for DNS.", "GPL-3.0",
-		"https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"},
+		"https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", 210_000},
 }
 
 // Lists that stop devices from going around the router's DNS: the names and
 // addresses of encrypted DNS services. Their names cannot clash with yours,
 // which have no "-".
 var (
-	BypassNames     = Preset{"doh-names", "Encrypted DNS services", "", "GPL-3.0", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt"}
-	BypassAddresses = Preset{"doh-addresses", "Encrypted DNS servers", "", "GPL-3.0", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/ips/doh.txt"}
+	BypassNames     = Preset{"doh-names", "Encrypted DNS services", "", "GPL-3.0", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt", 3_600}
+	BypassAddresses = Preset{"doh-addresses", "Encrypted DNS servers", "", "GPL-3.0", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/ips/doh.txt", 1_500}
 )
 
 // Canary tells Firefox that this network does not want it to use its own DNS.

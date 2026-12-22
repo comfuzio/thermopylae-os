@@ -8,6 +8,7 @@
   import Page from '../ui/Page.svelte'
   import State from '../ui/State.svelte'
   import Throughput from '../ui/Throughput.svelte'
+  import BlockingStatus from '../ui/BlockingStatus.svelte'
   const wans = $derived(app.status?.wans ?? [])
   const vpns = $derived(app.status?.vpns ?? [])
   const internet = $derived(wans.filter((w) => !w.service))
@@ -60,6 +61,7 @@
         </ul>
       {:else}<p class="soft">{t.dashboard.noEvents}</p>{/if}
     </section>
+    {#if app.base?.dns.blocking?.networks?.length}<BlockingStatus />{/if}
   </div>
 </Page>
 <style>
