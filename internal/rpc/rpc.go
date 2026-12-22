@@ -3,6 +3,7 @@
 package rpc
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,7 +112,7 @@ func Answer(c net.Conn, h Handler) {
 	var r response
 	data, err := h(q.Op, func(v any) error { return json.Unmarshal(q.Args, v) })
 	if err == nil {
-		r.Data, err = json.Marshal(data)
+		r.Data, err = encode(data)
 	}
 	if err != nil {
 		r.Error = err.Error()
@@ -120,7 +121,7 @@ func Answer(c net.Conn, h Handler) {
 			r.Code = e.Code
 		}
 	}
-	if err := json.NewEncoder(c).Encode(r); err != nil {
+	if err := encoder(c).Encode(r); err != nil {
 		log.Printf("answer to %s: %v", q.Op, err)
 	}
 }
@@ -133,11 +134,11 @@ func Call(path, op string, args, out any, timeout time.Duration) error {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(timeout))
-	a, err := json.Marshal(args)
+	a, err := encode(args)
 	if err != nil {
 		return err
 	}
-	if err := json.NewEncoder(c).Encode(request{op, a}); err != nil {
+	if err := encoder(c).Encode(request{op, a}); err != nil {
 		return err
 	}
 	var r response
@@ -151,4 +152,20 @@ func Call(path, op string, args, out any, timeout time.Duration) error {
 		return nil
 	}
 	return json.Unmarshal(r.Data, out)
+}
+
+// encoder writes < > & as they are: nothing here is HTML, and JSON that passes
+// through, such as a summary for the assistant, must arrive as it was written.
+func encoder(w io.Writer) *json.Encoder {
+	e := json.NewEncoder(w)
+	e.SetEscapeHTML(false)
+	return e
+}
+
+func encode(v any) (json.RawMessage, error) {
+	var b bytes.Buffer
+	if err := encoder(&b).Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
