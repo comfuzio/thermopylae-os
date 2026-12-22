@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -88,5 +89,16 @@ func TestMemberOf(t *testing.T) {
 		if memberOf(show, id, "1/1") != want {
 			t.Errorf("%s: not %v", id, want)
 		}
+	}
+}
+
+// Downloads go into the storage, where the limit is.
+func TestDownloadsCount(t *testing.T) {
+	b, err := os.ReadFile("../../image/mkosi.extra/usr/share/containers/containers.conf.d/50-thermopylae.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, engine, _ := strings.Cut(string(b), "\n[engine]\n"); !strings.Contains(engine, "image_copy_tmp_dir = \""+containerDownloads+"\"") || !strings.HasPrefix(containerDownloads, containerStorage+"/") {
+		t.Error("images are downloaded outside the storage")
 	}
 }

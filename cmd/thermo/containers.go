@@ -27,6 +27,9 @@ import (
 
 const (
 	containerStorage = "/var/lib/containers"
+	// containerDownloads is image_copy_tmp_dir in Podman's settings. Podman does
+	// not make this folder itself.
+	containerDownloads = containerStorage + "/downloads"
 	// containerGroup is the quota group of everything that belongs to containers.
 	containerGroup = "1/1"
 )
@@ -214,11 +217,20 @@ func containerSetup([]string) error {
 	if err := os.WriteFile(config.ContainerCalls, b, 0o644); err != nil {
 		return err
 	}
+	// A download that a power cut ended stays, and would count towards the limit.
+	left, _ := filepath.Glob(containerDownloads + "/container_images_*")
+	for _, f := range left {
+		os.RemoveAll(f)
+	}
 	limit, why := storageLimit()
 	if why != "" {
 		log.Print("no size limit for containers: " + why)
 	}
 	os.WriteFile(netd.ContainerRun+"/storage-limit", []byte(strconv.FormatInt(limit, 10)), 0o644)
+	// Podman also mounts there, as the user of the container, who must get through.
+	if err := os.MkdirAll(containerDownloads, 0o711); err != nil {
+		return err
+	}
 	return os.MkdirAll(config.ContainerDir, 0o755)
 }
 
