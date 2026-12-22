@@ -94,3 +94,15 @@ func TestHide(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnNetBirdServer(t *testing.T) {
+	c := full(t)
+	c.NetBird = &config.NetBird{ManagementURL: "https://nb.ann.example:8443/"}
+	text := "\"management_url\": \"https://nb.ann.example:8443/\"\nconnecting to rels://nb.ann.example:443"
+	if s := New(true, c).Clean(text); strings.Contains(s, "ann") {
+		t.Error("the server's name is still there: ", s)
+	}
+	if s := New(false, c).Clean(text); s != text {
+		t.Error("a full report keeps it: ", s)
+	}
+}

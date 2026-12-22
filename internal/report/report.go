@@ -46,6 +46,13 @@ func New(hide bool, all ...*config.Config) *Cleaner {
 		for _, z := range x.ZeroTier {
 			c.names = append(c.names, z.ID)
 		}
+		if x.NetBird != nil { // your own server
+			if u, err := url.Parse(x.NetBird.ManagementURL); err == nil && u.Hostname() != "" && x.NetBird.ManagementURL != config.NetBirdCloud {
+				if _, err := netip.ParseAddr(u.Hostname()); err != nil {
+					c.names = append(c.names, u.Hostname())
+				}
+			}
+		}
 		for _, v := range x.VPNs {
 			host, _, _ := strings.Cut(v.Endpoint, ":")
 			if _, err := netip.ParseAddr(host); err != nil {
