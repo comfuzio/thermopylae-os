@@ -25,6 +25,7 @@ const (
 func (d *Daemon) monitor() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.stop = cancel
+	d.startLoops(ctx)
 	for _, e := range d.cfg.Egress() {
 		go d.watch(ctx, e)
 	}
@@ -175,6 +176,8 @@ type PortStatus struct {
 	MAC   string `json:"mac"`
 	State string `json:"state"`
 	Role  string `json:"role"` // empty if not configured
+	// A cable connects this port to another one of the same network.
+	Loop *LoopStatus `json:"loop,omitempty"`
 }
 
 type WANStatus struct {
@@ -255,6 +258,12 @@ func (d *Daemon) Status() (*Status, error) {
 			if d.cfg != nil {
 				if c := d.cfg.Port(l.Name); c != nil {
 					p.Role = c.Role
+				}
+				if vlans, with := d.guard.Blocked(l.Name); len(vlans) > 0 {
+					p.Loop = &LoopStatus{With: with}
+					for _, v := range vlans {
+						p.Loop.Networks = append(p.Loop.Networks, networkOf(d.cfg, v))
+					}
 				}
 			}
 			s.Ports = append(s.Ports, p)

@@ -74,6 +74,18 @@ export const t = {
     name: 'Name', network: 'Network', untagged: 'Network without a tag', noUntagged: 'None', tagged: 'Tagged networks', mtu: 'MTU', mtuHint: 'Leave this empty unless you use jumbo frames.',
     mac: 'Network card', inUse: (u: string) => `This internet connection is in use by ${u}. Change those first.`,
     needsTagged: 'Choose at least one tagged network.', needsNetwork: 'Choose a network.', link: 'Link', now: 'Now', you: 'You are connected here',
+    loop: (port: string, other: string, networks: string) => `${port} and ${other} are connected to each other, for example by two cables to the same switch. This makes a loop, so ${networks} is blocked on ${port}. Remove one of the two cables, and it works again within half a minute.`,
+    looped: 'Loop',
+    switch: 'Your router also works as a switch',
+    switchIntro: 'Ports in the same network reach each other directly:',
+    switchMore: 'What to know about this',
+    switchHints: [
+      'The processor carries this traffic, where a real switch has a chip for it. Large copies between two of your devices take power away from VPNs and the internet connection.',
+      'When the router restarts, for example for an update, devices on these ports cannot reach each other either.',
+      'The firewall does not look at traffic inside one network. To keep devices apart, put them in different networks.',
+      'Connect a switch with one cable only. If two make a loop, the router blocks one of them by itself. It cannot see loops inside your own switches.',
+      'For many devices, or large copies all day, connect a real switch to one port.',
+    ],
   },
 
   networks: {

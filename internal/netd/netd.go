@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/loop"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
@@ -78,6 +79,7 @@ type Daemon struct {
 	sessions, problems map[string]string
 	listed             string            // version of the premade lists in use
 	stop               func()            // ends the health checks
+	guard              loop.Guard        // networks blocked on ports that make a loop
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
 	mesh               *NetBirdStatus    // nil: not installed
@@ -1098,6 +1100,7 @@ func (d *Daemon) factory() error {
 	for _, u := range []string{"thermo-dns.service", "thermo-dhcp.service", "thermo-ra.service"} {
 		service("stop", u)
 	}
+	d.guard.Set(nil)
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
 	containers(new(config.Config))

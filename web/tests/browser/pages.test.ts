@@ -483,6 +483,19 @@ test('a broken configuration is announced', async ({ page: p }) => {
   await expect(p.getByText('No configuration works.', { exact: false })).toBeVisible()
 })
 
+test('ports that work as a switch, and a loop', async ({ page: p }) => {
+  await open(p, '/ports')
+  const note = p.getByRole('region', { name: 'Your router also works as a switch' })
+  await expect(note).toContainText('home: lan1, trunk1')
+  await expect(note).not.toContainText('guest') // on one port only
+  await note.getByText('What to know about this').click()
+  await expect(note.getByText('The processor carries this traffic', { exact: false })).toBeVisible()
+  await expect(p.getByText('are connected to each other', { exact: false })).toHaveCount(0)
+  await steer(p, { loop: true })
+  await expect(p.getByRole('alert').filter({ hasText: 'trunk1 and lan1 are connected to each other' })).toContainText('home is blocked on trunk1')
+  await expect(p.getByRole('button', { name: /Port trunk1.*Loop/ })).toBeVisible()
+})
+
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
