@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/backup"
+	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
@@ -29,6 +30,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
+	"github.com/comfuzio/thermopylae-os/internal/tools"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
@@ -62,6 +64,8 @@ const usage = `thermo: manage this router
   thermo import [-t SECONDS] FILE
                                 put the settings of such a file on this router;
                                 needs confirming
+  thermo report [-all] [FILE]   what helps others to find a fault, without passwords
+                                and keys; names and addresses only with -all
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
@@ -120,8 +124,9 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
-		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
+		"tools-run": func([]string) error { return tools.Run() },
+		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
@@ -130,7 +135,7 @@ func main() {
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
-		"export": exportSettings, "import": importSettings,
+		"export": exportSettings, "import": importSettings, "report": makeReport,
 		"version": func([]string) error { fmt.Println(version); return nil },
 		"help":    func([]string) error { fmt.Print(usage); return nil },
 	}
@@ -191,6 +196,8 @@ func runNetd([]string) error {
 			d.Console()
 		}
 	}()
+	go netd.TidyCaptures()
+	go netd.TidyTools()
 	ready()
 	serve := func(op string, decode func(any) error) (any, error) {
 		switch op {
@@ -268,6 +275,13 @@ func runNetd([]string) error {
 				return string(f), err
 			}
 			return netd.OpenSettings([]byte(q.File), q.Password)
+		case "queue-test":
+			var a netd.QueueTestArgs
+			if err := decode(&a); err != nil {
+				return nil, err
+			}
+			a.Server = "" // only root chooses what this process connects to
+			return d.TestQueues(a)
 		case "ping":
 			var span string
 			if err := decode(&span); err != nil {
@@ -280,6 +294,38 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			return d.Events(after), nil
+		case "captures":
+			return d.Captures(), nil
+		case "capture":
+			var w capture.Wish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Capture(w)
+		case "capture-stop":
+			return nil, d.StopCapture()
+		case "capture-delete":
+			var id string
+			if err := decode(&id); err != nil {
+				return nil, err
+			}
+			return nil, d.DeleteCapture(id)
+		case "tools":
+			return d.Tools(), nil
+		case "tool":
+			var w tools.Wish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Tool(w)
+		case "tool-stop":
+			return nil, d.StopTool()
+		case "report":
+			var hide bool
+			if err := decode(&hide); err != nil {
+				return nil, err
+			}
+			return netd.MakeReport(d.Store, d.Status, hide)
 		}
 		return servePackages(d, op, decode)
 	})
@@ -833,6 +879,41 @@ func exportSettings(args []string) error {
 		return err
 	}
 	fmt.Printf("Saved in %s. Keep it, and its password, somewhere other than this router.\n", args[0])
+	return nil
+}
+
+// makeReport works without the daemon, too: that may be what is broken.
+func makeReport(args []string) error {
+	all := len(args) > 0 && args[0] == "-all"
+	if all {
+		args = args[1:]
+	}
+	if len(args) > 1 {
+		return errors.New("usage: thermo report [-all] [FILE]")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root: use sudo thermo")
+	}
+	r, err := netd.MakeReport(disk, func() (*netd.Status, error) {
+		s := new(netd.Status)
+		return s, rpc.Call(rpc.Netd, "status", nil, s, 30*time.Second)
+	}, !all)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Problem report of thermopylae-os %s, made on %s\n", r.Version, r.Made.Format("2006-01-02 15:04 MST"))
+	for _, s := range r.Sections {
+		fmt.Fprintf(&b, "\n===== %s =====\n%s\n", s.Name, s.Text)
+	}
+	if len(args) == 0 {
+		_, err := os.Stdout.WriteString(b.String())
+		return err
+	}
+	if err := os.WriteFile(args[0], []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("Saved in %s. Nothing was sent. Read it before you give it to someone.\n", args[0])
 	return nil
 }
 

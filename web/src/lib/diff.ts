@@ -54,6 +54,8 @@ export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === '
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
 export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
 
+const resolver = (c: { dns: { tls_upstreams?: string[]; servers?: string[] } }) => (c.dns.servers?.length ? c.dns.servers : c.dns.tls_upstreams ?? []).join(', ') || t.system.direct
+
 export function diff(before: Draft, after: Draft): Line[] {
   // A port is recognised by its network card, so a new name is not a new port.
   const b = clone(before)
@@ -124,7 +126,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'Suricata', () => 'x', () => 'x', [
       [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
     ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
-    ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
+    ...(resolver(b) === resolver(a) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, resolver(b), resolver(a)) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
 }

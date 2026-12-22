@@ -62,6 +62,9 @@ func (s Store) generations() []int {
 	return n
 }
 
+// Generations are the numbers of all that are stored, oldest first.
+func (s Store) Generations() []int { return s.generations() }
+
 var writing sync.Mutex
 
 // Write compiles c into a new generation and returns its number.

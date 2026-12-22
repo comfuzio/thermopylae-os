@@ -22,6 +22,7 @@
   import Containers from './pages/Containers.svelte'
   import Cloud from './pages/Cloud.svelte'
   import System from './pages/System.svelte'
+  import Tools from './pages/Tools.svelte'
   import Alerts from './pages/Alerts.svelte'
   import AlertChannels from './pages/AlertChannels.svelte'
   import Updates from './pages/Updates.svelte'
@@ -30,7 +31,7 @@
   const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
   const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency }
   const inSettings = $derived(place.path.startsWith('/settings'))
@@ -54,7 +55,7 @@
   // Links inside the page do not load it again.
   function follow(e: MouseEvent) {
     const a = (e.target as Element).closest('a')
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.origin !== location.origin || a.hash) return
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.hasAttribute('download') || a.origin !== location.origin || a.hash) return
     e.preventDefault()
     place.go(a.pathname)
   }

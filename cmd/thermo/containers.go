@@ -69,6 +69,8 @@ func containerCommand(args []string) error {
 		}
 		if l := s.Containers.StorageLimit; l > 0 {
 			fmt.Printf("Images and volumes may use up to %.1f GB.\n", float64(l)/(1<<30))
+		} else {
+			fmt.Println("Images and volumes have no size limit. Why: journalctl -u thermo-container-setup")
 		}
 		return nil
 	}
@@ -138,11 +140,17 @@ func containerRun(args []string) error {
 			}
 		}
 	}
+	// Written new, so that it has this mode from its first byte on.
+	env := config.EnvFile(args[0])
+	os.Remove(env)
+	if err := os.WriteFile(env, []byte(s.File), 0o600); err != nil {
+		return err
+	}
 	podman, err := exec.LookPath("podman")
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(podman, append([]string{"podman"}, s.Args...), os.Environ())
+	return syscall.Exec(podman, append([]string{"podman"}, s.Args...), append(os.Environ(), s.Own...))
 }
 
 // containerUpdateRun downloads the image again and, if it changed, restarts the
@@ -193,9 +201,10 @@ func lastLine(s string) string {
 	return l[len(l)-1]
 }
 
-// containerSetup prepares the router for containers, before the first one
-// starts: user IDs for them, and a size limit for their storage. Runs at every
-// boot, and changes nothing that is already right.
+// containerSetup prepares the router for containers: user IDs for them, and a
+// size limit for their storage. Runs at every boot, also without containers:
+// the limit needs an empty folder, and somebody may use Podman by hand before
+// the first container is configured. Changes nothing that is already right.
 func containerSetup([]string) error {
 	// Root in a container is one of these IDs on the router (--userns=auto).
 	for _, f := range []string{"/etc/subuid", "/etc/subgid"} {

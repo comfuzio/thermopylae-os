@@ -44,7 +44,6 @@ try:
     lab.up(); lab.install()
     apply(CONF); lab.wans("wan1", "wan2", "wan3")   # before that there is no DHCP, and no way to the image
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
-    vm.run("systemctl start thermo-container-setup", timeout=60)   # before the first image, or its data stops the limit
     load("v1.tar")
     apply(conf); lab.wans("wan1", "wan2", "wan3")
     lab.wait("the container", lambda: running("web"), 120)
@@ -115,6 +114,15 @@ try:
     apply(conf)
     lab.wait("hog gone", lambda: vm.run("systemctl is-active thermo-container@hog", check=False)[0] != 0, 60)
     assert answers("pc")
+
+    step("a problem report has nothing that a container was told, or wrote")
+    talks = copy.deepcopy(conf); talks["containers"].append({"name": "talker", "image": REF, "network": "apps", "address": "10.89.0.12",
+        "command": ["dial", "127.0.0.1:9", "command-Secret-7:1"], "env": {"DB_PASSWORD": "container-Secret-5", "PIN": "471147"}})
+    apply(talks); lab.wait("what it writes", lambda: "127.0.0.1:9 refused" in vm.run("thermo container logs talker"), 60)
+    vm.run("logger -p daemon.warning -t a-service 'container-Secret-5 was refused'; journalctl --sync; thermo report -all /root/report", timeout=120)
+    found = vm.run("grep -n 'container-Secret-5\\|command-Secret-7\\|471147\\|127.0.0.1:9 refused' /root/report", check=False)[1]; assert not found, found
+    assert int(vm.run("grep -c 'DB_PASSWORD\\|a-service.* was refused' /root/report")) >= 2, "the report lacks what helps"
+    apply(conf)
     # The lab has no update server, so the download of the package "system" fails.
     failed = vm.run("systemctl --failed --no-legend --plain | grep -v 'thermo-container@hog\\|thermo-package-fetch@system' || true"); assert failed == "", failed
     print("CONTAINERS TEST PASSED")
