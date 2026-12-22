@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs in the initrd, before /etc is put together: removes your version of the
+# paths that thermo etc reset listed, so that the image's version shows again.
+list=/sysroot/var/lib/thermopylae/etc/reset upper=/sysroot/var/lib/thermopylae/etc/upper
+while IFS= read -r p; do
+	# Only clean paths inside /etc, as thermo etc reset writes them.
+	case $p in /etc/?*) ;; *) echo "skipped, not inside /etc: $p"; continue ;; esac
+	case $p in *..* | *//* | */./* | */.) echo "skipped, not a clean path: $p"; continue ;; esac
+	rm -rf -- "$upper/${p#/etc/}" && echo "reset $p"
+done < "$list"
+rm -f "$list"

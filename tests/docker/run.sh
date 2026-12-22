@@ -32,6 +32,7 @@ dc down -v --remove-orphans >/dev/null 2>&1 || true
 dc up -d --build --quiet-pull 2>&1 | tail -3
 wait_for 180 "router healthy" healthy
 r systemctl is-system-running --wait | grep -x running >/dev/null || { r systemctl --failed; fail "systemd is not running cleanly"; }
+r thermo alerts >/dev/null || fail "the alerts service does not answer"
 
 step "the first configuration came from router.json and is confirmed"
 [ "$(mode)" = normal ] && [ "$(gen)" = 1 ] || fail "mode $(mode), generation $(gen)"

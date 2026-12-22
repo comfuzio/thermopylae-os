@@ -15,6 +15,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -47,6 +48,14 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return nil
 	case "netd.sock status":
 		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
+	case "alerts.sock list":
+		return give(map[string]any{"alerts": []map[string]any{{"id": 1, "kind": "wan.down", "subject": "wan1", "text": "Internet connection wan1 is down"}},
+			"channels": []map[string]any{{"name": "team", "state": "ok", "waiting": 0}}})
+	case "alerts.sock test":
+		if args.(string) != "team" {
+			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
+		}
+		return nil
 	case "guard.sock status":
 		return give(guard.Status{Pending: f.pending, Left: 5})
 	case "netd.sock check", "netd.sock prepare":
@@ -64,6 +73,16 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(f.pending)
 		}
 		return give(store.Pending{From: 2, To: 3, Nonce: f.last.Nonce})
+	}
+	if op == "export" || op == "open" {
+		q := args.(netd.SettingsRequest)
+		if q.Password != "correct-horse-42" {
+			return &rpc.Error{Text: "the password is wrong, or the file was changed", Code: 403}
+		}
+		if op == "export" {
+			return give(`{"kind": "thermopylae-os settings"}`)
+		}
+		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
 	}
 	switch op {
 	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
@@ -300,4 +319,37 @@ func TestRates(t *testing.T) {
 	if got["wan1"] != (rate{8000, 2000}) || got["lan1"] != (rate{}) || len(got) != 2 {
 		t.Errorf("%+v", got)
 	}
+}
+
+func TestAlerts(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/alerts", "")
+	b.want(401, "POST", "/api/alerts/test", `{"channel": "team"}`)
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/alerts", ""); !strings.Contains(got, "wan1 is down") || !strings.Contains(got, `"name":"team"`) {
+		t.Errorf("list: %s", got)
+	}
+	b.want(204, "POST", "/api/alerts/test", `{"channel": "team"}`)
+	if got := b.want(422, "POST", "/api/alerts/test", `{"channel": "gone"}`); !strings.Contains(got, "Unknown Webhook") {
+		t.Errorf("a refused test should say why: %s", got)
+	}
+}
+
+func TestSettingsFile(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "POST", "/api/settings/export", `{"password":"correct-horse-42"}`)
+	b.want(204, "POST", "/api/login", right)
+	r := httptest.NewRequest("POST", "https://router/api/settings/export", strings.NewReader(`{"password":"correct-horse-42"}`))
+	r.AddCookie(b.cookie)
+	w := httptest.NewRecorder()
+	b.h.ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != `{"kind": "thermopylae-os settings"}` || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("%d %q %v", w.Code, w.Body, w.Header())
+	}
+	b.want(403, "POST", "/api/settings/export", `{"password":"wrong-password"}`)
+	if got := b.want(200, "POST", "/api/settings/open", `{"password":"correct-horse-42","file":"{}"}`); !strings.Contains(got, `"config":{"version":1}`) {
+		t.Errorf("open: %s", got)
+	}
+	b.want(403, "POST", "/api/settings/open", `{"password":"wrong-password","file":"{}"}`)
+	b.want(400, "POST", "/api/settings/open", `{"password":"x","file":"{}","more":1}`)
 }

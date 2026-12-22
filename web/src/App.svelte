@@ -20,14 +20,16 @@
   import Packages from './pages/Packages.svelte'
   import Cloud from './pages/Cloud.svelte'
   import System from './pages/System.svelte'
+  import Alerts from './pages/Alerts.svelte'
+  import AlertChannels from './pages/AlertChannels.svelte'
   import Updates from './pages/Updates.svelte'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/alerts', t.nav.alerts, 'alerts'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/history': History }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/alerts': Alerts, '/history': History }
   const inSettings = $derived(place.path.startsWith('/settings'))
   const setting = $derived(settings.find((s) => s[0] === place.path) ?? settings[0])
   const Page = $derived(inSettings ? setting[2] : (pages[place.path] ?? Dashboard))
@@ -67,7 +69,7 @@
     <nav class="rail" aria-label={t.nav.main}>
       <img src="/icon.svg" alt="" width="32" height="32" />
       {#each main as [path, name, icon] (path)}
-        <a href={path} aria-current={here(path) ? 'page' : undefined}><Icon name={icon} size={22} /><span>{name}</span></a>
+        <a href={path} aria-current={here(path) ? 'page' : undefined}><span class="icon"><Icon name={icon} size={22} />{#if path === '/alerts' && app.unread}<span class="badge" aria-label={t.nav.unread(app.unread)}>{app.unread > 99 ? '99+' : app.unread}</span>{/if}</span><span>{name}</span></a>
       {/each}
     </nav>
     <div class="right">
@@ -108,6 +110,8 @@
   .rail a { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
   .rail a:hover { background: var(--hover); }
   .rail a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+  .icon { position: relative; display: flex; }
+  .badge { position: absolute; top: -6px; left: 14px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad-fill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
   .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 12px 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
   .tools { gap: 2px; }

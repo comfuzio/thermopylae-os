@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/backup"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
@@ -53,6 +54,12 @@ const usage = `thermo: manage this router
   thermo rollback               undo the change now
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
+  thermo alerts [-json]         alert channels and the latest alerts
+  thermo export FILE            save the settings, with their passwords and keys,
+                                in a file encrypted with a password you choose
+  thermo import [-t SECONDS] FILE
+                                put the settings of such a file on this router;
+                                needs confirming
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
@@ -75,6 +82,8 @@ const usage = `thermo: manage this router
                                 end its block now; who tries again is blocked again
   thermo crowdsec enroll KEY    join the CrowdSec console, with a key from there
   thermo lists                  premade address lists for port forwards
+  thermo etc diff [PATH]        what you changed in /etc, compared with the image
+  thermo etc reset PATH...      at the next start, use the image's version again
   thermo tv                     which TV channels your networks watch
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
@@ -95,14 +104,15 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
+		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
+		"export": exportSettings, "import": importSettings,
 		"version": func([]string) error { fmt.Println(version); return nil },
 		"help":    func([]string) error { fmt.Print(usage); return nil },
 	}
@@ -229,6 +239,16 @@ func runNetd([]string) error {
 			return d.Configuration(gen)
 		case "lists":
 			return d.Lists(), nil
+		case "export", "open":
+			var q netd.SettingsRequest
+			if err := decode(&q); err != nil {
+				return nil, err
+			}
+			if op == "export" {
+				f, err := netd.Export(d.Store, q.Password)
+				return string(f), err
+			}
+			return netd.OpenSettings([]byte(q.File), q.Password)
 		case "events":
 			var after int64
 			if err := decode(&after); err != nil {
@@ -696,8 +716,70 @@ func send(op, file string) (gen int, err error) {
 	if !json.Valid(raw) {
 		return 0, fmt.Errorf("%s is not valid JSON", file)
 	}
+	return sendRaw(op, raw)
+}
+
+func sendRaw(op string, raw []byte) (gen int, err error) {
 	err = rpc.Call(rpc.Netd, op, json.RawMessage(raw), &gen, slow)
 	return gen, rootHint(err)
+}
+
+func exportSettings(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: thermo export FILE")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root: use sudo thermo")
+	}
+	fmt.Println("The file holds the passwords of your internet connections and the keys of your VPNs.\nIt is encrypted with a password of your choice. Without it, nobody can read the file, not even us.")
+	pw, err := hidden(fmt.Sprintf("Password for the file, at least %d characters", backup.MinLength))
+	if err != nil {
+		return err
+	}
+	if err := backup.CheckPassword(pw); err != nil {
+		return err
+	}
+	if again, err := hidden("The same password again"); err != nil || again != pw {
+		return errors.New("the passwords are not the same")
+	}
+	f, err := netd.Export(disk, pw)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(args[0], f, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("Saved in %s. Keep it, and its password, somewhere other than this router.\n", args[0])
+	return nil
+}
+
+func importSettings(args []string) error {
+	seconds, file, err := timed("import", args)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	h, err := backup.Read(data)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Settings of %s, configuration %d, saved on %s by version %s.\n", printable(h.Router), h.Gen, h.Made.Local().Format("2006-01-02 15:04"), printable(h.System))
+	pw, err := hidden("Password of the file")
+	if err != nil {
+		return err
+	}
+	o, err := netd.OpenSettings(data, pw)
+	if err != nil {
+		return err
+	}
+	gen, err := sendRaw("prepare", o.Config)
+	if err != nil {
+		return err
+	}
+	return commit(gen, seconds)
 }
 
 func check(args []string) error {

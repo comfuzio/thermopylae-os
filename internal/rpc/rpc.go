@@ -20,9 +20,10 @@ const (
 
 	// The web interface's process may open these, but not the ones above. The
 	// directory hands its group to everything created in it.
-	NetdAPI  = "/run/thermopylae/api/netd.sock"
-	GuardAPI = "/run/thermopylae/api/guard.sock"
-	Auth     = "/run/thermopylae/api/auth.sock" // opened by systemd
+	NetdAPI   = "/run/thermopylae/api/netd.sock"
+	GuardAPI  = "/run/thermopylae/api/guard.sock"
+	Auth      = "/run/thermopylae/api/auth.sock" // opened by systemd
+	AlertsAPI = "/run/thermopylae/api/alerts.sock"
 
 	// To thermo-cloud, which systemd starts when someone asks; and from it, for
 	// the little that the cloud may know and ask.
