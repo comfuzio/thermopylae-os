@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -213,11 +214,13 @@ func (d *Daemon) TestQueues(a QueueTestArgs) (*QueueTest, error) {
 	if t.Idle, err = pings(e.Dev, e.Path, target, idleTime); err != nil {
 		return nil, err
 	}
-	c := loadClient(e.Dev, e.Path)
-	if t.Down, t.DownKbit, err = underLoad(e, target, func(ctx context.Context, n *atomic.Int64) error { return download(ctx, c, server, n) }); err != nil {
+	sent := &confirmed{}
+	c := loadClient(e.Dev, e.Path, sent)
+	defer c.CloseIdleConnections()
+	if t.Down, t.DownKbit, err = underLoad(e, target, nil, func(ctx context.Context, n *atomic.Int64) error { return download(ctx, c, server, n) }); err != nil {
 		return nil, err
 	}
-	if t.Up, t.UpKbit, err = underLoad(e, target, func(ctx context.Context, n *atomic.Int64) error { return upload(ctx, c, server, n) }); err != nil {
+	if t.Up, t.UpKbit, err = underLoad(e, target, sent, func(ctx context.Context, n *atomic.Int64) error { return upload(ctx, c, server, n) }); err != nil {
 		return nil, err
 	}
 	d.mu.Lock()
@@ -252,8 +255,10 @@ func pingTimes(out string) (ms []float64) {
 // streams is how many connections fill the line, in each direction.
 const streams = 6
 
-// underLoad pings while streams load the line, and returns the median and the speed they reached.
-func underLoad(e config.Egress, target string, load func(context.Context, *atomic.Int64) error) (float64, int, error) {
+// underLoad pings while streams load the line, and returns the median and the
+// speed they reached: of what was confirmed if sent is given, of what the load
+// counts itself otherwise.
+func underLoad(e config.Egress, target string, sent *confirmed, load func(context.Context, *atomic.Int64) error) (float64, int, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var n atomic.Int64
 	var wg sync.WaitGroup
@@ -261,10 +266,14 @@ func underLoad(e config.Egress, target string, load func(context.Context, *atomi
 	for i := range streams {
 		wg.Go(func() { errs[i] = load(ctx, &n) })
 	}
+	total := n.Load
+	if sent != nil {
+		total = sent.total
+	}
 	time.Sleep(rampTime)
-	start, at := n.Load(), time.Now()
+	start, at := total(), time.Now()
 	ms, err := pings(e.Dev, e.Path, target, loadTime)
-	kbit := int(float64(n.Load()-start) * 8 / 1000 / time.Since(at).Seconds())
+	kbit := int(float64(total()-start) * 8 / 1000 / time.Since(at).Seconds())
 	cancel()
 	wg.Wait()
 	if kbit == 0 {
@@ -333,11 +342,71 @@ func (z *zeros) Read(p []byte) (int, error) {
 	return k, nil
 }
 
+// confirmed counts what the other end of the load's connections has confirmed.
+// What was only handed to the kernel does not count: megabytes of it wait in the
+// router, and a slow line would look a third faster than it is.
+type confirmed struct {
+	mu    sync.Mutex
+	open  map[*countedConn]bool
+	ended int64 // of connections that are closed
+}
+
+type countedConn struct {
+	net.Conn
+	raw  syscall.RawConn
+	from *confirmed
+}
+
+func (s *confirmed) add(c net.Conn) net.Conn {
+	t, ok := c.(*net.TCPConn)
+	if !ok {
+		return c
+	}
+	raw, err := t.SyscallConn()
+	if err != nil {
+		return c
+	}
+	x := &countedConn{c, raw, s}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil {
+		s.open = map[*countedConn]bool{}
+	}
+	s.open[x] = true
+	return x
+}
+
+func (c *countedConn) Close() error {
+	c.from.mu.Lock()
+	if c.from.open[c] {
+		delete(c.from.open, c)
+		c.from.ended += acked(c.raw)
+	}
+	c.from.mu.Unlock()
+	return c.Conn.Close()
+}
+
+func (s *confirmed) total() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.ended
+	for c := range s.open {
+		n += acked(c.raw)
+	}
+	return n
+}
+
 // loadClient connects through one path only, with a connection per stream.
-func loadClient(dev string, path int) *http.Client {
+func loadClient(dev string, path int, sent *confirmed) *http.Client {
 	dial := &net.Dialer{Timeout: 5 * time.Second, Control: bindTo(dev, path)}
 	return &http.Client{Transport: &http.Transport{
-		DialContext:         dial.DialContext,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			c, err := dial.DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			return sent.add(c), nil
+		},
 		TLSHandshakeTimeout: 5 * time.Second,
 		MaxIdleConnsPerHost: streams,
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1: one stream, one connection
