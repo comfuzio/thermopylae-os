@@ -116,6 +116,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],
     ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
+    ...(b.fast_path === 'off' === (a.fast_path === 'off') ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, t.fast.title, onOff(b.fast_path !== 'off'), onOff(a.fast_path !== 'off')) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
 }

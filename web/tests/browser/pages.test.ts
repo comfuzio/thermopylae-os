@@ -1066,3 +1066,13 @@ test('a filter that tcpdump does not understand', async ({ page: p }) => {
   await expect(p.getByText('It did not work: syntax error')).toBeVisible()
   await expect(button(p, 'Start recording')).toBeEnabled()
 })
+
+test('the fast path can be turned off', async ({ page: p }) => {
+  await open(p, '/settings/system')
+  const fast = p.getByRole('switch', { name: 'Let known connections skip the firewall rules' })
+  await expect(fast).toBeChecked()
+  await fast.uncheck()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/Fast path.*on → off/i)).toBeVisible()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/fast.png` })
+})

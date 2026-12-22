@@ -175,6 +175,7 @@ func runNetd([]string) error {
 		}
 	}()
 	go netd.TidyCaptures()
+	go d.WatchMoves()
 	ready()
 	serve := func(op string, decode func(any) error) (any, error) {
 		switch op {
