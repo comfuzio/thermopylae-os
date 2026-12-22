@@ -271,8 +271,9 @@ A list in use by a rule cannot be deleted.
 | Field | What it is |
 |---|---|
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
+| `servers` | *Optional.* Up to 4 DNS servers of your own, such as a Pi-hole: `["192.168.50.2"]`. IPv4 addresses, asked unencrypted, and nobody else is asked. Not together with `tls_upstreams`. The router trusts them: it does not check DNSSEC signatures itself, because a blocked name has none. Names that end in `.lan`, `.home`, `.internal`, `.localdomain` or `.home.arpa` may point into your networks. The server must not ask this router in turn. |
 
-Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+Every network asks the router, which validates answers with DNSSEC (unless you use `servers`), and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
 
 ## Alerts
 
@@ -388,9 +389,9 @@ Only with the package `suricata`. Without this section, Suricata watches in IDS 
 | `mode` | *Optional.* `ids` (default): Suricata reads a copy of the traffic of your networks and tells what it notices; it never slows the traffic down. `ips`: the traffic that the firewall lets through waits for Suricata, which also stops connections of malware, of its servers, and of attacks. Slower: see [the package](../packages/README.md#suricata). |
 | `ignore` | *Optional.* Up to 1,000 numbers (`sid`) of rules that are turned off, such as one that is wrong for your network. |
 
-Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it.
+Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
 
-The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
+The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
 
 ## Containers
 

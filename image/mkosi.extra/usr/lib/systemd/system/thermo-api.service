@@ -8,8 +8,8 @@ StartLimitIntervalSec=0
 Type=notify
 ExecStart=/usr/bin/thermo api
 User=thermo-api
-# To read the names of devices from the DHCP server's leases.
-SupplementaryGroups=kea
+# To read the names of devices from the DHCP server's leases, and to hand out recordings.
+SupplementaryGroups=kea thermo-capture
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 StateDirectory=thermopylae-api

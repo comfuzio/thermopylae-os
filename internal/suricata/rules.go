@@ -26,7 +26,10 @@ import (
 // Suricata 8. Never a paid feed: those need a code, and this has none.
 var Source = "https://rules.emergingthreats.net/open/suricata-8.0.0"
 
-const maxArchive = 64 << 20
+const (
+	maxArchive  = 64 << 20
+	maxUnpacked = 512 << 20 // ET Open has about 60 MB
+)
 
 // skipped are files of ET Open that a router at home or in a small office does
 // not need, and that would cost memory: rules that only inform ("someone looked
@@ -46,6 +49,7 @@ var (
 	sidRe     = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
 	classRe   = regexp.MustCompile(`[;(]\s*classtype\s*:\s*([^;]+);`)
 	countRe   = regexp.MustCompile(`(\d+) rules successfully loaded, (\d+) rules failed`)
+	bypassRe  = regexp.MustCompile(`[;(]\s*bypass\s*;`)
 	versionRe = regexp.MustCompile(`^[0-9A-Za-z.-]{1,32}$`)
 )
 
@@ -73,7 +77,7 @@ func Unpack(r io.Reader, dir string) (int, error) {
 	if err != nil {
 		return 0, errors.New("the archive of rules is damaged")
 	}
-	t := tar.NewReader(z)
+	t := tar.NewReader(io.LimitReader(z, maxUnpacked))
 	all, err := os.Create(filepath.Join(dir, "all.rules"))
 	if err != nil {
 		return 0, err
@@ -121,6 +125,9 @@ func Unpack(r io.Reader, dir string) (int, error) {
 			if id := sid(line); id == 0 || pro(id) {
 				continue
 			}
+			if line = watching(line); line == "" {
+				continue
+			}
 			if skip {
 				for _, m := range flowSetRe.FindAllStringSubmatch(line, -1) {
 					setters[strings.TrimSpace(m[1])] = append(setters[strings.TrimSpace(m[1])], line)
@@ -165,6 +172,22 @@ func Unpack(r io.Reader, dir string) (int, error) {
 		return 0, errors.New("there are no rules in the archive")
 	}
 	return n, os.WriteFile(filepath.Join(dir, "threshold.config"), nil, 0o640)
+}
+
+// watching returns a rule as one that only tells: what stops a connection is
+// up to Prepare alone. ET Open has only such rules. Any other would do what it
+// likes, also in IDS mode: "drop" and "reject" cut off traffic, "pass" and
+// "bypass" hide it from all the other rules. The first become alerts, the
+// others are left out ("").
+func watching(rule string) string {
+	action, rest, _ := strings.Cut(rule, " ")
+	switch action {
+	case "alert", "drop", "reject", "rejectsrc", "rejectdst", "rejectboth":
+		if !bypassRe.MatchString(rest) {
+			return "alert " + rest
+		}
+	}
+	return ""
 }
 
 // silent makes a rule set its marks without telling.
@@ -221,7 +244,9 @@ func Prepare(from, to string, s Settings) error {
 	return os.Rename(to+".new", to)
 }
 
-// Test loads a set of rules the way Suricata will, and counts what it read.
+// Test loads a set of rules the way Suricata will, and counts what it read. On
+// its own, -T fails for a single rule that it cannot read, and one mistake at
+// the source would stop all updates: how many are too many is up to good.
 func Test(ctx context.Context, dir string) (loaded, failed int, err error) {
 	run, err := os.MkdirTemp(dir, "test-")
 	if err != nil {
@@ -233,7 +258,7 @@ func Test(ctx context.Context, dir string) (loaded, failed int, err error) {
 	if err := os.WriteFile(conf, []byte(Config(Settings{Mode: "ips"}, rules, dir, run)), 0o640); err != nil {
 		return 0, 0, err
 	}
-	c := exec.CommandContext(ctx, programs+"/suricata", "-T", "-v", "-c", conf, "-S", rules, "-l", run)
+	c := exec.CommandContext(ctx, programs+"/suricata", "-T", "-v", "-c", conf, "--set", "engine.init-failure-fatal=0", "-S", rules, "-l", run)
 	c.Env = environ()
 	out, err := c.CombinedOutput()
 	m := countRe.FindSubmatch(out)
@@ -246,6 +271,8 @@ func Test(ctx context.Context, dir string) (loaded, failed int, err error) {
 		return 0, 0, errors.New("Suricata took too long to read the rules")
 	case err != nil && strings.Contains(err.Error(), "killed"):
 		return 0, 0, errors.New("there is not enough memory to read the rules")
+	case err == nil && m == nil && strings.Contains(string(out), "no rules were loaded"):
+		return 0, 0, nil
 	case err != nil || m == nil:
 		tail := strings.TrimSpace(string(out))
 		if i := strings.LastIndexByte(tail, '\n'); i >= 0 {

@@ -4,6 +4,14 @@ export function bits(n: number): string {
     if (n >= size) return `${(n / size).toFixed(n / size < 10 ? 1 : 0)} ${unit}`
   return `${Math.round(n)} bit/s`
 }
+/** A size in the units of files, such as 1.2 MB. */
+export function bytes(n: number): string {
+  for (const [size, unit] of [[1 << 30, 'GB'], [1 << 20, 'MB'], [1 << 10, 'KB']] as const)
+    if (n >= size) return `${(n / size).toFixed(n / size < 10 ? 1 : 0)} ${unit}`
+  return `${n} bytes`
+}
+/** 75 seconds as 1:15. */
+export const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 export function ago(time: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - Date.parse(time)) / 1000))
