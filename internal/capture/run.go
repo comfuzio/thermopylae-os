@@ -281,7 +281,7 @@ func (t *text) start(head []byte) {
 		defer close(t.done)
 		// The rights end with this thread, and what it starts has none.
 		runtime.LockOSThread()
-		if err := dropRights(); err != nil {
+		if err := DropRights(); err != nil {
 			log.Printf("no text of the packets: %v", err)
 			for range t.packets {
 			}

@@ -72,6 +72,9 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/captures/stop` | | 204: it ends, and the file stays |
 | `GET /api/captures/{id}.pcap` | | the file, for Wireshark or tcpdump |
 | `DELETE /api/captures/{id}` | | 204. 409 while it is running |
+| `GET /api/tools` | | `{last}`: what the tool that runs found so far, or the last one, or null, see below |
+| `POST /api/tools` | `{tool, target, via, type, server, to, protocol, port}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
+| `POST /api/tools/stop` | | 204: it ends, and what it found stays |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
@@ -183,3 +186,22 @@ Rules worth checking in the browser (the router checks all of them again):
 A recording is `{id, on, dev, filter, full, seconds, mb, state, started, updated, packets, bytes, dropped, end, problem, lines}`. `state` is `starting`, `running`, `done` or `failed`, and then `problem` says why. `end` is `time`, `size`, `stopped`, or `gone` if the network or connection went away. `lines` are the last packets as text, at most 20 of each second. A filter that tcpdump does not understand is accepted, and the recording then fails with tcpdump's words.
 
 One recording runs at a time. The router keeps 5, each for a day. Every start is noted among the events. The program that records has a user of its own, whose only right is to listen on the network; the one that turns packets into text has no rights at all.
+
+### `/api/tools`
+
+One tool at a time. `via` is the way out, `wan:NAME` or `vpn:NAME`; without it, the router chooses as for its own connections. Every result has `state` (`running`, `done` or `failed`, and then `problem` says why), and `address` if `target` was a name. Lists that are empty are left out.
+
+| `tool` | Needs | Result |
+|---|---|---|
+| `ping` | `target`, a name or address | `ping`: `{sent, received, min, avg, max, lines}`, in milliseconds |
+| `trace` | `target` | `hops`: `[{address, name, sent, received, avg, best, worst}]`, without `address` where a router does not answer |
+| `dns` | `target`, `type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `SOA`, `SRV`, `TXT`, `CAA`); for an address, its name is looked up. Optional `server`, an address | `dns`: `{server, ms, status, secure, records}`. `status` is `ok`, `nothing` (no such record), `unknown` (no such name), `refused`, `failed`, or the number of the error |
+| `port` | `target`, `port` | `open`: `open`, `refused`, `silent` or `unreachable`, and `ms`. TCP only |
+| `scan` | `via`: `network:NAME`, up to 1024 addresses | `devices`: `[{address, macs, own}]`. More than one of `macs`: several devices use the address. `own`: another device uses the router's address |
+| `speed` | `target`, a device in one of your networks that runs `iperf3 -s` | `speed`: `{down, up}` in bits per second, seen from the device |
+| `neighbours` | | `neighbours`: `[{port, protocol, name, about, remote, address}]`, from LLDP and CDP, for 65 seconds |
+| `blocked` | `via`: where it comes from, also `network:NAME`. Optional `target` (the device), `to` (both addresses), `protocol` (`tcp`, `udp`, `icmp`), `port` | `findings`, for 60 seconds, see below |
+
+`blocked` marks new connections as they arrive, at most ten packets a second, and nftables tells which rules they meet. So it says what happened, not what the configuration should do. Each finding is `{protocol, from, to, port, result, why, rule, group, text, out, now, answered, count}`. `result` is `passed` (`out` is where to, `answered` whether the other side sent anything back), `router` (the router itself took it), `nowhere` (no way there) or `dropped`. `why` is then `rule` (`rule` is its number, from 1), `policy` (no rule allows it), `router` (not offered to this network), `path` (nothing in `group` works, and it blocks then), `guard` (it would have left by a wrong way), `source`, `invalid`, `crowdsec` or `other` (with the rule as `text`). `now` is the address behind a port forward. The connection between the browser and the router is left out.
+
+The tools run as a user of their own, whose only right is to send and receive raw packets. Only `blocked` runs in the network daemon, because only that may see the firewall.

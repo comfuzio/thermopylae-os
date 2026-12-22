@@ -101,7 +101,13 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)
 		return nil
-	case "capture-stop":
+	case "tools":
+		return give(nil)
+	case "tool":
+		b, _ := json.Marshal(args)
+		f.asked = op + " " + string(b)
+		return nil
+	case "capture-stop", "tool-stop":
 		f.asked = op
 		return nil
 	case "package-fetch", "capture-delete", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
