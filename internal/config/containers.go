@@ -38,14 +38,22 @@ type Container struct {
 const (
 	DefaultContainerMemory = 256
 	ContainerDir           = "/var/lib/containers/thermo" // the volumes
+	// ContainerCalls is the list of system calls a container may use. Not in the
+	// folder of the containers: there, each file ending in .json is a container.
+	ContainerCalls = "/run/thermopylae/container-calls.json"
 )
 
 var (
 	// A name with a registry, so that Podman never has to guess where an image comes from.
-	imageRe  = regexp.MustCompile(`^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
+	// Never one that starts with "-", which Podman would read as an option.
+	// The web interface has the same rule: imageName in web/src/lib/edit.ts.
+	imageRe  = regexp.MustCompile(`^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+)(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
 	envRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	volumeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 )
+
+// ImageName tells whether an image has its full name, with the registry.
+func ImageName(s string) bool { return imageRe.MatchString(s) }
 
 // Containers reports whether this is a network for containers.
 func (n *Network) Containers() bool { return n.Kind == KindContainers }
@@ -154,7 +162,7 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 			what = fmt.Sprintf("container %d", i+1)
 		}
 		names[x.Name] = true
-		if !imageRe.MatchString(x.Image) {
+		if !ImageName(x.Image) {
 			bad("%s: the image %q needs its full name, with the registry, for example docker.io/library/nginx:1.27", what, x.Image)
 		}
 		n := c.Network(x.Network)
@@ -221,6 +229,7 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 		"--userns=auto",
 		"--memory=" + strconv.Itoa(x.MemoryMB) + "m", "--memory-swap=" + strconv.Itoa(x.MemoryMB) + "m",
 		"--cpus=" + strconv.FormatFloat(x.CPUs, 'f', -1, 64), "--pids-limit=2048",
+		"--security-opt=seccomp=" + ContainerCalls,
 		"--log-driver=journald", "--pull=missing", "--label=thermopylae=1",
 	}
 	keys := make([]string, 0, len(x.Env))
@@ -239,5 +248,6 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 		}
 		a = append(a, fmt.Sprintf("--volume=%s/%s/%s:%s:%s", ContainerDir, x.Name, v.Name, v.Path, opt))
 	}
-	return append(append(a, x.Image), x.Command...)
+	// After "--" nothing is an option of Podman any more.
+	return append(append(a, "--", x.Image), x.Command...)
 }

@@ -107,6 +107,7 @@ func TestRefused(t *testing.T) {
 		"services:\n  a: &x\n    image: x\n",
 		"services:\n\ta:\n",
 		"nothing: here\n",
+		"services:\n  a:\n    image: -ea.b/c\n    command: [\"--privileged\", \"--volume=/:/host\", \"localhost/evil:1\"]\n",
 		"services:\n  a:\n    image: x\n   bad: indent\n",
 	} {
 		if _, err := Convert([]byte(s), router(), ""); err == nil {

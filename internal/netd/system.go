@@ -114,15 +114,19 @@ func service(verb, unit string) error {
 }
 
 // writeFile replaces a file in /run and tells whether its content changed.
-func writeFile(path string, data []byte) (bool, error) {
+func writeFile(path string, data []byte) (bool, error) { return writeFileMode(path, data, 0o644) }
+
+// writeFileMode is writeFile for a file that not everybody may read.
+func writeFileMode(path string, data []byte, mode os.FileMode) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
-		return false, nil
+		return false, os.Chmod(path, mode)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
 	tmp := path + ".new"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	os.Remove(tmp) // a file that is there would keep its mode
+	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return false, err
 	}
 	return true, os.Rename(tmp, path)
