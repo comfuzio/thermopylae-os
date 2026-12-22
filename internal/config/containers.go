@@ -38,6 +38,9 @@ type Container struct {
 const (
 	DefaultContainerMemory = 256
 	ContainerDir           = "/var/lib/containers/thermo" // the volumes
+	// ContainerCalls is the list of system calls a container may use. Not in the
+	// folder of the containers: there, each file ending in .json is a container.
+	ContainerCalls = "/run/thermopylae/container-calls.json"
 )
 
 var (
@@ -226,6 +229,7 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 		"--userns=auto",
 		"--memory=" + strconv.Itoa(x.MemoryMB) + "m", "--memory-swap=" + strconv.Itoa(x.MemoryMB) + "m",
 		"--cpus=" + strconv.FormatFloat(x.CPUs, 'f', -1, 64), "--pids-limit=2048",
+		"--security-opt=seccomp=" + ContainerCalls,
 		"--log-driver=journald", "--pull=missing", "--label=thermopylae=1",
 	}
 	keys := make([]string, 0, len(x.Env))

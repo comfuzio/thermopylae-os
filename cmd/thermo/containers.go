@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,7 +25,11 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
 
-const containerStorage = "/var/lib/containers"
+const (
+	containerStorage = "/var/lib/containers"
+	// containerGroup is the quota group of everything that belongs to containers.
+	containerGroup = "1/1"
+)
 
 func serveContainers(d *netd.Daemon, op string, decode func(any) error) (any, error) {
 	var name string
@@ -198,12 +203,66 @@ func containerSetup([]string) error {
 	if err := os.MkdirAll(netd.ContainerRun, 0o755); err != nil {
 		return err
 	}
+	// Podman's own list of system calls, with less of ioctl.
+	b, err := os.ReadFile("/usr/share/containers/seccomp.json")
+	if err != nil {
+		return err
+	}
+	if b, err = containerCalls(b); err != nil {
+		return err
+	}
+	if err := os.WriteFile(config.ContainerCalls, b, 0o644); err != nil {
+		return err
+	}
 	limit, why := storageLimit()
 	if why != "" {
 		log.Print("no size limit for containers: " + why)
 	}
 	os.WriteFile(netd.ContainerRun+"/storage-limit", []byte(strconv.FormatInt(limit, 10)), 0o644)
 	return os.MkdirAll(config.ContainerDir, 0o755)
+}
+
+// containerCalls takes btrfs's own requests away from ioctl in a list of system
+// calls for Podman. Anybody may make a btrfs subvolume in a folder they own, and
+// may ask for it to be in no quota group; a container could then fill /var.
+func containerCalls(list []byte) ([]byte, error) {
+	var p map[string]any
+	d := json.NewDecoder(strings.NewReader(string(list)))
+	d.UseNumber()
+	if err := d.Decode(&p); err != nil {
+		return nil, fmt.Errorf("Podman's list of system calls: %w", err)
+	}
+	found := false
+	rules, _ := p["syscalls"].([]any)
+	for _, r := range rules {
+		m, _ := r.(map[string]any)
+		names, _ := m["names"].([]any)
+		if i := slices.Index(names, any("ioctl")); i >= 0 {
+			if args, _ := m["args"].([]any); m["action"] != "SCMP_ACT_ALLOW" || len(args) > 0 {
+				return nil, errors.New("Podman's list of system calls has a rule for ioctl that is not known here")
+			}
+			m["names"], found = slices.Delete(names, i, i+1), true
+		}
+	}
+	if !found {
+		return nil, errors.New("Podman's list of system calls does not allow ioctl")
+	}
+	allow := func(op string, value, two uint64) {
+		rules = append(rules, map[string]any{"names": []string{"ioctl"}, "action": "SCMP_ACT_ALLOW",
+			"args": []any{map[string]any{"index": 1, "value": value, "valueTwo": two, "op": op}}})
+	}
+	// Bits 8 to 15 of a request say whose it is; btrfs has 0x94. "Not 0x94" is
+	// written as: at least one of the eight bits is different.
+	for bit := uint64(1 << 8); bit < 1<<16; bit <<= 1 {
+		allow("SCMP_CMP_MASKED_EQ", bit, ^uint64(0x9400)&bit)
+	}
+	// These three have the same number and work on other file systems too: copies
+	// that share their data (FICLONE, FICLONERANGE, FIDEDUPERANGE).
+	for _, r := range []uint64{0x40049409, 0x4020940d, 0xc0189436} {
+		allow("SCMP_CMP_EQ", r, 0)
+	}
+	p["syscalls"] = rules
+	return json.Marshal(p)
 }
 
 func ensureLine(path, prefix, line string) error {
@@ -225,7 +284,8 @@ func ensureLine(path, prefix, line string) error {
 
 // storageLimit makes /var/lib/containers a btrfs subvolume with a quota of half
 // of /var, so that images and volumes cannot fill the disk under the
-// configuration. It returns the limit, or why there is none.
+// configuration. The limit is on a group, which the kernel also puts every new
+// subvolume inside this one into. It returns the limit, or why there is none.
 func storageLimit() (int64, string) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs("/var", &st); err != nil {
@@ -235,13 +295,15 @@ func storageLimit() (int64, string) {
 		return 0, "/var is not btrfs"
 	}
 	half := int64(st.Blocks) * st.Bsize / 2
-	btrfs := func(a ...string) error {
+	ask := func(a ...string) (string, error) {
 		out, err := exec.Command("btrfs", a...).CombinedOutput()
+		s := strings.TrimSpace(string(out))
 		if err != nil {
-			return fmt.Errorf("btrfs %s: %v: %s", strings.Join(a, " "), err, strings.TrimSpace(string(out)))
+			err = fmt.Errorf("btrfs %s: %v: %s", strings.Join(a, " "), err, s)
 		}
-		return nil
+		return s, err
 	}
+	btrfs := func(a ...string) error { _, err := ask(a...); return err }
 	// Simple quotas count only what is written after they are on, and cost
 	// almost nothing; so they come first, before the subvolume.
 	if btrfs("qgroup", "show", "/var") != nil {
@@ -258,10 +320,35 @@ func storageLimit() (int64, string) {
 			return 0, err.Error()
 		}
 	}
-	if err := btrfs("qgroup", "limit", strconv.FormatInt(half, 10), containerStorage); err != nil {
+	id, err := ask("inspect-internal", "rootid", containerStorage)
+	if err != nil {
 		return 0, err.Error()
 	}
+	// Both fail when they are done already, so look at the result instead.
+	btrfs("qgroup", "create", containerGroup, "/var")
+	btrfs("qgroup", "assign", "0/"+id, containerGroup, "/var")
+	if err := btrfs("qgroup", "limit", strconv.FormatInt(half, 10), containerGroup, "/var"); err != nil {
+		return 0, err.Error()
+	}
+	groups, err := ask("qgroup", "show", "-p", "/var")
+	if err != nil {
+		return 0, err.Error()
+	}
+	if !memberOf(groups, "0/"+id, containerGroup) {
+		return 0, containerStorage + " is not in its quota group"
+	}
 	return half, ""
+}
+
+// memberOf reads the output of btrfs qgroup show -p, with the group first and
+// its parents in the column "Parent".
+func memberOf(show, id, parent string) bool {
+	for _, line := range strings.Split(show, "\n") {
+		if f := strings.Fields(line); len(f) > 3 && f[0] == id {
+			return slices.Contains(strings.Split(f[3], ","), parent)
+		}
+	}
+	return false
 }
 
 // emptyTree is true for a missing folder, or one with nothing but empty folders.

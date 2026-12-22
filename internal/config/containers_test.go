@@ -28,6 +28,7 @@ func TestContainers(t *testing.T) {
 	}
 	args := c.PodmanArgs(&c.Containers[0], "/run/x.cid")
 	for _, want := range []string{"--network=thermo-apps:ip=10.89.0.10", "--dns=10.89.0.1", "--userns=auto", "--memory=128m", "--memory-swap=128m", "--cpus=0.5",
+		"--security-opt=seccomp=/run/thermopylae/container-calls.json",
 		"--env=TZ=Europe/Athens", "--volume=/var/lib/containers/thermo/web/html:/usr/share/nginx/html:U,ro", "--volume=/var/lib/containers/thermo/web/logs:/var/log/nginx:U"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %s in %q", want, args)
