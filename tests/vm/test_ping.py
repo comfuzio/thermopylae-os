@@ -59,8 +59,11 @@ try:
     t0 = now() + 4; time.sleep(64)
     h = history()
     sent, lost, ms, jitter = seen(h, "wan1", "192.0.2.1", t0); print("wan1", sent, lost, f"{ms:.1f} ms, jitter up to {jitter} ms")
-    assert sent >= 25 and 1 <= lost <= sent // 2 and 130 < ms < 250 and jitter > 3, (sent, lost, ms, jitter)
-    assert seen(h, "wan1", "gateway", t0)[2] > 130, "the gateway's answers come through the same delay"
+    assert sent >= 25 and 130 < ms < 250 and jitter > 3, (sent, ms, jitter)
+    gsent, glost, gms, _ = seen(h, "wan1", "gateway", t0); print("wan1's gateway", gsent, glost, f"{gms:.1f} ms")
+    assert gms > 130, "the gateway's answers come through the same delay"
+    # Both together: of 28 pings, none is lost by chance in one of 500 runs; of 56, in one of 250,000.
+    assert 1 <= lost + glost <= (sent + gsent) // 2, (sent, lost, gsent, glost)
     sent, lost, ms, _ = seen(h, "wan2", "192.0.2.1", t0); print("wan2", sent, lost, f"{ms:.2f} ms")
     assert sent >= 25 and lost == 0 and ms < 20, "wan2 is not affected"
 
