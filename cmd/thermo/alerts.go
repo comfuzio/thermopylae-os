@@ -9,6 +9,8 @@ import (
 	"log"
 	"math/rand/v2"
 	"os"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
@@ -22,17 +24,64 @@ import (
 // It only reads from the rest of the router, so nothing here can stop routing
 // or the undo of changes.
 func runAlerts([]string) error {
-	s, err := alerts.Open(os.Getenv("STATE_DIRECTORY"))
+	dir := os.Getenv("STATE_DIRECTORY")
+	s, err := alerts.Open(dir)
 	if err != nil {
 		return err
 	}
+	if push.key, err = alerts.LoadVAPID(dir); err != nil {
+		return err
+	}
+	push.browsers = alerts.LoadBrowsers(dir)
 	rpc.ServeAPI(rpc.AlertsAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
 		case "list":
+			st := s.Statuses()
+			for i := range st {
+				if n, ok := push.count(st[i].Name); ok {
+					st[i].Browsers = &n
+				}
+			}
 			return struct {
 				Alerts   []alerts.Alert         `json:"alerts"`
 				Channels []alerts.ChannelStatus `json:"channels"`
-			}{s.List(), s.Statuses()}, nil
+			}{s.List(), st}, nil
+		case "push":
+			// What a browser needs to sign up, and what it signed up for.
+			var endpoint string
+			if err := decode(&endpoint); err != nil {
+				return nil, err
+			}
+			return struct {
+				Key      string   `json:"key"`
+				Channels []string `json:"channels"`
+			}{push.key.Public(), push.browsers.Channels(endpoint)}, nil
+		case "subscribe":
+			var q struct {
+				Channel      string              `json:"channel"`
+				Subscription alerts.Subscription `json:"subscription"`
+			}
+			if err := decode(&q); err != nil {
+				return nil, err
+			}
+			if !push.has(q.Channel) {
+				return nil, &rpc.Error{Text: "there is no push channel " + q.Channel + " in the running configuration", Code: 422}
+			}
+			if err := push.browsers.Add(q.Channel, q.Subscription, time.Now()); err != nil {
+				return nil, &rpc.Error{Text: err.Error(), Code: 422}
+			}
+			s.Forgive(q.Channel)
+			return nil, nil
+		case "unsubscribe":
+			var q struct {
+				Channel  string `json:"channel"`
+				Endpoint string `json:"endpoint"`
+			}
+			if err := decode(&q); err != nil {
+				return nil, err
+			}
+			push.browsers.Remove(q.Channel, q.Endpoint)
+			return nil, nil
 		case "test":
 			var name string
 			if err := decode(&name); err != nil {
@@ -55,8 +104,57 @@ func runAlerts([]string) error {
 	}
 }
 
+// push is what browser notifications need: the router's key, the browsers,
+// and which channels of the running configuration are push channels.
+var push pushState
+
+type pushState struct {
+	key      *alerts.VAPID
+	browsers *alerts.Browsers
+	mu       sync.Mutex
+	channels []string
+}
+
+func (p *pushState) has(name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Contains(p.channels, name)
+}
+
+// count is how many browsers a push channel has.
+func (p *pushState) count(name string) (int, bool) {
+	if !p.has(name) {
+		return 0, false
+	}
+	return len(p.browsers.Of(name)), true
+}
+
+// set takes the push channels of a new configuration. Browsers of channels
+// that are gone are forgotten.
+func (p *pushState) set(c *config.Config) {
+	var names []string
+	for _, a := range c.Alerts.Channels {
+		if a.Type == "push" {
+			names = append(names, a.Name)
+		}
+	}
+	p.mu.Lock()
+	p.channels = names
+	p.mu.Unlock()
+	if p.browsers != nil {
+		p.browsers.Keep(names)
+	}
+}
+
 // showAlerts prints the channels and the latest alerts.
 func showAlerts(args []string) error {
+	if len(args) == 2 && args[0] == "test" {
+		if err := rpc.Call(rpc.AlertsAPI, "test", args[1], nil, 40*time.Second); err != nil {
+			return rootHint(err)
+		}
+		fmt.Printf("A test message went to %s.\n", args[1])
+		return nil
+	}
 	var l struct {
 		Alerts   []alerts.Alert         `json:"alerts"`
 		Channels []alerts.ChannelStatus `json:"channels"`
@@ -97,6 +195,7 @@ func alertsRound(s *alerts.Service, gen int) int {
 		router := "thermopylae"
 		if st.Gen > 0 {
 			if c, _, err := disk.Load(st.Gen); err == nil {
+				push.set(c)
 				router, chs = c.Hostname, alertChannels(c)
 			} else {
 				log.Printf("configuration %d: %v", st.Gen, err)
@@ -147,15 +246,26 @@ func alertChannels(c *config.Config) []alerts.Channel {
 	var out []alerts.Channel
 	for _, a := range c.Alerts.Channels {
 		ch := a
-		sum := sha256.Sum256([]byte(ch.Type + "\x00" + ch.URL))
 		var sender alerts.Sender
 		switch ch.Type {
 		case "discord":
 			sender = alerts.Discord{URL: ch.URL}
+		case "telegram":
+			// THERMO_TELEGRAM_API is for tests, which have their own Telegram.
+			sender = alerts.Telegram{Token: ch.Token, Chat: ch.Chat, API: os.Getenv("THERMO_TELEGRAM_API")}
+		case "email":
+			sender = alerts.Email{Server: ch.Server, Port: ch.MailPort(), TLS: ch.Security == "tls", User: ch.User, Password: ch.Password, From: ch.From, To: ch.To}
+		case "push":
+			sender = alerts.Push{Channel: ch.Name, Key: push.key, Browsers: push.browsers}
 		default:
 			continue
 		}
-		out = append(out, alerts.Channel{Name: ch.Name, Wants: ch.Wants, Details: ch.Details, Sender: sender, Key: hex.EncodeToString(sum[:8])})
+		// The key changes with every setting that reaches the service, so
+		// that a refused channel is tried again once it is changed.
+		ch.Events, ch.Details = nil, false
+		raw, _ := json.Marshal(ch)
+		sum := sha256.Sum256(raw)
+		out = append(out, alerts.Channel{Name: a.Name, Wants: a.Wants, Details: a.Details, Sender: sender, Key: hex.EncodeToString(sum[:8])})
 	}
 	return out
 }
