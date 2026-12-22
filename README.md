@@ -103,7 +103,13 @@ A port forward can be limited to lists of addresses. This one accepts visitors w
 "forwards": [{"wan": "wan1", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443, "from": ["web"]}]
 ```
 
-`thermo lists` shows the premade lists: bunny.net, Cloudflare, CloudFront, Fastly, Gcore and QUIC.cloud. They are refreshed daily from the provider, but only the ones you use. Leave out `presets` for a list of only your own entries. Keep in mind that other customers of the same provider also arrive from these addresses, so let your web server check that requests really come from your account (Cloudflare calls this Authenticated Origin Pulls).
+`thermo lists` shows the premade lists:
+
+- **CDNs:** bunny.net, Cloudflare, CloudFront, Fastly, Gcore and QUIC.cloud
+- **Uptime monitors:** Better Stack, Pingdom, StatusCake and UptimeRobot
+- **Webhooks:** GitHub, Mollie and Stripe. Your web server still has to check the signature of each message.
+
+They are refreshed daily from the provider, but only the ones you use. Leave out `presets` for a list of only your own entries. Keep in mind that other customers of the same provider also arrive from these addresses, so let your web server check that requests really come from your account (Cloudflare calls this Authenticated Origin Pulls).
 
 ### VPN with a kill-switch
 
@@ -257,6 +263,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 
 ## Not done or not tested yet
 
+- Several ports in one network work as a switch, and the router stops loops between its own ports. This was tested in VMs only, and how fast it is on real hardware has not been measured.
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.

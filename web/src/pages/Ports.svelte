@@ -16,6 +16,9 @@
   let edit = $state<{ p: Port; was: Port | null; mtu: string } | null>(null)
   let errors = $state<Record<string, string>>({})
   const seen = $derived(app.status?.ports.find((p) => p.mac === edit?.p.mac))
+  const loops = $derived((app.status?.ports ?? []).filter((p) => p.loop))
+  /** Networks on more than one port: between those, the router is a switch. */
+  const switched = $derived(carried(d).map((n) => ({ name: n.name, ports: d.ports.filter((p) => (p.role === 'lan' || p.role === 'trunk') && (p.network === n.name || p.tagged?.includes(n.name))).map((p) => p.name) })).filter((n) => n.ports.length > 1))
   const uses = $derived(edit?.was?.role === 'wan' && edit.p.role !== 'wan' ? usesOf(edit.was.name) : [])
   /** Who needs what this port brings. */
   function usesOf(port: string): string[] {
@@ -73,6 +76,15 @@
 </script>
 <Page title={t.ports.title} intro={t.ports.intro}>
   <Front onopen={open} selected={edit?.p.mac ?? ''} />
+  {#each loops as p (p.mac)}<p class="note warn" role="alert">{t.ports.loop(p.name, p.loop!.with, p.loop!.networks.join(', '))}</p>{/each}
+  {#if switched.length}
+    <section class="note" aria-labelledby="switch">
+      <h2 id="switch">{t.ports.switch}</h2>
+      <p>{t.ports.switchIntro}</p>
+      <ul class="plain">{#each switched as n (n.name)}<li><b>{n.name}</b>: {n.ports.join(', ')}</li>{/each}</ul>
+      <details><summary>{t.ports.switchMore}</summary><ul>{#each t.ports.switchHints as h (h)}<li>{h}</li>{/each}</ul></details>
+    </section>
+  {/if}
   {#if edit}
     <Editor title={t.diff.port(edit.was?.name ?? edit.p.name)} onclose={() => (edit = null)} onsave={save}>
       <dl>
@@ -102,6 +114,8 @@
   {/if}
 </Page>
 <style>
+  .note { margin: 0; } h2 { font-size: 14px; margin: 0 0 4px; } .note p { margin: 0; }
+  ul { margin: 4px 0; padding-left: 18px; } .plain { list-style: none; padding: 0; } summary { cursor: pointer; margin-top: 6px; } details li { margin: 4px 0; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; } dt { color: var(--soft); }
   legend { font-weight: 500; margin-bottom: 6px; padding: 0; }
 </style>
