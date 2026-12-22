@@ -289,7 +289,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
-A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them.
+A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
 
 ## Updates
 

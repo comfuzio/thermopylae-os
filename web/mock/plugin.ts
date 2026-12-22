@@ -385,6 +385,17 @@ export function mock(): Plugin {
       }
       case 'POST /api/alerts/unsubscribe': r.browsers.get(body.channel)?.delete(body.endpoint); return send(204)
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
+      // Pretend encryption: the real router seals the file with AES-GCM.
+      case 'POST /api/settings/export':
+        if ((body.password ?? '').length < 10) return fail(400, 'the password needs at least 10 characters')
+        return send(200, { kind: 'thermopylae-os settings', version: 1, made: new Date().toISOString(), router: r.config.hostname, system: '0.1.0', gen: r.gen, pretend: body.password, config: r.config })
+      case 'POST /api/settings/open': {
+        let f: { kind?: string; pretend?: string; config?: unknown; router?: string; system?: string; gen?: number; made?: string } = {}
+        try { f = JSON.parse(body.file) } catch { /* below */ }
+        if (f.kind !== 'thermopylae-os settings') return fail(400, 'this is not a settings file of thermopylae-os')
+        if (f.pretend !== body.password) return fail(403, 'the password is wrong, or the file was changed')
+        return send(200, { header: { router: f.router, system: f.system, gen: f.gen, made: f.made }, config: f.config })
+      }
       case 'GET /api/packages': return send(200, r.packages())
       case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
       case 'POST /api/packages/wipe':
