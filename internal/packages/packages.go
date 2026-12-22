@@ -172,9 +172,10 @@ func (i *Index) IsUnsafe(name, version string) bool {
 	return i != nil && slices.Contains(i.Unsafe, name+" "+version)
 }
 
-// Verify checks an index against the package certificates of every generation
-// of keys the router trusts, and reads it. The index's own date is when it was
-// signed: it must be signed while that certificate was valid (see internal/keys).
+// Verify checks an index against the package certificates the router trusts,
+// and reads it. Only a key of the newest generation that is not revoked counts;
+// the index's own date only tells whether that generation had expired (see
+// internal/keys).
 func Verify(trust *keys.Trust, data, sig []byte) (*Index, error) {
 	sum := sha256.Sum256(data)
 	signer := ""

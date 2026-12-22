@@ -11,6 +11,8 @@ export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: 
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
+/** An image with its registry. The same rule as imageRe in internal/config/containers.go; a Go test compares them. */
+export const imageName = /^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+)(:[0-9]{1,5})?(\/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$/
 const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
