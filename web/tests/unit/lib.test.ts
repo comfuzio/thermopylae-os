@@ -7,7 +7,8 @@ import { address, carried, clone, complete, freeContainerAddress, makeContainerN
 import { grade, overhead } from '../../src/lib/queues.ts'
 import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
-import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
+import { blocked, readable, size } from '../../src/lib/assistant.ts'
+import type { AssistantPreview, Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
   version: 1, hostname: 'gate',
@@ -449,5 +450,22 @@ describe('WireGuard server', () => {
     expect(usesOfNetwork(b, 'iot')).toContain('WireGuard device phone')
     renameNetwork(b, 'iot', 'things')
     expect(b.wireguard.peers![0]!.networks).toEqual(['things'])
+  })
+})
+
+describe('the assistant', () => {
+  const preview = (body: string): AssistantPreview => ({ id: 'x', provider: 'Mistral', eu: true, expires: '', request: { method: 'POST', url: 'https://api.mistral.ai/v1/chat/completions', header: {}, body } })
+  it('shows the body as it is, broken into lines if it is JSON', () => {
+    expect(readable('{"a":[1,"<hidden:wan1-address>"]}')).toBe('{\n  "a": [\n    1,\n    "<hidden:wan1-address>"\n  ]\n}')
+    expect(readable('not json')).toBe('not json')
+  })
+  it('says how much leaves the router', () => {
+    expect(size(preview('x'.repeat(10)))).toBe('10 bytes')
+    expect(size(preview('é'.repeat(1024)))).toBe('2 KB')
+  })
+  it('takes a proposal only for the configuration it was made for', () => {
+    expect(blocked({ title: 't', explanation: '', gen: 4, config: conf }, 4)).toBe('')
+    expect(blocked({ title: 't', explanation: '', gen: 3, config: conf }, 4)).toContain('changed since')
+    expect(blocked({ title: 't', explanation: '', gen: 4, problem: 'sets passwords' }, 4)).toContain('cannot be used')
   })
 })

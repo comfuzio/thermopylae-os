@@ -147,3 +147,8 @@ export interface Alert { id: number; time: string; kind: AlertKind | 'test'; sub
 /** browsers: for push channels, how many browsers get them. */
 export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number; browsers?: number }
 export interface Alerts { alerts: Alert[]; channels: ChannelStatus[] }
+export interface AssistantProvider { id: string; name: string; eu: boolean; local?: boolean; model?: string; key: boolean; where: string }
+export interface Assistant { on: boolean; provider: string; model: string; url?: string; keys: string[]; providers: AssistantProvider[] }
+export interface AssistantPreview { id: string; provider: string; eu: boolean; expires: string; request: { method: string; url: string; header: Record<string, string>; body: string } }
+export interface Proposal { title: string; explanation: string; config?: Config; gen: number; problem?: string }
+export interface AssistantAnswer { text: string; proposal?: Proposal }

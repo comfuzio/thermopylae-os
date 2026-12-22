@@ -130,7 +130,7 @@ func main() {
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
-		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
+		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,

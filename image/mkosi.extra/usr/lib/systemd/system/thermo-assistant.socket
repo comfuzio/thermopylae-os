@@ -1,0 +1,10 @@
+[Unit]
+Description=The optional AI assistant
+
+[Socket]
+ListenStream=/run/thermopylae/api/assistant.sock
+SocketGroup=thermo-api
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

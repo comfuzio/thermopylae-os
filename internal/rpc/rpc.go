@@ -30,6 +30,10 @@ const (
 	Cloud     = "/run/thermopylae/api/cloud.sock"
 	NetdCloud = "/run/thermopylae/cloud/netd.sock"
 
+	// To thermo-assistant, which systemd starts when someone asks. It asks
+	// nobody: the web interface's process hands it what the owner agreed to send.
+	Assistant = "/run/thermopylae/api/assistant.sock"
+
 	// Members of the group thermo-view may open these: the status, read only,
 	// without secrets.
 	NetdView  = "/run/thermopylae/view/netd.sock"

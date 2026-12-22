@@ -4,6 +4,9 @@
 !VERSION
 !cmd
 !internal
+# The assistant embeds the configuration reference.
+!docs/docs.go
+!docs/configuration.md
 !db
 !docker
 !image

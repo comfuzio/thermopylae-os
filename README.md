@@ -68,7 +68,7 @@ Planned next:
 - a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
 - latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
-- the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
+- an optional AI assistant that explains the router and proposes changes for you to review, with Mistral, your own model, Claude, OpenAI or Gemini ([docs/assistant.md](docs/assistant.md)).
 
 ## Use
 

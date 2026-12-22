@@ -1,0 +1,45 @@
+# The optional AI assistant. It is off until the owner turns it on, and runs only
+# while someone uses it: systemd starts it when the web interface asks.
+[Unit]
+Description=The optional AI assistant
+After=network.target thermo-assistant.socket
+Requires=thermo-assistant.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/thermo assistant-run
+# It has no rights and asks nobody on the router: it gets what the owner agreed
+# to send, keeps the key, and opens connections to the provider only.
+User=thermo-assistant
+Group=thermo-assistant
+CapabilityBoundingSet=
+StateDirectory=thermopylae-assistant
+StateDirectoryMode=0700
+UMask=0077
+# If memory runs out, this goes first and routing stays.
+MemoryMax=96M
+OOMScoreAdjust=500
+TasksMax=50
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
