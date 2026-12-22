@@ -53,6 +53,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.firewall.flatMap((r, i) => (r.from === name || r.to === name ? [t.uses.firewall(i + 1)] : [])),
     ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
     ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
+    ...(c.zerotier ?? []).filter((z) => z.networks?.includes(name)).map((z) => `ZeroTier ${z.name}`),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
   ]
 }
@@ -70,6 +71,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   for (const r of c.rules) if (r.network === from) r.network = to
   if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
   if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
+  for (const z of c.zerotier ?? []) if (z.networks) z.networks = z.networks.map((x) => (x === from ? to : x))
   for (const w of c.wans) if (w.tv) w.tv = w.tv.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
@@ -103,6 +105,7 @@ export function removePackage(c: Draft, name: string) {
   c.packages = c.packages.filter((p) => p.name !== name)
   if (name === 'tailscale') delete c.tailscale
   if (name === 'netbird') delete c.netbird
+  if (name === 'zerotier') delete c.zerotier
   if (name === 'crowdsec') delete c.crowdsec
 }
 /** An address or a network, as far as it can be told here: the router checks it again. */

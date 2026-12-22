@@ -13,6 +13,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 dir=$(cd "$1" && pwd); keys=$(cd "$2" && pwd); which=${3:-primary}
 sb_files "$keys" "$which" >/dev/null
+# Routers refuse what a generation of keys signs after its last day (internal/keys).
+if [ -s "$keys/generation.json" ]; then
+	until=$(jq -r .valid_until "$keys/generation.json")
+	[[ $(date -u +%F) < "$until" || $(date -u +%F) == "$until" ]] || { echo "these keys were valid until $until: routers would refuse this. Make the next generation, see release/README.md" >&2; exit 1; }
+	[[ $(date -u -d '+2 years' +%F) < "$until" ]] || echo "NOTE: these keys are valid until $until. Make the next generation soon, see release/README.md, \"Keys over the years\"." >&2
+fi
 cd "$dir"
 
 # 1. Exactly what CI built, and nothing signed yet.
@@ -22,7 +28,7 @@ sha256sum --quiet --strict -c BUNDLE.SHA256SUMS || { echo "the build does not ma
 # shipped must be listed, and there must be one of each.
 shopt -s nullglob
 listed=$(sed -E 's/^[0-9a-f]{64} [ *](\.\/)?//' BUNDLE.SHA256SUMS)
-for f in thermopylae-os_*.efi thermopylae-os_*.txt ./*.raw installer/*.efi; do
+for f in thermopylae-os_*.efi thermopylae-os_*.txt thermopylae-keys*.json ./*.raw installer/*.efi; do
 	f=${f#./}
 	grep -qxF -- "$f" <<<"$listed" || { echo "$f is not in BUNDLE.SHA256SUMS: not signed" >&2; exit 1; }
 done
@@ -71,6 +77,10 @@ for kind in root verity; do
 done
 (cd update && sha256sum -- * > SHA256SUMS)
 sign_file "$keys" "$which" update/SHA256SUMS
+# The chain of keys rides along, outside SHA256SUMS: a router that does not
+# know the keys of this release yet needs it to learn them, and every statement
+# in it is signed by itself. server/updates/publish puts it on the server.
+[ ! -f thermopylae-keys.json ] || cp thermopylae-keys.json update/
 
 # 4. The installer, last: it carries the checksum of the signed disk.
 if compgen -G "installer/thermopylae-installer*.efi" >/dev/null; then

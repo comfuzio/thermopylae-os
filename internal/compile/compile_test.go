@@ -217,6 +217,30 @@ func TestNetBirdRules(t *testing.T) {
 	}
 }
 
+func TestZeroTierRules(t *testing.T) {
+	c := load(t)
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "zerotier", Version: "1"}}
+	c.ZeroTier = []config.ZeroTierNet{{Name: "lab", ID: "8056c2e21c000002", Range: netip.MustParsePrefix("10.147.18.0/24")}}
+	if strings.Contains(Ruleset(c), `"zt-lab"`) {
+		t.Error("nothing is open to a ZeroTier network by default")
+	}
+	c.ZeroTier = append(c.ZeroTier, config.ZeroTierNet{Name: "office", ID: "8056c2e21c000001", Range: netip.MustParsePrefix("10.147.17.0/24"), Manage: true, Networks: []string{lan.Name}})
+	r := Ruleset(c)
+	for _, want := range []string{
+		fmt.Sprintf("iifname \"zt-office\" ip saddr 10.147.17.0/24 oifname %q accept", lan.Dev()),
+		`iifname "zt-office" ip saddr 10.147.17.0/24 tcp dport { 22, 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Count(r, `"zt-office"`) != 2 || strings.Contains(r, `"zt-lab"`) {
+		t.Error("each ZeroTier network gets only what it is allowed")
+	}
+	assertOverlaySources(t, r, "zt-office")
+}
+
 // assertOverlaySources fails if a rule takes a mesh VPN's interface without
 // checking the source: its server could let a peer send from any address.
 func assertOverlaySources(t *testing.T, r, dev string) {

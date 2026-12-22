@@ -36,7 +36,8 @@ type ChannelStatus struct {
 	State    string    `json:"state"`           // ok, retrying, refused
 	Error    string    `json:"error,omitempty"` // the last failure, in the service's words
 	LastSent time.Time `json:"last_sent,omitzero"`
-	Waiting  int       `json:"waiting"` // messages in the queue
+	Waiting  int       `json:"waiting"`            // messages in the queue
+	Browsers *int      `json:"browsers,omitempty"` // push only: how many browsers signed up
 }
 
 type pending struct {
@@ -249,6 +250,17 @@ func (s *Service) Test(ctx context.Context, name string, now time.Time) error {
 		s.save("channels.json", s.states)
 	}
 	return err
+}
+
+// Forgive gives a refused channel another chance, such as when a browser
+// signs up for notifications.
+func (s *Service) Forgive(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.states[name]; st != nil && st.Refused != "" {
+		st.Refused, st.Error = "", ""
+		s.save("channels.json", s.states)
+	}
 }
 
 // List returns the alerts, newest first.

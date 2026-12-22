@@ -35,10 +35,21 @@ export interface FirewallRule { from: string; to: string; protocol?: string; por
 
 export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'config.failed' | 'change.undone'
 export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'config.failed', 'change.undone']
-/** A place alerts are sent to. Its url is a secret: "hidden" when it comes from the router. */
-export interface AlertChannel { name: string; type: 'discord'; url: string; events: AlertKind[]; details?: boolean }
+export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
+export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
+/**
+ * A place alerts are sent to. Its secrets (url, token, password) are "hidden" when they come from the router.
+ * discord: url. telegram: token, chat. email: server, port, security, user, password, from, to. push: nothing more.
+ */
+export interface AlertChannel {
+  name: string; type: ChannelType; events: AlertKind[]; details?: boolean
+  url?: string; token?: string; chat?: string
+  server?: string; port?: number; security?: 'starttls' | 'tls'; user?: string; password?: string; from?: string; to?: string[]
+}
 
 export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+/** One ZeroTier network the router is in. Its interface is zt-NAME. */
+export interface ZeroTierNet { name: string; id: string; range: string; manage?: boolean; networks?: string[] }
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
@@ -49,7 +60,7 @@ export interface Config {
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   alerts?: { channels?: AlertChannel[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
 }
 
@@ -62,13 +73,14 @@ export interface Status {
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
+  zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   system?: System
   pending: { from: number; to: number } | null
   left: number
 }
 /** Versions of the router itself: what runs, could be installed, starts at the next restart, and did not start. */
-export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended' }
+export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended'; keys?: string[] }
 export interface Update extends System { supported: boolean; latest: string; notes: string; checked: string | null; check: Progress; install: Progress }
 export interface Cloud {
   supported: boolean; updates: boolean; report: Record<string, unknown>
@@ -82,15 +94,16 @@ export interface Package {
 export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
-export interface Preset { name: string; title: string; url: string; ranges: number }
-export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
-export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
-export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }
-export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number }
 export interface Capture {
   id: string; on: string; dev: string; filter?: string; full: boolean; seconds: number; mb: number
   state: 'starting' | 'running' | 'done' | 'failed'; started: string; updated: string; packets: number; bytes: number
   dropped?: number; end?: 'time' | 'size' | 'stopped' | 'gone'; problem?: string; lines?: string[]
 }
 export interface Captures { running: Capture | null; files: Capture[] }
+export interface Preset { name: string; title: string; url: string; ranges: number }
+export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
+export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
+export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }
+/** browsers: for push channels, how many browsers get them. */
+export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number; browsers?: number }
 export interface Alerts { alerts: Alert[]; channels: ChannelStatus[] }

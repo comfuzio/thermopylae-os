@@ -174,6 +174,38 @@ func (s *Server) Handler() http.Handler {
 			answer(w, nil, s.Call(rpc.AlertsAPI, "test", q.Channel, nil, slow))
 		}
 	})
+	// Browser notifications: the router's key, and signing a browser up or off.
+	private.HandleFunc("POST /api/alerts/push", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Endpoint string `json:"endpoint"`
+		}
+		if read(w, r, &q) {
+			out := struct {
+				Key      string   `json:"key"`
+				Channels []string `json:"channels"`
+			}{}
+			err := s.Call(rpc.AlertsAPI, "push", q.Endpoint, &out, quick)
+			answer(w, out, err)
+		}
+	})
+	private.HandleFunc("POST /api/alerts/subscribe", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Channel      string          `json:"channel"`
+			Subscription json.RawMessage `json:"subscription"` // as the browser gives it
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.AlertsAPI, "subscribe", q, nil, quick))
+		}
+	})
+	private.HandleFunc("POST /api/alerts/unsubscribe", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Channel  string `json:"channel"`
+			Endpoint string `json:"endpoint"`
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.AlertsAPI, "unsubscribe", q, nil, quick))
+		}
+	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
 		var p netd.PackagesStatus

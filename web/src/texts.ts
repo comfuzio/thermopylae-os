@@ -130,7 +130,7 @@ export const t = {
 
   vpn: {
     clash: 'Something else on the router uses addresses of this tunnel. The router does not accept it until one of them changes:',
-    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale or NetBird.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
+    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale, NetBird or ZeroTier.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
@@ -231,6 +231,21 @@ export const t = {
     first: 'Apply the change first. Then you can log in here.',
   },
 
+  zerotier: {
+    title: 'ZeroTier', first: 'Apply the change first. Then the router joins its networks.', starting: 'Starting…',
+    node: 'Node ID of this router', nodeHint: 'Approve this ID in the controller of each network, under Members.',
+    states: { joining: 'Joining…', approval: 'Waiting for approval', up: 'Connected', left: 'Left' } as Record<'joining' | 'approval' | 'up' | 'left', string>,
+    notApplied: 'Joins when you apply the change.',
+    join: 'Join a network', id: 'Network ID', idHint: '16 digits and letters a to f, as its controller shows it.', badId: 'Enter the 16 digits and letters of the network ID.', idTaken: 'The router is in this network already.',
+    name: 'Name', nameHint: 'Ours, for the firewall and the interface zt-NAME. Up to 12 lower case letters and digits.', badName: 'Use up to 12 lower case letters and digits, starting with a letter.',
+    range: 'Address range of the network', rangeHint: 'Where its controller gives out addresses, under Advanced, Auto-Assign. Set the same there. This one is free on the router.', badRange: 'This must be a private network, such as 10.147.17.0/24.',
+    add: 'Join', remove: 'Leave', removeAsk: (n: string) => `Leave ZeroTier network ${n}? If you are connected through it, you lose the connection.`,
+    manage: 'Manage this router from this network', manageHint: 'Opens this page and SSH to its members. Nothing else is open to them.',
+    networks: 'Networks that its members may reach', networksHint: 'In the controller, also add a route for them through the address of this router. Devices in these networks cannot open connections to it.',
+    controller: 'Its controller decides who is in the network and which addresses they get. The router takes only addresses and routes inside the range you enter for the network: no routes to the internet, no DNS. If it gets anything else, it leaves the network.',
+    address: 'Address',
+  },
+
   crowdsec: {
     title: 'CrowdSec', on: 'On guard', starting: 'Starting…', first: 'It starts when you apply the change.',
     noticed: 'Noticed by this router, blocked now', shared: 'Blocked by the shared list', refused: 'Refused packets', nobody: 'Nobody has tried many ports of this router lately.',
@@ -281,16 +296,35 @@ export const t = {
       'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it',
     } as Record<string, string>,
     short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
-    channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them on Discord, add a channel.',
+    channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
   },
   channels: {
     title: 'Alert channels', intro: 'Where the router sends alerts. Nothing leaves the router until you add a channel. Repeats about the same connection within 10 minutes become one message, and a channel gets at most 20 an hour.',
     add: 'New channel', one: (n: string) => `Alert channel ${n}`, empty: 'No channels yet: alerts are only listed under Alerts.',
-    name: 'Name', service: 'Service', discord: 'Discord', sends: 'Sends', state: 'State',
+    name: 'Name', service: 'Service', sends: 'Sends', state: 'State',
+    types: { discord: 'Discord', telegram: 'Telegram', email: 'Email', push: 'Browser notifications' } as Record<string, string>,
     url: 'Webhook', urlHint: 'In Discord: the channel\'s settings, Integrations, Webhooks, New Webhook, Copy Webhook URL. Whoever has it can post to the channel, so the router keeps it secret.',
     urlKeep: 'Leave it empty to keep the current webhook.', urlBad: 'A webhook starts with https://', urlNeeded: 'Paste the webhook here.',
+    token: 'Bot token', tokenHint: 'In Telegram, send /newbot to @BotFather and copy the token it gives. Whoever has it can write as the bot, so the router keeps it secret.',
+    tokenKeep: 'Leave it empty to keep the current token.', tokenBad: 'A token looks like 123456789:AA… with at least 20 characters after the colon.',
+    chat: 'Chat', chatHint: 'Add the bot to the chat first. Then the chat\'s number, such as -1001234567890, or a public channel\'s @name.', chatBad: 'A number, or @ and a name.',
+    server: 'Mail server', serverHint: 'Such as smtp.example.com. Mail is always encrypted, and the server\'s certificate is checked.', serverBad: 'A name or an address, without a port.',
+    security: 'Encryption', starttls: 'STARTTLS, port 587', tls: 'TLS, port 465',
+    port: 'Port', portHint: 'Leave it empty for the usual port.', portBad: 'A port is 1 to 65535.',
+    user: 'User', password: 'Password', passwordKeep: 'Leave it empty to keep the current password.', passwordMoved: 'The server, port, security or user changed, so the current password is not sent there. Enter the password again.', login: 'Give both a user and a password, or neither.',
+    from: 'From', fromHint: 'Many mail servers accept only their own addresses here.', to: 'To', toHint: 'One address per line, at most 10.', addressBad: (a: string) => `${a || 'This'} is not an email address.`, toNeeded: 'Send to one address, and at most 10.',
+    pushHint: 'Browsers that show this web interface get the alerts as notifications, also with the tab closed. Apply the channel, then turn them on in each browser on this page.',
+    push: {
+      on: 'Notify this browser', off: 'Stop in this browser', here: 'This browser gets them.',
+      browsers: (n: number) => (n === 1 ? '1 browser' : `${n} browsers`),
+      done: 'This browser gets these alerts now. Send a test to see one.', stopped: 'This browser no longer gets these alerts.',
+      untrusted: 'This browser cannot get notifications from the router: it does not trust the router\'s certificate. Open the web interface with a certificate the browser trusts.',
+      noPush: 'This browser cannot show notifications from websites.',
+      denied: 'The browser did not allow notifications. Allow them for this site in the browser\'s settings, then try again.',
+      failed: (e: string) => `The browser could not sign up for notifications: ${e}`,
+    },
     events: 'Send', eventsNeeded: 'Choose at least one.',
     details: 'Include addresses and device names', detailsHint: 'Off: messages name only your internet connections and VPNs, as you named them. Device names are chosen by the devices themselves.',
     test: 'Send test', testing: 'Sending…', sent: (n: string) => `A test message went to ${n}. Look in the channel.`, applyFirst: 'Apply the change first, then send a test.',
@@ -338,7 +372,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,

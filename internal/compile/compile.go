@@ -576,6 +576,9 @@ func overlays(c *config.Config) []overlay {
 	if b := c.NetBird; b != nil {
 		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + c.NetBirdRange().String()}, b.Manage, b.Networks})
 	}
+	for _, z := range c.ZeroTier {
+		out = append(out, overlay{z.Dev(), []string{"ip saddr " + z.Range.String()}, z.Manage, z.Networks})
+	}
 	return out
 }
 

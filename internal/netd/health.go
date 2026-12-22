@@ -41,6 +41,14 @@ func (d *Daemon) monitor() {
 		d.mesh = &NetBirdStatus{State: "starting"}
 		go d.netbird(ctx, netbirdWanted(d.cfg))
 	}
+	if d.cfg.Package("zerotier") == "" || d.missing["zerotier"] != "" {
+		d.zt = nil
+	} else {
+		if d.zt == nil {
+			d.zt = &ZeroTierStatus{State: "starting", Networks: []ZeroTierNetwork{}}
+		}
+		go d.zerotier(ctx, d.cfg)
+	}
 	if d.cfg.Package("crowdsec") == "" || d.missing["crowdsec"] != "" {
 		d.guards = nil
 	} else {
@@ -153,6 +161,7 @@ type Status struct {
 	Networks  []NetworkStatus  `json:"networks"`
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
 	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
+	ZeroTier  *ZeroTierStatus  `json:"zerotier,omitempty"`
 	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
 	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
 }
@@ -180,7 +189,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}

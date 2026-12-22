@@ -39,6 +39,7 @@
   {:else}
     {#if restarting}<p class="note warn" role="status">{t.updates.restarting}</p>{/if}
     {#if u.failed}<p class="note warn" role="status">{t.updates.failed(u.failed, u.version)}</p>{/if}
+    {#each u.keys ?? [] as w}<p class="note warn" role="status">{w}</p>{/each}
     {#if u.check.error}<p class="note warn" role="status">{t.updates.noNews} {u.check.error}</p>{/if}
     <section class="card pad stack" aria-label={t.updates.system}>
       <div class="spread">

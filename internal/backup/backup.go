@@ -1,7 +1,9 @@
 // Package backup keeps a router's settings in a file of their own, encrypted
 // with a password, so that they can go back onto the router after a reinstall,
 // or onto another one. The file holds the configuration with its secrets: WAN
-// passwords and VPN keys. Without the password it is useless.
+// passwords, VPN keys, and the webhooks, bot tokens and mail passwords of alert
+// channels. Without the password it is useless. Browsers that signed up for
+// notifications are not in it: they sign up again on the new router.
 //
 // AES-256-GCM, with a key from PBKDF2-SHA256; the header is authenticated too,
 // so nobody can change what the file says about itself.

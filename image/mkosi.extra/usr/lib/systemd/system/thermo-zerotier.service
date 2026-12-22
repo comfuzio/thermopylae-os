@@ -1,0 +1,59 @@
+# Runs the optional package "zerotier". thermo-netd starts and stops it, and
+# joins and leaves its networks over the local API. The program comes from a
+# signed image that only this service sees; systemd checks the signature at
+# every start.
+[Unit]
+Description=ZeroTier
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExtensionImages=/run/thermopylae/packages/zerotier/zerotier.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+# What it reads besides its identity. At every start, ZeroTier takes the rights
+# to its API key away from all but the owner. So the owner is root, and ZeroTier
+# reads it through its group, as thermo-netd does. Its settings come from the system (no port mappings on
+# the provider's box), and thermo-netd names its interfaces, zt-NAME.
+ExecStartPre=+/bin/sh -c 'cd /var/lib/zerotier-one && { test -s authtoken.secret || head -c 24 /dev/urandom | od -An -tx1 | tr -d " \\n" > authtoken.secret; } && chown root:thermo-zerotier authtoken.secret && chmod 0640 authtoken.secret && ln -sfn /usr/share/thermopylae/zerotier-local.conf local.conf && ln -sfn /run/thermopylae/zerotier/devicemap devicemap'
+# -U: it is not root, and must not try to become another user.
+ExecStart=/usr/lib/thermopylae-packages/zerotier/zerotier-one -U /var/lib/zerotier-one
+Restart=on-failure
+RestartSec=5
+# Not root, with two capabilities: it changes nothing of the router's but its
+# own interfaces.
+User=thermo-zerotier
+Group=thermo-zerotier
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+StateDirectory=zerotier-one
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird
+PrivateMounts=yes
+PrivateTmp=yes
+# ZeroTier sees only the tunnel device. systemd itself opens the image under
+# the same rules, so they also name what it needs for that.
+PrivateDevices=yes
+BindPaths=/dev/net/tun
+DeviceAllow=/dev/net/tun rw
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+# If memory runs out, this goes first and routing stays.
+MemoryMax=256M
+OOMScoreAdjust=500

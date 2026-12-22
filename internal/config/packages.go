@@ -131,6 +131,7 @@ func (c *Config) validatePackages() (errs []error) {
 		seen[p.Name] = true
 	}
 	errs = append(errs, c.validateNetBird(seen["netbird"])...)
+	errs = append(errs, c.validateZeroTier(seen["zerotier"])...)
 	if x := c.CrowdSec; x != nil {
 		if !seen["crowdsec"] {
 			bad("crowdsec: the package is not installed")
@@ -204,12 +205,7 @@ func (c *Config) validateNetBird(installed bool) (errs []error) {
 // is checked with everything else, in ranges.go.
 func (c *Config) validateRange(r netip.Prefix) (errs []error) {
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("netbird: the range "+f, a...)) }
-	private := false
-	for _, p := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", Tailnet.String()} {
-		q := netip.MustParsePrefix(p)
-		private = private || q.Bits() <= r.Bits() && q.Contains(r.Addr())
-	}
-	if !private || r.Bits() > 24 || r != r.Masked() {
+	if !privateRange(r, 24) {
 		bad("%s must be a private one of /24 or larger, like 10.100.0.0/16", r)
 	}
 	return errs

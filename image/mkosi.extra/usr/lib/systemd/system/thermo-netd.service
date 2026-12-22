@@ -16,8 +16,9 @@ Restart=always
 RestartSec=1
 OOMScoreAdjust=-950
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
-# To delete recordings of thermo-capture, and to reach the sockets of NetBird, CrowdSec and the DNS server, which run as their own users.
-SupplementaryGroups=thermo-netbird thermo-crowdsec unbound thermo-capture
+# To reach the sockets of NetBird, CrowdSec and the DNS server, and the API key
+# of ZeroTier, which run as their own users.
+SupplementaryGroups=thermo-netbird thermo-crowdsec thermo-zerotier unbound
 NoNewPrivileges=yes
 ProtectSystem=strict
 # To have agetty redraw the screen before login (see tmpfiles.d/thermopylae-console.conf).
@@ -26,7 +27,9 @@ ProtectHome=yes
 PrivateTmp=yes
 StateDirectory=thermopylae
 RuntimeDirectory=thermopylae
+# To delete recordings of thermo-capture.
 ReadWritePaths=-/var/lib/thermopylae-capture
+SupplementaryGroups=thermo-capture
 RuntimeDirectoryPreserve=yes
 
 [Install]

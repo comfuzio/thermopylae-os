@@ -84,10 +84,12 @@ is "port rule: TCP 587 uses WAN1"        "$(get c50 192.0.2.81 443; get c20 192.
 is "VLAN 30 uses the VPN"                "$(get c30 192.0.2.80 443)" "vpn 10.99.0.2"
 r nft add element inet thermopylae dns_streaming '{ 192.0.2.7 timeout 60s }'
 is "DNS set sends the address to WAN2"   "$(get c10 192.0.2.7 443)" "isp2 100.65.0.10"
+# 60 to 80 %. The hash of both addresses decides, with a new seed for each ruleset: two devices to 200
+# addresses make 400 connections, where chance alone fails about once in 100,000 runs, not once in 500.
 n1=0; n2=0
-for i in $(seq 10 209); do case $(get c10 192.0.2.$i 443) in isp1*) n1=$((n1+1));; isp2*) n2=$((n2+1));; esac; done
-echo "      200 connections: WAN1=$n1 WAN2=$n2"
-if [ $((n1+n2)) = 200 ] && [ $n1 -ge 120 ] && [ $n1 -le 160 ]; then ok "both WANs used at once, near 70/30"; else bad "both WANs used at once, near 70/30"; fi
+for c in c10 c20; do for i in $(seq 10 209); do case $(get $c 192.0.2.$i 443) in isp1*) n1=$((n1+1));; isp2*) n2=$((n2+1));; esac; done; done
+echo "      400 connections: WAN1=$n1 WAN2=$n2"
+if [ $((n1+n2)) = 400 ] && [ $n1 -ge 240 ] && [ $n1 -le 320 ]; then ok "both WANs used at once, near 70/30"; else bad "both WANs used at once, near 70/30"; fi
 
 # --- inbound
 is "port forward on WAN1 reaches the server" "$(get isp1 198.51.100.10 8443)" "c20 198.51.100.1"

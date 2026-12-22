@@ -293,7 +293,7 @@ describe('alert channels in the review', () => {
     const a = base(), b = clone(a)
     b.alerts = { channels: [{ name: 'team', type: 'discord', url: 'https://discord.com/api/webhooks/9/secret', events: ['wan.down'] }] }
     const added = diff(a, b).map((l) => l.text).join('\n')
-    expect(added).toContain('Alert channel team: new, webhook new, sends Internet down')
+    expect(added).toContain('Alert channel team: new, service Discord, webhook new, sends Internet down')
     expect(added).not.toContain('secret')
     const c = clone(b)
     c.alerts!.channels![0] = { ...c.alerts!.channels![0]!, url: 'hidden', details: true }
@@ -301,6 +301,29 @@ describe('alert channels in the review', () => {
     after.alerts!.channels![0]!.events.push('wan.up')
     expect(diff(c, after).map((l) => l.text)).toEqual(['Alert channel team: sends Internet down → Internet down, Internet back'])
     expect(diff(after, base()).map((l) => l.text)).toEqual(['Alert channel team: deleted'])
+  })
+})
+
+describe('telegram and email channels in the review', () => {
+  it('never show the token or the password', () => {
+    const a = base(), b = clone(a)
+    b.alerts = { channels: [
+      { name: 'phone', type: 'telegram', token: '123:SECRETsecretSECRETsecret', chat: '-100', events: ['wan.down'] },
+      { name: 'mail', type: 'email', server: 'smtp.example.com', security: 'tls', user: 'router', password: 'pass-word-1', from: 'gate@example.com', to: ['a@example.com', 'b@example.com'], events: ['vpn.down'] },
+    ] }
+    const added = diff(a, b).map((l) => l.text)
+    expect(added).toEqual([
+      'Alert channel phone: new, service Telegram, bot token new, chat -100, sends Internet down',
+      'Alert channel mail: new, service Email, mail server smtp.example.com:465, TLS, login router, password new, from gate@example.com, to a@example.com, b@example.com, sends VPN down',
+    ])
+    const c = clone(b)
+    c.alerts!.channels![0]!.token = 'hidden'
+    c.alerts!.channels![1]!.password = 'hidden'
+    const d = clone(c)
+    d.alerts!.channels![1]!.password = 'another'
+    d.alerts!.channels![1]!.port = 2465
+    expect(diff(c, d).map((l) => l.text)).toEqual(['Alert channel mail: mail server smtp.example.com:465, TLS → smtp.example.com:2465, TLS', 'Alert channel mail: password unchanged → new'])
+    expect(JSON.stringify(diff(a, b)) + JSON.stringify(diff(c, d))).not.toMatch(/SECRET|pass-word|another/)
   })
 })
 
@@ -329,6 +352,12 @@ describe('packages', () => {
     renameNetwork(c, old, 'fresh')
     expect(c.netbird.networks).toEqual(['fresh'])
     expect(usesOfNetwork(c, 'fresh')).toContain('NetBird')
+    setPackage(c, 'zerotier', '1'); c.zerotier = [{ name: 'office', id: '8056c2e21c000001', range: '10.147.17.0/24', networks: ['fresh'] }]
+    expect(usesOfNetwork(c, 'fresh')).toContain('ZeroTier office')
+    renameNetwork(c, 'fresh', 'again')
+    expect(c.zerotier[0]!.networks).toEqual(['again'])
+    removePackage(c, 'zerotier')
+    expect(c.zerotier).toBeUndefined()
     removePackage(c, 'netbird')
     expect([c.packages, c.netbird]).toEqual([[], undefined])
   })

@@ -496,7 +496,7 @@ test('an alert channel: checked, applied, refused, and a test says why', async (
   await button(p, 'Done').click()
   await expect(p.getByRole('cell', { name: 'Apply the change first, then send a test.' })).toBeVisible()
   await button(p, 'Review and apply').click()
-  await expect(p.getByText('Alert channel ops: new, webhook new')).toBeVisible()
+  await expect(p.getByText('Alert channel ops: new, service Discord, webhook new')).toBeVisible()
   await expect(p.getByText('/api/webhooks/2/bad')).toBeHidden() // the webhook is a secret, also here
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
@@ -507,6 +507,123 @@ test('an alert channel: checked, applied, refused, and a test says why', async (
   await expect(p.getByRole('status').filter({ hasText: 'Unknown Webhook' })).toBeVisible()
   await p.getByRole('row', { name: /^team/ }).getByRole('button', { name: 'Send test' }).click()
   await expect(p.getByRole('status').filter({ hasText: 'A test message went to team' })).toBeVisible()
+})
+
+test('Telegram and email channels: checked, applied, and their secrets kept', async ({ page: p }) => {
+  await open(p, '/settings/channels')
+  await button(p, 'New channel').click()
+  await p.getByLabel('Service', { exact: true }).selectOption('Telegram')
+  await p.getByLabel('Name', { exact: true }).fill('phone')
+  await p.getByLabel('Bot token').fill('123:short')
+  await p.getByLabel('Chat').fill('me')
+  await button(p, 'Done').click()
+  await expect(p.getByText('A token looks like')).toBeVisible()
+  await expect(p.getByText('A number, or @ and a name.')).toBeVisible()
+  await p.getByLabel('Bot token').fill('123456:AAbbCCddEEffGGhhIIjjKKll')
+  await p.getByLabel('Chat').fill('-1001234')
+  await button(p, 'Done').click()
+
+  await button(p, 'New channel').click()
+  await p.getByLabel('Service', { exact: true }).selectOption('Email')
+  await p.getByLabel('Name', { exact: true }).fill('mail')
+  await p.getByLabel('Mail server').fill('smtp.example.com')
+  await p.getByLabel('User').fill('router')
+  await p.getByLabel('From').fill('router@example.com')
+  await p.getByLabel('To', { exact: true }).fill('me@example.com\nnot-an-address')
+  await button(p, 'Done').click()
+  await expect(p.getByText('Give both a user and a password, or neither.')).toBeVisible()
+  await expect(p.getByText('not-an-address is not an email address.')).toBeVisible()
+  await p.getByLabel('Password').fill('wrong')
+  await p.getByLabel('To', { exact: true }).fill('me@example.com')
+  await button(p, 'Done').click()
+
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/Alert channel phone: new, service Telegram, bot token new, chat -1001234/)).toBeVisible()
+  await expect(p.getByText(/Alert channel mail: new, service Email, mail server smtp.example.com:587, STARTTLS, login router, password new/)).toBeVisible()
+  await expect(p.getByText(/AAbbCC|wrong/)).toBeHidden()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+
+  await p.getByRole('row', { name: /^phone/ }).getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'A test message went to phone' })).toBeVisible()
+  const mail = p.getByRole('row', { name: /^mail/ })
+  await expect(mail.getByText('Refused')).toBeVisible({ timeout: 15_000 })
+  await mail.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: '535 5.7.8' })).toBeVisible()
+
+  // An empty password keeps the old one; a new one replaces it.
+  await mail.getByRole('button', { name: 'mail' }).click()
+  await expect(p.getByText('Leave it empty to keep the current password.')).toBeVisible()
+  await p.getByLabel('Password').fill('right')
+  await button(p, 'Done').click()
+  await apply(p)
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  await mail.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'A test message went to mail' })).toBeVisible()
+
+  // The kept password never goes to another server: the page asks for it again,
+  await mail.getByRole('button', { name: 'mail' }).click()
+  await p.getByLabel('Mail server').fill('smtp.other.example')
+  const moved = 'The server, port, security or user changed, so the current password is not sent there. Enter the password again.'
+  await expect(p.getByText(moved)).toBeVisible()
+  await expect(p.getByText('Leave it empty to keep the current password.')).toBeHidden()
+  await button(p, 'Done').click()
+  await expect(p.getByText(moved)).toBeVisible()
+  // and so does the router, when a configuration says "hidden" all the same.
+  const running = (await (await p.request.get('/api/config')).json()).config
+  const mailConfig = running.alerts.channels.find((c: { name: string }) => c.name === 'mail')
+  expect(mailConfig.password).toBe('hidden')
+  mailConfig.server = 'smtp.other.example'
+  const check = await p.request.post('/api/config/check', { data: { config: running } })
+  expect(check.status()).toBe(422)
+  expect(await check.text()).toContain('the old password is never sent anywhere else')
+  // Back on the same server, it is kept.
+  await p.getByLabel('Mail server').fill('smtp.example.com')
+  await expect(p.getByText('Leave it empty to keep the current password.')).toBeVisible()
+  await button(p, 'Done').click()
+  await expect(p.getByLabel('Mail server')).toBeHidden()
+})
+
+test('browser notifications: this browser signs up, gets a test, and stops', async ({ page: p }) => {
+  // A pretend push service: headless browsers have none.
+  await p.addInitScript(() => {
+    // Like a real one, the subscription outlives a reload.
+    const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }
+    const made = (key: string) => ({ endpoint: 'https://push.example/one', options: { applicationServerKey: Uint8Array.from(atob(key), (c) => c.charCodeAt(0)).buffer }, toJSON: () => ({ endpoint: 'https://push.example/one', expirationTime: null, keys }) })
+    const pushManager = {
+      getSubscription: async () => { const k = sessionStorage.getItem('push-key'); return k ? made(k) : null },
+      subscribe: async (o: { applicationServerKey: Uint8Array }) => { const k = btoa(String.fromCharCode(...o.applicationServerKey)); sessionStorage.setItem('push-key', k); return made(k) },
+    }
+    const reg = { pushManager }
+    Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, getRegistration: async () => reg, ready: Promise.resolve(reg) } })
+    Notification.requestPermission = async () => 'granted'
+  })
+  await open(p, '/settings/channels')
+  await button(p, 'New channel').click()
+  await p.getByLabel('Service', { exact: true }).selectOption('Browser notifications')
+  await p.getByLabel('Name', { exact: true }).fill('browser')
+  await expect(p.getByText('also with the tab closed')).toBeVisible()
+  await button(p, 'Done').click()
+  await apply(p)
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  const row = p.getByRole('row', { name: /^browser/ })
+  await expect(row.getByText('0 browsers')).toBeVisible({ timeout: 15_000 })
+  await row.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'no browser gets these notifications yet' })).toBeVisible()
+  await row.getByRole('button', { name: 'Notify this browser' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'This browser gets these alerts now.' })).toBeVisible()
+  await expect(row.getByText('1 browser')).toBeVisible()
+  await row.getByRole('button', { name: 'Send test' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'A test message went to browser' })).toBeVisible()
+  // After a reload the page knows that this browser signed up.
+  await p.reload()
+  await expect(p.locator('main h1')).toBeVisible()
+  await row.getByRole('button', { name: 'Stop in this browser' }).click()
+  await expect(p.getByRole('status').filter({ hasText: 'This browser no longer gets these alerts.' })).toBeVisible()
+  await expect(row.getByText('0 browsers')).toBeVisible()
 })
 
 test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
@@ -615,6 +732,50 @@ test('install NetBird: what its server can still do, log in, and next to Tailsca
   await expect(p.getByText('NetBird: address range automatic → 10.100.0.0/16')).toBeVisible()
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
+})
+
+test('install ZeroTier, join a network, and what its controller still has to do', async ({ page: p }) => {
+  await open(p, '/settings/packages')
+  const card = p.getByRole('region', { name: 'ZeroTier', exact: true }), settings = p.getByRole('region', { name: 'ZeroTier: Settings' })
+  await expect(card.getByText('MPL-2.0', { exact: false })).toBeVisible()
+  await card.getByRole('button', { name: 'Install' }).click()
+  await expect(card.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
+  await card.getByRole('link', { name: 'Log in and settings' }).click()
+  await expect(settings.getByText('Apply the change first. Then the router joins its networks.')).toBeVisible()
+  const form = settings.getByRole('form', { name: 'Join a network' })
+  // A free range is offered; mistakes are pointed out before anything is sent.
+  await expect(form.getByLabel('Address range of the network')).toHaveAttribute('placeholder', '10.100.0.0/24')
+  await form.getByLabel('Network ID').fill('8056c2e21c00000')
+  await form.getByLabel('Address range of the network').fill('10.0.20.0/24')
+  await form.getByRole('button', { name: 'Join' }).click()
+  await expect(form.getByText('Enter the 16 digits and letters of the network ID.')).toBeVisible()
+  await expect(form.getByText('network iot (10.0.20.0/24) and ZeroTier network zt1 (10.0.20.0/24) overlap: change the address of network iot')).toBeVisible()
+  await form.getByLabel('Network ID').fill('8056C2E21C000001')
+  await form.getByLabel('Name').fill('office')
+  await form.getByLabel('Address range of the network').fill('10.147.17.0/24')
+  await form.getByRole('button', { name: 'Join' }).click()
+  await form.getByLabel('Network ID').fill('8056c2e21c000002')
+  await form.getByRole('button', { name: 'Join' }).click()
+  const office = settings.getByRole('group', { name: 'ZeroTier office' }), lab = settings.getByRole('group', { name: 'ZeroTier zt1' })
+  await expect(lab.getByLabel('Address range of the network')).toHaveValue('10.100.0.0/24')
+  await office.getByLabel('Manage this router from this network').check()
+  await office.getByLabel('home').check()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Package zerotier: new, version 1.16.2')).toBeVisible()
+  await expect(p.getByText('ZeroTier network office: new, network ID 8056c2e21c000001, address range 10.147.17.0/24, manage the router on, reachable networks home')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  await expect(settings.getByText('a1b2c3d4e5')).toBeVisible()
+  await expect(office.getByRole('status')).toHaveText('Connected')
+  await expect(office.getByText('Address 10.147.17.5')).toBeVisible()
+  await expect(lab.getByRole('status')).toHaveText('Waiting for approval')
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/zerotier.png`, fullPage: true })
+  p.on('dialog', (d) => void d.accept())
+  await lab.getByRole('button', { name: 'Leave' }).click()
+  await expect(lab).toBeHidden()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('ZeroTier network zt1: deleted')).toBeVisible()
 })
 
 test('install CrowdSec, choose the shared list, and never block an address', async ({ page: p }) => {

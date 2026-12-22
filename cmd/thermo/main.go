@@ -56,6 +56,7 @@ const usage = `thermo: manage this router
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
   thermo alerts [-json]         alert channels and the latest alerts
+  thermo alerts test CHANNEL    send a test message to one channel
   thermo export FILE            save the settings, with their passwords and keys,
                                 in a file encrypted with a password you choose
   thermo import [-t SECONDS] FILE
@@ -613,6 +614,22 @@ func status(args []string) error {
 		}
 		if b.Problem != "" && b.State != "stopped" {
 			fmt.Println("  " + b.Problem)
+		}
+	}
+	if z := s.ZeroTier; z != nil {
+		fmt.Println("\nZeroTier")
+		if z.Node != "" {
+			fmt.Printf("  node ID %s: approve this in the controller of each network\n", z.Node)
+		}
+		if z.State != "up" {
+			fmt.Println("  " + z.State)
+		}
+		for _, n := range z.Networks {
+			line := map[string]string{"up": "up, as " + n.Address, "approval": "waiting until its controller approves this router", "joining": "joining", "left": "left"}[n.State]
+			fmt.Printf("  %s (%s): %s\n", n.Name, n.ID, line)
+			if n.Problem != "" {
+				fmt.Println("    " + n.Problem)
+			}
 		}
 	}
 	if g := s.CrowdSec; g != nil {

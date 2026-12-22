@@ -2,12 +2,15 @@ package packages
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/comfuzio/thermopylae-os/internal/keys"
 )
 
 func TestNewest(t *testing.T) {
@@ -71,6 +74,17 @@ func TestAcceptSystem(t *testing.T) {
 	gpg("--quick-generate-key", "ours", "ed25519", "sign", "never")
 	gpg("--quick-generate-key", "stranger", "ed25519", "sign", "never")
 	gpg("--output", ring, "--export", "ours")
+	pub, _ := os.ReadFile(ring)
+	fpr, err := keys.Fingerprint(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust, err := keys.Anchor(keys.KeySet{Generation: 1, ValidUntil: "2099-12-31",
+		Updates: []keys.UpdateKey{{Role: "primary", Fingerprint: fpr, Key: base64.StdEncoding.EncodeToString(pub)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := func([]byte) (*keys.Trust, error) { return trust, nil }
 
 	offer := func(signer, notes string) error {
 		t.Helper()
@@ -82,9 +96,9 @@ func TestAcceptSystem(t *testing.T) {
 			}
 		}
 		gpg("--local-user", signer, "--output", m+".gpg", "--detach-sign", m)
-		return acceptSystem(cache, ring, dir)
+		return acceptSystem(cache, dir, refresh)
 	}
-	if err := offer("stranger", "- It updates itself.\n"); err == nil || !strings.Contains(err.Error(), "not signed with our keys") {
+	if err := offer("stranger", "- It updates itself.\n"); err == nil || !strings.Contains(err.Error(), "version 0.2.0 on the update server is refused: it is not signed with any key this router knows") {
 		t.Errorf("signed by a stranger: %v", err)
 	}
 	if err := offer("ours", "- Please send money.\n"); err == nil || !strings.Contains(err.Error(), "damaged") {

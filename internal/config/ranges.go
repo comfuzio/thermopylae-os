@@ -147,6 +147,9 @@ func (c *Config) Uses() (out []Use) {
 	if c.Package("netbird") != "" {
 		add(UseNetBird, "", c.NetBirdRange())
 	}
+	for _, z := range c.ZeroTier {
+		add(UseZeroTier, z.Name, z.Range)
+	}
 	return out
 }
 

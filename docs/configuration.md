@@ -45,6 +45,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
+| `zerotier` | *Optional*, with the package `zerotier` only, see [ZeroTier](#zerotier). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 
 Names are one of two kinds:
@@ -277,10 +278,20 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | Field | What it is |
 |---|---|
 | `name` | The channel's name, used once: lower-case letter first, then letters, digits or `_`; at most 24. |
-| `type` | `discord`. |
-| `url` | The webhook that Discord shows for the channel. Whoever has it can post there, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `type` | `discord`, `telegram`, `email`, or `push` (notifications in browsers that show the web interface). |
+| `url` | `discord` only. The webhook that Discord shows for the channel. Whoever has it can post there, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `token` | `telegram` only. The bot's token, as BotFather gives it: `123456789:AA…`. A secret, shown as `"hidden"`. |
+| `chat` | `telegram` only. Where the bot writes: a chat's number, such as `-1001234567890`, or a public channel's `@name`. The bot must be a member. |
+| `server` | `email` only. The mail server that sends, such as `smtp.example.com`. Mail is always encrypted; the router checks the server's certificate. |
+| `port` | `email` only. *Optional*: 587 with `starttls`, 465 with `tls`. |
+| `security` | `email` only. *Optional*: `starttls` (default) or `tls` (encrypted from the start). There is no unencrypted choice. |
+| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
+| `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
+| `to` | `email` only. One to 10 addresses. |
 | `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
+
+A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
 
 ## Updates
 
@@ -292,7 +303,7 @@ Installing a version, and restarting into it, is always up to you: see "Updates 
 
 ## Addresses used twice
 
-Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale (`100.64.0.0/10`) and NetBird (its `range`). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
+Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale (`100.64.0.0/10`), NetBird (its `range`) and ZeroTier (the `range` of each network). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
 
 - two VPN tunnels: providers often give every customer the same address;
 - WANs and services of the provider, with each other;
@@ -300,13 +311,13 @@ Many things bring addresses of their own: your networks, a WAN with a fixed addr
 
 A configuration that the router stored before a rule here existed still starts, so that an update never leaves the router closed. It cannot be applied again until the conflict is gone.
 
-Where the router chooses a range itself, it takes one that nothing uses, starting at `10.100.0.0`. For NetBird, whose server chooses, the web interface shows such a free range to set there.
+Where the router chooses a range itself, it takes one that nothing uses, starting at `10.100.0.0`. For NetBird and ZeroTier, whose servers choose, the web interface shows such a free range to set there.
 
 ## Packages
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird` or `tailscale`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -335,6 +346,22 @@ Logging in is not part of the configuration: use the web interface or `thermo ta
 Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `range`, and only those addresses are let in from NetBird. If NetBird's server gives the router an address outside it, the router stops NetBird and says which range it saw.
 
 To run it next to Tailscale, which always uses `100.64.0.0/10`: first change the range in NetBird's dashboard, which gives every device in it a new address. Then set `range` to the same. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+
+## ZeroTier
+
+Only with the package `zerotier`. `zerotier` is a list of the ZeroTier networks the router is in, at most 8:
+
+| Field | What it is |
+|---|---|
+| `name` | Ours, up to 12 lower-case letters and digits. Its interface is `zt-` and the name. |
+| `id` | The network ID, 16 digits and letters `a` to `f`, as its controller shows it. |
+| `range` | Where its controller gives out addresses, such as `10.147.17.0/24`: a private range of `/30` or larger. The web interface suggests one that nothing on the router uses. |
+| `manage` | *Optional*, default `false`. Members of this network may reach SSH and the web interface of the router. |
+| `networks` | *Optional.* Names of your networks that its members may reach. Left out: none. In the controller, also add a route for them through this router's ZeroTier address. |
+
+Joining is part of the configuration; the network's controller then has to approve the router, by its node ID, which the web interface and `thermo status` show. The router takes the addresses the controller gives it, and nothing else: no routes to the internet or to public addresses, no DNS settings, no default route. If the controller gives it an address or a route outside `range`, the router leaves the network and says what it saw. Only addresses in `range` are let in from it, and no network may use them.
+
+Removing a network from the list leaves it. Removing the package leaves every network. The router keeps its ZeroTier identity, and with it its node ID, until you delete the package's data.
 
 ## CrowdSec
 
