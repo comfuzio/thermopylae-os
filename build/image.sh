@@ -14,7 +14,7 @@ public=${PUBLIC_KEYS:-$keys}; sign=${SIGN:-yes}
 out=${OUT:-/work/out}/$version${PROFILE:+-$PROFILE}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "bad version: $version" >&2; exit 1; }
 [ -n "${CI_RELEASE:-}" ] || [ "$sign" = no ] || bash build/genkeys.sh
-for f in import-pubring.pgp packages.crt packages-backup.crt generation.json; do [ -s "$public/$f" ] || { echo "missing $public/$f" >&2; exit 1; }; done
+for f in import-pubring.pgp generation.json; do [ -s "$public/$f" ] || { echo "missing $public/$f" >&2; exit 1; }; done
 # The keyring and the generation of keys it is the anchor of (internal/keys) must agree.
 [ "$(gpg --show-keys --with-colons "$public/import-pubring.pgp" 2>/dev/null | awk -F: '$1 == "pub" {p=1} $1 == "fpr" && p {print $10; p=0}' | sort)" = \
   "$(jq -r '.updates[].fingerprint' "$public/generation.json" | sort)" ] || { echo "$public/import-pubring.pgp holds other keys than $public/generation.json" >&2; exit 1; }
@@ -25,7 +25,8 @@ tar --sort=name --owner=0 --group=0 --numeric-owner --transform "s|^\.|thermopyl
   --exclude=./web/node_modules --exclude=./web/dist --exclude=./out --exclude=./rpms --exclude=./dist --exclude=./unsigned --exclude=./sources -czf "$source" .
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
 rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
-cp "$public/import-pubring.pgp" image/staged/; cp "$public"/packages{,-backup}.crt image/staged/verity.d/; cp db/migrations/*.sql image/staged/migrations/
+cp "$public/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+bash build/package-certs "$public/generation.json" "$chain" image/staged/verity.d
 cp "$public/generation.json" image/staged/keys/; jq -s '.[0] // {statements: []}' "$chain" > image/staged/keys/chain.json
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
