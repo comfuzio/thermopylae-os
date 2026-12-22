@@ -222,17 +222,29 @@ func base() (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-var errNotFound = errors.New("not found")
+// ErrNotPublished is the update server having nothing at this address yet.
+var ErrNotPublished = errors.New("not published")
+
+// retries are the pauses before asking again, after the network failed: just
+// after a start, the router's DNS server or connection may not be ready yet.
+var retries = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
 
 func get(url string, limit int64) ([]byte, error) {
 	c := http.Client{Timeout: 30 * time.Second}
 	r, err := c.Get(url)
+	for _, wait := range retries {
+		if err == nil {
+			break
+		}
+		time.Sleep(wait)
+		r, err = c.Get(url)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer r.Body.Close()
 	if r.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("the update server answered: %s: %w", r.Status, errNotFound)
+		return nil, ErrNotPublished
 	}
 	if r.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the update server answered: %s", r.Status)
@@ -318,6 +330,9 @@ func Fetch(name, cache, run string) (err error) {
 		return err
 	}
 	data, err := get(url+"/index.json", 1<<20)
+	if errors.Is(err, ErrNotPublished) {
+		return errors.New("the update server offers no packages for this router yet")
+	}
 	if err != nil {
 		return err
 	}

@@ -97,12 +97,14 @@ func fetchSystem(cache string) error {
 		return err
 	}
 	files := map[string][]byte{}
-	// Optional: before the first new keys there may be none.
-	if files["keys.json"], err = get(keysURL(url), 4<<20); err != nil && !errors.Is(err, errNotFound) {
+	// Optional: until the first statement about keys, none is published.
+	if files["keys.json"], err = get(keysURL(url), 4<<20); err != nil && !errors.Is(err, ErrNotPublished) {
 		return err
 	}
 	for _, f := range []string{"SHA256SUMS", "SHA256SUMS.gpg"} {
-		if files[f], err = get(url+"/"+f, 1<<20); err != nil {
+		if files[f], err = get(url+"/"+f, 1<<20); errors.Is(err, ErrNotPublished) {
+			return errors.New("the update server offers no version for this router yet")
+		} else if err != nil {
 			return err
 		}
 	}
