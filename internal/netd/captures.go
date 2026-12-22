@@ -70,7 +70,7 @@ func (d *Daemon) Capture(w capture.Wish) error {
 	if err != nil {
 		return &rpc.Error{Text: err.Error(), Code: 422}
 	}
-	if captureRuns() {
+	if unitRuns(capture.Unit) {
 		return &rpc.Error{Text: "a recording is running already, please stop it first", Code: 409}
 	}
 	b, _ := json.Marshal(q)
@@ -89,8 +89,8 @@ func (d *Daemon) Capture(w capture.Wish) error {
 	return nil
 }
 
-func captureRuns() bool {
-	out, _ := run("", "systemctl", "show", "-P", "ActiveState", capture.Unit)
+func unitRuns(unit string) bool {
+	out, _ := run("", "systemctl", "show", "-P", "ActiveState", unit)
 	s := strings.TrimSpace(string(out))
 	return s == "active" || s == "activating" || s == "deactivating"
 }
@@ -98,7 +98,7 @@ func captureRuns() bool {
 // Captures lists the recordings, and deletes old ones.
 func (d *Daemon) Captures() *Captures {
 	out := &Captures{}
-	if captureRuns() {
+	if unitRuns(capture.Unit) {
 		out.Running = running(capture.RequestFile, filepath.Join(capture.RunDir, "status.json"))
 	}
 	out.Files = capture.List(capture.StateDir, time.Now())
