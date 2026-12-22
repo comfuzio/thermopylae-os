@@ -15,7 +15,7 @@ SECRET = "pppoe-secret"
 def apply(name, c): vm.run(f"thermo apply {write(name, c)} && thermo confirm", timeout=120)
 def qdiscs(dev): return vm.run(f"tc qdisc show dev {dev} 2>&1 || true")
 def measure(wan):
-    t = json.loads(vm.run(f"thermo queues test -json -server http://192.0.2.80:8080 {wan}", timeout=120).splitlines()[-1])
+    t = json.loads(vm.run(f"thermo queues test -json -server http://100.64.9.2:8080 {wan}", timeout=120).splitlines()[-1])
     t["more_down"], t["more_up"] = t["down_ms"] - t["idle_ms"], t["up_ms"] - t["idle_ms"]
     print(json.dumps(t)); return t
 def session():  # what changes when the PPPoE connection starts again
