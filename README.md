@@ -2,7 +2,7 @@
 
 An immutable router and firewall OS for Proxmox VE, amd64 and arm64.
 
-**Status:** the base image builds, boots, updates itself and rolls back. It does **not** route traffic yet: the daemons and the web interface come next. Until then a release image boots with its firewall closed, no network settings and no login, unless cloud-init adds a user.
+**Status:** the base image builds, boots, updates itself and rolls back. It does **not** route traffic yet. The first daemon, `thermo guard` (the commit rollback timer, architecture section 7), is written and unit-tested but not in the image yet; the other daemons and the web interface come next. Until then a release image boots with its firewall closed, no network settings and no login, unless cloud-init adds a user.
 
 | Document | Content |
 |---|---|
@@ -35,6 +35,7 @@ After restoring in Proxmox, pick the bridge for `net1` (the LAN) and connect it.
 ```
 bash build/in-container.sh bash tests/lint.sh
 bash build/in-container.sh bash tests/db/run.sh
+bash build/in-container.sh bash tests/go.sh
 bash build/in-container.sh bash tests/vm/run-all.sh
 ```
 
@@ -50,6 +51,8 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `installer/` | The ISO installer |
 | `packaging/` | qcow2, vma and ISO |
 | `db/` | Database schema |
+| `cmd/thermo/` | The `thermo` binary: daemons and console commands |
+| `internal/` | Go packages: `gen` (generations on disk), `guard` (commit rollback) |
 | `tests/` | Database, network and VM tests |
 
 ## Signing keys

@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: build/in-container.sh bash tests/lint.sh
       - run: build/in-container.sh bash tests/db/run.sh
+      - run: build/in-container.sh bash tests/go.sh
 
   image:
     needs: checks
