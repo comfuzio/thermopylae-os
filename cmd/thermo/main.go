@@ -28,6 +28,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
@@ -82,6 +83,8 @@ const usage = `thermo: manage this router
   thermo crowdsec unblock ADDRESS
                                 end its block now; who tries again is blocked again
   thermo crowdsec enroll KEY    join the CrowdSec console, with a key from there
+  thermo suricata-rules [FILE]  look for new rules for Suricata now, or take them
+                                from a file: emerging.rules.tar.gz of ET Open
   thermo lists                  premade address lists for port forwards
   thermo etc diff [PATH]        what you changed in /etc, compared with the image
   thermo etc reset PATH...      at the next start, use the image's version again
@@ -109,7 +112,9 @@ func main() {
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
-		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
+		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
+		"suricata-rules": suricataRules,
+		"update":         update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -616,6 +621,22 @@ func status(args []string) error {
 		}
 		if g.Console != "" {
 			fmt.Println("  in the CrowdSec console")
+		}
+	}
+	if x := s.Suricata; x != nil {
+		fmt.Println("\nSuricata")
+		fmt.Printf("  %s, %s mode", map[string]string{"on": "watching", "rules": "waiting for its rules", "starting": "starting"}[x.State], x.Mode)
+		if x.Rules != nil {
+			fmt.Printf(", %d rules from %s", x.Rules.Rules, x.Rules.Date.Local().Format("2006-01-02"))
+		}
+		fmt.Printf("\n  packets: %d looked at, %d missed, %d blocked\n", x.Packets, x.Missed, x.Blocked)
+		for _, p := range []string{x.Problem, x.Update} {
+			if p != "" {
+				fmt.Println("  " + p)
+			}
+		}
+		for _, a := range x.Alerts[:min(len(x.Alerts), 10)] {
+			fmt.Printf("  %s  %dx  %s\n", a.Time.Local().Format("01-02 15:04"), a.Count, a.Describe())
 		}
 	}
 	for i, v := range s.VPNs {

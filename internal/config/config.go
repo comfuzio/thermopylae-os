@@ -39,6 +39,7 @@ type Config struct {
 	NetBird   *NetBird      `json:"netbird,omitempty"`
 	ZeroTier  []ZeroTierNet `json:"zerotier,omitempty"` // see zerotier.go
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
+	Suricata  *Suricata     `json:"suricata,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 }

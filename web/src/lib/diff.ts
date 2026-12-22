@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale, ZeroTierNet } from './types.ts'
+import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Suricata, Tailscale, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -115,6 +115,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'CrowdSec', () => 'x', () => 'x', [
       [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],
     ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
+    ...named(() => 'Suricata', () => 'x', () => 'x', [
+      [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
+    ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]

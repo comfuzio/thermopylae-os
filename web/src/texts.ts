@@ -12,7 +12,7 @@ export const t = {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History',
     unread: (n: number) => `${n} new`,
-    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', channels: 'Alerts', packages: 'Packages', updates: 'Updates', cloud: 'Cloud', system: 'System',
+    internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', channels: 'Alerts', packages: 'Packages', updates: 'Updates', cloud: 'Cloud', system: 'System', security: 'Security',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
   },
   act: { done: 'Done', cancel: 'Cancel', remove: 'Delete', close: 'Close', up: 'Move up', down: 'Move down', advanced: 'Advanced' },
@@ -253,6 +253,24 @@ export const t = {
     consoleOff: 'The console works through the shared list: turn it on first.', inConsole: (since: string) => `In the console since ${since}. The blocklists you choose there are used too. To leave, remove the router there.`,
     key: 'Key from the console', keyHint: 'In the console: Security Engines, Add Security Engine. It is used once and never stored.', join: 'Join the console', joined: 'The router joined the console. Accept it there.',
   },
+  security: {
+    title: 'Security', intro: 'Suricata looks into the traffic of your networks for known attacks and malware, with the free rules of Emerging Threats.',
+    none: 'Suricata is an optional package. It needs about 500 MB of memory.', install: 'Install it under Packages',
+    first: 'It starts when you apply the change.', states: { rules: 'Getting its rules…', starting: 'Starting…', on: 'Watching' } as Record<'rules' | 'starting' | 'on', string>,
+    mode: 'Mode', rules: 'Rules', ruleSet: (n: number, date: string) => `${n.toLocaleString()} rules, of ${date}`, noRules: 'none yet',
+    packets: 'Packets looked at', missed: 'Packets it had no time for', blocked: 'Packets stopped',
+    update: 'Get new rules now', asked: 'Getting the rules. Suricata restarts with them in a minute or two.', checked: (when: string) => `Last looked for new rules: ${when}.`,
+    keeps: (why: string) => `The last update failed, so Suricata keeps the rules it has: ${why}`,
+    what: 'What Suricata does', modes: {
+      ids: ['Tell me (IDS)', 'Suricata reads a copy of the traffic. It never slows the traffic down, and never stops anything.'],
+      ips: ['Also stop them (IPS)', 'The traffic waits for Suricata, which stops connections of malware, of its servers, and of attacks; other rules only tell. On 2 cores, the router then routes about 300 to 600 Mbit/s instead of a gigabit. If Suricata stops, traffic flows without it.'],
+    } as Record<'ids' | 'ips', [string, string]>,
+    alerts: 'Alerts', all: 'All', high: 'High', stopped: 'Stopped', nothing: 'Nothing noticed lately.',
+    when: 'When', rule: 'Rule', between: 'From → to', times: (n: number) => (n === 1 ? 'once' : `${n} times`),
+    severity: { 1: 'High', 2: 'Medium', 3: 'Low' } as Record<number, string>, stoppedTag: 'Stopped',
+    off: 'Turn off this rule', offFor: (sid: number) => `Turn off rule ${sid}`, offHint: 'For a rule that is wrong for your network. It takes effect when you apply the change.',
+    ignored: 'Rules turned off', on: 'Turn on again', onFor: (sid: number) => `Turn on rule ${sid} again`,
+  },
   netbird: {
     title: 'NetBird', states: { starting: 'Starting…', login: 'Not logged in', connecting: 'Connecting…', up: 'Connected', stopped: 'Stopped' },
     stopped: (why: string) => `The router stopped NetBird: ${why}. It stays off until you apply a change again.`,
@@ -343,7 +361,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,

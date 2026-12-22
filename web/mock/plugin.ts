@@ -92,7 +92,9 @@ class Router {
     netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     zerotier: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
+  rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
   version = '0.1.0'
   ready = ''
@@ -164,6 +166,7 @@ class Router {
       // A network whose ID ends in 1 is approved; others wait for their controller.
       ...(this.installed('zerotier') ? { zerotier: { state: 'up', node: 'a1b2c3d4e5', online: true, networks: (this.config.zerotier ?? []).map((z) => z.id.endsWith('1') ? { name: z.name, id: z.id, state: 'up', address: z.range.replace(/\.0\/\d+$/, '.5') } : { name: z.name, id: z.id, state: 'approval' }) } } : {}),
       ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: this.cs.blocked.filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418, ...(this.cs.console && (this.config.crowdsec?.community ?? 'off') !== 'off' ? { console: this.cs.console } : {}) } } : {}),
+      ...(this.installed('suricata') ? { suricata: this.suricata() } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -184,6 +187,15 @@ class Router {
     const s = n.ipv6.subnet
     return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
+  suricata(): NonNullable<Status['suricata']> {
+    const ips = this.config.suricata?.mode === 'ips', ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+    const alerts = [
+      { id: 3, time: ago(4), first: ago(30), count: 12, sid: 2027865, rule: 'ET INFO Observed DNS Query to .cloud TLD', category: 'Potentially Bad Traffic', severity: 2, proto: 'UDP', from: '10.0.10.23', to: '10.0.10.1:53', blocked: false },
+      { id: 2, time: ago(18), first: ago(18), count: 1, sid: 2018959, rule: 'ET MALWARE Possible Trojan Checkin', category: 'A Network Trojan was detected', severity: 1, proto: 'TCP', from: '10.0.10.42', to: '198.51.100.9:80', blocked: ips },
+      { id: 1, time: ago(95), first: ago(95), count: 3, sid: 2100498, rule: 'GPL ATTACK_RESPONSE id check returned root', category: 'Potentially Bad Traffic', severity: 2, proto: 'TCP', from: '192.0.2.80:80', to: '10.0.10.23:51544', blocked: false },
+    ].filter((a) => !this.config.suricata?.ignore?.includes(a.sid))
+    return { state: 'on', mode: ips ? 'ips' : 'ids', rules: { version: '11361', date: this.rulesAt, rules: 39805, failed: 0 }, checked: this.rulesAt, packets: 18_234_771, missed: 0, blocked: ips ? 41 : 0, alerts }
+  }
   installed(name: string) { return this.config.packages?.find((p) => p.name === name)?.version ?? '' }
   fetching(name: string, latest: string): Progress {
     const k = this.pk[name]!
@@ -199,6 +211,7 @@ class Router {
       { name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50, latest: '1.106.6', size: 46_486_016 },
       { name: 'netbird', title: 'NetBird', about: 'Reach this router and your networks from anywhere through NetBird, without opening a port.', service: 'NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server', license: 'BSD-3-Clause', memory_mb: 90, latest: '0.85.2', size: 20_381_696 },
       { name: 'zerotier', title: 'ZeroTier', about: 'Put this router in ZeroTier networks, to reach it and your networks from anywhere, without opening a port.', service: 'ZeroTier Inc., USA, or your own ZeroTier controller', license: 'MPL-2.0', memory_mb: 30, latest: '1.16.2', size: 2_441_216 },
+      { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
     ]
     const packages = about.map((a): Package => {
@@ -454,6 +467,7 @@ export function mock(): Plugin {
         if (body.key === 'wrong-key') return fail(409, 'The console did not accept this key')
         r.cs.console = new Date().toISOString()
         return send(204)
+      case 'POST /api/suricata/rules': r.rulesAt = new Date().toISOString(); return send(204)
       case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {

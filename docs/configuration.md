@@ -47,6 +47,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
 | `zerotier` | *Optional*, with the package `zerotier` only, see [ZeroTier](#zerotier). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
+| `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
@@ -316,7 +317,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -374,3 +375,16 @@ Only with the package `crowdsec`. Without this section, CrowdSec talks to nobody
 Your own networks, private addresses, the gateways of your providers and VPN servers given by address are never blocked either. Only connections that start on the internet are refused.
 
 Blocking an address by hand, lifting a block and joining the CrowdSec console are not part of the configuration: they work at once, in the web interface or with `thermo crowdsec`. Blocks by hand are never reported. The console works through the shared list, so `community` must not be `off`; once joined, the router also uses the blocklists you choose in the console. On a paid plan of the console, CrowdSec also takes orders from it to block and unblock addresses; the same limits apply, so your own networks are never blocked. To leave, remove the router in the console.
+
+## Suricata
+
+Only with the package `suricata`. Without this section, Suricata watches in IDS mode with every rule.
+
+| Field | What it is |
+|---|---|
+| `mode` | *Optional.* `ids` (default): Suricata reads a copy of the traffic of your networks and tells what it notices; it never slows the traffic down. `ips`: the traffic that the firewall lets through waits for Suricata, which also stops connections of malware, of its servers, and of attacks. Slower: see [the package](../packages/README.md#suricata). |
+| `ignore` | *Optional.* Up to 1,000 numbers (`sid`) of rules that are turned off, such as one that is wrong for your network. |
+
+Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it.
+
+The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.

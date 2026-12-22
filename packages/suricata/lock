@@ -1,0 +1,50 @@
+#!/bin/bash
+# Suricata comes from Fedora, with the libraries it needs, as Fedora built
+# them. This finds those libraries for a version of Suricata, checks Fedora's
+# signature on every RPM, and prints the lists for the recipe. Run it in the
+# build container, which has Fedora's keys:
+#   build/in-container.sh bash packages/suricata/lock 8.0.9-1.fc45
+# Then replace rpms_amd64 and rpms_arm64 in packages/suricata/recipe.
+set -euo pipefail
+[ $# -eq 1 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
+build=$1 release=${1##*.fc} koji=https://kojipkgs.fedoraproject.org/packages
+key=/usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$release-primary
+sig=$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "pub" {print tolower(substr($5, 9))}')
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+export RPMDB=$work/db; rpmkeys --dbpath "$RPMDB" --import "$key"
+# Part of every system: the C library. Everything else comes along.
+base='libc.so.6 libm.so.6 ld-linux-x86-64.so.2 ld-linux-aarch64.so.1 linux-vdso.so.1'
+
+get() { # SOURCE VERSION RELEASE NAME ARCH: check the signed copy; print the line for the recipe
+  local f=$4-$2-$3.$5.rpm d=$work/$5
+  mkdir -p "$d"
+  curl -fsSL --retry 3 -o "$d/signed-$f" "$koji/$1/$2/$3/data/signed/$sig/$5/$f"
+  curl -fsSL --retry 3 -o "$d/$f" "$koji/$1/$2/$3/$5/$f"
+  rpmkeys --dbpath "$RPMDB" -K "$d/signed-$f" | grep -q 'digests signatures OK' || { echo "$f: Fedora's signature is not right" >&2; exit 1; }
+  # The copy without a signature is the same RPM: it stays on the server for longer.
+  [ "$(rpm -qp --qf '%{SHA256HEADER}' "$d/$f")" = "$(rpm -qp --qf '%{SHA256HEADER}' "$d/signed-$f")" ] || { echo "$f: the copies differ" >&2; exit 1; }
+  (cd "$d" && rpm2cpio "$f" | cpio -idm --quiet)
+  echo "$1 $2-$3 $4 $(sha256sum "$d/$f" | cut -d' ' -f1)"
+}
+
+at() { find "$work/$1/lib64" "$work/$1/usr/lib64" -name "$2" 2>/dev/null | head -1; } # ARCH LIBRARY: where it is
+needs() { readelf -d "$(readlink -f "$1")" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'; }
+
+for arch in x86_64 aarch64; do
+  echo "rpms_$([ $arch = x86_64 ] && echo amd64 || echo arm64)='"
+  get suricata "${build%-*}" "${build##*-}" suricata $arch
+  seen=" $base " todo=$(needs "$work/$arch/usr/bin/suricata")
+  while [ -n "$todo" ]; do
+    lib=${todo%%$'\n'*}; todo=${todo#"$lib"}; todo=${todo#$'\n'}
+    [[ $seen == *" $lib "* ]] && continue
+    seen+="$lib "
+    if [ -z "$(at $arch "$lib")" ]; then
+      read -r src ver rel name < <(dnf -q repoquery --releasever "$release" --forcearch $arch --arch $arch --latest-limit 1 \
+        --whatprovides "$lib()(64bit)" --qf '%{sourcerpm} %{version} %{release} %{name}\n' | head -1)
+      [ -n "${name:-}" ] || { echo "nobody provides $lib on $arch" >&2; exit 1; }
+      get "${src%-*-*.src.rpm}" "$ver" "$rel" "$name" $arch
+    fi
+    todo+=$'\n'$(needs "$(at $arch "$lib")")
+  done
+  echo "'"
+done

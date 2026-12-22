@@ -251,6 +251,9 @@ func (s *Server) Handler() http.Handler {
 			answer(w, nil, s.Call(rpc.NetdAPI, "netbird-login", q.Key, nil, 2*time.Minute))
 		}
 	})
+	private.HandleFunc("POST /api/suricata/rules", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "suricata-rules", nil, nil, time.Minute))
+	})
 	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
 	})

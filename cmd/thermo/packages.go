@@ -7,13 +7,16 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/packages"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 )
 
 func init() {
@@ -30,6 +33,8 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return nil, d.TailscaleLogout()
 	case "netbird-logout":
 		return nil, d.NetBirdLogout()
+	case "suricata-rules":
+		return nil, d.SuricataRules()
 	case "update":
 		return d.Update(), nil
 	case "cloud":
@@ -317,6 +322,8 @@ func packageRemove(args []string) error {
 		c.ZeroTier = nil
 	case "crowdsec":
 		c.CrowdSec = nil
+	case "suricata":
+		c.Suricata = nil
 	}
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {
@@ -473,4 +480,55 @@ func netbird(args []string) error {
 		}
 	}
 	return errors.New("nobody logged in")
+}
+
+// suricataRules starts the update of Suricata's rules and waits for it. With a
+// file, the update takes that instead of the download.
+func suricataRules(args []string) error {
+	if len(args) > 1 {
+		return errors.New("usage: thermo suricata-rules [FILE]")
+	}
+	before := suricata.Update{}
+	suricata.Read(suricata.StateDir+"/update.json", &before)
+	if len(args) == 1 {
+		b, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		u, err := user.Lookup("thermo-suricata")
+		if err != nil {
+			return errors.New("Suricata is not installed")
+		}
+		uid, _ := strconv.Atoi(u.Uid)
+		gid, _ := strconv.Atoi(u.Gid)
+		tmp := suricata.Import + ".new"
+		if err := os.WriteFile(tmp, b, 0o600); err != nil {
+			return rootHint(err)
+		}
+		if err := errors.Join(os.Chown(tmp, uid, gid), os.Rename(tmp, suricata.Import)); err != nil {
+			os.Remove(tmp)
+			return err
+		}
+	}
+	fmt.Println("Getting the rules, and checking that Suricata reads them. This takes a minute or two.")
+	// If an update ran already, systemctl waits for it, and the file is taken by the next.
+	for range 2 {
+		if out, err := exec.Command("systemctl", "start", suricata.RulesUnit).CombinedOutput(); err != nil {
+			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		}
+		if _, err := os.Stat(suricata.Import); err != nil {
+			break
+		}
+	}
+	var u suricata.Update
+	if !suricata.Read(suricata.StateDir+"/update.json", &u) || !u.Checked.After(before.Checked) {
+		return errors.New("the update did not run")
+	}
+	if u.Problem != "" {
+		return fmt.Errorf("%s; Suricata goes on with the rules it has", u.Problem)
+	}
+	if c := u.Current; c != nil {
+		fmt.Printf("Suricata has %d rules, of %s (ET Open version %s). It restarts with them in a few seconds.\n", c.Rules, c.Date.Local().Format("2006-01-02 15:04"), c.Version)
+	}
+	return nil
 }

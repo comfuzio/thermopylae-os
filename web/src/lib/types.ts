@@ -53,6 +53,15 @@ export interface ZeroTierNet { name: string; id: string; range: string; manage?:
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
+/** ids: Suricata reads a copy of the traffic and tells. ips: the traffic waits for it, and it also stops malware and attacks. ignore: rules turned off. */
+export interface Suricata { mode?: 'ids' | 'ips'; ignore?: number[] }
+/** What Suricata noticed. The same rule between the same addresses counts up. severity 1 is high. */
+export interface SuricataAlert { id: number; time: string; first: string; count: number; sid: number; rule: string; category: string; severity: number; proto: string; from: string; to: string; blocked: boolean }
+export interface RuleSet { version: string; date: string; rules: number; failed: number }
+export interface SuricataStatus {
+  state: 'rules' | 'starting' | 'on'; mode: 'ids' | 'ips'; problem?: string; rules?: RuleSet; checked: string; update?: string
+  packets: number; missed: number; blocked: number; alerts: SuricataAlert[]
+}
 
 export interface Config {
   version: number; hostname: string
@@ -60,7 +69,7 @@ export interface Config {
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   alerts?: { channels?: AlertChannel[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
 }
 
@@ -75,6 +84,7 @@ export interface Status {
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
+  suricata?: SuricataStatus
   system?: System
   pending: { from: number; to: number } | null
   left: number
