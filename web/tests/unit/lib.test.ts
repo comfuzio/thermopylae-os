@@ -323,4 +323,11 @@ describe('packages', () => {
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
   })
+  it('Suricata: its mode and the rules turned off, in the list of changes', () => {
+    const b = base(); setPackage(b, 'suricata', '8.0.9')
+    expect(texts(b, (c) => { c.suricata = { mode: 'ips', ignore: [2100498, 2018959] } })).toEqual(['Suricata: mode Tell me (IDS) → Also stop them (IPS)', 'Suricata: rules turned off none → 2100498, 2018959'])
+    const c = clone(b); c.suricata = { mode: 'ips' }
+    removePackage(c, 'suricata')
+    expect([c.packages, c.suricata]).toEqual([[], undefined])
+  })
 })

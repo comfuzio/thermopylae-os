@@ -37,13 +37,22 @@ export interface Tailscale { control_url?: string; hostname?: string; manage?: b
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
+/** ids: Suricata reads a copy of the traffic and tells. ips: the traffic waits for it, and it also stops malware and attacks. ignore: rules turned off. */
+export interface Suricata { mode?: 'ids' | 'ips'; ignore?: number[] }
+/** What Suricata noticed. The same rule between the same addresses counts up. severity 1 is high. */
+export interface Alert { id: number; time: string; first: string; count: number; sid: number; rule: string; category: string; severity: number; proto: string; from: string; to: string; blocked: boolean }
+export interface RuleSet { version: string; date: string; rules: number; failed: number }
+export interface SuricataStatus {
+  state: 'rules' | 'starting' | 'on'; mode: 'ids' | 'ips'; problem?: string; rules?: RuleSet; checked: string; update?: string
+  packets: number; missed: number; blocked: number; alerts: Alert[]
+}
 
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
 }
 
@@ -57,6 +66,7 @@ export interface Status {
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
+  suricata?: SuricataStatus
   system?: System
   pending: { from: number; to: number } | null
   left: number

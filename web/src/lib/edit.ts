@@ -103,6 +103,7 @@ export function removePackage(c: Draft, name: string) {
   if (name === 'tailscale') delete c.tailscale
   if (name === 'netbird') delete c.netbird
   if (name === 'crowdsec') delete c.crowdsec
+  if (name === 'suricata') delete c.suricata
 }
 /** An address or a network, as far as it can be told here: the router checks it again. */
 export function address(s: string): boolean {

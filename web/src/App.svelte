@@ -21,13 +21,14 @@
   import Cloud from './pages/Cloud.svelte'
   import System from './pages/System.svelte'
   import Updates from './pages/Updates.svelte'
+  import Security from './pages/Security.svelte'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
     ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/history': History }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/security': Security, '/history': History }
   const inSettings = $derived(place.path.startsWith('/settings'))
   const setting = $derived(settings.find((s) => s[0] === place.path) ?? settings[0])
   const Page = $derived(inSettings ? setting[2] : (pages[place.path] ?? Dashboard))
