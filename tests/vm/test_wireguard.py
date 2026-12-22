@@ -37,6 +37,17 @@ def widen(ns):
     vm.run(f"ip netns exec {ns} wg set wg0 peer {peer} allowed-ips 0.0.0.0/0,::/0; ip -n {ns} route replace default dev wg0; ip -n {ns} -6 route replace default dev wg0")
 
 
+def names():
+    """A DNS server on the internet that answers every name with 192.0.2.80. Without one, the router's has nobody to ask."""
+    lab.put("/root/answer.py", """import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("192.0.2.53", 53))
+while True:
+    q, who = s.recvfrom(4000); end = q.index(b"\\0", 12) + 5; a = q[end - 4:end - 2] == b"\\0\\1"
+    s.sendto(q[:2] + b"\\x85\\x80\\0\\1" + (b"\\0\\1" if a else b"\\0\\0") + bytes(4) + q[12:end] + (b"\\xc0\\x0c\\0\\1\\0\\1\\0\\0\\0\\x3c\\0\\4\\xc0\\0\\2\\x50" if a else b""), who)""")
+    vm.run("systemd-run -q --unit lab-names ip netns exec isp python3 /root/answer.py")
+    lab.wait("the DNS server", lambda: vm.run("unbound-control -c /run/thermopylae/services/unbound.conf forward_add +i test.example 192.0.2.53", check=False)[0] == 0)
+
+
 try:
     step("a router with a WireGuard server and three devices")
     conf = copy.deepcopy(CONF)
@@ -48,6 +59,7 @@ try:
     lab.up(); lab.install(); good = lab.write("good", conf)
     vm.run(f"thermo apply {good} && thermo confirm"); lab.wans("wan1", "wan2", "wan3")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
+    names()
     pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'").splitlines()[-1]
     iot = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'").splitlines()[-1]
     print(vm.run("wg show thm-wg | sed 's/key: .*/key: .../'"))
@@ -65,7 +77,7 @@ try:
     lab.wait("the phone", lambda: ping("roam1", SERVER))
     assert ping("roam1", pc), "the phone does not reach the PC"
     assert ping("roam1", SERVER6), "the phone does not reach the router over IPv6"
-    said = vm.run(f"/root/lab ask roam1 {SERVER}", timeout=30).splitlines()[-1]; print("DNS through the tunnel:", said); assert said != "none"
+    said = vm.run(f"/root/lab ask roam1 {SERVER}", timeout=30).splitlines()[-1]; print("DNS through the tunnel:", said); assert said == "192.0.2.80", said
     widen("roam1")
     assert not ping("roam1", iot), "the phone reaches the IoT network"
     assert not opens("roam1", "192.0.2.1", 80), "the phone reaches the internet through home"
