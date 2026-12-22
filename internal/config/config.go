@@ -37,6 +37,7 @@ type Config struct {
 	Tailscale *Tailscale `json:"tailscale,omitempty"`
 	NetBird   *NetBird   `json:"netbird,omitempty"`
 	CrowdSec  *CrowdSec  `json:"crowdsec,omitempty"`
+	Suricata  *Suricata  `json:"suricata,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 }

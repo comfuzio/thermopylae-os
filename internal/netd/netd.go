@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
@@ -79,6 +80,7 @@ type Daemon struct {
 	netbirdLink        string            // the login link, while someone may use it
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
+	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	asked              time.Time         // when we last looked for an update by ourselves
 	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
@@ -462,11 +464,19 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.stamp()
 	d.mainRoute()
 	d.blocking(c)
+	d.ips(c)
 	again := d.crowdsecSettings(c)
+	look := d.suricataSettings(c)
 	d.packages(c)
 	if again && d.missing["crowdsec"] == "" {
 		d.guards = nil // "starting", until it answers again
 		if err := service("restart", crowdsecUnit); err != nil {
+			log.Print(err)
+		}
+	}
+	if look && d.missing["suricata"] == "" {
+		// packages() started it if it did not run; then this changes nothing.
+		if err := service("try-restart", suricata.Unit); err != nil {
 			log.Print(err)
 		}
 	}
@@ -1059,7 +1069,8 @@ func (d *Daemon) factory() error {
 	}
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
-	d.tailnet, d.mesh, d.netbirdLink, d.guards = nil, nil, "", nil
+	d.ips(new(config.Config))
+	d.tailnet, d.mesh, d.netbirdLink, d.guards, d.ids = nil, nil, "", nil, nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

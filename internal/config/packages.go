@@ -61,6 +61,23 @@ func (c *Config) CommunityMode() string {
 	return c.CrowdSec.Community
 }
 
+// Suricata looks into the traffic for known attacks and malware.
+type Suricata struct {
+	// Mode ids (default): it reads a copy of the traffic and tells. ips: the
+	// traffic waits for it, and it also stops connections of malware and
+	// attacks. If Suricata stops, traffic flows without it.
+	Mode   string `json:"mode,omitempty"`
+	Ignore []int  `json:"ignore,omitempty"` // rules turned off, by their number (sid)
+}
+
+// SuricataMode is Mode with its default.
+func (c *Config) SuricataMode() string {
+	if c.Suricata == nil || c.Suricata.Mode == "" {
+		return "ids"
+	}
+	return c.Suricata.Mode
+}
+
 // AllowEntry reads an address or a network.
 func AllowEntry(s string) (netip.Prefix, error) {
 	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
@@ -157,6 +174,22 @@ func (c *Config) validatePackages() (errs []error) {
 		for _, a := range x.Allow {
 			if _, err := AllowEntry(a); err != nil {
 				bad("crowdsec: %v", err)
+			}
+		}
+	}
+	if x := c.Suricata; x != nil {
+		if !seen["suricata"] {
+			bad("suricata: the package is not installed")
+		}
+		if !slices.Contains([]string{"", "ids", "ips"}, x.Mode) {
+			bad("suricata: mode must be ids or ips")
+		}
+		if len(x.Ignore) > 1000 {
+			bad("suricata: at most 1000 rules turned off")
+		}
+		for i, n := range x.Ignore {
+			if n < 1 || n > 1<<31-1 || slices.Contains(x.Ignore[:i], n) {
+				bad("suricata: %d is not the number of a rule, or is there twice", n)
 			}
 		}
 	}

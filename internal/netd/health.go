@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 )
 
 const (
@@ -47,6 +48,14 @@ func (d *Daemon) monitor() {
 			d.guards = &CrowdSecStatus{State: "starting", Noticed: []BlockedEntry{}}
 		}
 		go d.crowdsec(ctx, d.cfg)
+	}
+	if d.cfg.Package("suricata") == "" || d.missing["suricata"] != "" {
+		d.ids = nil
+	} else {
+		if d.ids == nil {
+			d.ids = &SuricataStatus{State: "starting", Mode: d.cfg.SuricataMode(), Alerts: []suricata.Alert{}}
+		}
+		go d.suricata(ctx)
 	}
 }
 
@@ -151,6 +160,7 @@ type Status struct {
 	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
 	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
 	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
+	Suricata  *SuricataStatus  `json:"suricata,omitempty"`
 	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
 }
 
@@ -177,7 +187,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, CrowdSec: d.guards, Suricata: d.ids, System: d.system}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}
