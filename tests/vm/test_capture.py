@@ -33,7 +33,7 @@ def begin(on, **k):
 
 def tcpdump(option):
     """The process that records (-w) or turns packets into text (-r)."""
-    return vm.run(f"for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '^/usr/bin/tcpdump.* {option} -' && echo ${{p#/proc/}}; done; true").split()
+    return vm.run(f"{{ for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline | grep -q '^/usr/bin/tcpdump.* {option} -' && echo ${{p#/proc/}}; done; }} 2>/dev/null; true").split()
 
 
 def ended(seconds=20):
@@ -84,7 +84,7 @@ try:
     f = end(); assert f["state"] == "done" and f["end"] == "stopped" and f["packets"] == 10, f
     p = packets(f, "-e"); assert len(p) == 10 and all("ICMP echo" in x for x in p), p
     assert f["bytes"] == 24 + 10 * (16 + 128), "only the start of each packet"
-    assert not tcpdump("-w") and not tcpdump("-r")
+    left = tcpdump("-w") + tcpdump("-r"); assert not left, left
 
     step("whole packets, and only one device")
     begin("wan:wan1", protocol="icmp", address="192.0.2.1", full=True); ping("iot", "192.0.2.1", "-c3 -i.2 -s1000"); f = end()

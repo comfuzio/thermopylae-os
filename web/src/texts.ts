@@ -342,7 +342,7 @@ export const t = {
     own: 'Also record the connection of this page', ownHint: 'Otherwise your browser\'s own connection to the router is left out.',
     filter: 'One more filter', filterHint: 'In the language of tcpdump, for example: tcp[tcpflags] & tcp-syn != 0',
     start: 'Start recording', stop: 'Stop', starting: 'Starting…', running: (where: string) => `Recording on ${where}`, left: (n: string) => `at most ${n} more`,
-    packets: (n: number) => s(n, 'packet', 'packets'), live: 'The last packets', none: 'No packets yet. If this stays so, nothing that fits passes here.', some: 'At most 20 packets a second are shown here. The file has all of them.',
+    packets: (n: number) => s(n, 'packet', 'packets'), live: 'The last packets', none: 'No packets yet. If this stays so, nothing that fits passes here.', some: 'At most 20 packets a second are shown here, with the time in UTC. The file has all of them.',
     files: 'Files', empty: 'No recordings yet.', when: 'When', what: 'Content', result: 'Result', download: 'Download', remove: (w: string) => `Delete the recording of ${w}`,
     headers: 'start of each packet', whole: 'whole packets', dropped: (n: number) => `${s(n, 'packet', 'packets')} came too fast to record`,
     end: { time: 'The time was up', size: 'The file was full', stopped: 'Stopped', gone: 'The connection went away' } as Record<string, string>, failed: 'It did not work:', noFit: 'nothing that fits passed',
