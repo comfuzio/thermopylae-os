@@ -285,7 +285,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `server` | `email` only. The mail server that sends, such as `smtp.example.com`. Mail is always encrypted; the router checks the server's certificate. |
 | `port` | `email` only. *Optional*: 587 with `starttls`, 465 with `tls`. |
 | `security` | `email` only. *Optional*: `starttls` (default) or `tls` (encrypted from the start). There is no unencrypted choice. |
-| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`. |
+| `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
 | `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
