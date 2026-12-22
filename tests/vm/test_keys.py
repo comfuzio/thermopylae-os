@@ -6,7 +6,7 @@ still introduce the next ones; a revoked key is refused, and introduces no keys
 even with a signature dated before its revocation.
 Usage: test_keys.py <out dir>   Needs the dev builds 0.1.0 and 0.1.1 of build-fixtures.sh."""
 import json, os, shutil, subprocess, sys, time
-from vm import ARCH, VM, clone, online, step
+from vm import ARCH, VM, clone, install_log, online, step
 
 out, root, work = sys.argv[1], "/work/vm/keys-updates", "/work/vm/keys"
 arch = {"x86_64": "x86-64", "aarch64": "arm64"}[ARCH]
@@ -91,8 +91,12 @@ try:
     assert generation() == '"generation": 3'
     certs = vm.run("ls /etc/verity.d"); print(certs)
     assert "thermopylae-3-primary.crt" in certs and "thermopylae-1-backup.crt" in certs
+    # The new keys are a few seconds old, and the router's clock is an hour behind:
+    # a signature is judged by its own date, so that does not matter.
+    print(vm.run("systemctl stop systemd-timesyncd; date -s '-1 hour'"))
     rc, txt = vm.run("thermo update install", timeout=300, check=False); print(txt[-300:])
-    assert rc == 0, txt
+    assert rc == 0, txt + "\n" + install_log(vm)
+    print(vm.run("date -s '+1 hour'; systemctl start systemd-timesyncd"))
     assert any(u.startswith("thermopylae-os_0.1.1") for u in ukis()), ukis()
 
     step("an expired key gives a clear message")

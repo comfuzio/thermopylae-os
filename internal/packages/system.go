@@ -31,6 +31,8 @@ const (
 	systemDir = "/var/lib/thermopylae/update" // available.json
 	bootFiles = "/boot/EFI/Linux"
 	maxNotes  = 64 << 10
+
+	sysupdateBin = "/usr/libexec/thermopylae/sysupdate" // gpg2, see there
 )
 
 // Available is the version on the update server, as last seen.
@@ -207,7 +209,8 @@ func InstallSystem() (err error) {
 		}
 	}()
 	c := exec.Command("/usr/lib/systemd/systemd-sysupdate", "update", a.Version)
-	c.Env = append(os.Environ(), "NOTIFY_SOCKET="+socket)
+	// Its own gpg2 first: the one that does not mind a router's clock that is behind.
+	c.Env = append(os.Environ(), "NOTIFY_SOCKET="+socket, "PATH="+sysupdateBin+":/usr/bin:/usr/sbin")
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	if err := c.Run(); err != nil {
 		return errors.New("the installation failed, and nothing has changed. Details: journalctl -u thermo-system-install")
