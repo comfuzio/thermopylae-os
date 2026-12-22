@@ -453,6 +453,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			stale = append(stale, e.Path)
 		}
 	}
+	cut := cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c) + d.learned(c)); err != nil {
@@ -472,6 +473,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	for _, path := range stale {
 		forget(path)
 	}
+	forgetDevices(cut)
 	d.stamp()
 	d.mainRoute()
 	d.blocking(c)

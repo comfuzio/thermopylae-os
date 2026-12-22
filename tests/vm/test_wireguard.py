@@ -37,6 +37,15 @@ def widen(ns):
     vm.run(f"ip netns exec {ns} wg set wg0 peer {peer} allowed-ips 0.0.0.0/0,::/0; ip -n {ns} route replace default dev wg0; ip -n {ns} -6 route replace default dev wg0")
 
 
+def hold(ns, to):
+    """A connection from a device that stays open; once a second it notes whether the other end still answers."""
+    vm.run(f"systemd-run -q --unit hold-{ns}-{to.replace('.', '-')} ip netns exec {ns} python3 /root/hold.py {to} /root/hold-{ns}-{to}.log")
+    lab.wait(f"{ns} talks to {to}", lambda: last(ns, to) == "ok")
+
+
+last = lambda ns, to: (vm.run(f"tail -n 1 /root/hold-{ns}-{to}.log 2>/dev/null; true").splitlines() or [""])[-1]
+
+
 def names():
     """A DNS server on the internet that answers every name with 192.0.2.80. Without one, the router's has nobody to ask."""
     lab.put("/root/answer.py", """import socket
@@ -115,6 +124,45 @@ try:
     assert not ping("roam2", SERVER), "the removed tablet still gets in"
     assert ping("roam1", pc)
 
+    step("an open connection ends when its device may reach less, and another device's stays")
+    lab.put("/root/hold.py", """import socket, sys, time
+s = socket.create_connection((sys.argv[1], 7000), 5); s.settimeout(2)
+with open(sys.argv[2], "a", buffering=1) as f:
+    while True:
+        try: s.sendall(b"x"); f.write("ok\\n" if s.recv(99) else "closed\\n")
+        except OSError: f.write("dead\\n")
+        time.sleep(1)""")
+    for ns in ("pc", "iot"):
+        vm.run(f"systemd-run -q --unit echo-{ns} ip netns exec {ns} ncat -lk 7000 -e /bin/cat")
+    hold("roam1", pc); hold("roam3", pc)
+    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "router" | del(.networks))' > /root/narrow.json""")
+    vm.run("thermo apply /root/narrow.json && thermo confirm")
+    lab.wait("the phone's connection ends", lambda: last("roam1", pc) == "dead", 15)
+    assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
+
+    step("the undo after 60 seconds ends them, too")
+    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
+    vm.run("thermo apply /root/wide.json")   # and no confirm
+    hold("roam1", iot)
+    lab.wait("the undo", lambda: '"reach": "router"' in vm.run("thermo show | jq '.wireguard.peers[] | select(.name == \"phone\")'"), 120)
+    lab.wait("the phone's connection ends", lambda: last("roam1", iot) == "dead", 15)
+    assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
+
+    step("DNS of a device under a VPN rule takes the VPN, and stays home when the VPN is down")
+    print(vm.run("thermo vpn import sweden /root/provider.conf")); vm.run("thermo confirm")
+    vm.run("""thermo show | jq '.rules += [{"source": "10.100.0.4/32", "via": "sweden"}]' > /root/dns.json""")
+    vm.run("thermo apply /root/dns.json && thermo confirm")
+    lab.wait("the tunnel", lambda: {v["name"]: v["up"] for v in lab.status()["vpns"] or []} == {"sweden": True})
+    said = vm.run(f"/root/lab ask roam3 {SERVER}", timeout=30).splitlines()[-1]; print("the laptop asks, the VPN's DNS server answers:", said)
+    assert said == "198.18.0.1", said
+    assert vm.run("/root/lab ask pc 10.0.10.1", timeout=30).splitlines()[-1] != "198.18.0.1", "the rule took the PC's questions, too"
+    vm.run("/root/lab watch-leaks; ip -n vps link set wg0 down")
+    said = vm.run(f"/root/lab ask roam3 {SERVER}", timeout=30).splitlines()[-1]; print("with the VPN down:", said, "escaped:", vm.run("/root/lab leaks"))
+    assert said == "none" and vm.run("/root/lab leaks").splitlines()[-1] == "0"
+    vm.run("ip -n vps link set wg0 up; ip -n vps route add local 192.0.2.0/24 dev lo 2>/dev/null || true")
+    vm.run("""thermo show | jq 'del(.vpns) | .rules |= map(select(.via != "sweden"))' > /root/novpn.json""")
+    vm.run("thermo apply /root/novpn.json && thermo confirm")
+
     step("a network on the addresses of the server: refused, with both named")
     vm.run("""thermo show | jq '(.networks[] | select(.name=="iot")) |= (.address="10.100.0.1/24" | del(.dhcp))' > /root/clash.json""")
     said = vm.run("thermo check /root/clash.json 2>&1", check=False)[1]; print(said)
@@ -123,7 +171,7 @@ try:
     step("the daemon crashes")
     vm.run("systemctl kill -s KILL thermo-netd")
     lab.wait("netd", lambda: vm.run("thermo status -json >/dev/null 2>&1 && echo up || echo down").splitlines()[-1] == "up")
-    lab.wait("the phone, after the restart", lambda: ping("roam1", pc))
+    lab.wait("the laptop, after the restart", lambda: ping("roam3", pc))
 
     step("the server is turned off: its port closes")
     vm.run("thermo show | jq 'del(.wireguard)' > /root/off.json; thermo apply /root/off.json && thermo confirm")
