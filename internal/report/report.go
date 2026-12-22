@@ -68,6 +68,20 @@ func New(hide bool, all ...*config.Config) *Cleaner {
 				}
 			}
 		}
+		if w := x.WireGuard; w != nil {
+			if _, err := netip.ParseAddr(w.Host); err != nil {
+				c.names = append(c.names, w.Host)
+			}
+			for _, p := range w.Peers {
+				c.names = append(c.names, p.Name) // "Anna's phone"
+			}
+		}
+		if b := x.DNS.Blocking; b != nil { // what a family blocks or allows is nobody's business
+			c.names = append(append(c.names, b.Allow...), b.Block...)
+			for _, l := range b.Lists {
+				c.secret(l.URL) // may have a key in it
+			}
+		}
 		for _, v := range x.VPNs {
 			host, _, _ := strings.Cut(v.Endpoint, ":")
 			if _, err := netip.ParseAddr(host); err != nil {
