@@ -412,6 +412,12 @@ func TestReleaseScripts(t *testing.T) {
 	if files, _ := filepath.Glob(filepath.Join(verity, "*")); len(files) != 1 || filepath.Base(files[0]) != "packages-backup.crt" {
 		t.Errorf("certificates for the image: %q", files)
 	}
+	// Before the first statement there is no chain, and both go in.
+	both := filepath.Join(d, "verity-both")
+	run("", "build/package-certs", filepath.Join(d, "3", "generation.json"), "/dev/null", both)
+	if files, _ := filepath.Glob(filepath.Join(both, "*")); len(files) != 2 {
+		t.Errorf("certificates without a chain: %q", files)
+	}
 	// The server merges copies of a statement: a damaged one there hides nothing.
 	server := filepath.Join(d, "server")
 	os.MkdirAll(filepath.Join(server, "stable"), 0o755)
