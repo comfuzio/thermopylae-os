@@ -32,3 +32,16 @@ func TestSuricataAlerts(t *testing.T) {
 		t.Error("a flood:", seen, len(n.list))
 	}
 }
+
+// After a change from watching to blocking, the old Suricata's "on" must not
+// be shown as blocking.
+func TestSuricataState(t *testing.T) {
+	for _, x := range []struct{ state, runs, wanted, want string }{
+		{"on", "ids", "ids", "on"}, {"on", "ips", "ips", "on"},
+		{"on", "ids", "ips", "starting"}, {"on", "ips", "ids", "starting"}, {"rules", "ids", "ips", "rules"},
+	} {
+		if got := suricataState(&suricata.Status{State: x.state, Mode: x.runs}, x.wanted); got != x.want {
+			t.Errorf("%s in mode %s, %s configured: %s, want %s", x.state, x.runs, x.wanted, got, x.want)
+		}
+	}
+}
