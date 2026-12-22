@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
 const runDir = "/run/thermopylae"
@@ -984,6 +985,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	if err := service(verb[changed], "thermo-dns.service"); err != nil {
 		return err
 	}
+	if err := tvService(c, dir); err != nil {
+		return err
+	}
 	if changed, err = writeFile(dir+"kea.json", files["kea.json"]); err != nil {
 		return err
 	}
@@ -994,6 +998,25 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 		return err
 	}
 	return nil
+}
+
+// tvService runs the TV proxy while a WAN has TV for your networks.
+func tvService(c *config.Config, dir string) error {
+	w := c.TVWAN()
+	if w == nil {
+		os.Remove(dir + "tv.json")
+		return service("stop", "thermo-tv.service")
+	}
+	t := tv.Config{Upstream: w.Dev()}
+	for _, n := range w.TV {
+		t.Downstream = append(t.Downstream, c.Network(n).Dev())
+	}
+	b, _ := json.Marshal(t)
+	changed, err := writeFile(dir+"tv.json", b)
+	if err != nil {
+		return err
+	}
+	return service(map[bool]string{true: "restart", false: "start"}[changed], "thermo-tv.service")
 }
 
 // verify checks the result instead of trusting the commands.

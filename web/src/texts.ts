@@ -88,8 +88,9 @@ export const t = {
     kind: 'What is in it?', kinds: {
       box: ['Telephone or TV, for the provider\'s box', 'The box gets a port of its own and works as if it were plugged into the fibre. It cannot reach your networks, but the router\'s firewall does not protect it.'],
       voice: ['Telephone, for your own phone', 'Your phone stays in your network, and the router passes its calls to the provider.'],
+      tv: ['TV, for your own devices', 'TVs and set-top boxes in the networks you choose get the provider\'s channels, without the provider\'s box. Not every provider\'s TV works this way.'],
       internet: ['Internet', 'Another connection, shared or as a backup.'],
-    } as Record<'box' | 'voice' | 'internet', [string, string]>,
+    } as Record<'box' | 'voice' | 'tv' | 'internet', [string, string]>,
     on: 'Internet port', vlanAsk: 'The number your provider uses for it. If you don\'t know it, look at your provider\'s router or ask there.', name: 'Name', nameHint: 'For example tv or voice.', needsVlan: 'Another connection already uses this port without a VLAN.',
     out: 'Comes out at port', outHint: 'Plug the box in there. For a switch, choose it as a tagged network under Ports instead.', outNone: 'Choose later, under Ports', instead: (n: string) => `now ${n}`,
     start: 'Start with a draft', none: 'No draft', unknown: (n: string) => `${n}: no numbers known yet`, startHint: 'From users\' reports, not from the provider, and not tried on a real line with this router yet. Check every value.',
@@ -101,6 +102,8 @@ export const t = {
     vendor: 'Vendor class (DHCP option 60)', client: 'Client ID (DHCP option 61)', optionHint: 'Only if your provider asks for it.', plainText: 'Only plain letters, digits and signs.',
     since: (d: string) => `since ${d}`,
     as: 'VLAN on your side', asHint: 'Only needed if one of your networks has the same number.', asTaken: 'One of your networks already has this number. Enter another one for your side.',
+    tv: 'TV for these networks', tvHint: 'A device there asks for a channel, and the router asks the provider for it. Only the networks that watch get the stream.', tvNeeded: 'Choose at least one network.', tvTaken: (w: string) => `TV already comes from ${w}. Only one connection can bring TV.`, tvTo: (n: string) => `TV for ${n}`,
+    onlyTv: 'Addresses of the TV service', onlyTvHint: 'Your provider\'s other TV servers, such as the program guide, for example 10.36.0.0/16.',
     only: 'Addresses of the telephone service', onlyHint: 'Your provider\'s telephone servers, for example 10.99.0.0/16. Only traffic to them goes this way.', onlyNeeded: 'Enter addresses such as 10.99.0.0/16, or take them from the provider.', checkNone: 'Leave this empty, unless you know an address there that answers.',
     addressing: 'Address', dhcp: 'From the provider (DHCP)', pppoe: 'With a user name and password (PPPoE)', static: 'Fixed', address: 'Address with size', addressHint: 'For example 198.51.100.2/24', gateway: 'Gateway',
     speed: 'Smart queues', speedHint: 'Keeps calls and games smooth while something large is loading. Enter what your provider really delivers.', down: 'Download (Mbit/s)', up: 'Upload (Mbit/s)', both: 'Enter both speeds, or none.',
@@ -157,6 +160,16 @@ export const t = {
     eu: 'DNS4EU, encrypted', euHint: 'A European service, without filtering.', quad9: 'Quad9, encrypted', quad9Hint: 'A Swiss foundation. Blocks known malicious sites.', direct: 'The router itself', directHint: 'Asks the servers responsible for each name, unencrypted. Some providers interfere with this.', custom: 'Other encrypted servers', customHint: 'One per line, as address@name, for example 9.9.9.9@dns.quad9.net',
     badServer: (x: string) => `${x} must look like 9.9.9.9@dns.quad9.net`, badHost: 'Use lower case letters, digits and -.',
     generation: 'Running configuration',
+  },
+
+  settings: {
+    title: 'Settings file', intro: 'Keep the settings of this router in a file, for a reinstall or a new router. The file holds the passwords of your internet connections and the keys of your VPNs, encrypted with a password you choose. Without it nobody can read the file, not even us. Packages and their logins, such as Tailscale, are not in it.',
+    save: 'Save the settings', password: 'Password for the file', passwordHint: 'At least 10 characters. Write it down: without it, the file is lost.', again: 'The same password again', download: 'Download the file',
+    short: 'The password needs at least 10 characters.', notSame: 'The two passwords are not the same.',
+    load: 'Load settings from a file', loadHint: 'They go into the editor first. Nothing changes on the router until you review and apply them, and they are undone unless you keep them.',
+    file: 'Settings file', filePassword: 'Password of the file', open: 'Open', noFile: 'Choose a file first.', tooLarge: 'This file is too large to be a settings file.',
+    from: (router: string, gen: number, made: string, version: string) => `Settings of ${router}, configuration ${gen}, saved on ${made} by version ${version}.`,
+    replaces: 'Your changes that are not applied yet are replaced.', use: 'Load into the editor',
   },
 
   packages: {
@@ -263,7 +276,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,
@@ -273,7 +286,7 @@ export const t = {
     rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
     kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },
   },
-  uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
+  uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, tv: (w: string) => `the TV of ${w}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
   errors: {
     unreachable: 'The router does not answer.', unexpected: (n: number) => `The router answered with an error (${n}).`,
     gateway: 'Enter an address inside a network, such as 10.0.20.1/24.', overlap: (n: string) => `This overlaps with the network ${n}.`, name: 'Use lower case letters, digits and _, starting with a letter. At most 24 characters.', portName: 'Use lower case letters, digits, - and _, starting with a letter. At most 12 characters.', taken: 'This name is already used.', reserved: 'This name is reserved.',

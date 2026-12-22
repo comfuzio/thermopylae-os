@@ -34,7 +34,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Area | What it does |
 |---|---|
 | Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
-| **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
+| **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, your own TVs can watch the provider's TV, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
 | VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
@@ -42,6 +42,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
+| Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
 | Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
 | End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
 | Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
@@ -90,6 +91,8 @@ SSH accepts keys only, never a password. The setup offers to fetch yours from Gi
 
 To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
 
+To keep the settings for a reinstall or another router, save them in a file under System in the web interface, or with `sudo thermo export settings.json`. The file holds the passwords of your internet connections and the keys of your VPNs, encrypted with a password you choose (AES-256-GCM). `sudo thermo import settings.json` puts them back, undone after 60 seconds like any change unless you confirm. Packages and their logins are not in the file.
+
 `thermo help` lists the other commands. [full.json](internal/config/testdata/full.json) shows most settings. Ports belong to their network card by MAC address, so cards can change slots.
 
 ### Only accept some addresses
@@ -114,7 +117,7 @@ sudo thermo confirm
 
 That network now uses nothing but the VPN, including its DNS questions. If the tunnel fails, its devices are offline until it returns: they never fall back to your normal connection. All other networks stay as they were. If the internet connection under the tunnel fails, the tunnel moves to another one.
 
-Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys, for a backup.
+Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys. For a backup, a settings file is safer: it is encrypted.
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 
@@ -157,12 +160,13 @@ Under Settings, Internet:
 1. Open the connection and enter the VLAN of the internet, for example 835, with your user name and password if the provider uses PPPoE.
 2. Choose "Add a VLAN", then "Telephone or TV, for the provider's box", its number, a name, and the port where the box is plugged in.
 3. For a telephone of your own instead, choose "Telephone, for your own phone" and enter the addresses of the provider's telephone servers, or let the provider send them over DHCP. If the servers have names, such as ims.example.gr, enter those too: the router then asks only the provider's DNS server in that VLAN for them.
+4. For TV on your own devices instead of the provider's box, choose "TV, for your own devices" and the networks that get it. A TV there asks for a channel, the router asks the provider, and only the networks that watch get the stream (an IGMP proxy). `thermo tv` shows who watches what. Not every provider's TV works without its box: some need a login of their own, or their own app.
 
 Your provider knows the numbers, and its router usually shows them. They differ between providers, and even between lines of the same one. For Vodafone in Greece there are drafts to start from, collected from users' reports, not from the provider: 835 for the internet, 837 or 838 for telephone, 836 for TV. Check every value. For Nova in Greece we know no numbers yet. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
 
 **The firewall does not see a VLAN that is passed through.** What you plug in there is open to the provider's network, so plug in only the provider's box.
 
-Tested in a lab with a simulated provider: PPPoE in one VLAN, telephone and TV in two more, and a multicast TV stream. Not tested yet on a real line, at Vodafone, Nova or anyone else. TV on ordinary devices in your own networks, without the provider's box, does not work yet. [All fields](docs/configuration.md#several-vlans-from-one-provider)
+Tested in a lab with a simulated provider: PPPoE in one VLAN, telephone and TV in two more, and a multicast TV stream, for the provider's box and for devices in your own networks. Not tested yet on a real line, at Vodafone, Nova or anyone else. [All fields](docs/configuration.md#several-vlans-from-one-provider)
 
 ### PPPoE
 

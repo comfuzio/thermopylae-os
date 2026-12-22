@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -127,6 +128,38 @@ func (w *WAN) validateService(c *Config) (errs []error) {
 	}
 	if w.Service() && w.IPv6 != "" {
 		bad("IPv6 is only for internet connections, not for a service of the provider")
+	}
+	return errs
+}
+
+// TVWAN is the connection whose TV streams go to your networks, or nil.
+func (c *Config) TVWAN() *WAN {
+	for i := range c.WANs {
+		if len(c.WANs[i].TV) > 0 {
+			return &c.WANs[i]
+		}
+	}
+	return nil
+}
+
+func (w *WAN) validateTV(c *Config) (errs []error) {
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WAN "+w.ID()+": "+f, a...)) }
+	if len(w.TV) == 0 {
+		return nil
+	}
+	if t := c.TVWAN(); t.ID() != w.ID() {
+		bad("TV can come from one connection only, and %s has it", t.ID())
+	}
+	if len(w.TV) > 30 {
+		bad("TV can go to 30 networks at most")
+	}
+	for i, n := range w.TV {
+		if c.Network(n) == nil {
+			bad("tv: there is no network %q", n)
+		}
+		if slices.Contains(w.TV[:i], n) {
+			bad("tv: %s is there twice", n)
+		}
 	}
 	return errs
 }
