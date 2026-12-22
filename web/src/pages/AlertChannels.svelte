@@ -17,6 +17,8 @@
     was: string; type: ChannelType; name: string; events: AlertKind[]; details: boolean
     // Secrets: what was typed, and what the channel had (usually "hidden").
     url: string; keptUrl: string; token: string; keptToken: string; password: string; keptPassword: string
+    // Where the kept password belongs: it is never sent to another server, port, security or user.
+    keptFor: string
     chat: string; server: string; port: string; security: 'starttls' | 'tls'; user: string; from: string; to: string
   }
   let f = $state<Form | null>(null)
@@ -37,8 +39,14 @@
       was: c?.name ?? '', type: c?.type ?? 'discord', name: c?.name ?? '', events: [...(c?.events ?? ['wan.down', 'wan.up', 'vpn.down', 'config.failed', 'change.undone'])], details: !!c?.details,
       url: '', keptUrl: c?.url ?? '', token: '', keptToken: c?.token ?? '', password: '', keptPassword: c?.password ?? '',
       chat: c?.chat ?? '', server: c?.server ?? '', port: c?.port ? String(c.port) : '', security: c?.security ?? 'starttls', user: c?.user ?? '', from: c?.from ?? '', to: (c?.to ?? []).join('\n'),
+      keptFor: '',
     }
+    f.keptFor = mailTarget(f)
   }
+  /** Where a mail password goes, as the router compares it. */
+  const mailTarget = (x: Form) => [x.server.trim().toLowerCase(), Number(x.port || 0) || (x.security === 'tls' ? 465 : 587), x.security, x.user.trim()].join(' ')
+  /** The kept password stays behind when the mail server, port, security or user changes. */
+  const moved = $derived(!!f && f.type === 'email' && !!f.keptPassword && mailTarget(f) !== f.keptFor)
   const mailRe = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
   /** An address, alone or as "Name <address>". */
   const isMail = (s: string) => mailRe.test(s.match(/<([^>]*)>\s*$/)?.[1] ?? s)
@@ -59,10 +67,11 @@
       if (!/^(-?\d{1,20}|@[A-Za-z]\w{3,31})$/.test(x.chat.trim())) e.chat = t.channels.chatBad
       Object.assign(next, { token, chat: x.chat.trim() })
     } else if (x.type === 'email') {
-      const server = x.server.trim(), user = x.user.trim(), password = x.password || x.keptPassword, port = Number(x.port || 0), to = x.to.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
+      const server = x.server.trim(), user = x.user.trim(), password = x.password || (moved ? '' : x.keptPassword), port = Number(x.port || 0), to = x.to.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
       if (!server || /[\s:/@]/.test(server)) e.server = t.channels.serverBad
       if (!Number.isInteger(port) || port < 0 || port > 65535) e.port = t.channels.portBad
-      if (!user !== !password) e.user = t.channels.login
+      if (user && !password && moved) e.password = t.channels.passwordMoved
+      else if (!user !== !password) e.user = t.channels.login
       if (!isMail(x.from.trim())) e.from = t.channels.addressBad(x.from.trim())
       const wrong = to.find((a) => !isMail(a))
       if (wrong !== undefined) e.to = t.channels.addressBad(wrong)
@@ -138,7 +147,7 @@
       </div>
       <div class="two">
         <Field label={t.channels.user} error={errors.user}>{#snippet children(a)}<input {...a} bind:value={f!.user} spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
-        <Field label={t.channels.password} hint={f.keptPassword ? t.channels.passwordKeep : ''}>{#snippet children(a)}<input {...a} type="password" bind:value={f!.password} autocomplete="new-password" />{/snippet}</Field>
+        <Field label={t.channels.password} hint={moved ? t.channels.passwordMoved : f.keptPassword ? t.channels.passwordKeep : ''} error={moved ? errors.password : undefined}>{#snippet children(a)}<input {...a} type="password" bind:value={f!.password} autocomplete="new-password" />{/snippet}</Field>
       </div>
       <Field label={t.channels.from} hint={t.channels.fromHint} error={errors.from}>{#snippet children(a)}<input {...a} type="email" bind:value={f!.from} spellcheck="false" placeholder="router@example.com" />{/snippet}</Field>
       <Field label={t.channels.to} hint={t.channels.toHint} error={errors.to}>{#snippet children(a)}<textarea {...a} rows="2" bind:value={f!.to} spellcheck="false"></textarea>{/snippet}</Field>

@@ -101,6 +101,20 @@ func TestIndexSignature(t *testing.T) {
 	if _, err := Verify(tr, []byte(data), sign(t, primary, data)); err != nil {
 		t.Errorf("signed on the last day: %v", err)
 	}
+	// A revoked key counts for nothing, even if the list says it is older.
+	revoked := trustOf(dir)
+	for _, k := range revoked.Generations[0].Packages {
+		revoked.Revoked = append(revoked.Revoked, keys.Revocation{Generation: 1, Key: k.SHA256, Since: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Reason: "copied"})
+	}
+	if _, err := Verify(revoked, []byte(data), sign(t, primary, data)); err == nil || !strings.Contains(err.Error(), "which was revoked on 2027-01-01 (copied)") {
+		t.Errorf("revoked: %v", err)
+	}
+	// Once newer keys are trusted, only they sign a list.
+	replaced := trustOf(dir)
+	replaced.Generations = append(replaced.Generations, keys.Generation{KeySet: keys.KeySet{Generation: 2, ValidUntil: "2099-12-31"}})
+	if _, err := Verify(replaced, []byte(data), sign(t, primary, data)); err == nil || !strings.Contains(err.Error(), "which newer keys replaced") {
+		t.Errorf("replaced: %v", err)
+	}
 }
 
 func TestCompare(t *testing.T) {

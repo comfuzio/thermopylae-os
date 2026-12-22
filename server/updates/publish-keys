@@ -21,7 +21,10 @@ case $target in
 esac
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 rsync -t "${host:+$host:}$root/$channel/keys.json" "$t/old.json" 2>/dev/null || echo '{"statements": []}' > "$t/old.json"
-jq -s '{statements: ((.[0].statements + .[1].statements) | unique_by(.statement))}' "$t/old.json" "$chain" > "$t/keys.json"
+# Copies of one statement become one, with the signatures of all: a damaged
+# copy on the server never hides a good one.
+jq -s '{statements: ((.[0].statements + .[1].statements) | group_by(.statement)
+	| map({statement: .[0].statement, signatures: (map(.signatures) | add | unique)}))}' "$t/old.json" "$chain" > "$t/keys.json"
 [ "$(jq '.statements | length' "$t/keys.json")" -gt 0 ] || { echo "no statements yet: nothing to publish"; exit 0; }
 if [ -n "$host" ]; then ssh "$host" mkdir -p "$root/$channel"; else mkdir -p "$root/$channel"; fi
 # Swapped in one step, so a router never reads half of it.
