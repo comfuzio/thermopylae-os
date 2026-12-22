@@ -55,6 +55,7 @@ const usage = `thermo: manage this router
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
   thermo alerts [-json]         alert channels and the latest alerts
+  thermo alerts test CHANNEL    send a test message to one channel
   thermo export FILE            save the settings, with their passwords and keys,
                                 in a file encrypted with a password you choose
   thermo import [-t SECONDS] FILE

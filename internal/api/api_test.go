@@ -51,6 +51,15 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 	case "alerts.sock list":
 		return give(map[string]any{"alerts": []map[string]any{{"id": 1, "kind": "wan.down", "subject": "wan1", "text": "Internet connection wan1 is down"}},
 			"channels": []map[string]any{{"name": "team", "state": "ok", "waiting": 0}}})
+	case "alerts.sock push":
+		return give(map[string]any{"key": "BKEY", "channels": []string{}})
+	case "alerts.sock subscribe":
+		if raw, _ := json.Marshal(args); !strings.Contains(string(raw), "p256dh") {
+			return &rpc.Error{Text: "the browser's key is not a P-256 key", Code: 422}
+		}
+		return nil
+	case "alerts.sock unsubscribe":
+		return nil
 	case "alerts.sock test":
 		if args.(string) != "team" {
 			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
@@ -330,6 +339,12 @@ func TestAlerts(t *testing.T) {
 		t.Errorf("list: %s", got)
 	}
 	b.want(204, "POST", "/api/alerts/test", `{"channel": "team"}`)
+	if got := b.want(200, "POST", "/api/alerts/push", `{"endpoint": ""}`); !strings.Contains(got, `"key":"BKEY"`) {
+		t.Errorf("push: %s", got)
+	}
+	// As the browser gives it, with fields the router does not need.
+	b.want(204, "POST", "/api/alerts/subscribe", `{"channel": "browser", "subscription": {"endpoint": "https://push.example/1", "expirationTime": null, "keys": {"p256dh": "x", "auth": "y"}}}`)
+	b.want(204, "POST", "/api/alerts/unsubscribe", `{"channel": "browser", "endpoint": "https://push.example/1"}`)
 	if got := b.want(422, "POST", "/api/alerts/test", `{"channel": "gone"}`); !strings.Contains(got, "Unknown Webhook") {
 		t.Errorf("a refused test should say why: %s", got)
 	}

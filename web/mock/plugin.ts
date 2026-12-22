@@ -67,6 +67,10 @@ const this6 = (address?: string, allowed?: string) => {
   return a6 && allowed?.split(',').some((x) => ['::/0', '::0/0'].includes(x.trim())) ? { address6: a6 } : {}
 }
 
+/** Where a mail password goes: as the router, it is kept only for the same server, port, security and user. */
+const mailTarget = (a: { server?: string; port?: number; security?: string; user?: string }) =>
+  [a.server?.toLowerCase(), a.port || (a.security === 'tls' ? 465 : 587), a.security || 'starttls', a.user].join(' ')
+
 class Router {
   stored = new Map<number, Config>()
   gen = 1
@@ -76,7 +80,11 @@ class Router {
   history: Change[] = []
   events: Event[] = []
   alerts: Alert[] = []
-  webhooks = new Map<string, string>([['team', 'https://discord.com/api/webhooks/1/mock']]) // the real ones, behind "hidden"
+  // The real secrets behind "hidden", by channel and field.
+  // `target` is where the password was entered for (see mailTarget).
+  secrets = new Map<string, Partial<Record<'url' | 'token' | 'password' | 'target', string>>>([['team', { url: 'https://discord.com/api/webhooks/1/mock' }]])
+  /** Browsers signed up for push channels: endpoints by channel. */
+  browsers = new Map<string, Set<string>>()
   sessions = new Set<string>()
   failures = 0
   control: Control = {}
@@ -116,9 +124,20 @@ class Router {
   }
   /** What the router reports about its alert channels. A webhook with "bad" in it was refused. */
   channels() {
-    return (this.config.alerts?.channels ?? []).map((c) => this.webhooks.get(c.name)?.includes('bad')
-      ? { name: c.name, state: 'refused', error: 'refused with 404: Unknown Webhook', waiting: 0 }
-      : { name: c.name, state: 'ok', last_sent: this.alerts.find((a) => c.events.includes(a.kind as AlertKind))?.time, waiting: 0 })
+    return (this.config.alerts?.channels ?? []).map((c) => {
+      const why = this.refusal(c.name), browsers = c.type === 'push' ? { browsers: this.browsers.get(c.name)?.size ?? 0 } : {}
+      return why ? { name: c.name, state: 'refused', error: why, waiting: 0, ...browsers }
+        : { name: c.name, state: 'ok', last_sent: this.alerts.find((a) => c.events.includes(a.kind as AlertKind))?.time, waiting: 0, ...browsers }
+    })
+  }
+  /** Why a channel's service refuses it: a secret with "bad" in it, or a push channel without browsers. */
+  refusal(name: string): string {
+    const c = this.config.alerts?.channels?.find((x) => x.name === name), s = this.secrets.get(name) ?? {}
+    if (c?.type === 'discord' && s.url?.includes('bad')) return 'refused with 404: Unknown Webhook'
+    if (c?.type === 'telegram' && s.token?.includes('bad')) return 'refused with 401: Unauthorized'
+    if (c?.type === 'email' && s.password === 'wrong') return 'the mail server refused the login: 535 5.7.8 Authentication credentials invalid'
+    if (c?.type === 'push' && !this.browsers.get(name)?.size) return 'no browser gets these notifications yet: open the web interface in one, and turn them on there'
+    return ''
   }
   set(name: string, up: boolean) {
     if (this.down.has(name) !== up) return
@@ -253,8 +272,12 @@ class Router {
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
     for (const a of c.alerts?.channels ?? []) {
-      if (a.url === 'hidden' && !this.webhooks.has(a.name)) out.push(`alert channel ${a.name}: the webhook is not known: enter it again, as an https:// address`)
-      else if (a.url !== 'hidden' && !a.url.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
+      const old = this.config.alerts?.channels?.find((x) => x.name === a.name)?.type === a.type ? this.secrets.get(a.name) ?? {} : {}
+      if (a.password === 'hidden' && old.password && old.target !== mailTarget(a)) out.push(`alert channel ${a.name}: the mail server, port, security or user changed, and the old password is never sent anywhere else: enter it again`)
+      else for (const k of ['url', 'token', 'password'] as const) if (a[k] === 'hidden' && !old[k]) out.push(`alert channel ${a.name}: the ${k === 'url' ? 'webhook' : k === 'token' ? 'bot token' : 'password'} is not known: enter it again`)
+      if (a.type === 'discord' && a.url !== 'hidden' && !a.url?.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
+      if (a.type === 'telegram' && a.token !== 'hidden' && !/^\d+:[\w-]{20,}$/.test(a.token ?? '')) out.push(`alert channel ${a.name}: the bot token looks like 123456789:AA… as BotFather gave it`)
+      if (a.type === 'email' && !a.to?.length) out.push(`alert channel ${a.name}: send to one address, and at most 10`)
       if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
     }
     out.push(...conflicts(uses(c)).map(message)) // as the router says it
@@ -278,7 +301,12 @@ class Router {
     const to = this.next++
     const hidden = copy(config)
     for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
-    for (const c of hidden.alerts?.channels ?? []) { if (c.url !== 'hidden') this.webhooks.set(c.name, c.url); c.url = 'hidden' }
+    for (const c of hidden.alerts?.channels ?? []) {
+      const s = { ...(this.config.alerts?.channels?.find((x) => x.name === c.name)?.type === c.type ? this.secrets.get(c.name) : {}) }
+      for (const k of ['url', 'token', 'password'] as const) if (c[k]) { if (c[k] !== 'hidden') s[k] = c[k]; c[k] = 'hidden' }
+      if (c.type === 'email') s.target = mailTarget(c)
+      this.secrets.set(c.name, s)
+    }
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
@@ -354,10 +382,20 @@ export function mock(): Plugin {
         const c = r.config.alerts?.channels?.find((x) => x.name === body.channel)
         if (!c) return fail(422, `there is no alert channel ${body.channel} in the running configuration`)
         await new Promise((f) => setTimeout(f, 400))
-        if (r.webhooks.get(c.name)?.includes('bad')) return fail(422, 'refused with 404: Unknown Webhook')
+        const why = r.refusal(c.name)
+        if (why) return fail(422, why)
         r.say('info', 'a test message from thermopylae-os. If you can read this, alerts reach this channel.')
         return send(204)
       }
+      case 'POST /api/alerts/push': return send(200, { key: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', channels: [...r.browsers].filter(([, e]) => e.has(body.endpoint)).map(([c]) => c) })
+      case 'POST /api/alerts/subscribe': {
+        if (r.config.alerts?.channels?.find((x) => x.name === body.channel)?.type !== 'push') return fail(422, `there is no push channel ${body.channel} in the running configuration`)
+        if (!body.subscription?.endpoint?.startsWith('https://') || !body.subscription?.keys?.p256dh) return fail(422, 'the browser\'s push address must be https://')
+        if (!r.browsers.has(body.channel)) r.browsers.set(body.channel, new Set())
+        r.browsers.get(body.channel)!.add(body.subscription.endpoint)
+        return send(204)
+      }
+      case 'POST /api/alerts/unsubscribe': r.browsers.get(body.channel)?.delete(body.endpoint); return send(204)
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
       // Pretend encryption: the real router seals the file with AES-GCM.
       case 'POST /api/settings/export':
