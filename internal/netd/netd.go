@@ -437,8 +437,15 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.rules(&s, c)
 	for _, w := range c.WANs {
-		if w.Addressing == "pppoe" && index(w.Dev()) == "" {
-			delete(d.leases, w.ID()) // it ended while this daemon was not looking
+		if w.Addressing == "pppoe" {
+			// It may have ended while this daemon was not looking, and the next one
+			// has its interface a few seconds before it has an address.
+			if l := session(w.Dev()); !l.Gateway.IsValid() {
+				delete(d.leases, w.ID())
+			} else if d.leases[w.ID()] != l {
+				d.leases[w.ID()] = l
+				delete(d.down, w.ID())
+			}
 		}
 		d.routes(&s, c, w)
 	}
