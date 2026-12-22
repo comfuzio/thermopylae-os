@@ -226,7 +226,7 @@ A rule without `dest`, `protocol` and `ports` covers all traffic of its devices:
 | Field | What it is |
 |---|---|
 | `name` | List name rules, unique. |
-| `presets` | *Optional.* Premade lists, refreshed daily: `bunny`, `cloudflare`, `cloudfront`, `fastly`, `gcore`, `quiccloud`. Only those in use are fetched. |
+| `presets` | *Optional.* Premade lists, refreshed daily: `betterstack`, `bunny`, `cloudflare`, `cloudfront`, `fastly`, `gcore`, `github` (webhooks), `mollie`, `pingdom`, `quiccloud`, `statuscake`, `stripe` (webhooks), `uptimerobot`. Only those in use are fetched. |
 | `entries` | *Optional.* Your own IPv4 addresses and ranges, `"192.0.2.7"` or `"203.0.113.0/24"`. |
 
 A list needs at least one preset or entry. A list in use cannot be deleted.
