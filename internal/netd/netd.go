@@ -60,6 +60,8 @@ type Daemon struct {
 	cfg    *config.Config
 	state  applied
 	leases map[string]Lease
+	can    map[string][]int // see speeds
+	cables cables
 	// IPv6, by WAN port: what each learned, which carry it now, and the /64s
 	// each network has.
 	leases6 map[string]Lease6
@@ -494,6 +496,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		return err
 	}
 	d.monitor()
+	d.setSpeeds(c)
 	log.Printf("generation %d is active (%s), %d port(s) rebuilt", gen, mode, len(changed)+len(some))
 	switch mode {
 	case "normal":
@@ -542,6 +545,7 @@ func (d *Daemon) Reconcile() {
 	if d.cfg == nil || d.state.Gen <= 0 {
 		return
 	}
+	d.watchCables(time.Now())
 	again := d.retry6
 	for _, l := range d.leases6 {
 		// An old prefix has had its time.

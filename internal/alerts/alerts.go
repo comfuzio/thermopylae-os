@@ -20,13 +20,14 @@ const (
 	WANUp        Kind = "wan.up"
 	VPNDown      Kind = "vpn.down"
 	VPNUp        Kind = "vpn.up"
+	PortUnstable Kind = "port.unstable" // the link of a port goes up and down
 	ConfigFailed Kind = "config.failed" // the confirmed configuration did not start; an older one or the safe one runs
 	ChangeUndone Kind = "change.undone" // a change nobody confirmed was undone
 	Test         Kind = "test"          // "send test" in the web interface; never combined or held back
 )
 
 // Kinds are the ones a channel can choose, in the order the web interface shows them.
-var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, ConfigFailed, ChangeUndone}
+var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, ConfigFailed, ChangeUndone}
 
 // Known reports whether k is a kind a channel can choose.
 func Known(k Kind) bool {
@@ -88,6 +89,8 @@ func summary(a Alert) string {
 		return "the connection " + a.Subject + " went up or down"
 	case VPNDown, VPNUp:
 		return "the VPN " + a.Subject + " went up or down"
+	case PortUnstable:
+		return "the port " + a.Subject + " was unstable"
 	}
 	return "this happened"
 }
