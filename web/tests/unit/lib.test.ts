@@ -5,7 +5,8 @@ import { Commit, type Outside, type Saved, type State } from '../../src/lib/comm
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
-import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
+import { blocked, readable, size } from '../../src/lib/assistant.ts'
+import type { AssistantPreview, Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
   version: 1, hostname: 'gate',
@@ -322,5 +323,22 @@ describe('packages', () => {
     setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
+  })
+})
+
+describe('the assistant', () => {
+  const preview = (body: string): AssistantPreview => ({ id: 'x', provider: 'Mistral', eu: true, expires: '', request: { method: 'POST', url: 'https://api.mistral.ai/v1/chat/completions', header: {}, body } })
+  it('shows the body as it is, broken into lines if it is JSON', () => {
+    expect(readable('{"a":[1,"<hidden:wan1-address>"]}')).toBe('{\n  "a": [\n    1,\n    "<hidden:wan1-address>"\n  ]\n}')
+    expect(readable('not json')).toBe('not json')
+  })
+  it('says how much leaves the router', () => {
+    expect(size(preview('x'.repeat(10)))).toBe('10 bytes')
+    expect(size(preview('é'.repeat(1024)))).toBe('2 KB')
+  })
+  it('takes a proposal only for the configuration it was made for', () => {
+    expect(blocked({ title: 't', explanation: '', gen: 4, config: conf }, 4)).toBe('')
+    expect(blocked({ title: 't', explanation: '', gen: 3, config: conf }, 4)).toContain('changed since')
+    expect(blocked({ title: 't', explanation: '', gen: 4, problem: 'sets passwords' }, 4)).toContain('cannot be used')
   })
 })

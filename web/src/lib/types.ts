@@ -79,3 +79,8 @@ export interface Client { mac: string; ip: string; hostname: string; network: st
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
+export interface AssistantProvider { id: string; name: string; eu: boolean; local?: boolean; model?: string; key: boolean; where: string }
+export interface Assistant { on: boolean; provider: string; model: string; url?: string; keys: string[]; providers: AssistantProvider[] }
+export interface AssistantPreview { id: string; provider: string; eu: boolean; expires: string; request: { method: string; url: string; header: Record<string, string>; body: string } }
+export interface Proposal { title: string; explanation: string; config?: Config; gen: number; problem?: string }
+export interface AssistantAnswer { text: string; proposal?: Proposal }

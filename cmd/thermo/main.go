@@ -94,7 +94,7 @@ func main() {
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
-		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
+		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,

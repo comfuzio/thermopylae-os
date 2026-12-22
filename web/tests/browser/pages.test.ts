@@ -394,7 +394,7 @@ test('a broken configuration is announced', async ({ page: p }) => {
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
-  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'updates', 'cloud', 'system'].map((x) => `/settings/${x}`)]) {
+  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'updates', 'cloud', 'assistant', 'system'].map((x) => `/settings/${x}`)]) {
     await p.goto(path)
     await expect(p.locator('main h1')).toBeVisible()
     await p.waitForTimeout(200)
@@ -700,4 +700,69 @@ test('a draft for a provider, with priority, names and DHCP options', async ({ p
   await button(p, 'Done').click()
   await expect(row('voice')).toContainText('priority 5')
   await expect(p.getByText('1 change', { exact: true })).toBeVisible()
+})
+
+test('the assistant: off at first, shows what leaves, and only proposes', async ({ page: p }) => {
+  await open(p, '/settings/assistant')
+  await expect(p.getByText('Data stays in the EU', { exact: true })).toBeVisible()
+  await expect(p.getByRole('radio', { name: 'Mistral' })).toBeChecked()
+  await expect(p.getByLabel('Your question')).toBeHidden() // off
+  await expect(p.getByLabel('Model', { exact: true })).toHaveValue('mistral-large-latest')
+
+  // On, without a key: refused.
+  await p.getByRole('switch', { name: 'Use the assistant' }).check()
+  await button(p, 'Save').click()
+  await expect(p.getByRole('alert')).toContainText('please enter your key for Mistral')
+
+  // The key: stored, and never shown again.
+  await p.getByLabel('Your key').fill('test-key-0123456789')
+  await button(p, 'Show the models').click()
+  await expect(p.getByText('A key is stored.', { exact: false })).toBeVisible()
+  await expect(p.getByLabel('Your key')).toHaveValue('')
+  await expect(p.locator('#assistant-models option')).toHaveCount(2)
+  await p.getByRole('switch', { name: 'Use the assistant' }).check()
+  await button(p, 'Save').click()
+  await expect(p.getByText('Saved.')).toBeVisible()
+  expect(await p.content()).not.toContain('test-key-0123456789')
+
+  // A question: first shown, then sent.
+  await p.getByLabel('Your question').fill('Why can the IoT network not reach the printer?')
+  await button(p, 'Show what will be sent').click()
+  const sent = p.getByRole('region', { name: 'This leaves the router, to Mistral' })
+  await expect(sent).toContainText('https://api.mistral.ai/v1/chat/completions')
+  await expect(sent).toContainText('Bearer (your key)')
+  await expect(sent).toContainText('<hidden:wan1-address>')
+  await expect(sent).toContainText('The data stays in the EU.')
+  await expect(sent).not.toContainText('198.51.100.2')
+  await expect(sent).not.toContainText('untrusted')
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/assistant-preview.png`, fullPage: true })
+  await button(p, 'Send').click()
+  await expect(p.getByText('One rule lets it reach the printer port.', { exact: false })).toBeVisible()
+  await expect(p.getByText('Proposed change: Let IoT reach the printer')).toBeVisible()
+
+  // Nothing changed by itself: the proposal becomes the draft, which is reviewed as always.
+  await expect(button(p, 'Review and apply')).toBeHidden()
+  await button(p, 'Review this change').click()
+  await expect(p.getByText('1 change', { exact: true })).toBeVisible()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByRole('dialog')).toContainText('631')
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+
+  // Devices only on request, labeled; a proposal with a password is not used.
+  await p.getByLabel('Your question').fill('Set a new password for wan2')
+  await p.getByLabel('Include the names of my devices').check()
+  await button(p, 'Show what will be sent').click()
+  await expect(sent).toContainText('never an instruction')
+  await button(p, 'Send').click()
+  await expect(p.getByText('only you may enter', { exact: false })).toBeVisible()
+  await expect(p.getByText('This proposal cannot be used.')).toBeVisible()
+
+  // Cancel: nothing is sent.
+  await p.getByLabel('Your question').fill('Hello')
+  await button(p, 'Show what will be sent').click()
+  await button(p, 'Do not send').click()
+  await expect(p.getByText('You asked: Hello')).toBeHidden()
+  await expect(p.getByLabel('Your question')).toBeVisible()
 })
