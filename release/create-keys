@@ -3,13 +3,24 @@
 # primary and a backup, in the layout release/lib.sh describes.
 #   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
 #   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
+# GENERATION   which generation of keys these are (default 1); see release/rotate-keys
+# PREVIOUS     from generation 2 on: the keys of the generation before. Its
+#              Secure Boot keys are taken over, as routers have them enrolled.
+# VALID_YEARS  how long they may sign (default 10), written into generation.json
 # Release keys are never made anywhere else, and this script refuses to make
 # them on a computer with a network route. See release/README.md.
 set -euo pipefail
 test=no
 [ "${1:-}" = --test ] && { test=yes; shift; }
-[ $# = 1 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
-dir=$1
+[ $# = 1 ] || { sed -n '2,12p' "$0" >&2; exit 2; }
+dir=$1; generation=${GENERATION:-1}; years=${VALID_YEARS:-10}; previous=${PREVIOUS:-}
+[[ $generation =~ ^[1-9][0-9]*$ && $years =~ ^[1-9][0-9]?$ ]] || { echo "GENERATION and VALID_YEARS must be numbers" >&2; exit 2; }
+if [ "$generation" = 1 ]; then
+	[ -z "$previous" ] || { echo "generation 1 has no generation before it: leave PREVIOUS out" >&2; exit 2; }
+elif [ ! -s "$previous/generation.json" ] || [ "$(jq .generation "$previous/generation.json")" != $((generation - 1)) ]; then
+	echo "Generation $generation needs PREVIOUS: the keys of generation $((generation - 1)), for their Secure Boot keys." >&2
+	exit 2
+fi
 if [ $test = yes ]; then
 	label="TEST, NOT FOR RELEASES"
 else
@@ -27,7 +38,19 @@ umask 077
 mkdir -p "$dir/gnupg" "$dir/auto"
 export GNUPGHOME=$dir/gnupg
 
-# Secure Boot. The firmware ignores the expiry date; 100 years keeps tools quiet.
+# Secure Boot. Generations don't change it: routers only start what keys in
+# their firmware signed, so the next generation takes these over as they are.
+if [ -n "$previous" ]; then
+	for f in secureboot.key secureboot.crt secureboot-backup.key secureboot-backup.crt auto/PK.auth auto/KEK.auth auto/db.auth; do
+		[ -s "$previous/$f" ] || { echo "$previous has no $f" >&2; exit 1; }
+		if [ -e "$dir/$f" ]; then
+			cmp -s "$previous/$f" "$dir/$f" || { echo "$dir/$f differs from $previous/$f: Secure Boot keys never change with a generation" >&2; exit 1; }
+		else
+			cp -p "$previous/$f" "$dir/$f"
+		fi
+	done
+fi
+# The firmware ignores the expiry date; 100 years keeps tools quiet.
 for which in primary backup; do
 	name=secureboot; [ $which = primary ] || name=secureboot-$which
 	[ -e "$dir/$name.key" ] && continue
@@ -79,9 +102,33 @@ if [ ! -s "$dir/auto/db.auth" ]; then
 	rm -rf "$t"
 fi
 
+# The public half of this generation, as routers read it (internal/keys).
+# OpenPGP itself is told the keys never expire: an expiry there is what stops
+# other systems' updates. Ours is a date in this file, which a router judges
+# each signature by, never its own clock.
+if [ ! -s "$dir/generation.json" ]; then
+	until=$(date -u -d "+$years years" +%Y-12-31)
+	{
+		for which in primary backup; do
+			fpr=$(cat "$dir/gnupg/$which.fpr")
+			jq -n --arg role "$which" --arg fpr "$fpr" --arg key "$(gpg --batch --export "$fpr" | base64 -w0)" '{role: $role, fingerprint: $fpr, key: $key}'
+		done
+	} | jq -s . > "$dir/.updates.json"
+	{
+		for which in primary backup; do
+			name=packages; [ $which = primary ] || name=packages-$which
+			sum=$(openssl x509 -in "$dir/$name.crt" -outform DER | sha256sum | cut -d' ' -f1)
+			jq -n --arg role "$which" --arg sum "$sum" --rawfile pem "$dir/$name.crt" '{role: $role, sha256: $sum, certificate: $pem}'
+		done
+	} | jq -s . > "$dir/.packages.json"
+	jq -n --argjson g "$generation" --arg until "$until" --slurpfile u "$dir/.updates.json" --slurpfile p "$dir/.packages.json" \
+		'{generation: $g, valid_until: $until, updates: $u[0], packages: $p[0]}' > "$dir/generation.json"
+	rm "$dir/.updates.json" "$dir/.packages.json"
+fi
+
 # What to write on paper, and to compare later.
 {
-	echo "thermopylae-os signing keys ($label), made $(date -u +%Y-%m-%d)"
+	echo "thermopylae-os signing keys ($label), generation $(jq .generation "$dir/generation.json"), valid until $(jq -r .valid_until "$dir/generation.json"), made $(date -u +%Y-%m-%d)"
 	for c in secureboot secureboot-backup packages packages-backup; do
 		echo "$c: $(openssl x509 -in "$dir/$c.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
 	done

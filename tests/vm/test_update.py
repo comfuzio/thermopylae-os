@@ -75,7 +75,7 @@ try:
     rc, txt = update(check=False); print(txt[-300:])
     assert rc != 0 and ukis() == ["thermopylae-os_0.1.0.efi"]
     rc, txt = vm.run("thermo update", check=False); print(txt)
-    assert rc != 0 and "not signed with our keys" in txt and "is available" not in txt
+    assert rc != 0 and "is refused: it was changed after it was signed" in txt and "is available" not in txt
     assert "update" not in system()
 
     step("good update is installed and marked good")

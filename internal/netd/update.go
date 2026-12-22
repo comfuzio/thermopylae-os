@@ -3,9 +3,11 @@ package netd
 import (
 	"log"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/keys"
 	"github.com/comfuzio/thermopylae-os/internal/packages"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
@@ -21,6 +23,9 @@ type SystemStatus struct {
 	// stops working after it; it is only said.
 	SupportEnd string `json:"support_end,omitempty"`
 	Support    string `json:"support,omitempty"` // "soon" in the last 30 days, then "ended"
+	// What the owner should know about the signing keys, such as that they
+	// expired or were revoked. See internal/keys.
+	Keys []string `json:"keys,omitempty"`
 }
 
 // early tells whether a version is early access: all before 1.0 are.
@@ -71,6 +76,7 @@ func (d *Daemon) Update() *UpdateStatus {
 	u.SystemStatus = systemStatus(running, a.Version, ready, failed)
 	u.SupportEnd = osRelease("SUPPORT_END")
 	u.Support = support(u.SupportEnd, time.Now())
+	u.Keys = keys.Warnings()
 	u.Latest, u.Notes = a.Version, a.Notes
 	if !checked.IsZero() {
 		checked = checked.UTC().Truncate(time.Second)
@@ -164,6 +170,11 @@ func (d *Daemon) Updates() {
 			d.news.add("warning", "This early version is supported until %s. Please update", u.SupportEnd)
 		case "ended":
 			d.news.add("error", "Support for this early version ended on %s. Please update", u.SupportEnd)
+		}
+	}
+	for _, w := range u.Keys {
+		if !slices.Contains(old.Keys, w) {
+			d.news.add("warning", "%s", w)
 		}
 	}
 	if ask {

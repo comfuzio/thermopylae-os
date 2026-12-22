@@ -63,3 +63,20 @@ open(path, "wb").write(data.replace(placeholder, b"thermopylae.image_sha256=" + 
 PY
 	sign_efi "$1" "$2" "$3"
 }
+
+# add_statement KEYS CHAIN STATEMENT WHICH...: sign a statement about keys (see
+# internal/keys) with the named OpenPGP keys, and add it to the chain.
+add_statement() {
+	local keys=$1 chain=$2 statement=$3 sigs=() which t
+	shift 3
+	t=$(mktemp -d)
+	printf '%s' "$statement" > "$t/statement"
+	for which in "$@"; do
+		[ -s "$keys/gnupg/$which.fpr" ] || { echo "$keys has no $which key" >&2; rm -rf "$t"; return 1; }
+		GNUPGHOME=$keys/gnupg gpg --batch --yes --quiet --local-user "$(cat "$keys/gnupg/$which.fpr")" --detach-sign -o "$t/$which.sig" "$t/statement"
+		sigs+=("$(base64 -w0 "$t/$which.sig")")
+	done
+	jq --arg s "$(base64 -w0 "$t/statement")" '.statements += [{statement: $s, signatures: $ARGS.positional}]' "$chain" --args "${sigs[@]}" > "$t/chain"
+	cp "$t/chain" "$chain"
+	rm -rf "$t"
+}

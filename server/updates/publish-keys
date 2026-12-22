@@ -1,0 +1,33 @@
+#!/bin/bash
+# Publish the chain of keys (see internal/keys) for a channel, where every
+# router looks at each check for updates: CHANNEL/keys.json. Statements already
+# on the server stay, so a revocation published alone is never lost again by a
+# later release. Runs where the keys are, never on the server. server/updates/publish
+# calls it for the chain that comes with a release; run it by hand for a revocation.
+#   server/updates/publish-keys CHAIN TARGET [CHANNEL]
+# CHAIN    release/keys/chain.json, or thermopylae-keys.json of a release
+# TARGET   the server's root, user@host:/srv/updates, or a local directory
+# Every statement is signed by itself, and routers check each one: this only
+# checks that the file is a chain.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,11p' "$0" >&2; exit 2; }
+chain=$1; target=$2; channel=${3:-stable}
+[[ $channel =~ ^[a-z0-9-]+$ ]] || { echo "bad channel" >&2; exit 2; }
+jq -e '.statements | type == "array" and all(.[]; (.statement | type == "string") and (.signatures | type == "array"))' "$chain" >/dev/null ||
+	{ echo "$chain is not a chain of keys: not published" >&2; exit 1; }
+case $target in
+*:*) host=${target%%:*} root=${target#*:} ;;
+*) host="" root=$target ;;
+esac
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+rsync -t "${host:+$host:}$root/$channel/keys.json" "$t/old.json" 2>/dev/null || echo '{"statements": []}' > "$t/old.json"
+# Copies of one statement become one, with the signatures of all: a damaged
+# copy on the server never hides a good one.
+jq -s '{statements: ((.[0].statements + .[1].statements) | group_by(.statement)
+	| map({statement: .[0].statement, signatures: (map(.signatures) | add | unique)}))}' "$t/old.json" "$chain" > "$t/keys.json"
+[ "$(jq '.statements | length' "$t/keys.json")" -gt 0 ] || { echo "no statements yet: nothing to publish"; exit 0; }
+if [ -n "$host" ]; then ssh "$host" mkdir -p "$root/$channel"; else mkdir -p "$root/$channel"; fi
+# Swapped in one step, so a router never reads half of it.
+rsync -t --chmod=F644 "$t/keys.json" "${host:+$host:}$root/$channel/.keys.json.new"
+if [ -n "$host" ]; then ssh "$host" mv "$root/$channel/.keys.json.new" "$root/$channel/keys.json"; else mv "$root/$channel/.keys.json.new" "$root/$channel/keys.json"; fi
+echo "published: $channel/keys.json, $(jq '.statements | length' "$t/keys.json") statements"

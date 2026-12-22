@@ -68,7 +68,7 @@ export interface Status {
   left: number
 }
 /** Versions of the router itself: what runs, could be installed, starts at the next restart, and did not start. */
-export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended' }
+export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended'; keys?: string[] }
 export interface Update extends System { supported: boolean; latest: string; notes: string; checked: string | null; check: Progress; install: Progress }
 export interface Cloud {
   supported: boolean; updates: boolean; report: Record<string, unknown>
