@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale } from './types.ts'
+import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -101,6 +101,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'NetBird', () => 'x', () => 'x', [
       [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.range, (x) => x.range || t.automatic], [f.control, (x) => x.management_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
     ], [b.netbird ?? {}], [a.netbird ?? {}] as NetBird[]),
+    ...named((n) => `ZeroTier network ${n}`, (z: ZeroTierNet) => z.name, (z) => z.name, [
+      [f.id, (z) => z.id], [f.range, (z) => z.range], [f.manage, (z) => onOff(z.manage)], [f.networks, (z) => list(z.networks)],
+    ], b.zerotier ?? [], a.zerotier ?? []),
     ...named(() => 'CrowdSec', () => 'x', () => 'x', [
       [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],
     ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
