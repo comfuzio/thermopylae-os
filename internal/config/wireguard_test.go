@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -15,15 +16,15 @@ func wgParse(extra string) (*Config, error) {
 }
 
 func TestWireGuardDefaultsAndKeys(t *testing.T) {
-	c, err := wgParse(`,"wireguard":{"peers":[{"name":"phone","reach":"all"},{"name":"laptop","reach":"networks","networks":["lan"]},{"name":"tablet","address":"10.255.0.9","reach":"router"}]}`)
+	c, err := wgParse(`,"wireguard":{"peers":[{"name":"phone","reach":"all"},{"name":"laptop","reach":"networks","networks":["lan"]},{"name":"tablet","address":"10.100.0.9","reach":"router"}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := c.WireGuard
-	if w.Port != 51820 || w.Range != WireGuardRange || w.Range6 != WireGuardRange6 || !wgKey(w.PrivateKey) {
+	if w.Port != 51820 || w.Range.String() != "10.100.0.0/24" || w.Range6 != WireGuardRange6 || !wgKey(w.PrivateKey) {
 		t.Errorf("%+v", w)
 	}
-	if w.Peers[0].Address.String() != "10.255.0.2" || w.Peers[1].Address.String() != "10.255.0.3" || w.Peers[2].Address.String() != "10.255.0.9" {
+	if w.Peers[0].Address.String() != "10.100.0.2" || w.Peers[1].Address.String() != "10.100.0.3" || w.Peers[2].Address.String() != "10.100.0.9" {
 		t.Errorf("addresses: %+v", w.Peers)
 	}
 	for _, p := range w.Peers {
@@ -54,6 +55,20 @@ func TestWireGuardDefaultsAndKeys(t *testing.T) {
 		t.Error("hidden keys without an earlier configuration:", err)
 	}
 
+	// The range is a free one, and stays once stored.
+	c, err = wgParse(`,"wireguard":{}`)
+	if err != nil || c.WireGuard.Range.String() != "10.100.0.0/24" {
+		t.Fatal(err, c.WireGuard.Range)
+	}
+	c.Networks[0].Address = netip.MustParsePrefix("10.100.0.1/16")
+	if _, err := Parse(c.JSON()); err == nil || !strings.Contains(err.Error(), "change the address of network lan") && !strings.Contains(err.Error(), "change the range of the WireGuard server") {
+		t.Error("a network moved onto the range:", err)
+	}
+	c.WireGuard.Range = netip.Prefix{}
+	if again, err := Parse(c.JSON()); err != nil || again.WireGuard.Range.String() != "10.101.0.0/24" {
+		t.Error("not a free range:", err)
+	}
+
 	// NetBird has 51820 already.
 	c, err = wgParse(`,"packages":[{"name":"netbird","version":"1"}],"wireguard":{}`)
 	if err != nil || c.WireGuard.Port != 51821 {
@@ -79,7 +94,8 @@ func TestWireGuardOwnKey(t *testing.T) {
 func TestWireGuardRules(t *testing.T) {
 	k1, p1 := NewKeys()
 	for _, x := range []struct{ extra, problem string }{
-		{`,"wireguard":{"range":"10.0.10.0/24"}`, "overlaps your network lan"},
+		{`,"wireguard":{"range":"10.0.10.0/24"}`, "network lan (10.0.10.0/24) and the WireGuard server (10.0.10.0/24) overlap: change the "},
+		{`,"wireguard":{"range":"10.0.0.0/16"}`, "overlap"},
 		{`,"wireguard":{"range":"100.64.5.0/24"}`, "must be private"},
 		{`,"wireguard":{"range":"10.9.0.0/8"}`, "must be private"},
 		{`,"wireguard":{"range":"10.9.0.1/24"}`, "must be private"},
@@ -87,7 +103,8 @@ func TestWireGuardRules(t *testing.T) {
 		{`,"wireguard":{"range":"fd00::/64"}`, "must be private"},
 		{`,"wireguard":{"range6":"2001:db8::/64"}`, "private /64"},
 		{`,"wireguard":{"range6":"fd7a:115c:a1e0:1::/64"}`, "overlaps Tailscale"},
-		{`,"packages":[{"name":"netbird","version":"1"}],"netbird":{"range":"10.255.0.0/16"},"wireguard":{}`, "overlaps NetBird"},
+		{`,"packages":[{"name":"netbird","version":"1"}],"netbird":{"range":"10.100.0.0/16"},"wireguard":{}`, ""}, // a free range is taken
+		{`,"packages":[{"name":"netbird","version":"1"}],"netbird":{"range":"10.100.0.0/16"},"wireguard":{"range":"10.100.5.0/24"}`, "NetBird (10.100.0.0/16) and the WireGuard server"},
 		{`,"packages":[{"name":"netbird","version":"1"}],"wireguard":{"port":51820}`, "NetBird uses port 51820"},
 		{`,"wireguard":{"port":53}`, "port 53"},
 		{`,"forwards":[{"wan":"wan1","protocol":"udp","port":51820,"to":"10.0.10.5","to_port":51820}],"wireguard":{}`, "port forward 1 uses its port"},
@@ -100,10 +117,10 @@ func TestWireGuardRules(t *testing.T) {
 		{`,"wireguard":{"peers":[{"name":"a","reach":"networks"}]}`, "at least one network"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"networks","networks":["nope"]}]}`, "does not exist"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"all","networks":["lan"]}]}`, "only for reach networks"},
-		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.255.0.1"}]}`, "not free"},
-		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.255.0.255"}]}`, "not free"},
+		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.100.0.1"}]}`, "not free"},
+		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.100.0.255"}]}`, "not free"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.255.1.5"}]}`, "not free"},
-		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.255.0.5"},{"name":"b","reach":"all","address":"10.255.0.5"}]}`, "not free"},
+		{`,"wireguard":{"peers":[{"name":"a","reach":"all","address":"10.100.0.5"},{"name":"b","reach":"all","address":"10.100.0.5"}]}`, "not free"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"all","public_key":"` + p1 + `"},{"name":"b","reach":"all","public_key":"` + p1 + `"}]}`, "another device has it"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"all","private_key":"` + k1 + `","public_key":"` + PublicKey(newPrivate()) + `"}]}`, "does not belong"},
 		{`,"wireguard":{"peers":[{"name":"a","reach":"all","private_key":"` + k1 + `"}]}`, ""},
@@ -128,7 +145,7 @@ func TestPeerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"PrivateKey = " + c.WireGuard.Peers[0].PrivateKey, "Address = 10.255.0.2/32, fd3c:9e4b:1a07::2/128", "DNS = 10.255.0.1",
+		"PrivateKey = " + c.WireGuard.Peers[0].PrivateKey, "Address = 10.100.0.2/32, fd3c:9e4b:1a07::2/128", "DNS = 10.100.0.1",
 		"PublicKey = " + PublicKey(c.WireGuard.PrivateKey), "AllowedIPs = 0.0.0.0/0, ::/0", "Endpoint = home.example.eu:51999",
 	} {
 		if !strings.Contains(f, want+"\n") {
@@ -136,11 +153,11 @@ func TestPeerFile(t *testing.T) {
 		}
 	}
 	f, _ = c.PeerFile("laptop", "2001:db8::1")
-	if !strings.Contains(f, "AllowedIPs = 10.255.0.1/32, fd3c:9e4b:1a07::1/128, 10.0.20.0/24\n") || !strings.Contains(f, "Endpoint = [2001:db8::1]:51999\n") {
+	if !strings.Contains(f, "AllowedIPs = 10.100.0.1/32, fd3c:9e4b:1a07::1/128, 10.0.20.0/24\n") || !strings.Contains(f, "Endpoint = [2001:db8::1]:51999\n") {
 		t.Error(f)
 	}
 	f, _ = c.PeerFile("tab", "192.0.2.1")
-	if !strings.Contains(f, "AllowedIPs = 10.255.0.1/32, fd3c:9e4b:1a07::1/128\n") || strings.Contains(f, "DNS") {
+	if !strings.Contains(f, "AllowedIPs = 10.100.0.1/32, fd3c:9e4b:1a07::1/128\n") || strings.Contains(f, "DNS") {
 		t.Error(f)
 	}
 	if _, err := c.PeerFile("nope", "x"); err == nil {

@@ -3,7 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import { WG_RANGE, wgClash } from '../src/lib/ip.ts'
+import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
 import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
@@ -240,15 +240,12 @@ class Router {
     }
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
-    const has = (n: string) => c.packages?.some((p) => p.name === n)
     if (c.wireguard) {
       const names = (c.wireguard.peers ?? []).map((p) => p.name)
       if (new Set(names).size !== names.length) out.push('WireGuard server: a device name is used twice')
-      if (has('netbird') && (c.wireguard.port ?? 51821) === 51820) out.push('WireGuard server: NetBird uses port 51820, please choose another one, like 51821')
-      const range = c.wireguard.range ?? WG_RANGE, clash = wgClash(range, c)
-      if (clash) out.push(`WireGuard server: the range ${range} overlaps ${clash}`)
+      if (c.packages?.some((p) => p.name === 'netbird') && (c.wireguard.port ?? 51821) === 51820) out.push('WireGuard server: NetBird uses port 51820, please choose another one, like 51821')
     }
-    if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
+    out.push(...conflicts(uses(c)).map(message)) // as the router says it
     return out
   }
   run(gen: number) {
@@ -285,7 +282,7 @@ class Router {
   wireguard(c: Config) {
     const w = c.wireguard!
     w.port ??= c.packages?.some((p) => p.name === 'netbird') ? 51821 : 51820
-    w.range ??= '10.255.0.0/24'
+    w.range ??= freeRange(uses(c), 'wgserver', 24)
     w.range6 ??= 'fd3c:9e4b:1a07::/64'
     if (!this.keys.has('')) this.keys.set('', fakeKey())
     w.private_key = 'hidden'

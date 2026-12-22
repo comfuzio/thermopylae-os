@@ -1,6 +1,7 @@
 // Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { isGateway, overlap, parsePrefix } from './ip.ts'
+import { formatIP, isGateway, overlap, parsePrefix } from './ip.ts'
+import { against, describe, short, uses } from './ranges.ts'
 import type { Config, Network, Rule, WAN } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
@@ -146,8 +147,10 @@ export function suggestNetwork(c: Draft): Network {
 }
 export function networkProblem(c: Draft, n: Network, self?: Network): string {
   if (!isGateway(n.address)) return t.errors.gateway
-  const other = c.networks.find((o) => o !== self && overlap(parsePrefix(o.address)!, parsePrefix(n.address)!))
-  return other ? t.errors.overlap(other.name) : ''
+  const p = parsePrefix(n.address)!
+  const others = uses({ ...c, networks: c.networks.filter((o) => o !== self) })
+  const other = against(others, { kind: 'network', name: n.name, range: `${formatIP(p.first)}/${p.bits}` })[0]
+  return other ? t.errors.overlap(describe(other), short(other.range)) : ''
 }
 
 // ---- whole networks through a VPN

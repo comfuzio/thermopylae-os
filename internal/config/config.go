@@ -223,6 +223,23 @@ func ParseWith(data []byte, old ...*Config) (*Config, error) {
 	return c, c.Validate()
 }
 
+// ParseStored reads a configuration that the router stored earlier. Ranges
+// that collide (see ranges.go) do not stop it: those rules grow with new
+// packages, and a configuration the router ran with must not leave it closed
+// after an update. Everything else must still be valid.
+func ParseStored(data []byte) (*Config, error) {
+	c, err := Parse(data)
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range j.Unwrap() {
+			if _, conflict := e.(Conflict); !conflict {
+				return c, err
+			}
+		}
+		return c, nil
+	}
+	return c, err
+}
+
 func (c *Config) JSON() []byte {
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -326,7 +343,7 @@ func (c *Config) Validate() error {
 
 	nets, vlans := map[string]bool{}, map[int]bool{}
 	mgmt := false
-	for i, n := range c.Networks {
+	for _, n := range c.Networks {
 		if !labelRe.MatchString(n.Name) || n.Name == "any" || n.Name == "internet" {
 			bad("network name %q is not valid", n.Name)
 		}
@@ -340,11 +357,6 @@ func (c *Config) Validate() error {
 		if !gateway(n.Address) {
 			bad("network %s: %s is not a usable IPv4 gateway address", n.Name, n.Address)
 			continue
-		}
-		for _, o := range c.Networks[:i] {
-			if o.Address.IsValid() && o.Address.Overlaps(n.Address) {
-				bad("networks %s and %s overlap", o.Name, n.Name)
-			}
 		}
 		if d := n.DHCP; d != nil {
 			if !n.Address.Contains(d.Start) || !n.Address.Contains(d.End) || d.End.Less(d.Start) {
@@ -479,12 +491,6 @@ func (c *Config) Validate() error {
 		case "static":
 			if !w.Address.IsValid() || !w.Address.Addr().Is4() || !w.Gateway.Is4() || w.Gateway == w.Address.Addr() {
 				bad("WAN %s: a fixed address needs an IPv4 address and gateway", w.ID())
-				continue
-			}
-			for _, n := range c.Networks {
-				if n.Address.IsValid() && n.Address.Overlaps(w.Address) {
-					bad("WAN %s overlaps network %s", w.ID(), n.Name)
-				}
 			}
 		default:
 			bad("WAN %s: unknown addressing %q", w.ID(), w.Addressing)
@@ -523,6 +529,9 @@ func (c *Config) Validate() error {
 			bad("VPN %s: path %d is out of range or used twice", v.Name, v.Path)
 		}
 		paths[v.Path], withWAN[v.Name] = true, true // from here on, a way out like any other
+	}
+	for _, x := range c.Conflicts() { // see ranges.go
+		errs = append(errs, x)
 	}
 
 	via := map[string]bool{DefaultGroup: true}

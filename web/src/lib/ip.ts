@@ -53,27 +53,6 @@ export function parsePorts(s: string): string[] | null {
   }) ? all : null
 }
 
-/** The range a new WireGuard server takes, and the next ones to try if that is used. */
-export const WG_RANGE = '10.255.0.0/24'
-const WG_CANDIDATES = [WG_RANGE, '10.254.0.0/24', '10.253.0.0/24', '172.31.255.0/24', '192.168.255.0/24']
-/** Ranges that a WireGuard range must not overlap: networks, Tailscale, NetBird. */
-export function takenRanges(c: { networks: { name: string; address: string }[]; packages?: { name: string }[]; netbird?: { range?: string } }): [string, Prefix][] {
-  const out: [string, Prefix][] = []
-  for (const n of c.networks) { const p = parsePrefix(n.address); if (p) out.push([n.name, p]) }
-  out.push(['Tailscale', parsePrefix(TAILNET)!])
-  if (c.netbird || c.packages?.some((p) => p.name === 'netbird')) out.push(['NetBird', parsePrefix(c.netbird?.range || TAILNET)!])
-  return out
-}
-/** What a WireGuard range overlaps, or '' if nothing. The router checks more. */
-export function wgClash(range: string, c: Parameters<typeof takenRanges>[0]) {
-  const r = parsePrefix(range)
-  return (r && takenRanges(c).find(([, p]) => overlap(r, p))?.[0]) ?? ''
-}
-/** A free range for a new WireGuard server: '' if the default is free, so that it stays out of the configuration. */
-export function proposeRange(c: Parameters<typeof takenRanges>[0]) {
-  const free = WG_CANDIDATES.find((x) => !wgClash(x, c))
-  return free && free !== WG_RANGE ? free : ''
-}
 /** The rule of the router: private IPv4, /16 to /29, written as a network. */
 export function badWgRange(s: string) {
   const p = parsePrefix(s)

@@ -3,7 +3,8 @@
   // which are part of the configuration, and what its server can still do.
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { TAILNET, badNetBirdRange, overlap, parsePrefix } from '../lib/ip.ts'
+  import { TAILNET, badNetBirdRange } from '../lib/ip.ts'
+  import { conflictsOf, freeRange, uses } from '../lib/ranges.ts'
   import type { NetBird } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Advanced from './Advanced.svelte'
@@ -33,16 +34,16 @@
   const nets = $derived(d.netbird?.networks ?? [])
   const badUrl = $derived(!!d.netbird?.management_url && !/^https?:\/\/[^/@?#\s]+\/?$/.test(d.netbird.management_url))
   const badRange = $derived(!!d.netbird?.range && badNetBirdRange(d.netbird.range))
-  const clash = $derived.by(() => {
-    const r = parsePrefix(d.netbird?.range || TAILNET)
-    return d.packages.some((p) => p.name === 'tailscale') && !!r && overlap(r, parsePrefix(TAILNET)!)
-  })
+  /** What else uses NetBird's addresses, and a range that nothing uses. */
+  const clash = $derived(badRange ? [] : conflictsOf(d, 'netbird'))
+  const free = $derived(clash.length ? freeRange(uses(d), 'netbird', 16) : '')
   const badHost = $derived(!!d.netbird?.hostname && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.netbird.hostname))
 </script>
 <section class="card pad stack" aria-label="{t.netbird.title}: {t.nav.settings}">
   <h2>{t.netbird.title}</h2>
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
-  {#if clash}<p class="note bad" role="alert">{t.netbird.together}</p>{/if}
+  {#if clash.length}<div class="note bad" role="alert"><p>{t.netbird.clash}</p><ul>{#each clash as c (c)}<li>{c}</li>{/each}</ul>
+    {#if free}<p>{t.netbird.free(free)}</p><button class="button" onclick={() => set({ range: free })}>{t.netbird.useFree(free)}</button>{/if}</div>{/if}
   {#if !running || !s}<p class="soft">{running ? t.netbird.states.starting : t.netbird.first}</p>
   {:else}
     <div class="spread"><span class="state" role="status"><span class="dot" class:up={s.state === 'up'} class:down={s.state === 'stopped'}></span>{t.netbird.states[s.state]}</span>
@@ -68,7 +69,7 @@
     <ul>{#each t.netbird.serverList as line (line)}<li>{line}</li>{/each}</ul>
     <p class="soft small">{t.netbird.cannot}</p>
   </div>
-  <Advanced open={badUrl || badHost || badRange || clash}>
+  <Advanced open={badUrl || badHost || badRange || clash.length > 0}>
     <Field label={t.netbird.range} hint={t.netbird.rangeHint} error={badRange ? t.netbird.badRange : ''}>{#snippet children(a)}<input {...a} value={d.netbird?.range ?? ''} oninput={(e) => set({ range: e.currentTarget.value.trim() })} placeholder={TAILNET} spellcheck="false" />{/snippet}</Field>
     <Field label={t.netbird.url} hint={t.netbird.urlHint} error={badUrl ? t.netbird.badUrl : ''}>{#snippet children(a)}<input {...a} value={d.netbird?.management_url ?? ''} oninput={(e) => set({ management_url: e.currentTarget.value.trim() })} spellcheck="false" autocapitalize="none" inputmode="url" />{/snippet}</Field>
     <Field label={t.netbird.hostname} hint={t.netbird.hostnameHint} error={badHost ? t.system.badHost : ''}>{#snippet children(a)}<input {...a} value={d.netbird?.hostname ?? ''} oninput={(e) => set({ hostname: e.currentTarget.value.trim() })} spellcheck="false" autocapitalize="none" />{/snippet}</Field>

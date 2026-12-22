@@ -10,7 +10,7 @@ import (
 
 func TestServerConf(t *testing.T) {
 	_, pub := config.NewKeys()
-	w := &config.WireGuard{Port: 51821, Range: config.WireGuardRange, Range6: config.WireGuardRange6, PrivateKey: "KEY",
+	w := &config.WireGuard{Port: 51821, Range: netip.MustParsePrefix("10.255.0.0/24"), Range6: config.WireGuardRange6, PrivateKey: "KEY",
 		Peers: []config.Peer{{Name: "a", Address: netip.MustParseAddr("10.255.0.7"), PublicKey: pub, PresharedKey: "PSK"}}}
 	s := serverConf(w)
 	for _, want := range []string{"PrivateKey = KEY\n", "ListenPort = 51821\n", "PublicKey = " + pub + "\n", "AllowedIPs = 10.255.0.7/32, fd3c:9e4b:1a07::7/128\n", "PresharedKey = PSK\n"} {

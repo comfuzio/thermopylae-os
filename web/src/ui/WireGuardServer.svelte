@@ -5,8 +5,9 @@
   import { app } from '../lib/app.svelte.ts'
   import { sayReach } from '../lib/diff.ts'
   import { ago } from '../lib/format.ts'
-  import { WG_RANGE, badWgRange, nextPeerAddress, proposeRange, wgClash } from '../lib/ip.ts'
+  import { badWgRange, nextPeerAddress } from '../lib/ip.ts'
   import { qr, qrPath } from '../lib/qr.ts'
+  import { conflictsOf, freeRange, uses } from '../lib/ranges.ts'
   import type { Peer, WireGuard } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from './Add.svelte'
@@ -17,11 +18,12 @@
   const d = $derived(app.draft!)
   const w = $derived(d.wireguard)
   const peers = $derived(w?.peers ?? [])
-  const range = $derived(w?.range || WG_RANGE)
+  const range = $derived(w?.range ?? '')
   const netbird = $derived(d.packages.some((p) => p.name === 'netbird'))
 
   function turnOn() {
-    const r = proposeRange(d)
+    // A free range, chosen here so that the devices' addresses are known at once.
+    const r = freeRange(uses(d), 'wgserver', 24)
     d.wireguard = { ...(r ? { range: r } : {}), ...(netbird ? { port: 51821 } : {}) }
   }
   function turnOff() { if (confirm(t.wg.turnOffAsk)) delete d.wireguard }
@@ -35,7 +37,7 @@
   const badPort = $derived(w?.port !== undefined && (!Number.isInteger(w.port) || w.port < 1 || w.port > 65535))
   const portClash = $derived(netbird && (w?.port ?? 51820) === 51820)
   const badHost = $derived(!!w?.host && !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(w.host) && !/^[0-9a-f:]+$/i.test(w.host))
-  const rangeProblem = $derived(w?.range ? (badWgRange(w.range) ? t.wg.badRange : wgClash(w.range, d) ? t.wg.clash(wgClash(w.range, d)) : '') : wgClash(WG_RANGE, d) ? t.wg.clash(wgClash(WG_RANGE, d)) : '')
+  const rangeProblem = $derived(w?.range && badWgRange(w.range) ? t.wg.badRange : w ? conflictsOf(d, 'wgserver').join(' ') : '')
   const badRange6 = $derived(!!w?.range6 && !/^f[cd][0-9a-f]{2}(:[0-9a-f]{1,4}){0,3}::\/64$/i.test(w.range6))
 
   // Whether a device is on the router already: then its file is there.
@@ -96,7 +98,7 @@
       <Field label={t.wg.host} hint={t.wg.hostHint} error={badHost ? t.wg.badHost : ''}>{#snippet children(a)}<input {...a} value={w.host ?? ''} oninput={(e) => set({ host: e.currentTarget.value.trim().toLowerCase() })} placeholder="home.example.eu" spellcheck="false" autocapitalize="none" />{/snippet}</Field>
       <Advanced open={badPort || portClash || !!rangeProblem || badRange6}>
         <Field label={t.wg.port} hint={t.wg.portHint} error={badPort ? t.errors.number(1, 65535) : portClash ? t.wg.netbird : ''}>{#snippet children(a)}<input {...a} value={w.port ?? ''} placeholder="51820" inputmode="numeric" oninput={(e) => set({ port: e.currentTarget.value.trim() ? Number(e.currentTarget.value) : 0 })} />{/snippet}</Field>
-        <Field label={t.wg.range} hint={t.wg.rangeHint} error={rangeProblem}>{#snippet children(a)}<input {...a} value={w.range ?? ''} placeholder={WG_RANGE} oninput={(e) => set({ range: e.currentTarget.value.trim() })} spellcheck="false" />{/snippet}</Field>
+        <Field label={t.wg.range} hint={t.wg.rangeHint} error={rangeProblem}>{#snippet children(a)}<input {...a} value={w.range ?? ''} placeholder={t.automatic} oninput={(e) => set({ range: e.currentTarget.value.trim() })} spellcheck="false" />{/snippet}</Field>
         <Field label={t.wg.range6} hint={t.wg.range6Hint} error={badRange6 ? t.wg.badRange6 : ''}>{#snippet children(a)}<input {...a} value={w.range6 ?? ''} placeholder="fd3c:9e4b:1a07::/64" oninput={(e) => set({ range6: e.currentTarget.value.trim().toLowerCase() })} spellcheck="false" />{/snippet}</Field>
         <div><button class="button danger" onclick={turnOff}>{t.wg.turnOff}</button></div>
       </Advanced>

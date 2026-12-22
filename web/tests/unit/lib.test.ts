@@ -4,7 +4,8 @@ import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, proposeRange, wgClash, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -326,14 +327,12 @@ describe('packages', () => {
 })
 
 describe('WireGuard server', () => {
-  it('finds a range that clashes with nothing', () => {
-    expect(proposeRange(base())).toBe('')
-    const home = { ...base(), networks: [...base().networks, { name: 'odd', vlan: 30, address: '10.255.0.1/16' }] }
-    expect(wgClash('10.255.0.0/24', home)).toBe('odd')
-    expect(proposeRange(home)).toBe('10.254.0.0/24')
-    expect(wgClash('100.70.0.0/24', base())).toBe('Tailscale')
-    expect(wgClash('10.100.1.0/24', { ...base(), netbird: { range: '10.100.0.0/16' } })).toBe('NetBird')
-    expect(wgClash('10.100.1.0/24', base())).toBe('')
+  it('takes a free range, and its range is one of all ranges', () => {
+    expect(freeRange(uses(base()), 'wgserver', 24)).toBe('10.100.0.0/24')
+    const b = base()
+    b.wireguard = { range: '10.0.20.0/24' }
+    expect(uses(b)).toContainEqual({ kind: 'wgserver', range: '10.0.20.0/24' })
+    expect(conflictsOf(b, 'wgserver')).toEqual(['network iot (10.0.20.0/24) and the WireGuard server (10.0.20.0/24) overlap: change the range of the WireGuard server'])
   })
   it('checks ranges and hands out addresses', () => {
     expect(['10.255.0.0/24', '10.255.0.1/24', '10.0.0.0/8', '10.9.9.0/30', '100.64.0.0/24', '172.16.4.0/22'].map(badWgRange)).toEqual([false, true, true, true, true, false])

@@ -47,11 +47,9 @@ const (
 	netbirdPort = 51820
 )
 
-// The ranges a new server takes. Few home networks use them.
-var (
-	WireGuardRange  = netip.MustParsePrefix("10.255.0.0/24")
-	WireGuardRange6 = netip.MustParsePrefix("fd3c:9e4b:1a07::/64")
-)
+// WireGuardRange6 is the IPv6 range a new server takes. Its IPv4 range is a
+// free one, see FreeRange.
+var WireGuardRange6 = netip.MustParsePrefix("fd3c:9e4b:1a07::/64")
 
 var peerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,23}$`)
 
@@ -111,7 +109,7 @@ func (c *Config) wireGuardDefaults() {
 		}
 	}
 	if !w.Range.IsValid() {
-		w.Range = WireGuardRange
+		w.Range, _ = c.FreeRange(UseWGServer, 24) // stored as parsed, so it stays
 	}
 	if !w.Range6.IsValid() {
 		w.Range6 = WireGuardRange6
@@ -246,14 +244,17 @@ func (c *Config) validateWireGuard() (errs []error) {
 		}
 	}
 	if r := w.Range; !r.Addr().Is4() || r.Bits() < 16 || r.Bits() > 29 || r != r.Masked() || !private4(r) {
-		bad("the range %s must be private IPv4, between /16 and /29, like 10.255.0.0/24", r)
+		bad("the range %s must be private IPv4, between /16 and /29, like 10.100.0.0/24", r)
 		return errs
 	}
 	if r := w.Range6; !r.Addr().Is6() || r.Bits() != 64 || r != r.Masked() || !netip.MustParsePrefix("fc00::/7").Contains(r.Addr()) {
 		bad("the IPv6 range %s must be a private /64, like %s", r, WireGuardRange6)
 		return errs
 	}
-	errs = append(errs, c.wireGuardClash(w.Range, w.Range6)...)
+	// Overlaps of the IPv4 range are found with all others, see ranges.go.
+	if w.Range6.Overlaps(TailnetV6) {
+		bad("the IPv6 range %s overlaps Tailscale's addresses %s", w.Range6, TailnetV6)
+	}
 	if !wgKey(w.PrivateKey) {
 		bad("the router's key is not a WireGuard key")
 	}
@@ -299,44 +300,6 @@ func (c *Config) validateWireGuard() (errs []error) {
 		default:
 			bad("reach must be router, networks or all")
 		}
-	}
-	return errs
-}
-
-// wireGuardClash tells what else uses addresses of the server's ranges. It is
-// on its own so that a general check of all ranges can take its place.
-func (c *Config) wireGuardClash(r, r6 netip.Prefix) (errs []error) {
-	bad := func(f string, a ...any) {
-		errs = append(errs, fmt.Errorf("WireGuard server: the range %s "+f, append([]any{r}, a...)...))
-	}
-	for _, n := range c.Networks {
-		if n.Address.IsValid() && n.Address.Overlaps(r) {
-			bad("overlaps your network %s", n.Name)
-		}
-	}
-	if r.Overlaps(Tailnet) {
-		bad("overlaps Tailscale's addresses %s", Tailnet)
-	}
-	if (c.NetBird != nil || c.Package("netbird") != "") && r.Overlaps(c.NetBirdRange()) {
-		bad("overlaps NetBird's addresses %s", c.NetBirdRange())
-	}
-	for _, w := range c.WANs {
-		if w.Address.IsValid() && w.Address.Overlaps(r) {
-			bad("overlaps WAN %s", w.ID())
-		}
-		for _, p := range w.Only {
-			if p.IsValid() && p.Overlaps(r) {
-				bad("overlaps what WAN %s is for", w.ID())
-			}
-		}
-	}
-	for _, v := range c.VPNs {
-		if r.Contains(v.Address) || r.Contains(v.DNS) {
-			bad("contains an address of VPN %s", v.Name)
-		}
-	}
-	if r6.Overlaps(TailnetV6) {
-		errs = append(errs, fmt.Errorf("WireGuard server: the IPv6 range %s overlaps Tailscale's addresses %s", r6, TailnetV6))
 	}
 	return errs
 }
