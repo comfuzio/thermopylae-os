@@ -413,7 +413,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `ports` | *Optional.* What the networks in `from` may reach: `"80"` (TCP), `"53/udp"`, `"8000-8100/tcp"`. |
 | `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
 | `command` | *Optional.* A list of words, instead of the image's own command. |
-| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. |
+| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
 | `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |

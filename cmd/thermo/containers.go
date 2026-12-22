@@ -138,11 +138,17 @@ func containerRun(args []string) error {
 			}
 		}
 	}
+	// Written new, so that it has this mode from its first byte on.
+	env := config.EnvFile(args[0])
+	os.Remove(env)
+	if err := os.WriteFile(env, []byte(s.File), 0o600); err != nil {
+		return err
+	}
 	podman, err := exec.LookPath("podman")
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(podman, append([]string{"podman"}, s.Args...), os.Environ())
+	return syscall.Exec(podman, append([]string{"podman"}, s.Args...), append(os.Environ(), s.Own...))
 }
 
 // containerUpdateRun downloads the image again and, if it changed, restarts the
