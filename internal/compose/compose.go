@@ -193,6 +193,9 @@ func service(key string, s *Map) (*config.Container, []string, error) {
 	if x.Image == "" {
 		return nil, nil, errors.New("it has no image")
 	}
+	if !config.ImageName(x.Image) {
+		return nil, nil, fmt.Errorf("the image %q is not a valid name", x.Image)
+	}
 	switch v := get(s, "command").(type) {
 	case string:
 		x.Command = split(v)

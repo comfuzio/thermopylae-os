@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/mail"
 	"slices"
+	"strings"
 
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
 )
@@ -38,6 +39,10 @@ type AlertChannel struct {
 	Events []alerts.Kind `json:"events"`
 	// Details allows addresses and device names in messages.
 	Details bool `json:"details,omitempty"`
+
+	// moved is set when a stored secret was not reused because it would go
+	// somewhere else than where it was entered for.
+	moved bool
 }
 
 // AlertChannel finds a channel by name.
@@ -68,6 +73,22 @@ func (a *AlertChannel) MailPort() int {
 
 // secrets are the fields that are shown as Hidden.
 func (a *AlertChannel) secrets() []*string { return []*string{&a.URL, &a.Token, &a.Password} }
+
+// target is where the secrets of a channel go. A stored secret is reused only
+// for the same target, so that changing where a channel sends never takes the
+// old secret along. A webhook is its own target (the whole address is the
+// secret), and a bot token only ever goes to Telegram; a mail password goes to
+// one server, port and kind of encryption, for one user.
+func (a *AlertChannel) target() string {
+	if a.Type != "email" {
+		return a.Type
+	}
+	sec := a.Security
+	if sec == "" {
+		sec = "starttls"
+	}
+	return fmt.Sprintf("email %s %d %s %s", strings.ToLower(a.Server), a.MailPort(), sec, a.User)
+}
 
 func (c *Config) validateAlerts() []error {
 	var errs []error
@@ -115,7 +136,10 @@ func (c *Config) validateAlerts() []error {
 				bad("%v", err)
 			}
 		case "email":
-			if a.Password == Hidden {
+			switch {
+			case a.Password == Hidden && a.moved:
+				bad("the mail server, port, security or user changed, and the old password is never sent anywhere else: enter it again")
+			case a.Password == Hidden:
 				bad("the password is not known: enter it again")
 			}
 			if a.Security != "" && a.Security != "starttls" && a.Security != "tls" {
@@ -169,7 +193,8 @@ func (c *Config) hideAlertSecrets() {
 }
 
 // takeAlertSecrets keeps the secrets of a channel with the same name and type
-// when they come back as Hidden.
+// when they come back as Hidden, but only while they would go to the same
+// place (see target). Otherwise they stay Hidden, and validation asks for them.
 func (c *Config) takeAlertSecrets(old []*Config) {
 	for i := range c.Alerts.Channels {
 		a := &c.Alerts.Channels[i]
@@ -181,12 +206,21 @@ func (c *Config) takeAlertSecrets(old []*Config) {
 				if o == nil {
 					continue
 				}
-				if x := o.AlertChannel(a.Name); x != nil && x.Type == a.Type {
-					if v := *x.secrets()[n]; v != Hidden && v != "" {
-						*s = v
-						break
-					}
+				x := o.AlertChannel(a.Name)
+				if x == nil || x.Type != a.Type {
+					continue
 				}
+				v := *x.secrets()[n]
+				if v == Hidden || v == "" {
+					continue
+				}
+				if x.target() != a.target() {
+					a.moved = true
+					continue
+				}
+				*s = v
+				a.moved = false
+				break
 			}
 		}
 	}

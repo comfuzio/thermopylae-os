@@ -98,7 +98,9 @@ type gen struct {
 
 func (p *pgp) generation(n int, until string) gen {
 	g := gen{primary: p.key(fmt.Sprintf("gen%d primary", n), "primary"), backup: p.key(fmt.Sprintf("gen%d backup", n), "backup")}
-	g.set = KeySet{Generation: n, ValidUntil: until, Updates: []UpdateKey{g.primary, g.backup}, Packages: []PackageKey{cert(p.t, "packages")}}
+	backup := cert(p.t, "packages backup")
+	backup.Role = "backup"
+	g.set = KeySet{Generation: n, ValidUntil: until, Updates: []UpdateKey{g.primary, g.backup}, Packages: []PackageKey{cert(p.t, "packages"), backup}}
 	return g
 }
 
@@ -111,14 +113,25 @@ func statement(t *testing.T, s Statement) []byte {
 	return b
 }
 
-func (p *pgp) rotate(by UpdateKey, next KeySet, when time.Time) Signed {
-	b := statement(p.t, Statement{Kind: "rotate", Next: &next})
-	return Signed{Statement: base64.StdEncoding.EncodeToString(b), Signatures: []string{p.sign(by, b, when)}}
+func (p *pgp) rotate(by UpdateKey, next KeySet, when time.Time, more ...UpdateKey) Signed {
+	return p.signed(statement(p.t, Statement{Kind: "rotate", Next: &next}), when, append([]UpdateKey{by}, more...)...)
 }
 
 func (p *pgp) revoke(by UpdateKey, generation int, key, since string) Signed {
-	b := statement(p.t, Statement{Kind: "revoke", Generation: generation, Key: key, Since: since, Reason: "copied"})
-	return Signed{Statement: base64.StdEncoding.EncodeToString(b), Signatures: []string{p.sign(by, b, time.Time{})}}
+	return p.revokeAt(time.Time{}, generation, key, since, by)
+}
+
+// revokeAt is a revocation signed by each of by, as if at when.
+func (p *pgp) revokeAt(when time.Time, generation int, key, since string, by ...UpdateKey) Signed {
+	return p.signed(statement(p.t, Statement{Kind: "revoke", Generation: generation, Key: key, Since: since, Reason: "copied"}), when, by...)
+}
+
+func (p *pgp) signed(b []byte, when time.Time, by ...UpdateKey) Signed {
+	s := Signed{Statement: base64.StdEncoding.EncodeToString(b)}
+	for _, k := range by {
+		s.Signatures = append(s.Signatures, p.sign(k, b, when))
+	}
+	return s
 }
 
 func (p *pgp) manifest(by UpdateKey, when time.Time) ([]byte, []byte) {
@@ -174,10 +187,9 @@ func TestTwoGenerationsBehind(t *testing.T) {
 	if err := tr.VerifyManifest(p.manifest(g3.primary, time.Time{})); err != nil {
 		t.Error(err)
 	}
-	if err := tr.VerifyManifest(p.manifest(g2.primary, date("2023-06-01"))); err != nil {
-		t.Errorf("signed before generation 3 came: %v", err)
-	}
-	wantErr(t, tr.VerifyManifest(p.manifest(g1.primary, date("2023-06-01"))), "which newer keys replaced on 2023-01-01")
+	// Older generations sign nothing any more, whatever date they write.
+	wantErr(t, tr.VerifyManifest(p.manifest(g2.primary, date("2023-06-01"))), "of generation 2, which newer keys replaced on 2024-01-01")
+	wantErr(t, tr.VerifyManifest(p.manifest(g1.primary, date("2022-06-01"))), "which newer keys replaced on 2023-01-01")
 	// The router remembers: the image's anchor and the stored state give the same.
 	b, _ := json.Marshal(tr)
 	var stored Trust
@@ -262,10 +274,9 @@ func TestRevocation(t *testing.T) {
 		t.Fatalf("not at the real generation 2: %+v", c.Updates)
 	}
 	wantErr(t, tr.VerifyManifest(p.manifest(thief.primary, time.Time{})), "not signed with any key this router knows")
+	// Whatever date it writes.
 	wantErr(t, tr.VerifyManifest(p.manifest(g1.primary, date("2023-03-15"))), "which was revoked on 2023-02-01")
-	if err := tr.VerifyManifest(p.manifest(g1.primary, date("2023-01-15"))); err != nil {
-		t.Errorf("signed before it was copied: %v", err)
-	}
+	wantErr(t, tr.VerifyManifest(p.manifest(g1.primary, date("2023-01-15"))), "which was revoked on 2023-02-01")
 	// A key of another generation cannot revoke.
 	tr.Apply(chain, Chain{[]Signed{p.revoke(g1.backup, 2, g2.primary.Fingerprint, "2027-01-01T00:00:00Z")}})
 	if len(tr.Revoked) != 1 {
@@ -308,7 +319,7 @@ func TestRefresh(t *testing.T) {
 		t.Error("no keyring for systemd")
 	}
 	files, _ := filepath.Glob(filepath.Join(verity, "*"))
-	if len(files) != 3 { // generations 1 and 2, and someone else's
+	if len(files) != 5 { // two each of generations 1 and 2, and someone else's
 		t.Errorf("certificates: %q", files)
 	}
 	// Later, with nothing downloaded, or something damaged: it stays.
@@ -344,7 +355,7 @@ func TestReleaseScripts(t *testing.T) {
 		t.Helper()
 		c := exec.Command("bash", args...)
 		c.Dir = "../.."
-		c.Env = append(os.Environ(), env)
+		c.Env = append(os.Environ(), strings.Fields(env)...)
 		out, err := c.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, out)
@@ -352,12 +363,26 @@ func TestReleaseScripts(t *testing.T) {
 		return string(out)
 	}
 	chain := filepath.Join(d, "chain.json")
-	for _, g := range []string{"1", "2", "3"} {
-		run("GENERATION="+g, "release/create-keys", "--test", filepath.Join(d, g))
+	// Generation 2 takes over the Secure Boot keys of 1: routers have them enrolled.
+	c := exec.Command("bash", "release/create-keys", "--test", filepath.Join(d, "2"))
+	c.Dir, c.Env = "../..", append(os.Environ(), "GENERATION=2")
+	if out, err := c.CombinedOutput(); err == nil || !strings.Contains(string(out), "needs PREVIOUS") {
+		t.Errorf("generation 2 made without the generation before: %s", out)
+	}
+	os.RemoveAll(filepath.Join(d, "2"))
+	run("GENERATION=1", "release/create-keys", "--test", filepath.Join(d, "1"))
+	run("GENERATION=2 PREVIOUS="+filepath.Join(d, "1"), "release/create-keys", "--test", filepath.Join(d, "2"))
+	run("GENERATION=3 PREVIOUS="+filepath.Join(d, "2"), "release/create-keys", "--test", filepath.Join(d, "3"))
+	for _, f := range []string{"secureboot.crt", "secureboot-backup.key", "auto/db.auth", "auto/PK.auth"} {
+		a, _ := os.ReadFile(filepath.Join(d, "1", f))
+		b, _ := os.ReadFile(filepath.Join(d, "3", f))
+		if len(a) == 0 || string(a) != string(b) {
+			t.Errorf("generation 3 has another %s than generation 1", f)
+		}
 	}
 	run("", "release/rotate-keys", filepath.Join(d, "1"), filepath.Join(d, "2"), chain)
 	run("", "release/rotate-keys", filepath.Join(d, "2"), filepath.Join(d, "3"), chain, "backup")
-	c := exec.Command("bash", "release/rotate-keys", filepath.Join(d, "1"), filepath.Join(d, "3"), chain)
+	c = exec.Command("bash", "release/rotate-keys", filepath.Join(d, "1"), filepath.Join(d, "3"), chain)
 	c.Dir = "../.."
 	if out, err := c.CombinedOutput(); err == nil || !strings.Contains(string(out), "the next after 1 is 2") {
 		t.Errorf("skipped a generation: %s", out)
@@ -380,5 +405,30 @@ func TestReleaseScripts(t *testing.T) {
 	}
 	if len(tr.PackageCerts()) != 5 { // 2 + 2 + 1 not revoked
 		t.Errorf("certificates: %d", len(tr.PackageCerts()))
+	}
+	// An image of generation 3 leaves the revoked certificate out.
+	verity := filepath.Join(d, "verity.d")
+	run("", "build/package-certs", filepath.Join(d, "3", "generation.json"), chain, verity)
+	if files, _ := filepath.Glob(filepath.Join(verity, "*")); len(files) != 1 || filepath.Base(files[0]) != "packages-backup.crt" {
+		t.Errorf("certificates for the image: %q", files)
+	}
+	// The server merges copies of a statement: a damaged one there hides nothing.
+	server := filepath.Join(d, "server")
+	os.MkdirAll(filepath.Join(server, "stable"), 0o755)
+	damaged := Chain{Statements: []Signed{{Statement: ch.Statements[0].Statement, Signatures: []string{"AA=="}}}}
+	b, _ := json.Marshal(damaged)
+	os.WriteFile(filepath.Join(server, "stable", "keys.json"), b, 0o644)
+	if _, err := exec.LookPath("rsync"); err == nil {
+		run("", "server/updates/publish-keys", chain, server)
+		var published Chain
+		readJSON(filepath.Join(server, "stable", "keys.json"), &published)
+		if len(published.Statements) != len(ch.Statements) {
+			t.Errorf("published %d statements, want %d", len(published.Statements), len(ch.Statements))
+		}
+		tr = anchor(t, g1)
+		tr.Apply(published)
+		if tr.Current().Generation != 3 {
+			t.Errorf("from the server: generation %d", tr.Current().Generation)
+		}
 	}
 }

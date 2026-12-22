@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,5 +120,75 @@ func TestAlertChannelTypes(t *testing.T) {
 	}
 	if (&AlertChannel{Security: "tls"}).MailPort() != 465 || (&AlertChannel{Port: 2525}).MailPort() != 2525 {
 		t.Error("ports")
+	}
+}
+
+// A stored secret never goes somewhere the owner did not enter it for: a mail
+// password stays with its server, port, security and user.
+func TestAlertSecretsStayWithTheirServer(t *testing.T) {
+	ev := []alerts.Kind{alerts.WANDown}
+	mail := AlertChannel{Name: "mail", Type: "email", Server: "smtp.example.com", User: "router", Password: "pw",
+		From: "gate@example.com", To: []string{"a@example.com"}, Events: ev}
+	raw, _ := os.ReadFile("testdata/full.json")
+	old, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Alerts.Channels = []AlertChannel{mail,
+		{Name: "phone", Type: "telegram", Token: "123456:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQ", Chat: "-1001", Events: ev},
+		{Name: "team", Type: "discord", URL: "https://discord.com/api/webhooks/1/abc", Events: ev}}
+	if _, err := ParseWith(old.JSON()); err != nil {
+		t.Fatal(err)
+	}
+	parse := func(f func(c *Config)) (*Config, error) {
+		c := old.WithoutSecrets()
+		f(c)
+		return ParseWith(c.JSON(), old)
+	}
+	for name, f := range map[string]func(a *AlertChannel){
+		"server":   func(a *AlertChannel) { a.Server = "smtp.evil.example" },
+		"port":     func(a *AlertChannel) { a.Port = 2525 },
+		"security": func(a *AlertChannel) { a.Security = "tls" },
+		"user":     func(a *AlertChannel) { a.User = "someone" },
+	} {
+		_, err := parse(func(c *Config) { f(c.AlertChannel("mail")) })
+		if err == nil || !strings.Contains(err.Error(), "never sent anywhere else: enter it again") {
+			t.Errorf("%s changed, and the password went along: %v", name, err)
+		}
+	}
+	// What does not change where it goes keeps the secrets.
+	c, err := parse(func(c *Config) {
+		m := c.AlertChannel("mail")
+		m.Port, m.Security, m.Server = 587, "starttls", "SMTP.example.com"
+		m.To, m.Details = []string{"b@example.com"}, true
+		c.AlertChannel("phone").Chat = "@family_group"
+		c.AlertChannel("team").Events = []alerts.Kind{alerts.WANDown, alerts.WANUp}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AlertChannel("mail").Password != "pw" || c.AlertChannel("phone").Token == Hidden || c.AlertChannel("team").URL == Hidden {
+		t.Errorf("secrets lost: %+v", c.Alerts.Channels)
+	}
+	// A new password for the new server is fine.
+	if _, err := parse(func(c *Config) {
+		m := c.AlertChannel("mail")
+		m.Server, m.Password = "smtp.other.example", "new"
+	}); err != nil {
+		t.Error(err)
+	}
+	// Going back to an earlier server takes the password that belonged to it,
+	// from the history, and not the one of the running server.
+	moved := *old
+	moved.Alerts.Channels = slices.Clone(old.Alerts.Channels)
+	moved.Alerts.Channels[0].Server, moved.Alerts.Channels[0].Password = "smtp.other.example", "other"
+	back := old.WithoutSecrets()
+	c, err = ParseWith(back.JSON(), &moved, old)
+	if err != nil || c.AlertChannel("mail").Password != "pw" {
+		t.Errorf("back to the first server: %v", err)
+	}
+	// A stored configuration (undo, a settings file) has its secrets in full.
+	if c, err := ParseStored(old.JSON()); err != nil || c.AlertChannel("mail").Password != "pw" {
+		t.Errorf("stored: %v", err)
 	}
 }
