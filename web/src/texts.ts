@@ -301,7 +301,7 @@ export const t = {
     server: 'Mail server', serverHint: 'Such as smtp.example.com. Mail is always encrypted, and the server\'s certificate is checked.', serverBad: 'A name or an address, without a port.',
     security: 'Encryption', starttls: 'STARTTLS, port 587', tls: 'TLS, port 465',
     port: 'Port', portHint: 'Leave it empty for the usual port.', portBad: 'A port is 1 to 65535.',
-    user: 'User', password: 'Password', passwordKeep: 'Leave it empty to keep the current password.', login: 'Give both a user and a password, or neither.',
+    user: 'User', password: 'Password', passwordKeep: 'Leave it empty to keep the current password.', passwordMoved: 'The server, port, security or user changed, so the current password is not sent there. Enter the password again.', login: 'Give both a user and a password, or neither.',
     from: 'From', fromHint: 'Many mail servers accept only their own addresses here.', to: 'To', toHint: 'One address per line, at most 10.', addressBad: (a: string) => `${a || 'This'} is not an email address.`, toNeeded: 'Send to one address, and at most 10.',
     pushHint: 'Browsers that show this web interface get the alerts as notifications, also with the tab closed. Apply the channel, then turn them on in each browser on this page.',
     push: {
