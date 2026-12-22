@@ -157,14 +157,14 @@ func containerUpdateRun(args []string) error {
 	if err != nil {
 		return result("failed", err.Error())
 	}
-	if out, err := exec.Command("podman", "pull", "--quiet", s.Image).CombinedOutput(); err != nil {
+	if out, err := exec.Command("podman", "pull", "--quiet", "--", s.Image).CombinedOutput(); err != nil {
 		// An image that was loaded by hand has no registry to ask.
 		if !strings.HasPrefix(s.Image, "localhost/") {
 			return result("failed", "the registry did not give "+s.Image+": "+lastLine(string(out)))
 		}
 	}
-	have, _ := exec.Command("podman", "container", "inspect", "--format", "{{.Image}}", name).Output()
-	now, err := exec.Command("podman", "image", "inspect", "--format", "{{.Id}}", s.Image).Output()
+	have, _ := exec.Command("podman", "container", "inspect", "--format", "{{.Image}}", "--", name).Output()
+	now, err := exec.Command("podman", "image", "inspect", "--format", "{{.Id}}", "--", s.Image).Output()
 	if err != nil {
 		return result("failed", "the image "+s.Image+" is not here")
 	}

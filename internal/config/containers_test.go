@@ -39,7 +39,7 @@ func TestContainers(t *testing.T) {
 		t.Errorf("never a port of the router, never privileged: %q", args)
 	}
 	b := c.PodmanArgs(&c.Containers[1], "/run/y.cid")
-	if !slices.Equal(b[len(b)-4:], []string{"ghcr.io/example/backup:2", "run", "--every", "1h"}) {
+	if !slices.Equal(b[len(b)-5:], []string{"--", "ghcr.io/example/backup:2", "run", "--every", "1h"}) {
 		t.Errorf("image and command at the end: %q", b)
 	}
 }
@@ -47,6 +47,8 @@ func TestContainers(t *testing.T) {
 func TestContainersRefused(t *testing.T) {
 	for name, change := range map[string]func(*Config){
 		"short image":         func(c *Config) { c.Containers[0].Image = "nginx" },
+		"image as an option":  func(c *Config) { c.Containers[0].Image = "-ea.b/c" },
+		"part with a dash":    func(c *Config) { c.Containers[0].Image = "a.-b/c" },
 		"image with spaces":   func(c *Config) { c.Containers[0].Image = "docker.io/library/nginx latest" },
 		"gateway address":     func(c *Config) { c.Containers[0].Address = c.Network("apps").Gateway() },
 		"outside":             func(c *Config) { c.Containers[0].Address = c.Network("lan").Gateway().Next() },
@@ -81,5 +83,16 @@ func TestContainersRefused(t *testing.T) {
 	c.Ports = append(c.Ports, Port{Name: "ct-x", MAC: "02:00:00:00:00:09", Role: "disabled"})
 	if _, err := Parse(c.JSON()); err == nil {
 		t.Error("a port must not take the name of a bridge for containers")
+	}
+}
+
+// The web interface refuses the same images as the router.
+func TestImageRuleInTheWebInterface(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/lib/edit.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "export const imageName = /" + strings.ReplaceAll(imageRe.String(), "/", `\/`) + "/\n"; !strings.Contains(strings.ReplaceAll(string(src), "\r\n", "\n"), want) {
+		t.Errorf("web/src/lib/edit.ts lacks\n%s", want)
 	}
 }
