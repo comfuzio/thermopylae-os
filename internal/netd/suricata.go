@@ -114,24 +114,7 @@ func (d *Daemon) suricata(ctx context.Context) {
 			if time.Since(since) > time.Minute {
 				told, since = 0, time.Now()
 			}
-			for i := len(st.Alerts) - 1; i >= 0; i-- {
-				a := st.Alerts[i]
-				if a.ID <= seen {
-					continue
-				}
-				seen = max(seen, a.ID)
-				if told++; told > 10 {
-					continue // a flood: the Security page has them all
-				}
-				level := "info"
-				switch {
-				case a.Blocked || a.Severity == 1:
-					level = "warning"
-				case a.Severity > 2:
-					continue // only on the Security page
-				}
-				d.news.add(level, "%s", a.Describe())
-			}
+			seen = d.news.alerts(st.Alerts, seen, &told)
 		}
 		if up.Problem != "" && up.Problem != failed {
 			d.news.add("warning", "Suricata keeps its rules from %s: %s", ruleDate(up.Current), up.Problem)
@@ -157,4 +140,28 @@ func ruleDate(s *suricata.RuleSet) string {
 		return "nowhere: it has none yet"
 	}
 	return s.Date.Format("2006-01-02")
+}
+
+// alerts adds the alerts newer than seen as events: high ones and those it
+// stopped as warnings, medium ones as information, at most 10 a minute. The
+// Security page has them all. It returns the newest it saw.
+func (n *news) alerts(list []suricata.Alert, seen int64, told *int) int64 {
+	for i := len(list) - 1; i >= 0; i-- {
+		a := list[i]
+		if a.ID <= seen {
+			continue
+		}
+		seen = a.ID
+		level := "info"
+		switch {
+		case a.Blocked || a.Severity == 1:
+			level = "warning"
+		case a.Severity > 2:
+			continue
+		}
+		if *told++; *told <= 10 {
+			n.add(level, "%s", a.Describe())
+		}
+	}
+	return seen
 }
