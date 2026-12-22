@@ -34,3 +34,37 @@ func TestBridgeCommands(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// What a container runs with holds its variables, so only root may read it.
+func TestSecretFiles(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("needs file modes")
+	}
+	path := filepath.Join(t.TempDir(), "db.json")
+	mode := func() os.FileMode {
+		i, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i.Mode().Perm()
+	}
+	for i, x := range []struct {
+		before  string
+		data    string
+		changed bool
+	}{{"", "a", true}, {"a", "a", false}, {"a", "b", true}} { // new; from an older version; changed
+		if x.before != "" {
+			os.WriteFile(path, []byte(x.before), 0o644)
+			os.Chmod(path, 0o644)
+			os.WriteFile(path+".new", nil, 0o644)
+		}
+		changed, err := writeFileMode(path, []byte(x.data), 0o600)
+		if err != nil || changed != x.changed || mode() != 0o600 {
+			t.Errorf("%d: %v %v %o", i, changed, err, mode())
+		}
+	}
+	src, _ := os.ReadFile("containers.go")
+	if !strings.Contains(string(src), `writeFileMode(ContainerRun+"/"+x.Name+".json", spec, 0o600)`) {
+		t.Error("a container's file is not written with mode 0600")
+	}
+}

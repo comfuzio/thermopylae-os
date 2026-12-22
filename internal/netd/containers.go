@@ -124,7 +124,8 @@ func containers(c *config.Config) {
 		}
 		running[x.Name] = true
 		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid")})
-		changed, err := writeFile(ContainerRun+"/"+x.Name+".json", spec)
+		// Its variables may hold passwords.
+		changed, err := writeFileMode(ContainerRun+"/"+x.Name+".json", spec, 0o600)
 		if err != nil {
 			log.Print(err)
 			continue
