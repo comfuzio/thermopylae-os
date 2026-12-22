@@ -7,10 +7,36 @@
 // revoke a key. A router walks the chain from what it trusts, however many
 // generations it is behind, and remembers where it got to.
 //
-// Expiry never stops a router: a signature counts if it was made while its key
-// was valid, whatever the router's clock says, and the keys of an expired
-// generation can still introduce the next one, with a warning. Only revocation
-// takes trust away. See release/README.md, "Keys over the years".
+// The rules. The date in a signature is written by whoever signs, so it says
+// nothing once a key may have been copied: no rule below trusts it to limit a
+// revocation or a generation.
+//
+//  1. A revoked key counts for nothing: no rotation, no revocation, no update,
+//     no list of packages, whatever date its signature carries. The date a
+//     revocation names ("since") is only shown.
+//  2. A generation stays trusted while at least one key that introduced it is
+//     not revoked. So a rotation is signed with both keys, and survives the
+//     loss of either.
+//  3. The backup is above the primary. In each generation, the primary update
+//     key is revoked by itself or by the backup; the backup only by itself. A
+//     package key is revoked by an update key that is not revoked; the backup
+//     package key only by the backup update key. A stolen primary can't take
+//     the backup's place, and two keys that revoke each other leave the backup.
+//  4. A generation keeps at least one update key and one package key: a
+//     revocation that would take the last one does not count. A router is
+//     never left without a key.
+//  5. Two different next generations, both signed by keys that count, stop the
+//     walk with a warning, unless the router trusts one of them already: then
+//     it keeps that one.
+//  6. Only the newest trusted generation signs what a router installs. Older
+//     generations only introduce the next one, and keep their package
+//     certificates for systemd, so packages installed before still start.
+//  7. Expiry never stops a router. A signature made after its generation's
+//     last day does not count for an update, but the keys of an expired
+//     generation still introduce the next one, with a warning. The router's
+//     clock is never used.
+//
+// See release/README.md, "Keys over the years".
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package keys
 
@@ -93,21 +119,22 @@ type Statement struct {
 // Generation is a KeySet the router trusts, and how it came to.
 type Generation struct {
 	KeySet
-	SignedBy string     `json:"signed_by,omitempty"` // the key that introduced it; empty for an image's anchor
-	SignedAt *time.Time `json:"signed_at,omitempty"`
-	// When the next generation was signed: signatures of this one made later do not count.
-	Retired *time.Time `json:"retired,omitempty"`
+	// The keys of the generation before that signed it, none for an image's anchor.
+	SignedBy []string   `json:"signed_by,omitempty"`
+	SignedAt *time.Time `json:"signed_at,omitempty"` // the earliest of their signatures, as they say
+	Retired  *time.Time `json:"retired,omitempty"`   // when the next generation was signed, for messages
 }
 
 type Revocation struct {
 	Generation int       `json:"generation"`
 	Key        string    `json:"key"`
-	Since      time.Time `json:"since"`
+	Since      time.Time `json:"since"` // shown to the owner; it does not limit the revocation
 	Reason     string    `json:"reason"`
+	By         []string  `json:"by"` // the update keys of Generation that signed it
 }
 
 // Trust is what a router trusts: generations in order, from its anchor on, and
-// the keys revoked in them. Revocations stay, even if the generation goes.
+// the keys revoked in them. Apply judges both again each time.
 type Trust struct {
 	Generations []Generation `json:"generations"`
 	Revoked     []Revocation `json:"revoked,omitempty"`
@@ -274,15 +301,13 @@ func Anchor(s KeySet) (*Trust, error) {
 }
 
 // Merge continues what a router trusted before (stored) from the image's
-// anchor: it keeps the generations it walked to, and every revocation. The
-// image wins if the two disagree.
+// anchor: it keeps the generations it walked to, and the revocations, which
+// Apply judges again. The image wins if the two disagree.
 func (t *Trust) Merge(stored *Trust) {
 	if stored == nil {
 		return
 	}
-	for _, r := range stored.Revoked {
-		t.addRevocation(r)
-	}
+	t.Revoked = append(t.Revoked, stored.Revoked...)
 	a := t.Generations[0]
 	i := slices.IndexFunc(stored.Generations, func(g Generation) bool { return g.Generation == a.Generation })
 	if i < 0 || !sameKeys(stored.Generations[i].KeySet, a.KeySet) {
@@ -300,24 +325,10 @@ func sameKeys(a, b KeySet) bool {
 	return bytes.Equal(x, y)
 }
 
-func (t *Trust) addRevocation(r Revocation) bool {
-	for i, o := range t.Revoked {
-		if o.Generation == r.Generation && o.Key == r.Key {
-			if r.Since.Before(o.Since) { // the earlier date is the safer one
-				t.Revoked[i].Since = r.Since
-				return true
-			}
-			return false
-		}
-	}
-	t.Revoked = append(t.Revoked, r)
-	return true
-}
-
-// revoked tells whether a signature by key, made at, no longer counts.
-func (t *Trust) revoked(key string, at time.Time) *Revocation {
+// revoked is the revocation of key, if it is revoked. The date does not matter.
+func (t *Trust) revoked(key string) *Revocation {
 	for i, r := range t.Revoked {
-		if r.Key == key && !at.Before(r.Since) {
+		if r.Key == key {
 			return &t.Revoked[i]
 		}
 	}
@@ -326,115 +337,170 @@ func (t *Trust) revoked(key string, at time.Time) *Revocation {
 
 func (t *Trust) Current() *Generation { return &t.Generations[len(t.Generations)-1] }
 
-func (t *Trust) find(gen int) *Generation {
-	for i := range t.Generations {
-		if t.Generations[i].Generation == gen {
-			return &t.Generations[i]
-		}
-	}
-	return nil
-}
-
 type parsed struct {
 	Statement
 	raw  []byte
 	sigs [][]byte
 }
 
-// Apply walks the chain as far as it goes, and says what the owner should
-// know. Statements that are damaged, or not signed by a key that may sign
-// them, are skipped: nobody but us can move a router to other keys.
-func (t *Trust) Apply(chains ...Chain) {
-	t.Warnings = nil
-	var all []parsed
-	seen := map[string]bool{}
+// parse reads the statements of all chains. Copies of one statement are one
+// statement with the signatures of all copies, so a damaged copy hides nothing.
+func parse(chains []Chain) []*parsed {
+	var all []*parsed
+	byRaw := map[string]*parsed{}
 	for _, c := range chains {
 		for _, s := range c.Statements {
 			raw, err := base64.StdEncoding.DecodeString(s.Statement)
-			if err != nil || seen[string(raw)] {
+			if err != nil {
 				continue
 			}
-			seen[string(raw)] = true
-			p := parsed{raw: raw}
-			if json.Unmarshal(raw, &p.Statement) != nil || p.Type != "thermopylae-keys" {
-				continue
+			p := byRaw[string(raw)]
+			if p == nil {
+				p = &parsed{raw: raw}
+				if json.Unmarshal(raw, &p.Statement) != nil || p.Type != "thermopylae-keys" {
+					continue
+				}
+				byRaw[string(raw)] = p
+				all = append(all, p)
 			}
 			for _, sig := range s.Signatures {
-				if b, err := base64.StdEncoding.DecodeString(sig); err == nil {
+				if b, err := base64.StdEncoding.DecodeString(sig); err == nil && !slices.ContainsFunc(p.sigs, func(o []byte) bool { return bytes.Equal(o, b) }) {
 					p.sigs = append(p.sigs, b)
 				}
 			}
-			all = append(all, p)
 		}
 	}
+	return all
+}
+
+// signatures are the valid signatures on p by the update keys of g.
+func (g *Generation) signatures(p *parsed) []Signature {
+	var out []Signature
+	for _, sig := range p.sigs {
+		s, err := VerifyFunc(g.keyring(), p.raw, sig)
+		if err == nil && g.updateKey(s.Fingerprint) != nil && !slices.ContainsFunc(out, func(o Signature) bool { return o.Fingerprint == s.Fingerprint }) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Apply walks the chain from the anchor as far as it goes, judging every
+// generation and revocation again, and says what the owner should know.
+// Statements that are damaged, or not signed by a key that may sign them, are
+// skipped: nobody but us can move a router to other keys. The rules are at the
+// top of this file.
+func (t *Trust) Apply(chains ...Chain) {
+	t.Warnings = nil
+	all := parse(chains)
+	claims := t.Revoked // as judged before: Apply judges them again
+	before := t.Generations
+	out := []Generation{before[0]}
+	var revoked []Revocation
 	forged := false
-	for {
-		changed := false
-		// 1. Revocations, signed with a key of the same generation.
-		for _, p := range all {
-			if p.Kind != "revoke" {
-				continue
+	for i := 0; ; i++ {
+		g := &out[i]
+		// 1. Revocations of keys of g, signed by update keys of g.
+		var mine []Revocation
+		for _, c := range claims {
+			if c.Generation == g.Generation && g.holds(c.Key) {
+				mine = append(mine, c)
 			}
-			g := t.find(p.Generation)
+		}
+		for _, p := range all {
 			since, err := time.Parse(time.RFC3339, p.Since)
-			if g == nil || err != nil || !g.holds(p.Key) {
+			if p.Kind != "revoke" || p.Generation != g.Generation || err != nil || !g.holds(p.Key) {
 				continue
 			}
-			if _, ok := t.signer(g, p, false); ok && t.addRevocation(Revocation{p.Generation, p.Key, since.UTC(), p.Reason}) {
-				changed = true
+			r := Revocation{Generation: g.Generation, Key: p.Key, Since: since.UTC(), Reason: p.Reason}
+			for _, s := range g.signatures(p) {
+				r.By = append(r.By, s.Fingerprint)
+			}
+			if len(r.By) > 0 {
+				mine = append(mine, r)
 			}
 		}
-		// 2. A generation introduced by a key that was revoked by then is no
-		// longer trusted, nor what came after it.
-		for i := 1; i < len(t.Generations); i++ {
-			g := t.Generations[i]
-			if r := t.revoked(g.SignedBy, *g.SignedAt); r != nil {
-				t.warn("The keys of generation %d were introduced with key %s, which was revoked, so they are no longer trusted.", g.Generation, short(r.Key))
-				t.Generations = t.Generations[:i]
-				t.Generations[i-1].Retired = nil
-				changed = true
-				break
+		settled := g.settle(mine)
+		revoked = append(revoked, settled...)
+		live := func(fpr string) bool {
+			return !slices.ContainsFunc(settled, func(r Revocation) bool { return r.Key == fpr })
+		}
+		// 2. The next generation: signed by a key of g that is not revoked.
+		type candidate struct {
+			Generation
+			isNew bool
+		}
+		var next []candidate
+		add := func(c Generation, isNew bool) {
+			for j := range next {
+				if sameKeys(next[j].KeySet, c.KeySet) {
+					for _, s := range c.SignedBy {
+						if !slices.Contains(next[j].SignedBy, s) {
+							next[j].SignedBy = append(next[j].SignedBy, s)
+						}
+					}
+					if c.SignedAt.Before(*next[j].SignedAt) {
+						next[j].SignedAt = c.SignedAt
+					}
+					next[j].isNew = next[j].isNew && isNew
+					return
+				}
+			}
+			next = append(next, candidate{c, isNew})
+		}
+		if i+1 < len(before) && before[i+1].Generation == g.Generation+1 && before[i+1].SignedAt != nil {
+			s := before[i+1]
+			s.SignedBy = slices.DeleteFunc(slices.Clone(s.SignedBy), func(f string) bool { return !live(f) })
+			if len(s.SignedBy) > 0 {
+				add(s, false)
+			} else {
+				t.warn("The keys of generation %d were introduced with a key that was revoked since, so they are no longer trusted.", s.Generation)
 			}
 		}
-		// 3. The next generation, signed with a key of the current one.
-		cur := t.Current()
-		var next []parsed
-		var by []Signature
 		for _, p := range all {
-			if p.Kind != "rotate" || p.Next == nil || p.Next.Generation != cur.Generation+1 {
+			if p.Kind != "rotate" || p.Next == nil || p.Next.Generation != g.Generation+1 {
 				continue
 			}
-			s, ok := t.signer(cur, p, true)
-			if !ok {
+			c := Generation{KeySet: *p.Next}
+			for _, s := range g.signatures(p) {
+				if live(s.Fingerprint) {
+					c.SignedBy = append(c.SignedBy, s.Fingerprint)
+					if c.SignedAt == nil || s.Made.Before(*c.SignedAt) {
+						made := s.Made
+						c.SignedAt = &made
+					}
+				}
+			}
+			if len(c.SignedBy) == 0 || p.Next.check() != nil {
 				forged = true
 				continue
 			}
-			if p.Next.check() != nil {
-				forged = true
-				continue
-			}
-			if !slices.ContainsFunc(next, func(q parsed) bool { return sameKeys(*q.Next, *p.Next) }) {
-				next = append(next, p)
-				by = append(by, s)
-			}
+			add(c, true)
 		}
+		// A generation this router already trusts stays, if a key that is not
+		// revoked introduced it. Otherwise two different ones stop the walk.
+		kept := slices.IndexFunc(next, func(c candidate) bool { return !c.isNew })
 		switch {
+		case len(next) == 0:
+		case len(next) > 1 && kept < 0:
+			t.warn("The update server offers two different sets of keys for generation %d, both signed by us. Neither is trusted: updates stop until this is cleared up. Please look at thermopylae-os.eu.", g.Generation+1)
+			next = nil
 		case len(next) > 1:
-			t.warn("The update server offers two different sets of keys for generation %d, both signed by us. Neither is trusted: updates stop until this is cleared up. Please look at thermopylae-os.eu.", cur.Generation+1)
-		case len(next) == 1:
-			s := by[0]
-			if until, _ := cur.until(); !s.Made.Before(until) {
-				t.warn("The keys of generation %d expired on %s, but they still introduced generation %d on %s. That is accepted, so that updates never stop.", cur.Generation, cur.ValidUntil, cur.Generation+1, day(s.Made))
-			}
-			made := s.Made
-			cur.Retired = &made
-			t.Generations = append(t.Generations, Generation{KeySet: *next[0].Next, SignedBy: s.Fingerprint, SignedAt: &made})
-			changed = true
+			t.warn("The update server offers other keys for generation %d than this router trusts. They were ignored. Please look at thermopylae-os.eu.", g.Generation+1)
+			next = next[kept : kept+1]
 		}
-		if !changed {
+		if len(next) == 0 {
+			g.Retired = nil
 			break
 		}
+		n := next[0]
+		if until, _ := g.until(); n.isNew && !n.SignedAt.Before(until) {
+			t.warn("The keys of generation %d expired on %s, but they still introduced generation %d on %s. That is accepted, so that updates never stop.", g.Generation, g.ValidUntil, n.Generation.Generation, day(*n.SignedAt))
+		}
+		g.Retired = n.SignedAt
+		out = append(out, n.Generation)
 	}
+	t.Generations, t.Revoked = out, revoked
 	if forged {
 		t.warn("The update server offered new keys that are not signed with keys this router trusts. They were ignored.")
 	}
@@ -442,37 +508,93 @@ func (t *Trust) Apply(chains ...Chain) {
 	if until, _ := cur.until(); !time.Now().Before(until) {
 		t.warn("The newest keys this router knows, generation %d, expired on %s. What was signed before that still installs. Newer keys come with the next look for updates, once the project has made them.", cur.Generation, cur.ValidUntil)
 	}
-	live := 0
-	for _, k := range cur.Updates {
-		if t.revoked(k.Fingerprint, time.Now()) == nil {
-			live++
+}
+
+func (g *Generation) updateKey(fpr string) *UpdateKey {
+	for i := range g.Updates {
+		if g.Updates[i].Fingerprint == fpr {
+			return &g.Updates[i]
 		}
 	}
-	if live == 0 {
-		t.warn("Every key of generation %d was revoked. Updates stop until new keys come. Please look at thermopylae-os.eu.", cur.Generation)
-	}
+	return nil
 }
 
 func (g *Generation) holds(key string) bool {
-	return slices.ContainsFunc(g.Updates, func(k UpdateKey) bool { return k.Fingerprint == key }) ||
-		slices.ContainsFunc(g.Packages, func(k PackageKey) bool { return k.SHA256 == key })
+	return g.updateKey(key) != nil || slices.ContainsFunc(g.Packages, func(k PackageKey) bool { return k.SHA256 == key })
 }
 
-// signer finds the earliest valid signature on a statement by a key of g; with
-// live, only by a key that was not revoked when it signed.
-func (t *Trust) signer(g *Generation, p parsed, live bool) (Signature, bool) {
-	var best Signature
-	ok := false
-	for _, sig := range p.sigs {
-		s, err := VerifyFunc(g.keyring(), p.raw, sig)
-		if err != nil || !g.holds(s.Fingerprint) || live && t.revoked(s.Fingerprint, s.Made) != nil {
-			continue
+// settle decides which keys of g the claims revoke, by the rules at the top of
+// this file. The result does not depend on the order of the claims.
+func (g *Generation) settle(claims []Revocation) []Revocation {
+	var out []Revocation
+	isRevoked := func(key string) bool {
+		return slices.ContainsFunc(out, func(r Revocation) bool { return r.Key == key })
+	}
+	backup := func(fpr string) bool { k := g.updateKey(fpr); return k != nil && k.Role == "backup" }
+	// revoke key if a claim on it has a signer that may sign it, unless that
+	// leaves none of its kind.
+	revoke := func(key string, left int, may func(signer string) bool) {
+		r := Revocation{Generation: g.Generation, Key: key}
+		for _, c := range claims {
+			if c.Key != key {
+				continue
+			}
+			counted := false
+			for _, s := range c.By {
+				if may(s) && !slices.Contains(r.By, s) {
+					r.By, counted = append(r.By, s), true
+				}
+			}
+			if counted && (r.Since.IsZero() || c.Since.Before(r.Since)) {
+				r.Since, r.Reason = c.Since, c.Reason
+			}
 		}
-		if !ok || s.Made.Before(best.Made) {
-			best, ok = s, true
+		if len(r.By) > 0 && left > 1 {
+			out = append(out, r)
 		}
 	}
-	return best, ok
+	liveUpdates := func() int {
+		n := 0
+		for _, k := range g.Updates {
+			if !isRevoked(k.Fingerprint) {
+				n++
+			}
+		}
+		return n
+	}
+	livePackages := func() int {
+		n := 0
+		for _, k := range g.Packages {
+			if !isRevoked(k.SHA256) {
+				n++
+			}
+		}
+		return n
+	}
+	// Update keys: the primary by itself or by the backup; then the backup by
+	// itself only, and only while another key is left.
+	for _, k := range g.Updates {
+		if k.Role != "backup" {
+			revoke(k.Fingerprint, liveUpdates(), func(s string) bool { return s == k.Fingerprint || backup(s) })
+		}
+	}
+	for _, k := range g.Updates {
+		if k.Role == "backup" {
+			revoke(k.Fingerprint, liveUpdates(), func(s string) bool { return s == k.Fingerprint })
+		}
+	}
+	// Package keys: by an update key that is not revoked; the backup package
+	// key only by the backup update key.
+	for _, backupKind := range []bool{false, true} {
+		for _, k := range g.Packages {
+			if (k.Role == "backup") == backupKind {
+				revoke(k.SHA256, livePackages(), func(s string) bool {
+					return g.updateKey(s) != nil && !isRevoked(s) && (!backupKind || backup(s))
+				})
+			}
+		}
+	}
+	return out
 }
 
 func (t *Trust) warn(format string, a ...any) {
@@ -484,45 +606,48 @@ func (t *Trust) warn(format string, a ...any) {
 // ---- what counts
 
 // Check tells whether a signature by key (an OpenPGP fingerprint or the
-// SHA-256 of a package certificate), made at, counts. Its errors say why not,
-// in words for the owner of the router.
+// SHA-256 of a package certificate), made at, counts: the key must be of the
+// newest generation, not revoked, and at must be on or before its last day.
+// The errors say why not, in words for the owner of the router.
 func (t *Trust) Check(key string, at time.Time) error {
 	for i := len(t.Generations) - 1; i >= 0; i-- {
 		g := &t.Generations[i]
 		if !g.holds(key) {
 			continue
 		}
-		if r := t.revoked(key, at); r != nil {
+		if r := t.revoked(key); r != nil {
 			return fmt.Errorf("it is signed with key %s, which was revoked on %s (%s). Nothing was installed", short(key), day(r.Since), cmp.Or(r.Reason, "no reason given"))
+		}
+		if i < len(t.Generations)-1 {
+			when := "since"
+			if g.Retired != nil {
+				when = "on " + day(*g.Retired)
+			}
+			return fmt.Errorf("it is signed with key %s of generation %d, which newer keys replaced %s. Nothing was installed. The project has to sign it again with the newest keys", short(key), g.Generation, when)
 		}
 		if until, _ := g.until(); !at.Before(until) {
 			return fmt.Errorf("it was signed on %s with key %s, which was valid only until %s. Nothing was installed. The project has to sign it again with newer keys", day(at), short(key), g.ValidUntil)
-		}
-		if g.Retired != nil && at.After(*g.Retired) {
-			return fmt.Errorf("it was signed on %s with key %s of generation %d, which newer keys replaced on %s. Nothing was installed", day(at), short(key), g.Generation, day(*g.Retired))
 		}
 		return nil
 	}
 	return fmt.Errorf("it is signed with key %s, which this router does not know. Either newer keys have not reached it yet, or it is not from us. Nothing was installed", short(key))
 }
 
-// Keyring is every OpenPGP key a router may check a signature with: all
-// generations it trusts, without revoked keys. Check decides about the date.
+// Keyring is what systemd-sysupdate may check a signature with: the keys of
+// the newest generation that are not revoked.
 func (t *Trust) Keyring() []byte {
 	var b []byte
-	for _, g := range t.Generations {
-		for _, k := range g.Updates {
-			if !slices.ContainsFunc(t.Revoked, func(r Revocation) bool { return r.Key == k.Fingerprint }) {
-				d, _ := base64.StdEncoding.DecodeString(k.Key)
-				b = append(b, d...)
-			}
+	for _, k := range t.Current().Updates {
+		if t.revoked(k.Fingerprint) == nil {
+			d, _ := base64.StdEncoding.DecodeString(k.Key)
+			b = append(b, d...)
 		}
 	}
 	return b
 }
 
 // PackageKeys are the package certificates of every trusted generation,
-// revoked ones too: Check says whether a signature counts.
+// revoked and replaced ones too: Check says whether a signature counts.
 func (t *Trust) PackageKeys() []PackageKey {
 	var out []PackageKey
 	for i := len(t.Generations) - 1; i >= 0; i-- {
@@ -532,12 +657,13 @@ func (t *Trust) PackageKeys() []PackageKey {
 }
 
 // PackageCerts are the package certificates of every trusted generation, by
-// file name, without revoked ones.
+// file name, without revoked ones: packages installed before a rotation must
+// still start. Which packages come at all, the signed list decides.
 func (t *Trust) PackageCerts() map[string]string {
 	out := map[string]string{}
 	for _, g := range t.Generations {
 		for _, k := range g.Packages {
-			if !slices.ContainsFunc(t.Revoked, func(r Revocation) bool { return r.Key == k.SHA256 }) {
+			if t.revoked(k.SHA256) == nil {
 				out[fmt.Sprintf("thermopylae-%d-%s.crt", g.Generation, k.Role)] = k.Certificate
 			}
 		}
@@ -592,7 +718,23 @@ func writeFile(file string, b []byte, mode os.FileMode) error {
 // Anybody may read it: the download runs without rights.
 func Load() (*Trust, error) { return load(ImageDir, StateFile) }
 
+// load also applies the image's own chain, so a revocation that came with the
+// image counts before the first look for updates.
 func load(image, state string) (*Trust, error) {
+	t, err := stored(image, state)
+	if err != nil {
+		return nil, err
+	}
+	w := t.Warnings
+	var ours Chain
+	readJSON(filepath.Join(image, "chain.json"), &ours)
+	t.Apply(ours)
+	t.Warnings = w // as found at the last look for updates
+	return t, nil
+}
+
+// stored is the image's anchor and what the router stored, not yet judged.
+func stored(image, state string) (*Trust, error) {
 	var anchor KeySet
 	if err := readJSON(filepath.Join(image, "generation.json"), &anchor); err != nil {
 		return nil, fmt.Errorf("the image has no keys: %w", err)
@@ -601,10 +743,10 @@ func load(image, state string) (*Trust, error) {
 	if err != nil {
 		return nil, err
 	}
-	var stored Trust
-	if readJSON(state, &stored) == nil {
-		t.Merge(&stored)
-		t.Warnings = stored.Warnings
+	var last Trust
+	if readJSON(state, &last) == nil {
+		t.Merge(&last)
+		t.Warnings = last.Warnings
 	}
 	return t, nil
 }
@@ -616,7 +758,7 @@ func Refresh(downloaded []byte) (*Trust, error) {
 }
 
 func refresh(image, state, keyring, verity string, downloaded []byte) (*Trust, error) {
-	t, err := load(image, state)
+	t, err := stored(image, state)
 	if err != nil {
 		return nil, err
 	}
