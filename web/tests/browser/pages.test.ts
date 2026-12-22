@@ -1105,3 +1105,53 @@ test('latency: the dashboard card, the history page, its ranges and CSV', async 
   await p.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
   await expect(section.locator('.tip')).toContainText('86.54.11.100')
 })
+
+test('smart queues, and the delay under load before and after', async ({ page: p }) => {
+  await open(p, '/settings/internet')
+  const delay = p.getByRole('table', { name: 'Delay under load' })
+  const row = delay.getByRole('row').filter({ hasText: 'wan1' })
+  await expect(row).toContainText('Not tested yet')
+
+  // With smart queues, as the pretend router starts.
+  await button(p, 'Test the delay: wan1').click()
+  await expect(row.getByRole('status')).toHaveText('Measuring, about 25 seconds…')
+  await expect(row.getByRole('cell').nth(2)).toContainText('Good')
+  await expect(row.getByRole('cell').nth(2)).toContainText('+5 ms while downloading, +3 ms while uploading')
+
+  // Off: the speeds stay, for later.
+  await button(p, 'wan1').click()
+  await p.getByRole('switch', { name: 'Smart queues' }).uncheck()
+  await expect(p.getByLabel('Download (Mbit/s)')).toBeHidden()
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Internet connection wan1: smart queues on → off')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await button(p, 'Test the delay: wan1').click()
+  await expect(row.getByRole('cell').nth(1)).toContainText('Bad')
+  await expect(row.getByRole('cell').nth(1)).toContainText('12 ms without load')
+  await expect(row.getByRole('cell').nth(1)).toContainText('+300 ms while downloading, +176 ms while uploading')
+  await expect(row.getByRole('cell').nth(2)).toContainText('Good')
+
+  // On again, for VDSL with PPPoE.
+  await button(p, 'wan1').click()
+  await p.getByRole('switch', { name: 'Smart queues' }).check()
+  await expect(p.getByLabel('Download (Mbit/s)')).toHaveValue('500')
+  await p.getByLabel('Kind of line').selectOption('VDSL')
+  await expect(p.getByText('The router counts 22 bytes more for every packet')).toBeVisible()
+  await p.getByRole('radio', { name: 'With a user name and password (PPPoE)' }).check()
+  await expect(p.getByText('The router counts 30 bytes more for every packet')).toBeVisible()
+  await p.getByRole('radio', { name: 'Fixed' }).check()
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Internet connection wan1: smart queues off → on')).toBeVisible()
+  await expect(p.getByText('Internet connection wan1: kind of line Fibre, Ethernet or other → VDSL')).toBeVisible()
+  await button(p, 'Cancel').first().click()
+
+  // On without speeds is not possible.
+  await button(p, 'wan2').click()
+  await p.getByRole('switch', { name: 'Smart queues' }).check()
+  await button(p, 'Done').click()
+  await expect(p.getByText('Enter both speeds.')).toBeVisible()
+})

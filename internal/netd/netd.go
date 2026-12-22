@@ -90,11 +90,13 @@ type Daemon struct {
 	asked              time.Time         // when we last looked for an update by ourselves
 	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
 	order              *CloudOrder       // the last one
+	shaped             map[string]string // the smart queues each WAN has, see shape
+	tests              []QueueTest       // the last tests of the delay
 }
 
 func New(s store.Store) *Daemon {
 	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{},
-		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}, csWake: make(chan struct{}, 1),
+		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}, csWake: make(chan struct{}, 1), shaped: map[string]string{},
 		leases6: map[string]Lease6{}, live6: map[string]bool{}, nets6: map[string][]netip.Prefix{}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)
@@ -386,6 +388,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		delete(d.down, name)
 		delete(d.sessions, name)
 		delete(d.problems, name)
+		delete(d.shaped, name) // its interface loses its queues
 	}
 	if ls, err = links(); err != nil {
 		return err
@@ -434,6 +437,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		}
 		d.routes(&s, c, w)
 	}
+	d.shapeAll(&s, c)
 	stale := d.tunnels(&s, c, ls, old.VPNs, tunnels)
 	if s.err != nil {
 		return s.err
@@ -1105,7 +1109,14 @@ func (d *Daemon) factory() error {
 	d.leases6, d.live6, d.nets6, d.retry6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}, false
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
-	d.endpoints, d.sessions, d.problems = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}
+	if d.cfg != nil {
+		for _, w := range d.cfg.WANs {
+			w.Queues, w.UpKbit = &config.Queues{Off: true}, 0
+			d.shape(&script{}, w) // a port keeps its qdiscs
+		}
+	}
+	d.endpoints, d.sessions, d.problems, d.shaped = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}, map[string]string{}
+	d.shapeAll(&script{}, new(config.Config))
 	d.cfg, d.leases, d.down, d.live = nil, map[string]Lease{}, map[string]bool{}, nil
 	d.state = applied{Mode: "factory"}
 	return nil

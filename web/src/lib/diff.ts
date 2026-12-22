@@ -79,7 +79,8 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
-      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.ipv6, (w) => onOff(w.ipv6)],
+      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.queues, (w) => onOff(!!w.down_kbit && !w.queues?.off)],
+      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => onOff(w.ipv6)],
     ], b.wans, a.wans),
     ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [

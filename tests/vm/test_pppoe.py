@@ -46,7 +46,7 @@ try:
     both = copy.deepcopy(conf(vlan=7)); both["rules"] = [{"network": "iot", "via": "private"}, {"network": "lan", "via": "wan2"}]
     vm.run(f"thermo apply {write('both', both)} && thermo confirm"); wans("wan1", "wan2", "wan3")
     assert passes(1500) and not passes(1501)
-    q = vm.run("tc qdisc show dev ppp.2; tc qdisc show dev ifb2"); print(q); assert q.count("cake") == 2 and "overhead 22" in q
+    q = vm.run("tc qdisc show dev ppp.2; tc qdisc show dev ifb2"); print(q); assert q.count("cake") == 2 and "overhead 50" in q  # Ethernet 38, PPPoE 8, VLAN 4
     assert vm.run("cat /sys/class/net/wan2/queues/rx-0/rps_cpus") != "0" or vm.run("nproc") == "1"
 
     step("the password stays secret")

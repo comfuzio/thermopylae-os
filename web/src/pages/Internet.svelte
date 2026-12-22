@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { get, message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { exact } from '../lib/format.ts'
   import { address, carried, vlans, clone, freePath, isReserved, isService, label, nameOf, portName, renameExit, renameNetwork, unplug, usesOfExit } from '../lib/edit.ts'
   import { drafts, unknown } from '../lib/providers.ts'
   import { host, parseIP, parsePrefix } from '../lib/ip.ts'
   import { conflictsOf } from '../lib/ranges.ts'
-  import type { Through, WAN } from '../lib/types.ts'
+  import { grade, overhead } from '../lib/queues.ts'
+  import type { Link, QueueTest, QueueTests, Through, WAN } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
   import Advanced from '../ui/Advanced.svelte'
@@ -17,7 +19,7 @@
   const d = $derived(app.draft!)
   /** box: a VLAN passed through to a port. voice: a WAN for the provider's telephone servers only. tv: one for its TV, to your own devices. */
   type Kind = 'internet' | 'voice' | 'tv' | 'box'
-  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; tv: string[]; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
+  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; tv: string[]; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; queues: boolean; link: Link; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
   let errors = $state<Record<string, string>>({})
   const live = (w: WAN) => app.status?.wans.find((x) => x.name === nameOf(w))
   const automatic = '86.54.11.100, 9.9.9.9'
@@ -34,7 +36,7 @@
     const check = (w.check ?? []).join(', ')
     f = {
       kind: w.tv?.length ? 'tv' : isService(w) ? 'voice' : 'internet', was: isNew ? '' : nameOf(w), port: w.port, name: w.name ?? '', out: '', only: (w.only ?? []).join(', '), as: '', pbit: String(w.pbit ?? 0), domains: (w.domains ?? []).join(', '), dns: (w.dns ?? []).join(', '), tv: [...(w.tv ?? [])], vendor: w.dhcp?.vendor_class ?? '', client: '', learn: !!w.dhcp?.routes,
-      addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: w.ipv6 === 'auto',
+      addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', queues: !!w.down_kbit && !w.queues?.off, link: w.queues?.link ?? 'ethernet', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: w.ipv6 === 'auto',
     }
   }
   function add() {
@@ -124,7 +126,9 @@
     else if (tv && other) e.tv = t.internet.tvTaken(nameOf(other))
     const rate = (s: string) => Math.round(Number(s.replace(',', '.')) * 1000)
     const down = service ? 0 : rate(x.down), up = service ? 0 : rate(x.up)
-    if (Number.isNaN(down) || Number.isNaN(up) || down < 0 || up < 0 || down > 0 !== up > 0) e.speed = t.internet.both
+    if (Number.isNaN(down) || Number.isNaN(up) || down < 0 || up < 0 || down > 0 !== up > 0 || (x.queues && !service && !down) || Math.max(down, up) > 40_000_000) e.speed = t.internet.both
+    // Turned off, the speeds stay for later.
+    const queues = down && (!x.queues || x.link !== 'ethernet') ? { queues: { ...(x.queues ? {} : { off: true }), ...(x.link !== 'ethernet' ? { link: x.link } : {}) } } : {}
     const whole = (s: string) => Number.isInteger(Number(s)) && Number(s) >= 1 && Number(s) <= 100
     if (!whole(x.tier)) e.tier = t.errors.number(1, 100)
     if (!whole(x.weight)) e.weight = t.errors.number(1, 100)
@@ -142,7 +146,7 @@
       ...(vlan && Number(x.pbit) ? { pbit: Number(x.pbit) } : {}), ...(domains.length ? { domains } : {}), ...(domains.length && dns.length ? { dns } : {}), ...(Object.keys(options).length ? { dhcp: options } : {}),
       ...(service ? (only.length ? { only: only.map((o) => (o.includes('/') ? o : `${o}/32`)) } : {}) : { tier: Number(x.tier), weight: Number(x.weight) }),
       ...(tv ? { tv: d.networks.map((n) => n.name).filter((n) => x.tv.includes(n)) } : {}),
-      ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up } : {}),
+      ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up, ...queues } : {}),
       ...(x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
     }
     // Shown where it can be fixed: here, if this connection is the one to change.
@@ -157,6 +161,22 @@
       d.wans[i] = next
     }
     return true
+  }
+  // The test of the delay measures what runs, not the draft.
+  let tests = $state<QueueTests | null>(null), testing = $state(''), testProblem = $state('')
+  const tested = $derived(connections.filter((w) => live(w)))
+  const busy = $derived(testing || tests?.running || '')
+  const result = (wan: string, shaped: boolean) => tests?.last.find((x) => x.wan === wan && x.shaped === shaped)
+  const ms = (n: number) => String(Math.round(n)), mbit = (kbit: number) => (kbit / 1000).toFixed(1)
+  async function loadTests() {
+    try { tests = await get<QueueTests>('/api/queues/test', 30) } catch { /* the section stays empty */ }
+  }
+  $effect(() => { void loadTests() })
+  async function runTest(wan: string) {
+    testing = wan; testProblem = ''
+    try { await post<QueueTest>('/api/queues/test', { wan }, 120) } catch (e) { testProblem = message(e) }
+    testing = ''
+    await loadTests()
   }
   function remove() {
     const { kind, was } = f!
@@ -175,10 +195,25 @@
         <td><button class="link">{nameOf(w)}</button>{@render where(w)}</td>
         <td data-label={t.internet.status}><State up={live(w)?.up} />{#if since(nameOf(w))}<br /><span class="small soft">{t.internet.since(exact(since(nameOf(w))!))}</span>{/if}</td>
         <td data-label={t.internet.addressing} class="numbers">{live(w)?.address || w.address || t.dashboard.noAddress}{#if live(w)?.problem}<br /><span class="small warn">{t.dashboard.problems[live(w)!.problem!] ?? live(w)!.problem}</span>{/if}{#if w.ipv6}<br /><span class="small soft" title={t.internet.prefix}>{live(w)?.prefix6 ?? (live(w)?.address6 ? t.internet.noPrefix : t.internet.noIPv6)}</span>{/if}</td>
-        <td data-label={t.internet.speed} class="numbers">{w.down_kbit ? `↓ ${w.down_kbit / 1000}  ↑ ${(w.up_kbit ?? 0) / 1000} Mbit/s` : t.off}</td>
+        <td data-label={t.internet.speed} class="numbers">{w.down_kbit && !w.queues?.off ? `↓ ${w.down_kbit / 1000}  ↑ ${(w.up_kbit ?? 0) / 1000} Mbit/s` : t.off}</td>
         <td data-label={t.internet.role}>{t.groups.share(w.tier ?? 1, w.weight ?? 1)}</td>
       </tr>{/each}</tbody>
   </table></div>
+  {#if tested.length}
+    <h2>{t.internet.delay}</h2>
+    <p class="soft small hint">{t.internet.delayIntro}</p>
+    {#if testProblem}<p class="note bad" role="alert">{testProblem}</p>{/if}
+    <div class="card"><table class="table" aria-label={t.internet.delay}>
+      <thead><tr><th>{t.internet.port}</th><th>{t.internet.without}</th><th>{t.internet.with}</th><th></th></tr></thead>
+      <tbody>{#each tested as w (nameOf(w))}
+        <tr>
+          <td>{nameOf(w)}</td>
+          <td data-label={t.internet.without}>{@render outcome(result(nameOf(w), false))}</td>
+          <td data-label={t.internet.with}>{@render outcome(result(nameOf(w), true))}</td>
+          <td>{#if busy === nameOf(w)}<span class="soft small" role="status">{t.internet.testing}</span>{:else}<button class="button" disabled={!!busy || !live(w)?.up} onclick={() => runTest(nameOf(w))} aria-label={`${t.internet.test}: ${nameOf(w)}`}>{t.internet.test}</button>{/if}</td>
+        </tr>{/each}</tbody>
+    </table></div>
+  {/if}
   {#if services.length || d.through.length}
     <h2>{t.internet.services}</h2>
     <div class="card"><table class="table">
@@ -200,6 +235,9 @@
     </table></div>
   {/if}
 </Page>
+{#snippet outcome(x: QueueTest | undefined)}{#if x}<span class="tag {grade(x)}">{t.internet.grades[grade(x)]}</span>
+  <br /><span class="small numbers">{t.internet.idle(ms(x.idle_ms))}</span><br /><span class="small numbers">{t.internet.loaded(ms(Math.max(0, x.down_ms - x.idle_ms)), ms(Math.max(0, x.up_ms - x.idle_ms)))}</span>
+  <br /><span class="small soft numbers">{t.internet.reached(mbit(x.down_kbit), mbit(x.up_kbit))}, {exact(x.time)}</span>{:else}<span class="soft small">{t.internet.notYet}</span>{/if}{/snippet}
 {#snippet where(x: { port: string; vlan?: number; pbit?: number })}{#if x.vlan}<br /><span class="small soft">{x.port}, VLAN {x.vlan}{x.pbit ? `, ${t.internet.pbitOf(x.pbit)}` : ''}</span>{/if}{/snippet}
 {#if f}
   <Editor title={!f.was ? t.internet.add : f.kind === 'internet' ? t.diff.wan(f.was) : t.diff.through(f.was)} onclose={() => (f = null)} onsave={save} {uses} onremove={!f.was || plain ? undefined : remove}>
@@ -242,11 +280,15 @@
       {/if}
       {#if f.kind === 'internet'}
         <Check toggle label={t.internet.ipv6} hint={t.internet.ipv6Hint} bind:checked={f.ipv6} />
-        <fieldset><legend>{t.internet.speed}</legend><p class="soft small hint">{t.internet.speedHint}</p>
-          <div class="pair">
-            <Field label={t.internet.down} error={errors.speed}>{#snippet children(a)}<input {...a} bind:value={f!.down} inputmode="decimal" />{/snippet}</Field>
-            <Field label={t.internet.up}>{#snippet children(a)}<input {...a} bind:value={f!.up} inputmode="decimal" />{/snippet}</Field>
-          </div></fieldset>
+        <Check toggle label={t.internet.queues} hint={t.internet.queuesHint} bind:checked={f.queues} />
+        {#if f.queues}
+          <div><p class="soft small hint">{t.internet.speedsHint}</p>
+            <div class="pair">
+              <Field label={t.internet.down} error={errors.speed}>{#snippet children(a)}<input {...a} bind:value={f!.down} inputmode="decimal" />{/snippet}</Field>
+              <Field label={t.internet.up}>{#snippet children(a)}<input {...a} bind:value={f!.up} inputmode="decimal" />{/snippet}</Field>
+            </div></div>
+          <Field label={t.internet.link} hint={t.internet.linkHint(overhead(f.link, f.addressing === 'pppoe', !!f.vlan.trim()))}>{#snippet children(a)}<select {...a} bind:value={f!.link}>{#each Object.entries(t.internet.links) as [k, name] (k)}<option value={k}>{name}</option>{/each}</select>{/snippet}</Field>
+        {/if}
         <Field label={t.internet.tier} hint={t.internet.tierHint} error={errors.tier}>{#snippet children(a)}<input {...a} bind:value={f!.tier} inputmode="numeric" />{/snippet}</Field>
         <Field label={t.internet.weight} hint={t.internet.weightHint} error={errors.weight}>{#snippet children(a)}<input {...a} bind:value={f!.weight} inputmode="numeric" />{/snippet}</Field>
       {/if}
@@ -265,4 +307,4 @@
 {/if}
 {#snippet priority()}<Field label={t.internet.pbit} hint={t.internet.pbitHint} error={errors.pbit}>{#snippet children(a)}<input {...a} bind:value={f!.pbit} inputmode="numeric" />{/snippet}</Field>{/snippet}
 {#snippet vlan()}<Field label={t.internet.vlan} hint={t.internet.vlanHint} error={errors.vlan}>{#snippet children(a)}<input {...a} bind:value={f!.vlan} inputmode="numeric" placeholder={t.internet.noVlan} />{/snippet}</Field>{/snippet}
-<style>.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } .hint { margin-bottom: 10px; }</style>
+<style>.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } .hint { margin-bottom: 10px; } .tag.good { color: var(--good); } .tag.fair { background: var(--warn-soft); color: var(--warn); } .tag.bad { background: var(--bad-soft); color: var(--bad); }</style>

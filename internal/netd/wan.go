@@ -23,7 +23,8 @@ import (
 // wanPlan changes whenever a WAN has to be rebuilt. The login is hashed,
 // because plans are stored where everyone can read them.
 func wanPlan(w *config.WAN) string {
-	s := fmt.Sprintf(" path=%d %s %s %s sqm=%d/%d name=%s", w.Path, w.Addressing, w.Address, w.Gateway, w.DownKbit, w.UpKbit, w.ID())
+	// Smart queues are not part of it: they change without a new connection.
+	s := fmt.Sprintf(" path=%d %s %s %s name=%s", w.Path, w.Addressing, w.Address, w.Gateway, w.ID())
 	if w.VLAN > 0 {
 		s += fmt.Sprintf(" vlan=%d pbit=%d", w.VLAN, w.PBit)
 	}
@@ -204,9 +205,7 @@ func (d *Daemon) startWAN(s *script, w config.WAN, mtu int) {
 	switch w.Addressing {
 	case "static":
 		s.do("ip", "addr add", w.Address.String(), "dev", base)
-		shape(s, w)
 	case "dhcp":
-		shape(s, w)
 		if s.err == nil {
 			s.err = writeSecret(filepath.Join(runDir, "dhcp", base+".conf"), dhcpOptions(w))
 		}
@@ -243,25 +242,6 @@ func through(s *script, t config.Through, mtu int) {
 		s.do("tc", "filter add dev", dev, way, "protocol", "all", "flower", "dst_mac", "01:80:c2:00:00:00/ff:ff:ff:ff:ff:f0", "action", "drop")
 	}
 	s.do("ip", "link set up dev", dev)
-}
-
-// shape sets up the smart queues of a WAN.
-func shape(s *script, w config.WAN) {
-	if w.UpKbit == 0 {
-		return
-	}
-	dev, ifb := w.Dev(), fmt.Sprintf("ifb%d", w.Path)
-	var size []string
-	if w.Addressing == "pppoe" {
-		size = []string{"overhead", "22"} // the Ethernet and PPPoE headers, which are not visible here
-	}
-	run("", "ip", "link", "add", ifb, "type", "ifb") // may be there already
-	s.do("ip", "link set up dev", ifb)
-	s.do("tc", "qdisc replace dev", append([]string{dev, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.UpKbit*95/100), "diffserv4", "dual-srchost", "nat"}, size...)...)
-	run("", "tc", "qdisc", "del", "dev", dev, "clsact") // left from before a restart of this daemon
-	s.do("tc", "qdisc add dev", dev, "clsact")
-	s.do("tc", "filter add dev", dev, "ingress", "matchall", "action", "mirred", "egress", "redirect", "dev", ifb)
-	s.do("tc", "qdisc replace dev", append([]string{ifb, "root", "cake", "bandwidth", fmt.Sprintf("%dkbit", w.DownKbit*95/100), "besteffort", "dual-dsthost", "nat", "ingress"}, size...)...)
 }
 
 // spread lets every core receive packets of a port, or only the one its network
@@ -461,7 +441,7 @@ func (d *Daemon) ppp(w config.WAN, exit string) error {
 	if now != "" {
 		delete(d.problems, w.ID())
 		var s script
-		if shape(&s, w); s.err != nil {
+		if d.shape(&s, w); s.err != nil {
 			log.Print(s.err)
 		}
 	}

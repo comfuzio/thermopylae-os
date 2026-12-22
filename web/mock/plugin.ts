@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -103,6 +103,9 @@ class Router {
   version = '0.1.0'
   ready = ''
   installing = 0
+  // Tests of the delay: the line is slow and its provider's queue long, unless smart queues are on.
+  tests: QueueTest[] = []
+  testing = ''
   cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
   // Whom CrowdSec blocks for this router, and since when it is in the console.
   cs: { blocked: { address: string; reason: string; until: string }[]; console: string } = {
@@ -485,6 +488,19 @@ export function mock(): Plugin {
         return send(204)
       case 'POST /api/cloud/unlink': r.cloud = { linked: false, updates: false }; return send(200, { told: false })
       case 'POST /api/cloud/updates': r.cloud.updates = body.on; return send(204)
+      case 'GET /api/queues/test': return send(200, { ...(r.testing ? { running: r.testing } : {}), last: r.tests })
+      case 'POST /api/queues/test': {
+        const w = r.config.wans.find((x) => (x.name ?? x.port) === body.wan)
+        if (!w) return fail(404, `there is no internet connection "${body.wan}"`)
+        if (r.testing) return fail(409, 'a test is already running')
+        r.testing = body.wan
+        await new Promise((f) => setTimeout(f, 1500))
+        r.testing = ''
+        const shaped = !!w.down_kbit && !w.queues?.off
+        const x: QueueTest = { wan: body.wan, time: new Date().toISOString(), shaped, idle_ms: 11.6, down_ms: shaped ? 16.2 : 312, up_ms: shaped ? 14.9 : 187.4, down_kbit: shaped ? w.down_kbit! * 0.88 : 487000, up_kbit: shaped ? w.up_kbit! * 0.93 : 98000 }
+        r.tests = [...r.tests.filter((o) => o.wan !== x.wan || o.shaped !== shaped), x]
+        return send(200, x)
+      }
       case 'GET /api/update': return send(200, r.update())
       case 'POST /api/update/check': return send(204)
       case 'POST /api/update/install': r.installing = Date.now(); return send(204)

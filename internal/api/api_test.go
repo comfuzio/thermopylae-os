@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +98,10 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(`{"kind": "thermopylae-os settings"}`)
 		}
 		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
+	}
+	if op == "queue-test" {
+		f.asked = fmt.Sprintf("%s %+v", op, args)
+		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
 	}
 	switch op {
 	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
@@ -295,6 +300,17 @@ func TestPing(t *testing.T) {
 	if f.asked != "ping 7d" || got != "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms\n2026-12-29T10:00:00Z,wan1,wan,gateway,3,1,33.333,1.5,0.5,2\n" {
 		t.Errorf("%q", got)
 	}
+}
+
+// The web interface can start a test of the delay, but not choose its server.
+func TestQueueTest(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/queues/test", `{"wan":"wan1"}`)
+	b.want(204, "POST", "/api/login", right)
+	if out := b.want(200, "POST", "/api/queues/test", `{"wan":"wan1"}`); !strings.Contains(out, `"down_ms":300`) || f.asked != "queue-test {WAN:wan1 Server:}" {
+		t.Error(out, f.asked)
+	}
+	b.want(400, "POST", "/api/queues/test", `{"wan":"wan1","server":"http://evil.example"}`)
 }
 
 func TestParseVPN(t *testing.T) {

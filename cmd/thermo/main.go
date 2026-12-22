@@ -96,6 +96,10 @@ const usage = `thermo: manage this router
   thermo compose [-network NAME] FILE
                                 print the containers of a compose file, for the
                                 configuration
+  thermo queues                 the last tests of the delay under load
+  thermo queues test [-server URL] WAN
+                                measure the delay without and under load, about
+                                25 seconds; it loads the line from a speed test server
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -122,7 +126,7 @@ func main() {
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
-		"update": update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
+		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,

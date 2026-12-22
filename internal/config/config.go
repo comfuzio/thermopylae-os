@@ -91,13 +91,14 @@ type WAN struct {
 	Gateway    netip.Addr   `json:"gateway,omitzero"`
 	Username   string       `json:"username,omitempty"` // for pppoe
 	Password   string       `json:"password,omitempty"`
-	VLAN       int          `json:"vlan,omitempty"`   // if the provider wants its traffic tagged
-	Tier       int          `json:"tier,omitempty"`   // the lowest healthy tier is used
-	Weight     int          `json:"weight,omitempty"` // share within a tier
-	Check      []netip.Addr `json:"check,omitempty"`  // pinged to see whether the path works
-	DownKbit   int          `json:"down_kbit,omitempty"`
+	VLAN       int          `json:"vlan,omitempty"`      // if the provider wants its traffic tagged
+	Tier       int          `json:"tier,omitempty"`      // the lowest healthy tier is used
+	Weight     int          `json:"weight,omitempty"`    // share within a tier
+	Check      []netip.Addr `json:"check,omitempty"`     // pinged to see whether the path works
+	DownKbit   int          `json:"down_kbit,omitempty"` // what the provider really delivers
 	UpKbit     int          `json:"up_kbit,omitempty"`
-	IPv6       string       `json:"ipv6,omitempty"` // "auto", or empty for none
+	Queues     *Queues      `json:"queues,omitempty"` // smart queues, on by default with the speeds above
+	IPv6       string       `json:"ipv6,omitempty"`   // "auto", or empty for none
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`
@@ -488,9 +489,10 @@ func (c *Config) Validate() error {
 			bad("WAN %s: path %d is out of range or used twice", w.ID(), w.Path)
 		}
 		paths[w.Path] = true
-		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) {
+		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) || w.DownKbit > MaxKbit || w.UpKbit > MaxKbit {
 			bad("WAN %s: weight, tier or line rates are not valid", w.ID())
 		}
+		errs = append(errs, w.validateQueues()...)
 		for _, a := range w.Check {
 			if !a.Is4() {
 				bad("WAN %s: check target %s is not IPv4", w.ID(), a)

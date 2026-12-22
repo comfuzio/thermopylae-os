@@ -45,6 +45,14 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 			return nil, err
 		}
 		return nil, d.CloudUpdates(on)
+	case "queue-tests":
+		return d.QueueTests(), nil
+	case "queue-test":
+		var a netd.QueueTestArgs
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		return d.TestQueues(a)
 	case "update-check":
 		return nil, d.CheckUpdate()
 	case "update-install":
