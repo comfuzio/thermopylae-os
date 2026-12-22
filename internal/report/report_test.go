@@ -49,6 +49,24 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
+func TestContainers(t *testing.T) {
+	c := full(t)
+	c.Containers = []config.Container{{Name: "db", Image: "docker.io/library/db:1", Env: map[string]string{"POSTGRES_PASSWORD": "container-Secret", "PIN": "4711", "DEBUG": "1"},
+		Command: []string{"serve", "--admin=other-Secret", "--pin", "0815"}}}
+	s := New(false, c).Clean(string(Config(c).JSON()) + "\n1 container failed: container-Secret and other-Secret are wrong")
+	for _, x := range []string{"container-Secret", "other-Secret", "4711", "0815"} {
+		if strings.Contains(s, x) {
+			t.Errorf("%q is still there: %s", x, s)
+		}
+	}
+	if !strings.Contains(s, "POSTGRES_PASSWORD") || !strings.Contains(s, "1 container failed") {
+		t.Error("too much is gone", s)
+	}
+	if c.Containers[0].Env["PIN"] != "4711" || c.Containers[0].Command[0] != "serve" {
+		t.Error("the configuration itself changed")
+	}
+}
+
 func TestPatterns(t *testing.T) {
 	c := New(false)
 	for in, want := range map[string]string{
