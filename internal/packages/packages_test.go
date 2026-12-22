@@ -8,7 +8,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,5 +88,42 @@ func TestCompare(t *testing.T) {
 func TestReleaseVersion(t *testing.T) {
 	if v := releaseVersion([]byte("ID=_any\nPACKAGE_VERSION=1.2.3\n")); v != "1.2.3" {
 		t.Error(v)
+	}
+}
+
+func TestGet(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer s.Close()
+	if _, err := get(s.URL+"/missing", 10); !errors.Is(err, ErrNotPublished) {
+		t.Errorf("nothing published yet: %v", err)
+	}
+	if b, err := get(s.URL+"/x", 10); err != nil || string(b) != "ok" {
+		t.Errorf("%q %v", b, err)
+	}
+	// The network fails at first, as just after a start.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	defer func(r []time.Duration) { retries = r }(retries)
+	retries = []time.Duration{10 * time.Millisecond, 300 * time.Millisecond}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			return
+		}
+		http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("late")) }))
+	}()
+	if b, err := get("http://"+addr+"/x", 10); err != nil || string(b) != "late" {
+		t.Errorf("asks again after a failure: %q %v", b, err)
 	}
 }
