@@ -77,7 +77,7 @@ func bridges(s *script, c *config.Config, ls []link) {
 	}
 	for _, n := range c.Networks {
 		if n.Containers() && find(ls, n.Dev()) == nil {
-			s.do("ip", "link add", n.Dev(), "address", ctMAC(n.Dev()), "type bridge")
+			s.do("ip", "link add", n.Dev(), "address", ctMAC(n.Dev()), "type", "bridge")
 		}
 	}
 }
