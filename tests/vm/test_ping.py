@@ -72,8 +72,11 @@ try:
     step("as CSV, and the day's view in minutes")
     code, text = call("/api/ping.csv?range=1d"); rows = text.strip().splitlines(); print(rows[0]); print(rows[1])
     assert code == 200 and rows[0] == "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms"
-    slow = [r.split(",") for r in rows[1:] if r.split(",")[1:4] == ["wan1", "wan", "192.0.2.1"] and r.split(",")[7] and float(r.split(",")[7]) > 100]
-    print(len(slow), "slow minutes"); assert slow and all(int(r[5]) <= int(r[4]) for r in slow)
+    # The day's points last two minutes, so one may hold slow and normal pings: its slowest ping tells, and the sums must agree.
+    wan1 = [r.split(",") for r in rows[1:] if r.split(",")[1:4] == ["wan1", "wan", "192.0.2.1"]]; slow = [r for r in wan1 if r[9] and float(r[9]) > 130]
+    print(len(slow), "points with slow pings:", slow); assert slow and sum(int(r[5]) for r in slow) >= 1 and all(int(r[5]) <= int(r[4]) for r in wan1)
+    hour, whole = seen(history(), "wan1", "192.0.2.1"), seen(history("1d"), "wan1", "192.0.2.1"); print("hour", hour, "day", whole)
+    assert 0 <= whole[0] - hour[0] <= 5 and whole[1] == hour[1] and abs(whole[2] - hour[2]) < 5, "the day's view holds the same pings"
     day = history("1d"); assert day["step"] == 120
 
     step("the history survives a restart of the daemon, and a crash")
