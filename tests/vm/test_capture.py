@@ -66,10 +66,11 @@ try:
     assert ok("GET", "/api/captures") == {"running": None, "files": []}
 
     step("record pings, watch them, download the file")
-    begin("network:lan", protocol="icmp")
+    pc = vm.run("ip -n pc -4 -br addr show eth0 | cat").split()[-1].split("/")[0]
+    begin("network:lan", protocol="icmp", address=pc)
     assert call("POST", "/api/captures", {"on": "network:lan", "seconds": 60, "mb": 1})[0] == 409, "one at a time"
     ping("pc", "10.0.10.1", "-c5 -i.2 -s1000")
-    lab.wait("the packets are shown", lambda: any("ICMP echo request" in x for x in ok("GET", "/api/captures")["running"]["lines"]), 10)
+    lab.wait("the packets are shown", lambda: any("ICMP echo request" in x for x in ok("GET", "/api/captures")["running"].get("lines", [])), 10)
 
     step("what the processes may do")
     w, r = tcpdump("-w"), tcpdump("-r"); assert len(w) == 1 and len(r) == 1, (w, r)
@@ -86,7 +87,6 @@ try:
     assert not tcpdump("-w") and not tcpdump("-r")
 
     step("whole packets, and only one device")
-    pc = vm.run("ip -n pc -4 -br addr show eth0 | cat").split()[-1].split("/")[0]
     begin("wan:wan1", protocol="icmp", address="192.0.2.1", full=True); ping("iot", "192.0.2.1", "-c3 -i.2 -s1000"); f = end()
     assert len([x for x in packets(f) if "length 1008" in x]) == 6 and f["bytes"] > 6000, f
 

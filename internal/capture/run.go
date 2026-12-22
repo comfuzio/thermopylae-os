@@ -26,6 +26,9 @@ const (
 	tcpdump = "/usr/bin/tcpdump"
 	perTick = 20  // packets shown as text in each second
 	kept    = 200 // lines of text
+	// The kernel hands packets over when a block is full, or after a second.
+	// Whoever ends earlier loses the last ones.
+	batch = 1200 * time.Millisecond
 )
 
 var dropped = regexp.MustCompile(`(\d+) packets? dropped by (?:kernel|interface)`)
@@ -147,10 +150,19 @@ func (r *recorder) record(file string, space int64) error {
 				reason = "stopped"
 			case reason = <-stop:
 			}
-			if why == "" {
-				why = reason
-				c.Process.Signal(syscall.SIGINT)
+			if why != "" {
+				continue
 			}
+			why = reason
+			if reason == "time" || reason == "stopped" {
+				select {
+				case <-time.After(batch):
+				case <-stop:
+				case <-finished:
+					return
+				}
+			}
+			c.Process.Signal(syscall.SIGINT)
 		}
 	})
 
