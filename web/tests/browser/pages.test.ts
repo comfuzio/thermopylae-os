@@ -766,6 +766,7 @@ test('a WireGuard server: a phone reaches home, with a QR code and a file', asyn
   await expect(dialog.getByRole('img', { name: /Scan this/ })).toBeVisible()
   await expect(dialog.getByText('dynamic DNS', { exact: false })).toBeHidden()
   await button(p, 'Delete').click()
+  await card.getByText('Advanced').click()
   p.once('dialog', (d) => d.accept())
   await card.getByRole('button', { name: 'Turn off' }).click()
   await expect(card.getByText('The server is off.', { exact: false })).toBeVisible()
