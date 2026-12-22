@@ -63,6 +63,8 @@ const usage = `thermo: manage this router
   thermo import [-t SECONDS] FILE
                                 put the settings of such a file on this router;
                                 needs confirming
+  thermo report [-all] [FILE]   what helps others to find a fault, without passwords
+                                and keys; names and addresses only with -all
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
@@ -116,7 +118,7 @@ func main() {
 		"api": runAPI, "auth": auth,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
-		"export": exportSettings, "import": importSettings,
+		"export": exportSettings, "import": importSettings, "report": makeReport,
 		"version": func([]string) error { fmt.Println(version); return nil },
 		"help":    func([]string) error { fmt.Print(usage); return nil },
 	}
@@ -287,6 +289,12 @@ func runNetd([]string) error {
 			return nil, d.Tool(w)
 		case "tool-stop":
 			return nil, d.StopTool()
+		case "report":
+			var hide bool
+			if err := decode(&hide); err != nil {
+				return nil, err
+			}
+			return netd.MakeReport(d.Store, d.Status, hide)
 		}
 		return servePackages(d, op, decode)
 	})
@@ -814,6 +822,41 @@ func exportSettings(args []string) error {
 		return err
 	}
 	fmt.Printf("Saved in %s. Keep it, and its password, somewhere other than this router.\n", args[0])
+	return nil
+}
+
+// makeReport works without the daemon, too: that may be what is broken.
+func makeReport(args []string) error {
+	all := len(args) > 0 && args[0] == "-all"
+	if all {
+		args = args[1:]
+	}
+	if len(args) > 1 {
+		return errors.New("usage: thermo report [-all] [FILE]")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("this needs root: use sudo thermo")
+	}
+	r, err := netd.MakeReport(disk, func() (*netd.Status, error) {
+		s := new(netd.Status)
+		return s, rpc.Call(rpc.Netd, "status", nil, s, 30*time.Second)
+	}, !all)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Problem report of thermopylae-os %s, made on %s\n", r.Version, r.Made.Format("2006-01-02 15:04 MST"))
+	for _, s := range r.Sections {
+		fmt.Fprintf(&b, "\n===== %s =====\n%s\n", s.Name, s.Text)
+	}
+	if len(args) == 0 {
+		_, err := os.Stdout.WriteString(b.String())
+		return err
+	}
+	if err := os.WriteFile(args[0], []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("Saved in %s. Nothing was sent. Read it before you give it to someone.\n", args[0])
 	return nil
 }
 
