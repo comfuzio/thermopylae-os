@@ -5,7 +5,7 @@ chain and installs an update; keys that expired give a clear message, and can
 still introduce the next ones; a revoked key is refused, and introduces no keys
 even with a signature dated before its revocation.
 Usage: test_keys.py <out dir>   Needs the dev builds 0.1.0 and 0.1.1 of build-fixtures.sh."""
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, time
 from vm import ARCH, VM, clone, online, step
 
 out, root, work = sys.argv[1], "/work/vm/keys-updates", "/work/vm/keys"
@@ -102,7 +102,10 @@ try:
     txt = check(False)
     assert "with key" in txt and "which was valid only until 2020-12-31. Nothing was installed" in txt, txt
     assert "generation 4, expired on 2020-12-31" in txt
-    assert any("expired on 2020-12-31" in w for w in system().get("keys", []))
+    for _ in range(15):  # the router looks at this every few seconds
+        if any("expired on 2020-12-31" in w for w in system().get("keys", [])): break
+        time.sleep(1)
+    else: raise AssertionError(system())
     vm.run("for i in $(seq 10); do grep -q 'Keys' /run/thermopylae/console.issue && ok=1 && break; sleep 1; done; [ -n \"$ok\" ]", timeout=20)
 
     step("expired keys still introduce the next ones")

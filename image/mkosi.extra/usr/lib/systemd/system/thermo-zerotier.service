@@ -11,11 +11,11 @@ StartLimitIntervalSec=0
 Type=simple
 ExtensionImages=/run/thermopylae/packages/zerotier/zerotier.raw
 ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
-# What it reads besides its identity. ZeroTier makes its API key readable by
-# its own user only, unless the file is there already: so thermo-netd, in its
-# group, can read it. Its settings come from the system (no port mappings on
+# What it reads besides its identity. At every start, ZeroTier takes the rights
+# to its API key away from all but the owner. So the owner is root, and ZeroTier
+# reads it through its group, as thermo-netd does. Its settings come from the system (no port mappings on
 # the provider's box), and thermo-netd names its interfaces, zt-NAME.
-ExecStartPre=+/bin/sh -c 'cd /var/lib/zerotier-one && { test -s authtoken.secret || head -c 24 /dev/urandom | od -An -tx1 | tr -d " \\n" > authtoken.secret; } && chown thermo-zerotier:thermo-zerotier authtoken.secret && chmod 0640 authtoken.secret && ln -sfn /usr/share/thermopylae/zerotier-local.conf local.conf && ln -sfn /run/thermopylae/zerotier/devicemap devicemap'
+ExecStartPre=+/bin/sh -c 'cd /var/lib/zerotier-one && { test -s authtoken.secret || head -c 24 /dev/urandom | od -An -tx1 | tr -d " \\n" > authtoken.secret; } && chown root:thermo-zerotier authtoken.secret && chmod 0640 authtoken.secret && ln -sfn /usr/share/thermopylae/zerotier-local.conf local.conf && ln -sfn /run/thermopylae/zerotier/devicemap devicemap'
 # -U: it is not root, and must not try to become another user.
 ExecStart=/usr/lib/thermopylae-packages/zerotier/zerotier-one -U /var/lib/zerotier-one
 Restart=on-failure
