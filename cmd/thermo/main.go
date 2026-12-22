@@ -533,6 +533,9 @@ func status(args []string) error {
 			role = "not configured"
 		}
 		fmt.Printf("  %-12s %-18s %-15s %s\n", p.Name, p.MAC, role, strings.ToLower(p.State))
+		if p.Loop != nil {
+			fmt.Printf("  %-12s makes a loop with %s, blocked here: %s\n", "", p.Loop.With, strings.Join(p.Loop.Networks, ", "))
+		}
 	}
 	for i, w := range s.WANs {
 		if i == 0 {
