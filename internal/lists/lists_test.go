@@ -1,6 +1,7 @@
 package lists
 
 import (
+	"cmp"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,8 +11,9 @@ import (
 )
 
 func TestSnapshots(t *testing.T) {
+	least := map[string]int{"github": 3} // few, but large: GitHub's own networks
 	for _, p := range Presets {
-		if n := len(Snapshot(p.Name)); n < 10 {
+		if n := len(Snapshot(p.Name)); n < cmp.Or(least[p.Name], 10) {
 			t.Errorf("%s has only %d entries", p.Name, n)
 		}
 	}
@@ -35,6 +37,28 @@ func TestParse(t *testing.T) {
 		if len(got) != x.want || (err != nil) != (x.want == 0) {
 			t.Errorf("%q: %v, %v", x.in, got, err)
 		}
+	}
+}
+
+// GitHub's document also has the ranges of its rented machines (actions).
+func TestPart(t *testing.T) {
+	body := `{"token":"17","hooks":["8.8.8.0/24","2001:db8::/32"],"actions":["9.9.9.0/24"]}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(body)) }))
+	defer s.Close()
+	dir, p := t.TempDir(), Preset{Name: "test", URL: s.URL + "/meta#hooks"}
+	if err := Update(dir, p); err != nil {
+		t.Fatal(err)
+	}
+	if l := Current(dir, "test"); len(l) != 1 || l[0].String() != "8.8.8.0/24" {
+		t.Error("only the hooks count:", l)
+	}
+	for _, body = range []string{`{"actions":["9.9.9.0/24"]}`, `{"hooks":null}`, `["9.9.9.0/24"]`, `<html>`} {
+		if err := Update(dir, p); err == nil {
+			t.Errorf("%s was accepted", body)
+		}
+	}
+	if l := Current(dir, "test"); len(l) != 1 {
+		t.Error("a refused document changed the list:", l)
 	}
 }
 

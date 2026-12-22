@@ -1,5 +1,5 @@
 // Package lists holds premade address lists: the published IPv4 ranges of
-// services that sit in front of websites. A snapshot ships with the OS, and
+// services that connect to yours: CDNs, uptime monitors, webhooks. A snapshot ships with the OS, and
 // thermo-lists refreshes it daily. SPDX-License-Identifier: AGPL-3.0-or-later
 package lists
 
@@ -25,18 +25,28 @@ const Dir = "/var/lib/thermopylae-lists"
 type Preset struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
-	URL   string `json:"url"` // the provider's own publication, never a third party's
+	// The provider's own publication, never a third party's. If only one part of
+	// a JSON document is meant, its key comes after a "#".
+	URL string `json:"url"`
 }
 
 // Presets can be used by name in a configuration. To add one, add it here and
 // run: go run ./cmd/thermo lists-update internal/lists/data NAME
 var Presets = []Preset{
+	{"betterstack", "Better Stack", "https://uptime.betterstack.com/ips.txt"},
 	{"bunny", "bunny.net", "https://bunnycdn.com/api/system/edgeserverlist/plain"},
 	{"cloudflare", "Cloudflare", "https://www.cloudflare.com/ips-v4"},
 	{"cloudfront", "Amazon CloudFront", "https://d7uri8nf7uskq.cloudfront.net/tools/list-cloudfront-ips"},
 	{"fastly", "Fastly", "https://api.fastly.com/public-ip-list"},
 	{"gcore", "Gcore", "https://api.gcore.com/cdn/public-ip-list"},
+	// Only the webhooks: the rest of the document has machines that anybody can rent.
+	{"github", "GitHub webhooks", "https://api.github.com/meta#hooks"},
+	{"mollie", "Mollie", "https://ip-ranges.mollie.com/ips.txt"},
+	{"pingdom", "Pingdom", "https://my.pingdom.com/probes/ipv4"},
 	{"quiccloud", "QUIC.cloud", "https://quic.cloud/ips?ln"},
+	{"statuscake", "StatusCake", "https://app.statuscake.com/Workfloor/Locations.php?format=json"},
+	{"stripe", "Stripe webhooks", "https://stripe.com/files/ips/ips_webhooks.txt"},
+	{"uptimerobot", "UptimeRobot", "https://api.uptimerobot.com/meta/ips"},
 }
 
 //go:embed data
@@ -149,11 +159,27 @@ func Parse(b []byte) ([]netip.Prefix, error) {
 	return slices.Compact(out), nil
 }
 
+// part returns the value of one key of a JSON document, or all of it without a key.
+func part(b []byte, key string) ([]byte, error) {
+	if key == "" {
+		return b, nil
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	if doc[key] == nil {
+		return nil, fmt.Errorf("the document has no %q", key)
+	}
+	return doc[key], nil
+}
+
 // Update downloads one list into dir. A list that shrinks to less than half is
 // refused: a mistake at the provider must not lock visitors out.
 func Update(dir string, p Preset) error {
 	c := http.Client{Timeout: 30 * time.Second}
-	r, err := c.Get(p.URL)
+	url, key, _ := strings.Cut(p.URL, "#")
+	r, err := c.Get(url)
 	if err != nil {
 		return err
 	}
@@ -164,6 +190,10 @@ func Update(dir string, p Preset) error {
 	b, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 	if err != nil {
 		return err
+	}
+	b, err = part(b, key)
+	if err != nil {
+		return fmt.Errorf("%s: %w", p.Name, err)
 	}
 	list, err := Parse(b)
 	if err != nil {

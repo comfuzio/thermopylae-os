@@ -356,6 +356,26 @@ replug)   # pull the PC's network card out of the router and put it back
   ip link add r-lan2 address 02:00:00:00:00:03 type veth peer name p3
   ip link set p3 netns pc name eth0; ip -n pc link set eth0 up
   ;;
+switch)   # a plain switch without loop protection, with a PC on it, and cables to two router ports
+  for n in pc2 sw pc3; do ip netns add $n; ip -n $n link set lo up; done
+  ip link add r-lan2 address 02:00:00:00:00:06 type veth peer name q6
+  ip link set q6 netns pc2 name eth0; ip -n pc2 link set eth0 up
+  ip -n sw link add br0 type bridge mcast_snooping 0; ip -n sw link set br0 up
+  for i in 7 8; do
+    ip link add r-sw$i address 02:00:00:00:00:0$i type veth peer name q$i
+    ip link set q$i netns sw; ip -n sw link set q$i master br0
+  done
+  ip -n sw link set q7 up   # the second cable is not in yet
+  ip link add q9 type veth peer name eth0 netns pc3
+  ip link set q9 netns sw; ip -n sw link set q9 master br0 up; ip -n pc3 link set eth0 up
+  # A guest behind the same switch, with VLAN 30.
+  ip -n pc3 link add link eth0 name guest type vlan id 30; ip -n pc3 link set guest up
+  ip -n pc3 addr add 10.0.30.5/24 dev guest
+  ;;
+frames)   # how many frames reach the PC on the switch in three seconds?
+  a=$(ip netns exec pc3 cat /sys/class/net/eth0/statistics/rx_packets); sleep 3
+  echo $(($(ip netns exec pc3 cat /sys/class/net/eth0/statistics/rx_packets) - a))
+  ;;
 dhcp)     # ask the router for an address
   ip netns exec "$2" dhcpcd -4 -1 -L -q -c /bin/true -t 30 eth0
   ;;
