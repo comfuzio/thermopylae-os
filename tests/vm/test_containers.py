@@ -42,7 +42,9 @@ def apply(c):
 try:
     step("a router with a network for containers, and a small web server in it")
     lab.up(); lab.install()
+    apply(CONF); lab.wans("wan1", "wan2", "wan3")   # before that there is no DHCP, and no way to the image
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
+    vm.run("systemctl start thermo-container-setup", timeout=60)   # before the first image, or its data stops the limit
     load("v1.tar")
     apply(conf); lab.wans("wan1", "wan2", "wan3")
     lab.wait("the container", lambda: running("web"), 120)
@@ -73,6 +75,7 @@ try:
 
     step("it is still there after a restart, with its data")
     vm.kill(); lab.up(); lab.wans("wan1", "wan2", "wan3")
+    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)   # the lab's devices are new, too
     lab.wait("the container", lambda: running("web"), 120)
     lab.wait("its answer", lambda: answers("pc"), 30)
     assert "note=first" in ask("pc")[1]
@@ -112,7 +115,8 @@ try:
     apply(conf)
     lab.wait("hog gone", lambda: vm.run("systemctl is-active thermo-container@hog", check=False)[0] != 0, 60)
     assert answers("pc")
-    assert vm.run("systemctl --failed --no-legend | grep -v 'thermo-container@hog' || true") == ""
+    # The lab has no update server, so the download of the package "system" fails.
+    failed = vm.run("systemctl --failed --no-legend --plain | grep -v 'thermo-container@hog\\|thermo-package-fetch@system' || true"); assert failed == "", failed
     print("CONTAINERS TEST PASSED")
 finally:
     vm.kill(); server.shutdown()
