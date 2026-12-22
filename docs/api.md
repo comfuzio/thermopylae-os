@@ -48,6 +48,9 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/alerts/push` | `{endpoint}` | `{key, channels}`: the router's public VAPID key, base64url, for `pushManager.subscribe`; and the push channels this browser's endpoint signed up for (empty for `""`) |
 | `POST /api/alerts/subscribe` | `{channel, subscription}` | 204: this browser gets the push channel's alerts. `subscription` is `PushSubscription.toJSON()`; the endpoint must be `https://`. 422 for a channel that is not a push channel of the running configuration |
 | `POST /api/alerts/unsubscribe` | `{channel, endpoint}` | 204: this browser no longer gets that channel's alerts |
+| `GET /api/dns` | | DNS blocking: `{on, paused_until, counting, counts, lists, presets}`, see below |
+| `POST /api/dns/pause` | `{minutes}`, 1 to 1440, or 0 to block again | 204 |
+| `POST /api/dns/update` | | 204. The lists are downloaded again in the background |
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
 | `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
@@ -77,6 +80,16 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
 | `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
+
+DNS blocking: `counts` covers the last 24 hours, `hours` is oldest first. A list's `entries` is 0 until its first download; `error` says why the last one failed, while the list in use stays. `presets` are the well-known lists, with their licence and about how many `names` each has.
+
+```json
+{"on": true, "paused_until": "2026-12-22T10:05:00Z", "counting": true,
+ "counts": {"questions": 5120, "blocked": 830, "hours": [{"questions": 200, "blocked": 31}],
+            "top_blocked": [{"name": "ads.example.com", "count": 120}], "top_clients": [{"address": "10.0.10.100", "questions": 2100, "blocked": 400}]},
+ "lists": [{"name": "ads", "title": "HaGeZi Light", "url": "https://...", "entries": 106417, "updated": "2026-12-22T04:12:00Z", "tried": "2026-12-22T04:12:00Z"}],
+ "presets": [{"name": "hagezi_light", "title": "HaGeZi Light", "about": "...", "license": "GPL-3.0", "url": "https://...", "names": 110000}]}
+```
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
 

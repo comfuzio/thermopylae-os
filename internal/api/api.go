@@ -146,6 +146,22 @@ func (s *Server) Handler() http.Handler {
 		err := s.Call(rpc.NetdAPI, "lists", nil, &l, quick)
 		answer(w, l, err)
 	})
+	private.HandleFunc("GET /api/dns", func(w http.ResponseWriter, r *http.Request) {
+		var d netd.DNSStatus
+		err := s.Call(rpc.NetdAPI, "dns", nil, &d, quick)
+		answer(w, &d, err)
+	})
+	private.HandleFunc("POST /api/dns/pause", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Minutes int `json:"minutes"` // 0: blocking is on again
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "dns-pause", q.Minutes, nil, quick))
+		}
+	})
+	private.HandleFunc("POST /api/dns/update", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "dns-update", nil, nil, quick))
+	})
 	private.HandleFunc("GET /api/clients", func(w http.ResponseWriter, r *http.Request) {
 		var c netd.Configuration
 		if err := s.Call(rpc.NetdAPI, "config", 0, &c, quick); err != nil {

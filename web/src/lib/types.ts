@@ -83,11 +83,16 @@ export interface SuricataStatus {
   packets: number; missed: number; blocked: number; alerts: SuricataAlert[]
 }
 
+/** A list of names to block: well known (preset) or your own on the web (url). */
+export interface BlockList { name: string; preset?: string; url?: string }
+export interface BlockingNetwork { network: string; lists?: string[]; force?: boolean; block_bypass?: boolean }
+export interface Blocking { lists?: BlockList[]; allow?: string[]; block?: string[]; networks?: BlockingNetwork[] }
+
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
-  dns?: { tls_upstreams?: string[] }
+  dns?: { tls_upstreams?: string[]; blocking?: Blocking }
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
@@ -129,6 +134,13 @@ export interface Packages { supported: boolean; packages: Package[]; checked: st
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 export interface Preset { name: string; title: string; url: string; ranges: number }
+export interface BlockPreset { name: string; title: string; about: string; license: string; url: string; names: number }
+export interface DNSStatus {
+  on: boolean; paused_until?: string; counting: boolean
+  counts: { questions: number; blocked: number; hours: { questions: number; blocked: number }[]; top_blocked: { name: string; count: number }[]; top_clients: { address: string; questions: number; blocked: number }[] }
+  lists: { name: string; title: string; url: string; entries: number; updated?: string; tried?: string; error?: string }[]
+  presets: BlockPreset[]
+}
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
 export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }

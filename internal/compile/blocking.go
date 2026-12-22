@@ -1,0 +1,157 @@
+package compile
+
+// Blocking by DNS: response policy zones in unbound, tagged by network, and
+// firewall rules that keep devices from going around the router's DNS.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+)
+
+// BlockDir holds the zones thermo-netd writes from the lists.
+const BlockDir = "/run/thermopylae/services/block"
+
+// DNSTap is where unbound tells thermo-netd every answer, for the counters.
+const DNSTap = "/run/thermopylae/dnstap.sock"
+
+// Zone is one response policy zone.
+type Zone struct {
+	Name string // in unbound, and the file's name without .zone
+	List string // the list it is made of; "" for allow, own and bypass
+	Pass bool   // its names get their real answer
+	Tags []string
+}
+
+func tag(network string) string { return "n_" + network }
+
+func (z Zone) File() string { return BlockDir + "/" + z.Name + ".zone" }
+
+// Zones returns the zones, in the order unbound applies them: the first that
+// knows a name decides.
+func Zones(c *config.Config) []Zone {
+	b := c.DNS.Blocking
+	if b == nil || len(b.Networks) == 0 {
+		return nil
+	}
+	var all, bypass []string
+	for _, n := range b.Networks {
+		all = append(all, tag(n.Network))
+		if n.Bypass {
+			bypass = append(bypass, tag(n.Network))
+		}
+	}
+	out := []Zone{{Name: "allow", Pass: true, Tags: all}, {Name: "own", Tags: all}}
+	if len(bypass) > 0 {
+		out = append(out, Zone{Name: "bypass", Tags: bypass})
+	}
+	for _, l := range c.BlockLists() {
+		var tags []string
+		for _, n := range b.Networks {
+			for _, x := range n.Lists {
+				if x == l.Name {
+					tags = append(tags, tag(n.Network))
+				}
+			}
+		}
+		out = append(out, Zone{Name: "list_" + l.Name, List: l.Name, Tags: tags})
+	}
+	return out
+}
+
+// Paused are the zones a pause turns off. Allowed names and the bypass stay.
+func Paused(c *config.Config) []string {
+	var out []string
+	for _, z := range Zones(c) {
+		if z.Name == "own" || z.List != "" {
+			out = append(out, z.Name)
+		}
+	}
+	return out
+}
+
+// unboundBlocking is the part of the server clause for blocking.
+func unboundBlocking(c *config.Config, p func(string, ...any)) {
+	b := c.DNS.Blocking
+	if len(Zones(c)) == 0 {
+		return
+	}
+	p("  # Blocking: the respip module applies the zones, each to the networks with its tag.")
+	p("  module-config: \"respip validator iterator\"")
+	var tags []string
+	for _, n := range b.Networks {
+		tags = append(tags, tag(n.Network))
+	}
+	p("  define-tag: %q", strings.Join(tags, " "))
+	for _, n := range b.Networks {
+		p("  access-control-tag: %s %q", c.Network(n.Network).Address.Masked(), tag(n.Network))
+	}
+}
+
+// unboundZones are the clauses after the server clause.
+func unboundZones(c *config.Config, p func(string, ...any)) {
+	zones := Zones(c)
+	if len(zones) == 0 {
+		return
+	}
+	for _, z := range zones {
+		p("rpz:\n  name: \"%s.rpz.thermopylae\"\n  zonefile: %q\n  tags: %q", z.Name, z.File(), strings.Join(z.Tags, " "))
+		if !z.Pass {
+			// Blocked answers carry no "recursion available": that is how the counters know them.
+			p("  rpz-signal-nxdomain-ra: yes")
+		}
+	}
+	p("dnstap:\n  dnstap-enable: yes\n  dnstap-socket-path: %q\n  dnstap-bidirectional: yes", DNSTap)
+	p("  dnstap-send-identity: no\n  dnstap-send-version: no\n  dnstap-log-client-response-messages: yes")
+}
+
+// forced lists the gateway interfaces whose DNS questions go to the router.
+func forced(c *config.Config) (devs, gateways []string) {
+	if b := c.DNS.Blocking; b != nil {
+		for _, n := range b.Networks {
+			if n.Force {
+				net := c.Network(n.Network)
+				devs = append(devs, net.Dev())
+				gateways = append(gateways, fmt.Sprintf("%q : %s", net.Dev(), net.Address.Addr()))
+			}
+		}
+	}
+	return devs, gateways
+}
+
+func bypassDevs(c *config.Config) (devs []string) {
+	if b := c.DNS.Blocking; b != nil {
+		for _, n := range b.Networks {
+			if n.Bypass {
+				devs = append(devs, c.Network(n.Network).Dev())
+			}
+		}
+	}
+	return devs
+}
+
+// BypassUpdate fills the addresses of encrypted DNS services.
+func BypassUpdate(c *config.Config, addrs []netip.Prefix) string {
+	if len(bypassDevs(c)) == 0 {
+		return ""
+	}
+	var v4, v6 []string
+	for _, a := range addrs {
+		if a.Addr().Is4() {
+			v4 = append(v4, a.String())
+		} else {
+			v6 = append(v6, a.String())
+		}
+	}
+	s := "flush set inet thermopylae bypass4\nflush set inet thermopylae bypass6\n"
+	if len(v4) > 0 {
+		s += fmt.Sprintf("add element inet thermopylae bypass4 { %s }\n", strings.Join(v4, ", "))
+	}
+	if len(v6) > 0 {
+		s += fmt.Sprintf("add element inet thermopylae bypass6 { %s }\n", strings.Join(v6, ", "))
+	}
+	return s
+}

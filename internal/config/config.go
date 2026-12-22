@@ -192,6 +192,9 @@ type DNS struct {
 	// TLSUpstreams are asked over DNS-over-TLS, as "address@name". Empty means
 	// the router resolves names itself.
 	TLSUpstreams []string `json:"tls_upstreams,omitempty"`
+	// Blocking keeps the names of advertisers, trackers and the like from
+	// devices, see blocking.go.
+	Blocking *Blocking `json:"blocking,omitempty"`
 }
 
 // EncryptedDNS is what the setup chooses: DNS4EU without filtering. Plain DNS is
@@ -661,6 +664,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.validateAlerts()...)
+	errs = append(errs, c.validateBlocking(nets)...)
 	return errors.Join(errs...)
 }
 

@@ -66,6 +66,10 @@ func Ruleset(c *config.Config) string {
 		p("  set list_%s { type ipv4_addr; flags interval; auto-merge; elements = { %s } }", l.Name, elements(l, lists.Snapshot))
 	}
 	p("  set lan_nets { type ipv4_addr; flags interval; elements = { %s } }", strings.Join(nets, ", "))
+	if len(bypassDevs(c)) > 0 {
+		p("  # Servers for encrypted DNS. thermo-netd fills these sets from the list.")
+		p("  set bypass4 { type ipv4_addr; flags interval; auto-merge; }\n  set bypass6 { type ipv6_addr; flags interval; auto-merge; }")
+	}
 	p("  # IPv6 prefixes come from the providers. thermo-netd fills these sets as they arrive.")
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
@@ -93,6 +97,16 @@ func Ruleset(c *config.Config) string {
 	p("\n  # 1. Choose a path for each new connection, and restore it for every later packet.")
 	p("  chain prerouting_mark {\n    type filter hook prerouting priority mangle; policy accept;")
 	p("    ct state new iifname @egress_ifs ct mark set iifname map @if_path")
+	dns := c.DNSRules()
+	force, gateways := forced(c)
+	if len(force) > 0 {
+		toOthers := fmt.Sprintf("ct state new iifname { %s } meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force))
+		p("    # DNS questions to other servers go to the router (see dstnat), like those it gets itself.")
+		if len(dns) > 0 {
+			p("    %s jump choose_dns_path", toOthers)
+		}
+		p("    %s meta mark set ct mark & 0x000000ff accept", toOthers)
+	}
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
 	p("    ct state new iifname @lan_ifs ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path")
@@ -101,7 +115,6 @@ func Ruleset(c *config.Config) string {
 		p("    ct state new iifname %q ip daddr != @lan_nets fib daddr type unicast jump choose_path", config.WireGuardDev)
 		p("    ct state new iifname %q ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path", config.WireGuardDev)
 	}
-	dns := c.DNSRules()
 	if len(dns) > 0 {
 		p("    # Where a network uses a VPN, its DNS questions do, too.")
 		p("    ct state new iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path")
@@ -176,6 +189,18 @@ func Ruleset(c *config.Config) string {
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
+	if len(force) > 0 {
+		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
+		p("    iifname { %s } tcp dport { 53, 853 } reject with tcp reset", quote(force))
+		p("    iifname { %s } udp dport { 53, 853 } reject", quote(force))
+	}
+	if devs := bypassDevs(c); len(devs) > 0 {
+		p("    # Encrypted DNS services, by address.")
+		for _, x := range []string{"ip daddr @bypass4", "ip6 daddr @bypass6"} {
+			p("    iifname { %s } %s tcp dport { 443, 853 } reject with tcp reset", quote(devs), x)
+			p("    iifname { %s } %s udp dport { 443, 853 } reject", quote(devs), x)
+		}
+	}
 	for _, r := range c.Firewall {
 		m := "iifname @lan_ifs "
 		if r.From != "any" {
@@ -255,6 +280,21 @@ func Ruleset(c *config.Config) string {
 
 	p("\n  # 4. Address translation.")
 	p("  chain dstnat {\n    type nat hook prerouting priority dstnat; policy accept;")
+	var servers []string
+	for _, v := range c.VPNs {
+		server := v.DNS
+		if !server.IsValid() {
+			server = config.DefaultChecks[0] // a public one, but asked through the tunnel
+		}
+		servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
+	}
+	if len(force) > 0 {
+		toOthers := fmt.Sprintf("iifname { %s } meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force))
+		if len(dns) > 0 {
+			p("    %s meta mark != 0 dnat ip to meta mark map { %s }", toOthers, strings.Join(servers, ", "))
+		}
+		p("    %s dnat ip to iifname map { %s }", toOthers, strings.Join(gateways, ", "))
+	}
 	for _, f := range c.Forwards {
 		dev := f.WAN
 		if w := c.WAN(f.WAN); w != nil {
@@ -284,14 +324,6 @@ func Ruleset(c *config.Config) string {
 		}
 	}
 	if len(dns) > 0 {
-		var servers []string
-		for _, v := range c.VPNs {
-			server := v.DNS
-			if !server.IsValid() {
-				server = config.DefaultChecks[0] // a public one, but asked through the tunnel
-			}
-			servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
-		}
 		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
@@ -575,6 +607,7 @@ func unbound(c *config.Config) string {
 		server, _ := w.Server()
 		p("  interface: %s\n  access-control: %s allow", server, w.Range)
 	}
+	unboundBlocking(c, p)
 	p("  trust-anchor-file: \"/usr/share/dns-root-data/root.key\"\n  harden-glue: yes\n  harden-dnssec-stripped: yes\n  qname-minimisation: yes\n  hide-identity: yes\n  hide-version: yes")
 	p("  # Public names must not point into your networks (DNS rebinding).")
 	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
@@ -587,6 +620,7 @@ func unbound(c *config.Config) string {
 			p("  forward-addr: %s@853#%s", addr, name)
 		}
 	}
+	unboundZones(c, p)
 	p("remote-control:\n  control-enable: yes\n  control-interface: /run/thermopylae/unbound.sock\n  control-use-cert: no")
 	p("# The names of your provider's services. thermo-netd writes it as DHCP names the servers.")
 	p("include-toplevel: \"/run/thermopylae/services/unbound-wan.conf\"")

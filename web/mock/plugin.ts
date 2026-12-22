@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Change, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -108,6 +108,7 @@ class Router {
   // Tests of the delay: the line is slow and its provider's queue long, unless smart queues are on.
   tests: QueueTest[] = []
   testing = ''
+  pausedUntil = 0
   cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
   // Whom CrowdSec blocks for this router, and since when it is in the console.
   cs: { blocked: { address: string; reason: string; until: string }[]; console: string } = {
@@ -277,6 +278,29 @@ class Router {
       else { this.installing = 0; this.ready = '0.2.0' }
     }
     return { supported: true, ...this.system(), latest: '0.2.0', notes: '- The router shows new versions and installs them.\n- Tailscale can be installed.', checked: new Date().toISOString(), check: { busy: false }, install }
+  }
+  dns(): DNSStatus {
+    const b = this.config.dns?.blocking
+    const presets = [
+      ['hagezi_light', 'HaGeZi Light', 'Ads, tracking and malware. Breaks almost nothing.', 'GPL-3.0', 110_000], ['hagezi_normal', 'HaGeZi Normal', 'Also more trackers, scams and phishing.', 'GPL-3.0', 200_000],
+      ['hagezi_pro', 'HaGeZi Pro', 'Blocks more. Now and then a website needs an allowed name.', 'GPL-3.0', 240_000], ['hagezi_threats', 'HaGeZi Threats', 'Malware, scams and phishing only.', 'GPL-3.0', 880_000],
+      ['stevenblack', "Steven Black's hosts", 'Ads and malware, from many sources.', 'MIT', 90_000], ['adguard', 'AdGuard DNS filter', 'Ads and tracking, made for DNS.', 'GPL-3.0', 210_000],
+    ].map(([name, title, about, license, names]) => ({ name: name as string, title: title as string, about: about as string, license: license as string, names: names as number, url: `https://lists.example/${name}.txt` }))
+    const on = !!b?.networks?.length
+    const used = (b?.lists ?? []).filter((l) => b?.networks?.some((n) => n.lists?.includes(l.name)))
+    const day = new Date(Date.now() - 5 * 3600_000).toISOString()
+    return {
+      on, counting: on, presets,
+      ...(this.pausedUntil > Date.now() ? { paused_until: new Date(this.pausedUntil).toISOString() } : {}),
+      counts: on
+        ? { questions: 18_420, blocked: 3_105, hours: Array.from({ length: 24 }, (_, i) => ({ questions: 400 + ((i * 97) % 700), blocked: 60 + ((i * 31) % 150) })),
+            top_blocked: [['ads.example.com', 812], ['track.example.net', 640], ['metrics.example.org', 211]].filter(([n]) => !b?.allow?.includes(n as string)).map(([name, count]) => ({ name: name as string, count: count as number })),
+            top_clients: [{ address: '10.0.10.100', questions: 9100, blocked: 2200 }, { address: '10.0.10.101', questions: 4300, blocked: 610 }] }
+        : { questions: 0, blocked: 0, hours: Array.from({ length: 24 }, () => ({ questions: 0, blocked: 0 })), top_blocked: [], top_clients: [] },
+      lists: used.map((l) => l.url?.includes('broken')
+        ? { name: l.name, title: l.url, url: l.url, entries: 0, tried: day, error: '404 Not Found' }
+        : { name: l.name, title: presets.find((p) => p.name === l.preset)?.title ?? l.url!, url: l.url ?? '', entries: presets.find((p) => p.name === l.preset)?.names ?? 1200, updated: day, tried: day }),
+    }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
@@ -507,6 +531,9 @@ export function mock(): Plugin {
         if (f.pretend !== body.password) return fail(403, 'the password is wrong, or the file was changed')
         return send(200, { header: { router: f.router, system: f.system, gen: f.gen, made: f.made }, config: f.config })
       }
+      case 'GET /api/dns': return send(200, r.dns())
+      case 'POST /api/dns/pause': r.pausedUntil = body.minutes ? Date.now() + body.minutes * 60_000 : 0; return send(204)
+      case 'POST /api/dns/update': return r.dns().on ? send(204) : fail(422, 'no network uses a list')
       case 'GET /api/packages': return send(200, r.packages())
       case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
       case 'POST /api/packages/wipe':

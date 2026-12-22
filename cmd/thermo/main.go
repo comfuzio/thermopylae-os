@@ -89,6 +89,9 @@ const usage = `thermo: manage this router
   thermo lists                  premade address lists for port forwards
   thermo etc diff [PATH]        what you changed in /etc, compared with the image
   thermo etc reset PATH...      at the next start, use the image's version again
+  thermo dns                    DNS blocking: lists, what devices asked, what was blocked
+  thermo dns pause MINUTES|off  turn blocking off for a while, or on again
+  thermo dns update             download the block lists again now
   thermo tv                     which TV channels your networks watch
   thermo container              the containers on this router, and how they are
   thermo container restart|update|logs NAME
@@ -121,7 +124,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "blocklists-update": blocklistsUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
@@ -172,6 +175,7 @@ func runNetd([]string) error {
 		return err
 	}
 	d.OpenPings()
+	go d.ServeDNSTap()
 	d.Boot()
 	d.Updates()
 	d.Console()
@@ -233,6 +237,16 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			return d.PeerFile(name)
+		case "dns":
+			return d.DNS(), nil
+		case "dns-pause":
+			var minutes int
+			if err := decode(&minutes); err != nil {
+				return nil, err
+			}
+			return nil, d.Pause(minutes)
+		case "dns-update":
+			return nil, d.UpdateLists()
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -255,7 +269,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file":
+		case "status", "check", "prepare", "peer-file", "dns", "dns-pause", "dns-update":
 			return serve(op, decode)
 		case "config":
 			var gen int

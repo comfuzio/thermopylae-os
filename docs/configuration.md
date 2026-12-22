@@ -334,6 +334,34 @@ The router always keeps its own list of alerts, for the web interface and `therm
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
 
+### Blocking
+
+`blocking` keeps devices from reaching advertisers, trackers and the like: the router's DNS server answers "no such name" for the names on chosen lists. It works for every device, without anything installed on it. It decides by name only, so it cannot remove an ad that comes from the same name as the page.
+
+```json
+"dns": {"blocking": {
+  "lists": [{"name": "ads", "preset": "hagezi_light"}, {"name": "school", "url": "https://example.org/blocked.txt"}],
+  "allow": ["shop.example.com"], "block": ["games.example"],
+  "networks": [{"network": "home", "lists": ["ads"], "force": true, "block_bypass": true}, {"network": "kids", "lists": ["ads", "school"]}]
+}}
+```
+
+| Field | What it is |
+|---|---|
+| `lists` | Lists of names. Each has a `name` (lower case, up to 24 characters) and either `preset`, a well-known list, or `url`, a list of your own on the web. |
+| `preset` | `hagezi_light` (ads, tracking and malware; breaks almost nothing), `hagezi_normal`, `hagezi_pro`, `hagezi_threats` (malware, scams and phishing only; very large), `stevenblack`, `adguard`. HaGeZi and AdGuard are GPL-3.0, Steven Black is MIT. |
+| `url` | A web address. The list may be a hosts file (`0.0.0.0 name`), one name per line, `*.name`, or `\|\|name^` lines. Other lines are skipped. |
+| `allow` | *Optional.* Names that always get their answer, with every name below them, whatever the lists say. |
+| `block` | *Optional.* Your own names to block, with every name below them, on every network in `networks`. |
+| `networks` | The networks that block. A network that is not here gets every answer. |
+| `lists` (in `networks`) | The lists this network uses. |
+| `force` | *Optional.* Devices that ask another DNS server get the router's answer anyway, and DNS over TLS (port 853) and IPv6 DNS are refused, so that they fall back to the router. |
+| `block_bypass` | *Optional.* Blocks the known services for encrypted DNS (DNS over HTTPS), by name and by address, from [HaGeZi's list](https://github.com/hagezi/dns-blocklists). Firefox is also told not to use its own. |
+
+The router downloads the lists it uses a few minutes after starting, then once a day, or now with `thermo dns update`. A list that fails to download, turns out to be a web page, or shrinks to less than half keeps its last good copy. Until the first download, a list blocks nothing. The DNS server keeps every name in memory: lists like `hagezi_threats`, with almost a million names, need far more of it than the others. `thermo dns` shows the lists, how many questions each device asked in the last 24 hours, and the names that were blocked most; `thermo dns pause 5` turns blocking off for five minutes, `thermo dns pause off` on again.
+
+Where a VPN rule sends a network's DNS questions to the VPN's server, that server answers them, so the router's lists do not apply there.
+
 ## Updates
 
 | Field | What it is |

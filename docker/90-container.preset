@@ -7,6 +7,7 @@ enable thermo-db-init.service
 enable thermo-db-migrate.service
 enable thermo-container-init.service
 enable thermo-lists.timer
+enable thermo-blocklists.timer
 enable thermo-api.service
 enable thermo-alerts.service
 enable thermo-auth.socket

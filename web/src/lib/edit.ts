@@ -59,6 +59,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
     ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
     ...(c.wireguard?.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
+    ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -82,6 +83,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
     if (x.from) x.from = x.from.map((n) => (n === from ? to : n))
   }
   for (const p of c.wireguard?.peers ?? []) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
+  for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to

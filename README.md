@@ -204,6 +204,8 @@ The router answers on `https://` at its own address, for networks that may manag
 
 The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check.
 
+The router can also block ads, trackers and malware by name, network by network, with well-known free lists or your own, an allow list, and a pause button. It can make devices use it instead of their own DNS. See [blocking](docs/configuration.md#blocking).
+
 ## Build
 
 You need Docker with x86-64 Linux containers, about 60 GB of space, and Git Bash on Windows. Everything else is inside the build container. Run from this folder:

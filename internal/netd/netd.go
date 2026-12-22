@@ -93,6 +93,9 @@ type Daemon struct {
 	order              *CloudOrder       // the last one
 	shaped             map[string]string // the smart queues each WAN has, see shape
 	tests              []QueueTest       // the last tests of the delay
+	blocked            string            // version of the block lists in use
+	pausedPID          string            // the DNS server process that has blocking paused
+	counts             counter           // DNS questions and blocked answers
 }
 
 func New(s store.Store) *Daemon {
@@ -455,7 +458,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c) + d.learned(c)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c)); err != nil {
 		return err
 	}
 	for name := range d.leases6 {
@@ -570,6 +573,8 @@ func (d *Daemon) Reconcile() {
 		}
 		d.listed = now
 	}
+	d.refreshBlocking()
+	d.applyPause()
 	ls, err := links()
 	if err != nil {
 		log.Print(err)
@@ -997,9 +1002,20 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 			}
 		}
 	}()
+	if err := blockLists(c); err != nil {
+		return err
+	}
+	zones, err := writeZones(c) // before the DNS server, which cannot start without them
+	if err != nil {
+		return err
+	}
+	d.blocked = blockState()
 	changed, err := writeFile(dir+"unbound.conf", files["unbound.conf"])
 	if err != nil {
 		return err
+	}
+	if !changed {
+		reloadZones(zones)
 	}
 	if err := d.serviceDNS(c, !changed); err != nil {
 		return err

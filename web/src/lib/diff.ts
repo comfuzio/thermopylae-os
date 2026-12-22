@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
+import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -131,6 +131,13 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'Suricata', () => 'x', () => 'x', [
       [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
     ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
+    ...named(t.diff.blocking, (n: BlockingNetwork) => n.network, (n) => n.network, [
+      [f.lists, (n) => list(n.lists)], [f.force, (n) => onOff(n.force)], [f.bypass, (n) => onOff(n.block_bypass)],
+    ], b.dns.blocking?.networks ?? [], a.dns.blocking?.networks ?? []),
+    ...named(t.diff.blockList, (l: BlockList) => l.name, (l) => l.name, [[f.source, (l) => l.preset ?? l.url ?? '']], b.dns.blocking?.lists ?? [], a.dns.blocking?.lists ?? []),
+    ...named(() => t.diff.blockingAll, () => 'x', () => 'x', [
+      [f.allowed, (x: Blocking) => list(x.allow)], [f.blocked, (x) => list(x.block)],
+    ], [b.dns.blocking ?? {}], [a.dns.blocking ?? {}]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
