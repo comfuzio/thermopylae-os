@@ -138,8 +138,13 @@ func Console(dir string) string {
 }
 
 // EnrollAnswer is what Run did with a key of the console: "ok", or why not;
-// "" while it has not tried yet.
-func EnrollAnswer(dir string) string {
-	b, _ := os.ReadFile(filepath.Join(dir, "enroll"))
+// "" while it has not tried yet. An answer from before since is to an
+// earlier key: thermo-netd cannot remove it, the folder is CrowdSec's.
+func EnrollAnswer(dir string, since time.Time) string {
+	f := filepath.Join(dir, "enroll")
+	if i, err := os.Stat(f); err != nil || i.ModTime().Before(since) {
+		return ""
+	}
+	b, _ := os.ReadFile(f)
 	return strings.TrimSpace(string(b))
 }

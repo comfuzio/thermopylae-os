@@ -289,8 +289,8 @@ func (d *Daemon) CrowdSecEnroll(key string) error {
 	if c.CommunityMode() == "off" {
 		return &rpc.Error{Text: "turn on the shared list first: the console works through it", Code: 409}
 	}
-	answer := filepath.Join(crowdsec.RunDir, "enroll")
-	os.Remove(answer)
+	// The answer to an earlier key stays: only one written from now on counts.
+	since := time.Now()
 	// Only for CrowdSec, and only until it has used it.
 	defer os.Remove(crowdsec.EnrollFile)
 	if err := os.WriteFile(crowdsec.EnrollFile, []byte(key), 0o640); err != nil {
@@ -306,7 +306,7 @@ func (d *Daemon) CrowdSecEnroll(key string) error {
 		return err
 	}
 	for end := time.Now().Add(150 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
-		switch a := crowdsec.EnrollAnswer(crowdsec.RunDir); a {
+		switch a := crowdsec.EnrollAnswer(crowdsec.RunDir, since); a {
 		case "":
 		case "ok":
 			d.news.add("info", "CrowdSec: the router joined the CrowdSec console")

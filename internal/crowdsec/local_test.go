@@ -98,3 +98,19 @@ func TestLocal(t *testing.T) {
 		t.Error("a block by hand is not shown as this router's:", b)
 	}
 }
+
+func TestEnrollAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if a := EnrollAnswer(dir, time.Time{}); a != "" {
+		t.Fatalf("no answer yet: %q", a)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "enroll"), []byte("The console did not accept this key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a := EnrollAnswer(dir, time.Now().Add(time.Minute)); a != "" {
+		t.Fatalf("an answer to an earlier key counted: %q", a)
+	}
+	if a := EnrollAnswer(dir, time.Now().Add(-time.Minute)); a != "The console did not accept this key" {
+		t.Fatalf("answer: %q", a)
+	}
+}
