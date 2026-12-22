@@ -128,6 +128,16 @@ try:
         assert "trying again" not in vm.run("journalctl -b -u thermo-netd -o cat --no-pager"), "an IPv6 update failed"
         s = from6("pc", pb2); print(length, s); assert s == {pb2: 40}  # subnet 1 is the same /64 in both
         clean()
+    step("the second provider takes its prefix back: it comes once more, with a lifetime of 0")
+    vm.run("/root/lab v6-noprefix w1 w2 && systemctl restart thermo-wan-dhcp6@wan2")
+    wait("no prefix from wan2", lambda: not wan("wan2").get("prefix6") and wan("wan2").get("address6"), 60); print(json.dumps(status()["networks"]))
+    wait("PC addresses", lambda: addr_in("pc", sub(A, 1), True) and addr_in("pc", sub(B2, 1), False), 60)
+    s = from6("pc"); print("pc", s); assert s == {addr_in("pc", sub(A, 1)): 40}
+    clean()
+    vm.run("/root/lab v6-servers w1 w2 2001:db8:a00:: 2001:db8:b01:: && systemctl restart thermo-wan-dhcp6@wan2")
+    wait("the prefix again", lambda: wan("wan2").get("prefix6") == B2 and addr_in("pc", sub(B2, 1), True), 60)
+    assert "failed to read config" not in vm.run("journalctl -b -u thermo-ra -o cat --no-pager"), "radvd refused its configuration"
+
     vm.run("thermo show > /root/now.json && thermo apply /root/now.json && thermo confirm")
     assert status()["mode"] == "normal", "a new configuration must still apply"
 
