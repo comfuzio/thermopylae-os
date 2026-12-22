@@ -80,7 +80,11 @@ func unboundBlocking(c *config.Config, p func(string, ...any)) {
 		return
 	}
 	p("  # Blocking: the respip module applies the zones, each to the networks with its tag.")
-	p("  module-config: \"respip validator iterator\"")
+	modules := "respip validator iterator"
+	if len(c.DNS.Servers) > 0 {
+		modules = "respip iterator" // see unbound
+	}
+	p("  module-config: %q", modules)
 	var tags []string
 	for _, n := range b.Networks {
 		tags = append(tags, tag(n.Network))
@@ -106,6 +110,20 @@ func unboundZones(c *config.Config, p func(string, ...any)) {
 	}
 	p("dnstap:\n  dnstap-enable: yes\n  dnstap-socket-path: %q\n  dnstap-bidirectional: yes", DNSTap)
 	p("  dnstap-send-identity: no\n  dnstap-send-version: no\n  dnstap-log-client-response-messages: yes")
+}
+
+// others matches the devices that must use the router's DNS: all but your own
+// DNS servers. A Pi-hole asks servers on the internet itself, and would get its
+// own answers back: the router asks the Pi-hole.
+func others(c *config.Config) []string {
+	if len(c.DNS.Servers) == 0 {
+		return []string{""}
+	}
+	var own []string
+	for _, a := range c.DNS.Servers {
+		own = append(own, a.String())
+	}
+	return []string{fmt.Sprintf("ip saddr != { %s } ", strings.Join(own, ", ")), "meta nfproto ipv6 "}
 }
 
 // forced lists the gateway interfaces whose DNS questions go to the router.

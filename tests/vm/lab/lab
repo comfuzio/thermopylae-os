@@ -171,7 +171,7 @@ EOF
   mkdir -p /run/isp-dhcp; chmod 750 /run/isp-dhcp
   systemd-run -q --unit isp-dhcp -E KEA_PIDFILE_DIR=/run/isp-dhcp -E KEA_LOCKFILE_DIR=/run/isp-dhcp -E KEA_DHCP_DATA_DIR=/run/isp-dhcp ip netns exec isp kea-dhcp4 -c /root/isp-dhcp.json
   ;;
-triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, and a TV box is plugged into the router
+triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, and a TV box is plugged into the router; with $4 = later, its DHCP starts with "lab voice"
   ip -n isp link set w2 mtu 1508
   for x in "voice $2 10.99.0.1" "tele $3 10.36.0.1"; do
     read -r dev vlan addr <<< "$x"
@@ -185,7 +185,7 @@ triple)   # the provider on wan2 also has voice in VLAN $2 and TV in VLAN $3, an
              {"id": 2, "subnet": "10.36.0.0/24", "interface": "tele", "pools": [{"pool": "10.36.0.20 - 10.36.0.29"}], "option-data": [{"name": "routers", "data": "10.36.0.1"}]}]}}
 EOF
   mkdir -p /run/isp-triple; chmod 750 /run/isp-triple
-  systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
+  [ "${4:-}" = later ] || systemd-run -q --unit isp-triple -E KEA_PIDFILE_DIR=/run/isp-triple -E KEA_LOCKFILE_DIR=/run/isp-triple -E KEA_DHCP_DATA_DIR=/run/isp-triple ip netns exec isp kea-dhcp4 -c /root/isp-triple.json
   ip netns add tv; ip -n tv link set lo up
   ip link add r-tv address 02:00:00:00:00:05 type veth peer name p5
   ip link set p5 netns tv name eth0; ip -n tv link set eth0 up

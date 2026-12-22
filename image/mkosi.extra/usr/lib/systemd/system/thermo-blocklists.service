@@ -7,6 +7,8 @@ Type=oneshot
 # A new router may still be waiting for its internet connection. A list that
 # fails keeps its last good copy.
 ExecStart=/bin/sh -c 'for i in 1 2 3; do /usr/bin/thermo blocklists-update "$STATE_DIRECTORY" && exit; sleep 20; done; exit 0'
+# If it was killed, the status shall say so.
+ExecStopPost=-/usr/bin/thermo blocklists-update ${STATE_DIRECTORY}
 DynamicUser=yes
 StateDirectory=thermopylae-blocklists
 CapabilityBoundingSet=

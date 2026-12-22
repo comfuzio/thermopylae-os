@@ -107,9 +107,13 @@ type series struct {
 // Store keeps the files of one directory. All methods are safe for concurrent use.
 type Store struct {
 	dir string
-	mu  sync.Mutex
-	all map[Key]*series
-	now func() time.Time
+	// disk is held while files are written and read, and taken before mu. mu is
+	// never held for that: the health check waits for it in Add, and must not
+	// notice a dead connection later because the disk is slow.
+	disk sync.Mutex
+	mu   sync.Mutex
+	all  map[Key]*series
+	now  func() time.Time
 }
 
 // Open uses dir, made if missing. Files that are damaged or of another version
@@ -254,31 +258,47 @@ func (s *Store) Flush() error {
 	if s == nil {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.flush()
+	s.disk.Lock()
+	defer s.disk.Unlock()
+	return s.flush(true)
 }
 
-func (s *Store) flush() error {
-	var errs []error
-	p := make([]byte, recSize)
+// toDisk makes sure that a file is on disk. A variable for the tests.
+var toDisk = (*os.File).Sync
+
+// flush writes what changed; with keep, it also survives a power cut. The
+// caller holds disk, and not mu.
+func (s *Store) flush(keep bool) error {
+	type part struct {
+		f    *os.File
+		what map[int64]bucket
+	}
+	var parts []part
+	s.mu.Lock()
 	for _, r := range s.all {
 		for t := range tiers {
 			if r.cur[t].Slot != 0 {
 				r.pending[offset(t, r.cur[t].Slot)] = r.cur[t]
 			}
 		}
-		for o, b := range r.pending {
+		if len(r.pending) > 0 {
+			parts = append(parts, part{r.f, r.pending})
+			r.pending = map[int64]bucket{}
+		}
+	}
+	s.mu.Unlock()
+	var errs []error
+	p := make([]byte, recSize)
+	for _, x := range parts {
+		for o, b := range x.what {
 			b.put(p)
-			if _, err := r.f.WriteAt(p, o); err != nil {
+			if _, err := x.f.WriteAt(p, o); err != nil {
 				errs = append(errs, err)
 			}
 		}
-		// A power cut must not take more than what came since the last flush.
-		if len(r.pending) > 0 {
-			errs = append(errs, r.f.Sync())
+		if keep {
+			errs = append(errs, toDisk(x.f))
 		}
-		clear(r.pending)
 	}
 	return errors.Join(errs...)
 }
@@ -288,9 +308,11 @@ func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
+	s.disk.Lock()
+	defer s.disk.Unlock()
+	err := s.flush(true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.flush()
 	for k, r := range s.all {
 		r.f.Close()
 		delete(s.all, k)
@@ -362,9 +384,9 @@ func (s *Store) Read(span string, want []Want) (*History, error) {
 	if s == nil {
 		return h, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.flush(); err != nil {
+	s.disk.Lock()
+	defer s.disk.Unlock()
+	if err := s.flush(false); err != nil {
 		return nil, err
 	}
 	raw := make([]byte, tiers[tier].Count*recSize)

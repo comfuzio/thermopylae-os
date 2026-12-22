@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -281,11 +282,28 @@ func answer(b []byte) (client, name string, blocked, ok bool) {
 		labels = append(labels, strings.ToLower(string(msg[i+1:i+1+l])))
 		i += 1 + l
 	}
-	name = strings.Join(labels, ".")
+	name = plainName(strings.Join(labels, "."))
 	if name == "" {
 		name = "."
 	}
 	rd, ra, rcode := msg[2]&1 != 0, msg[3]&0x80 != 0, msg[3]&15
 	// Blocked answers are "no such name" without "recursion available" (rpz-signal-nxdomain-ra).
 	return a.Unmap().String(), name, rcode == 3 && rd && !ra, true
+}
+
+// plainName writes a name as DNS tools do: a device may ask for one with any
+// bytes in it, also such that change a terminal.
+func plainName(s string) string {
+	if !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return s
+	}
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if c <= ' ' || c > '~' {
+			fmt.Fprintf(&b, "\\%03d", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }

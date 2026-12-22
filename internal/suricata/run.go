@@ -97,7 +97,7 @@ func Run() error {
 		return err
 	}
 	var mu sync.Mutex
-	dirty := false
+	dirty, heard := false, time.Now()
 	go func() { // Suricata's messages
 		r := bufio.NewScanner(out)
 		for r.Scan() {
@@ -105,7 +105,7 @@ func Run() error {
 			fmt.Fprintln(os.Stderr, line)
 			if strings.Contains(line, "Engine started") {
 				mu.Lock()
-				st.State, dirty = "on", true
+				st.State, dirty, heard = "on", true, time.Now()
 				mu.Unlock()
 			}
 		}
@@ -122,6 +122,7 @@ func Run() error {
 				continue
 			}
 			mu.Lock()
+			heard = time.Now()
 			if st.Take(b[:n], time.Now()) {
 				dirty = true
 			}
@@ -135,14 +136,26 @@ func Run() error {
 				save()
 				dirty = false
 			}
+			// It sends its counters every 30 seconds. If it hangs, systemd starts
+			// it again. In IPS mode, thermo-netd notices that much earlier.
+			if st.State == "on" && time.Since(heard) > silence {
+				log.Printf("Suricata has been silent for %s: it hangs, so it is started again", silence)
+				c.Process.Kill()
+				heard = time.Now()
+			}
 			mu.Unlock()
 		}
 	}()
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, Hangs)
 	stopping := make(chan bool, 1)
 	go func() {
 		for x := range sig {
+			if x == Hangs {
+				log.Print("Suricata hangs: it is started again")
+				c.Process.Kill()
+				continue
+			}
 			select {
 			case stopping <- true:
 			default:
@@ -163,6 +176,13 @@ func Run() error {
 	}
 	return nil
 }
+
+// Hangs is the signal of thermo-netd that Suricata gives no more answers. Run
+// then ends Suricata and says so in its status, before systemd starts both again.
+const Hangs = syscall.SIGUSR1
+
+// silence is how long Suricata may say nothing.
+const silence = 100 * time.Second
 
 // Load is for thermo-netd: what Suricata tells about itself, and how the
 // last update of its rules went.

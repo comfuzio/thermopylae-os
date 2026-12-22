@@ -114,6 +114,45 @@ func TestWrapAround(t *testing.T) {
 	}
 }
 
+// The health check adds pings while the history is saved to a slow disk.
+func TestSlowDisk(t *testing.T) {
+	s := open(t, t.TempDir())
+	now, tick := clock(start)
+	s.now = now
+	k := Key{"wan1", "9.9.9.9"}
+	s.Add(Sample{Key: k, RTT: 10})
+	saving, end := make(chan bool), make(chan bool)
+	toDisk = func(f *os.File) error { saving <- true; <-end; return nil }
+	defer func() { toDisk = (*os.File).Sync }()
+	saved := make(chan error)
+	go func() { saved <- s.Flush() }()
+	<-saving
+	tick(2 * time.Second)
+	added := make(chan bool)
+	go func() { s.Add(Sample{Key: k, RTT: 20}); close(added) }()
+	select {
+	case <-added:
+	case <-time.After(5 * time.Second):
+		t.Error("the health check waits for the disk")
+	}
+	close(end)
+	if err := <-saved; err != nil {
+		t.Error(err)
+	}
+	toDisk = (*os.File).Sync
+	h, err := s.Read("1h", []Want{{Key: k}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	for _, p := range h.Series[0].Points {
+		sent += p.Sent
+	}
+	if sent != 2 {
+		t.Errorf("%d of 2 pings are kept", sent)
+	}
+}
+
 func TestLimit(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

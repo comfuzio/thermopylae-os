@@ -94,3 +94,36 @@ func TestBlockingRules(t *testing.T) {
 		t.Error("no sets to fill")
 	}
 }
+
+// With a Pi-hole, the router blocks first and asks the Pi-hole for the rest. The
+// Pi-hole itself may ask the internet: sent back to the router, it would ask itself.
+func TestBlockingWithOwnServer(t *testing.T) {
+	c := blocking(t)
+	c.DNS.TLSUpstreams, c.DNS.Servers = nil, []netip.Addr{netip.MustParseAddr("10.0.10.7")}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	u := unbound(c)
+	if strings.Count(u, "module-config:") != 1 || !strings.Contains(u, `module-config: "respip iterator"`) || !strings.Contains(u, "forward-addr: 10.0.10.7") || !strings.Contains(u, "rpz:") {
+		t.Error(u)
+	}
+	r := Ruleset(c)
+	n := 0
+	for l := range strings.Lines(r) {
+		if !strings.Contains(l, `iifname { "br0.10`) || !(strings.Contains(l, "dport 53 fib") || strings.Contains(l, "853 }")) {
+			continue
+		}
+		n++
+		if !strings.Contains(l, "ip saddr != { 10.0.10.7 } ") && !strings.Contains(l, "meta nfproto ipv6 ") && !strings.Contains(l, "ip6 daddr @bypass6") {
+			t.Error("the Pi-hole meets this rule, too: " + l)
+		}
+	}
+	if n < 12 {
+		t.Errorf("only %d rules", n)
+	}
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+	c.DNS.Blocking = nil
+	if u := unbound(c); !strings.Contains(u, `module-config: "iterator"`) {
+		t.Error(u)
+	}
+}

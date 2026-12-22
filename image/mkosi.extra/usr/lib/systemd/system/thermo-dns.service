@@ -6,5 +6,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=notify
 ExecStart=/usr/bin/unbound -d -c /run/thermopylae/services/unbound.conf
+# Lists of names to block can take a lot of memory. The router lives on without
+# them: after a kill, thermo empties them, and the server starts again.
+MemoryMax=50%
+MemorySwapMax=0
+ExecStopPost=-/usr/bin/thermo dns-ended
 Restart=always
 RestartSec=2

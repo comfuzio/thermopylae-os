@@ -116,11 +116,28 @@ S(("", 8000), H).serve_forever()""")
     step("broken rules are not taken: Suricata goes on with the last good ones")
     nonsense = "".join(f'alert tcp nonsense (msg:"broken"; sid:{2999100 + i}; rev:1;)\n' for i in range(50))
     out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, "rules/emerging-attack_response.rules": ""}); print(out)
-    assert out[0] != 0 and "goes on with the rules it has" in out[1]
+    assert out[0] != 0 and "read none of the new rules; Suricata goes on with the rules it has" in out[1]
     time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == 2 and s.get("update"), s
     n = alerts(MALWARE)[0]["count"]; assert ask("GET /thermopylae-test-malware") == "checked in"
     lab.wait("an alert with the old rules", lambda: alerts(MALWARE)[0]["count"] > n, 30)
     out = rules("empty", {"rules/classification.config": "x"}); assert out[0] != 0, out
+
+    step("a rule file cannot stop traffic by itself, nor hide it; one rule that Suricata cannot read is left out")
+    ALL = 'any any -> any any (msg:"all"; sid:{}; rev:1;)\n'
+    hostile = "drop ip " + ALL.format(2999201) + "reject tcp " + ALL.format(2999202) + "pass ip " + ALL.format(2999203)
+    fine = "".join(f'alert tcp any any -> any 9{i:03} (msg:"fine {i}"; content:"never{i}"; sid:{2999300 + i}; rev:1;)\n' for i in range(30))
+    unread = 'alert tcp any any -> any any (msg:"unread"; nosuchword:1; sid:2999204; rev:1;)\n'
+    e = engine(); print(rules("hostile", {**RULES, "rules/emerging-worm.rules": hostile + fine + unread})); lab.wait("the new rules", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 34, 120)
+    s = su(); print(s["rules"], s.get("update")); assert s["rules"]["failed"] == 1 and not s.get("update"), s
+    e = engine(); apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips" and engine() != e, 120)
+    assert ask("hi") == "hello", "a rule file stopped all traffic"
+    assert ask("GET /thermopylae-test-malware") == "", "a rule file hid malware"
+
+    step("root follows no link in the folder of Suricata's user")
+    vm.run("echo mine > /root/victim; chmod 600 /root/victim; setpriv --reuid thermo-suricata --regid thermo-suricata --clear-groups ln -s /root/victim /var/lib/suricata/import.tar.gz.new")
+    e = engine(); print(rules("again", RULES)); assert vm.run("cat /root/victim; stat -c '%U %a' /root/victim").split() == ["mine", "root", "600"], "root wrote through a link"
+    lab.wait("the restart", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 2, 120); e = engine()
+    apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids" and engine() != e, 120); e = engine()
 
     step("a rule turned off")
     apply(f".suricata={{ignore:[{ROOTED}]}}"); lab.wait("the restart", lambda: on() and engine() not in ("", e), 120)
@@ -154,6 +171,13 @@ S(("", 8000), H).serve_forever()""")
     vm.run(f"systemctl start {UNIT}"); lab.wait("Suricata", on, 120)
     vm.run("systemctl kill -s KILL thermo-netd"); time.sleep(3); lab.wait("netd", on, 60)
     assert ask("GET /thermopylae-test-malware") == "" and ask("hi") == "hello"
+
+    step("Suricata hangs: traffic flows again soon, and Suricata comes back")
+    e = engine(); vm.run(f"kill -STOP {e}"); t = time.time(); gap = 0
+    while ask("hi", 2) != "hello": gap = time.time() - t; assert gap < 40, "a hanging Suricata stops all traffic"
+    print(f"no traffic for {gap:.0f} s"); lab.wait("Suricata again", lambda: on() and engine() not in ("", e), 120)
+    assert ask("GET /thermopylae-test-malware") == "", "it does not block after it hung"
+    assert "it is started again" in vm.run(f"journalctl -u {UNIT} --no-pager -o cat"), "something else brought it back"
 
     step("back to IDS, then remove it")
     apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids", 120)

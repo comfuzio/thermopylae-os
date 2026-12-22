@@ -91,7 +91,9 @@ try:
     assert lab.status()["pending"]["nonce"] == "chosen-by-the-browser", "the author would not know the nonce"
     assert call("GET", "/api/status", timeout=3)[0] == 0; t = time.time()
     lab.wait("the way back", lambda: call("GET", "/api/status", timeout=3)[0] == 200, 60); print(f"back after {time.time()-t:.0f} s, still logged in")
-    h = ok("GET", "/api/history"); print(h[:2]); assert h[0]["result"] == "reverted" and h[0]["reason"] == "not confirmed in time"
+    # The network is back a moment before the undo is complete and in the history.
+    lab.wait("the history", lambda: ok("GET", "/api/history")[0].get("reason") == "not confirmed in time", 15)
+    h = ok("GET", "/api/history"); print(h[:2]); assert h[0]["result"] == "reverted" and h[0]["from"] == a["gen"]
 
     step("keys: never shown, and found again when going back")
     parsed = ok("POST", "/api/vpn/parse", {"name": "sweden", "text": vm.run("cat /root/provider.conf")}); print(parsed["notes"])

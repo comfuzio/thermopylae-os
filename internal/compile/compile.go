@@ -100,12 +100,14 @@ func Ruleset(c *config.Config) string {
 	dns := c.DNSRules()
 	force, gateways := forced(c)
 	if len(force) > 0 {
-		toOthers := fmt.Sprintf("ct state new iifname { %s } meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force))
 		p("    # DNS questions to other servers go to the router (see dstnat), like those it gets itself.")
-		if len(dns) > 0 {
-			p("    %s jump choose_dns_path", toOthers)
+		for _, from := range others(c) {
+			toOthers := fmt.Sprintf("ct state new iifname { %s } %smeta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force), from)
+			if len(dns) > 0 {
+				p("    %s jump choose_dns_path", toOthers)
+			}
+			p("    %s meta mark set ct mark & 0x000000ff accept", toOthers)
 		}
-		p("    %s meta mark set ct mark & 0x000000ff accept", toOthers)
 	}
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
@@ -193,18 +195,20 @@ func Ruleset(c *config.Config) string {
 	p("    ct status dnat accept")
 	if len(force) > 0 {
 		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
-		p("    iifname { %s } tcp dport { 53, 853 } reject with tcp reset", quote(force))
-		p("    iifname { %s } udp dport { 53, 853 } reject", quote(force))
+		for _, from := range others(c) {
+			p("    iifname { %s } %stcp dport { 53, 853 } reject with tcp reset", quote(force), from)
+			p("    iifname { %s } %sudp dport { 53, 853 } reject", quote(force), from)
+		}
 	}
 	if devs := bypassDevs(c); len(devs) > 0 {
 		p("    # Encrypted DNS services, by address.")
-		for _, x := range []string{"ip daddr @bypass4", "ip6 daddr @bypass6"} {
+		for _, x := range []string{others(c)[0] + "ip daddr @bypass4", "ip6 daddr @bypass6"} {
 			p("    iifname { %s } %s tcp dport { 443, 853 } reject with tcp reset", quote(devs), x)
 			p("    iifname { %s } %s udp dport { 443, 853 } reject", quote(devs), x)
 		}
 	}
-	for _, r := range c.Firewall {
-		m := "iifname @lan_ifs "
+	for i, r := range c.Firewall {
+		m, name := "iifname @lan_ifs ", fmt.Sprintf(`comment "rule %d"`, i+1) // see tools/blocked.go
 		if r.From != "any" {
 			m = fmt.Sprintf("iifname %q ", c.Network(r.From).Dev())
 		}
@@ -216,10 +220,10 @@ func Ruleset(c *config.Config) string {
 			m += fmt.Sprintf("oifname %q ", c.Network(r.To).Dev())
 		}
 		if len(r.ToLists) == 0 {
-			p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+			p("    %s%s%s %s", m, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 		for _, l := range r.ToLists { // a set per list: nftables cannot join them in one match
-			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
+			p("    %sip daddr @list_%s %s%s %s", m, l, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 	}
 	// Answers belong to a known connection. Devices cannot start one towards the tailnet.
@@ -291,7 +295,7 @@ func Ruleset(c *config.Config) string {
 		servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
 	}
 	if len(force) > 0 {
-		toOthers := fmt.Sprintf("iifname { %s } meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force))
+		toOthers := fmt.Sprintf("iifname { %s } %smeta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force), others(c)[0])
 		if len(dns) > 0 {
 			p("    %s meta mark != 0 dnat ip to meta mark map { %s }", toOthers, strings.Join(servers, ", "))
 		}
@@ -616,6 +620,20 @@ func unbound(c *config.Config) string {
 	p("  # Public names must not point into your networks (DNS rebinding).")
 	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
 		p("  private-address: %s", x)
+	}
+	if len(c.DNS.Servers) > 0 {
+		p("  # Your own server is trusted. It may block names, which no signature allows.")
+		if len(Zones(c)) == 0 { // otherwise see unboundBlocking
+			p("  module-config: \"iterator\"")
+		}
+		p("  # Names that exist only at home may point there.\n  local-zone: \"home.arpa\" nodefault")
+		for _, d := range []string{"home.arpa", "internal", "lan", "home", "localdomain"} {
+			p("  private-domain: %q", d)
+		}
+		p("forward-zone:\n  name: \".\"\n  forward-first: no")
+		for _, a := range c.DNS.Servers {
+			p("  forward-addr: %s", a)
+		}
 	}
 	if len(c.DNS.TLSUpstreams) > 0 {
 		p("  tls-system-cert: yes\nforward-zone:\n  name: \".\"\n  forward-tls-upstream: yes")

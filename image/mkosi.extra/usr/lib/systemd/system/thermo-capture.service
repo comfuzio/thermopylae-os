@@ -1,0 +1,49 @@
+[Unit]
+Description=Packet capture (started by thermo-netd when someone asks for one)
+ConditionPathExists=/run/thermopylae/capture.json
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/thermo capture-run
+# It may listen on the network interfaces, and nothing else.
+User=thermo-capture
+Group=thermo-capture
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+# The files: for this user, thermo-netd that deletes them, and the web interface that hands them out.
+StateDirectory=thermopylae-capture
+StateDirectoryMode=0770
+RuntimeDirectory=thermo-capture
+RuntimeDirectoryMode=0750
+UMask=0027
+# Only our own program gets the signal: it ends the recording properly.
+KillMode=mixed
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+# Routing goes first: it gets little memory, and the processor only when nobody else needs it.
+MemoryMax=128M
+TasksMax=50
+Nice=10
+CPUWeight=20
+OOMScoreAdjust=800

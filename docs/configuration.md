@@ -310,8 +310,9 @@ A list in use by a rule cannot be deleted.
 | Field | What it is |
 |---|---|
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
+| `servers` | *Optional.* Up to 4 DNS servers of your own, such as a Pi-hole: `["192.168.50.2"]`. IPv4 addresses, asked unencrypted, and nobody else is asked. Not together with `tls_upstreams`. The router trusts them: it does not check DNSSEC signatures itself, because a blocked name has none. Names that end in `.lan`, `.home`, `.internal`, `.localdomain` or `.home.arpa` may point into your networks. The server must not ask this router in turn. |
 
-Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+Every network asks the router, which validates answers with DNSSEC (unless you use `servers`), and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
 
 ## Alerts
 
@@ -359,7 +360,11 @@ A `push` channel needs nothing more here. Browsers sign up for it in the web int
 | `force` | *Optional.* Devices that ask another DNS server get the router's answer anyway, and DNS over TLS (port 853) and IPv6 DNS are refused, so that they fall back to the router. |
 | `block_bypass` | *Optional.* Blocks the known services for encrypted DNS (DNS over HTTPS), by name and by address, from [HaGeZi's list](https://github.com/hagezi/dns-blocklists). Firefox is also told not to use its own. |
 
-The router downloads the lists it uses a few minutes after starting, then once a day, or now with `thermo dns update`. A list that fails to download, turns out to be a web page, or shrinks to less than half keeps its last good copy. Until the first download, a list blocks nothing. The DNS server keeps every name in memory: lists like `hagezi_threats`, with almost a million names, need far more of it than the others. `thermo dns` shows the lists, how many questions each device asked in the last 24 hours, and the names that were blocked most; `thermo dns pause 5` turns blocking off for five minutes, `thermo dns pause off` on again.
+The router downloads the lists it uses a few minutes after starting, then once a day, or now with `thermo dns update`. A list that fails to download, turns out to be a web page, or shrinks to less than half keeps its last good copy. Until the first download, a list blocks nothing. The DNS server keeps every name in memory, so a list that does not fit is left out, and the status says so: a router with 2 GB has room for about 350,000 names, one with 8 GB for four times as many. `hagezi_threats`, with almost a million names, needs 8 GB. If the DNS server runs out of memory all the same, it starts again without lists, until you choose others or restart the router. `thermo dns` shows the lists, how many questions each device asked in the last 24 hours, and the names that were blocked most; `thermo dns pause 5` turns blocking off for five minutes, `thermo dns pause off` on again.
+
+An exception that a list makes for itself (`@@\|\|name^`) counts for that list only: another list can still block the name. Use `allow` for what you want to open. Prefer `https://` for a list of your own: with `http://`, anyone on the way can change what it blocks.
+
+**With a DNS server of your own**, such as a Pi-hole in `servers`, both block. The router's lists come first and network by network, and the router asks your server for every other name. So a name in `allow` can still be blocked there. `force` and `block_bypass` do not apply to your server itself, which must be able to ask others on the internet; if it uses IPv6 for that, let it use IPv4. Names that your server blocks are not in the counters.
 
 Where a VPN rule sends a network's DNS questions to the VPN's server, that server answers them, so the router's lists do not apply there.
 
@@ -455,9 +460,9 @@ Only with the package `suricata`. Without this section, Suricata watches in IDS 
 | `mode` | *Optional.* `ids` (default): Suricata reads a copy of the traffic of your networks and tells what it notices; it never slows the traffic down. `ips`: the traffic that the firewall lets through waits for Suricata, which also stops connections of malware, of its servers, and of attacks. Slower: see [the package](../packages/README.md#suricata). |
 | `ignore` | *Optional.* Up to 1,000 numbers (`sid`) of rules that are turned off, such as one that is wrong for your network. |
 
-Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it.
+Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
 
-The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
+The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
 
 ## Containers
 
@@ -480,7 +485,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `ports` | *Optional.* What the networks in `from` may reach: `"80"` (TCP), `"53/udp"`, `"8000-8100/tcp"`. |
 | `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
 | `command` | *Optional.* A list of words, instead of the image's own command. |
-| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. |
+| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
 | `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
@@ -491,6 +496,6 @@ How the router keeps routing:
 - They get a small share of the processors whenever the router's own programs need them.
 - Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
 - Containers in one network reach each other, on every port, like devices of one network. Give a container that should be alone a network of its own.
-- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
+- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.
