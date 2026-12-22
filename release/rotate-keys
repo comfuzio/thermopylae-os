@@ -1,0 +1,30 @@
+#!/bin/bash
+# Introduce the next generation of keys: the current keys sign it, and the
+# statement goes into the chain that every update and every image carries. A
+# router follows the chain from the keys it has, however old they are.
+#   release/rotate-keys OLD-KEYS NEW-KEYS CHAIN [both|primary|backup]
+# OLD-KEYS  the current keys (stick A), see release/lib.sh
+# NEW-KEYS  the next generation, made with GENERATION=<n> release/create-keys
+# CHAIN     release/keys/chain.json; it is made if it does not exist
+# Which old keys sign: both by default; only one if the other is lost.
+# Offline, as every use of a key. See release/README.md, "Keys over the years".
+set -euo pipefail
+[ $# -ge 3 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
+old=$(cd "$1" && pwd); new=$(cd "$2" && pwd); chain=$3; which=${4:-both}
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=release/lib.sh
+. "$here/lib.sh"
+for d in "$old" "$new"; do [ -s "$d/generation.json" ] || { echo "$d has no generation.json: make it with release/create-keys" >&2; exit 1; }; done
+g=$(jq .generation "$old/generation.json"); n=$(jq .generation "$new/generation.json")
+[ "$n" = $((g + 1)) ] || { echo "$new holds generation $n, but the next after $g is $((g + 1))" >&2; exit 1; }
+[ -s "$chain" ] || echo '{"statements": []}' > "$chain"
+if jq -e --argjson n "$n" '.statements[].statement | @base64d | fromjson | select(.kind == "rotate" and .next.generation == $n)' "$chain" >/dev/null; then
+	echo "$chain introduces generation $n already. Two different ones would stop every router." >&2; exit 1
+fi
+case $which in both) signers="primary backup" ;; primary | backup) signers=$which ;; *) echo "both, primary or backup" >&2; exit 2 ;; esac
+statement=$(jq -c '{type: "thermopylae-keys", kind: "rotate", next: .}' "$new/generation.json")
+add_statement "$old" "$chain" "$statement" $signers
+echo "Generation $n is in $chain, signed with the $which key(s) of generation $g:"
+jq -r '.updates[] | "  updates \(.role): \(.fingerprint)"' "$new/generation.json"
+jq -r '.packages[] | "  packages \(.role): \(.sha256)"' "$new/generation.json"
+echo "Compare them with the paper. Then put the public files of $new into release/keys/, with $chain."

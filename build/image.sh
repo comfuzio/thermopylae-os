@@ -14,14 +14,19 @@ public=${PUBLIC_KEYS:-$keys}; sign=${SIGN:-yes}
 out=${OUT:-/work/out}/$version${PROFILE:+-$PROFILE}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "bad version: $version" >&2; exit 1; }
 [ -n "${CI_RELEASE:-}" ] || [ "$sign" = no ] || bash build/genkeys.sh
-for f in import-pubring.pgp packages.crt packages-backup.crt; do [ -s "$public/$f" ] || { echo "missing $public/$f" >&2; exit 1; }; done
+for f in import-pubring.pgp packages.crt packages-backup.crt generation.json; do [ -s "$public/$f" ] || { echo "missing $public/$f" >&2; exit 1; }; done
+# The keyring and the generation of keys it is the anchor of (internal/keys) must agree.
+[ "$(gpg --show-keys --with-colons "$public/import-pubring.pgp" 2>/dev/null | awk -F: '$1 == "pub" {p=1} $1 == "fpr" && p {print $10; p=0}' | sort)" = \
+  "$(jq -r '.updates[].fingerprint' "$public/generation.json" | sort)" ] || { echo "$public/import-pubring.pgp holds other keys than $public/generation.json" >&2; exit 1; }
+chain=$public/chain.json; [ -s "$chain" ] || chain=/dev/null
 # Exactly the source this is built from, for release/sources.
 source=$(mktemp)
 tar --sort=name --owner=0 --group=0 --numeric-owner --transform "s|^\.|thermopylae-os-$version|" --exclude=./.git --exclude=./image/staged \
   --exclude=./web/node_modules --exclude=./web/dist --exclude=./out --exclude=./rpms --exclude=./dist --exclude=./unsigned --exclude=./sources -czf "$source" .
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
-rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d} /work/cache /work/mkosi-cache "$rpms"
+rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
 cp "$public/import-pubring.pgp" image/staged/; cp "$public"/packages{,-backup}.crt image/staged/verity.d/; cp db/migrations/*.sql image/staged/migrations/
+cp "$public/generation.json" image/staged/keys/; jq -s '.[0] // {statements: []}' "$chain" > image/staged/keys/chain.json
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
 cp -r web/dist image/staged/web
@@ -53,8 +58,11 @@ mkdir "$out/sources"; mv "$out/kernel.config" "$out/sources/"
 { cat "$out/sources.image"; rpm --root "$(echo /work/mkosi-cache/fedora~45~*~default-initrd.cache)" -qa --qf '%{SOURCERPM}\n' | grep '\.src\.rpm$'; } | sort -u > "$out/sources/image.txt"
 mv "$source" "$out/sources/thermopylae-os_${version}_source.tar.gz"; chmod 644 "$out"/sources/*
 
+# The chain of keys, shipped with the update (see internal/keys).
+cp image/staged/keys/chain.json "$out/thermopylae-keys.json"
+
 # What gets signed, and what the owner checks before signing it.
-(cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi thermopylae-os_"$version".txt ./*.root.raw ./*.verity.raw sources/* > BUNDLE.SHA256SUMS)
+(cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi thermopylae-os_"$version".txt thermopylae-keys.json ./*.root.raw ./*.verity.raw sources/* > BUNDLE.SHA256SUMS)
 # Signed right here, the list was made by this same run: there is no CI log to
 # compare it with, so its hash is given, not asked for.
 [ "$sign" = no ] || BUNDLE_SHA256=$(sha256sum "$out/BUNDLE.SHA256SUMS" | cut -d' ' -f1) bash release/sign "$out" "$keys" "${SIGNING_KEY:-primary}"

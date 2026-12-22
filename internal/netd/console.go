@@ -143,6 +143,9 @@ func consoleText(s consoleState) string {
 		case "ended":
 			line(red, "Warning", "support for this early version ended on %s, please update", u.SupportEnd)
 		}
+		for _, w := range u.Keys {
+			line(yellow, "Keys", "%s", w)
+		}
 		if u.Failed != "" {
 			line(yellow, "Warning", "version %s did not start, so this one runs again", u.Failed)
 		}

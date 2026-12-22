@@ -39,9 +39,9 @@ docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src t
 
 `--network none`: the container has no network either. `release/create-keys` refuses to make release keys if it finds a route, but in such a container it never does, so that check proves nothing: the unplugged cable does. It refuses an existing directory too: release keys are made exactly once. The keys are written straight onto the encrypted stick.
 
-1. **Write down what it prints**, the six fingerprints, on the paper.
+1. **Write down what it prints**, the six fingerprints and the date until which they may sign, on the paper. They are generation 1: see "Keys over the years".
 2. **Copy the whole directory to stick B**, then compare: `diff -r /mnt/keys-a/thermopylae /mnt/keys-b/thermopylae` prints nothing. Close both sticks.
-3. **Put the public half into the repository**, with a third stick: copy `secureboot.crt`, `secureboot-backup.crt`, `packages.crt`, `packages-backup.crt`, `import-pubring.pgp`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
+3. **Put the public half into the repository**, with a third stick: copy `secureboot.crt`, `secureboot-backup.crt`, `packages.crt`, `packages-backup.crt`, `import-pubring.pgp`, `generation.json`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
 
 From then on, CI builds every image with these public keys, so the image's keyring and enrollment files are the real ones.
 
@@ -109,6 +109,62 @@ Upload `dist/` with its `SHA256SUMS.gpg` to a release on GitHub. That is free: e
 
 Wherever a release is announced, say that it is **early access**, as all versions before 1.0 are, and name `https://download.thermopylae-os.eu/source/` next to the downloads. The system says the first by itself: in the installer, during setup, on the console, in the web interface, and in the notes of the Proxmox VM.
 
+## Keys over the years
+
+Other systems have stopped updating because a key expired, or because a router that missed a few versions never got the new keys: Arch Linux and Manjaro users who hadn't updated in a while met "invalid or corrupted package" and had to repair the keyring by hand. Here a router never needs a person to get the newest keys, and an expired key never stops it.
+
+**Generations.** The keys are made in generations. Each one is the same set as today: a primary and a backup key for updates (OpenPGP) and for packages (X.509), plus `generation.json`, which lists their public halves, the generation's number and the last day it may sign (`valid_until`). The first generation is 1.
+
+**How long they last.**
+
+| What | Lifetime | Why |
+|---|---|---|
+| a generation (`valid_until`) | **10 years**, to 31 December | Each new generation is a ceremony on the offline computer, so rarely is safer. A router lives 5 to 10 years. Ed25519 and RSA 4096 signatures are expected to stay strong for far longer. The limit is there so that a stick copied unnoticed long ago stops being useful, and so that the procedure gets practised. |
+| new generation | **every 5 years**, at the latest when 2 years are left | Even a late rotation leaves years of margin. After expiry, the old keys can still introduce the new ones (see below). |
+| OpenPGP keys themselves | **no expiry** (`never`) | gpg judges an expiry by the clock of the computer that checks. That is the trap that stopped other systems. Ours is the date in `generation.json`, judged by the date of each signature. |
+| package certificates (X.509) | 100 years | systemd doesn't need a date on them. The generation's date counts, judged by the date inside the signed list of packages. |
+| Secure Boot certificates | 100 years | The firmware ignores the date. A new Secure Boot key needs a signed update of `db`, which isn't built yet (issue #25). Generations don't change Secure Boot. |
+
+**The chain.** A new generation is introduced by a statement, signed with the keys of the generation before it: `release/rotate-keys`. Every statement is kept in `release/keys/chain.json`, which goes into every image, into every update as `thermopylae-keys.json`, and onto the update server as `stable/keys.json`. A key can also be revoked by a statement, signed by a key of its own generation: `release/revoke-key`. Every statement carries its own signature, so the server needs no trust for it either.
+
+**What a router does** (`internal/keys`), at every check for updates, before it looks at the new version:
+1. It starts from the generation of the image it runs, or the newer one it reached before (kept in `/var/lib/thermopylae/keys/trust.json`).
+2. It walks the chain: generation 2 if a key of 1 signed it, 3 if a key of 2 signed it, and so on, however many it missed. Statements that are damaged, or not signed with a key it trusts, are ignored, with a warning.
+3. It writes what it trusts for systemd: `/etc/systemd/import-pubring.pgp`, which `systemd-sysupdate` then reads instead of the image's, and the package certificates in `/etc/verity.d/`.
+4. It checks the signature of the new version. A signature counts if its key is in a trusted generation, was not revoked at the time, and the signature was made on or before that generation's `valid_until`, and before the next generation was introduced.
+
+**Rules that keep it from getting stuck:**
+- **The router's clock doesn't matter** for any of this. A signature is judged by its own date, so a router whose clock is wrong, or that was off for years, still checks correctly.
+- **Expired keys can still introduce the next generation.** If the owner is late, the old keys sign the new ones anyway, and routers accept that, with a warning. Only revocation takes trust away.
+- **What an expired or replaced key signs later is refused**, with a message that says so in words: "it was signed on 2032-03-01 with key …, which was valid only until 2031-12-31. Nothing was installed." No gpg error reaches the owner.
+- **Older keys stay trusted for what they signed earlier**, so an update or a package list signed shortly before a rotation still installs.
+
+**Revocation.** If a key may have been copied, the other key of its generation revokes it, from a date on (`since`). Signatures by it from that date on stop counting; if you don't know when it was copied, take the day it was made. A generation introduced by a revoked key is dropped again, and the router walks on with what remains. That covers the case where someone with a copied primary key published new keys of their own: once routers see the revocation, signed by the backup, they drop his keys and take the real ones. If both keys of a generation are revoked, or two different next generations are both signed by us, routers stop updating and say so, instead of guessing.
+
+**Warnings** go where the owner sees them: on the console, in `thermo update`, in the notifications and on the Updates page. A wrong signature is the error of that check, in the same places.
+
+**Limits.**
+- Someone who controls the network between the server and a router can hide new statements. The router then just doesn't move on: it never trusts less than it did.
+- A copied key can sign anything its generation may, until routers see its revocation. That is why the keys stay offline, and why the revocation goes out at once (`server/updates/publish-keys`), without waiting for a release.
+- systemd checks a package image with every certificate in `/usr/lib/verity.d`, the image's own included, so a revoked package certificate of the running image stays usable for images already on the router. The router no longer accepts a list of packages signed with it, and the next image leaves it out.
+- `systemd-sysupdate` only checks that the key is in its keyring, not the date. The router checks the date before, at every look for updates, and installs only what that check found.
+
+### Making the next generation
+
+On the offline computer, prepared as above, with stick A open at `/mnt/keys-a` and the repository there:
+
+```
+docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src thermopylae-builder:f45 bash -c '
+  GENERATION=2 release/create-keys /keys/thermopylae-2 &&
+  release/rotate-keys /keys/thermopylae /keys/thermopylae-2 release/keys/chain.json'
+```
+
+1. Write the new fingerprints on the paper, with the generation's number and its date.
+2. Copy `/mnt/keys-a/thermopylae-2` to stick B, and compare with `diff -r`. Keep the old generation on both sticks too: it signs revocations.
+3. Put the public half of the new generation into `release/keys/` as in "Once: make the keys", with its `generation.json` and the changed `chain.json`. Commit. The next release is built with the new keys and signed with them: `release/sign /build /keys/thermopylae-2`.
+
+If one key of the old generation is lost, sign with the other: `release/rotate-keys OLD NEW CHAIN backup`.
+
 ## Optional packages
 
 They're signed the same way, but not with every release: only when a package gets a new version. On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with stick A open and the directory in `/tmp/release/packages`:
@@ -134,14 +190,12 @@ If the primary package key is lost, use `packages-backup.key` and `packages-back
 |---|---|
 | A stick is lost or broken | Open the other one, copy it to a new stick, check with `diff -r`. The keys never left your hands. |
 | The passphrase is forgotten | The paper has it. Without it, both sticks are lost: see the last row. |
-| The primary keys are lost or destroyed | Sign with the backup: `release/sign /build /keys backup` and `SIGNING_KEY=backup packaging/package.sh`. Routers in the field accept it. Make new keys, which become the backup in the next releases (see below). |
-| A key may have been copied by someone else | Sign the next release with the other key of the same kind, and replace the stolen one (see below). For OpenPGP, publish its revocation certificate, `gnupg/openpgp-revocs.d/`. A stolen **Secure Boot** key stays trusted by routers that enrolled it, until a signed update of `db` removes it. That isn't built yet (issue #25). |
-| A **package** key may have been copied | Sign the packages with the other key, and leave the stolen certificate out of the next release: routers trust it until they are updated. |
+| The primary keys are lost or destroyed | Sign with the backup: `release/sign /build /keys backup` and `SIGNING_KEY=backup packaging/package.sh`. Routers in the field accept it. Make the next generation, signed with the backup: `release/rotate-keys OLD NEW CHAIN backup`. |
+| A key may have been copied by someone else | Revoke it with the other key of its generation, and publish that at once: `release/revoke-key KEYS release/keys/chain.json FINGERPRINT SINCE "copied"`, then `server/updates/publish-keys release/keys/chain.json user@updates.thermopylae-os.eu:/srv/updates`. Then make the next generation, signed with the other key, and sign the next release with it. Don't publish the OpenPGP revocation certificate in `gnupg/openpgp-revocs.d/`: routers don't read it, and ours is enough. A stolen **Secure Boot** key stays trusted by routers that enrolled it, until a signed update of `db` removes it. That isn't built yet (issue #25). |
+| A **package** key may have been copied | Revoke it as above, with its SHA-256 from `generation.json`, and sign the packages with the other key. |
 | Both keys of one kind are lost | Routers can't verify what comes next. Updates: each router has to be installed again by hand. Secure Boot: Secure Boot has to be reset on each router. That is why there are two sticks in two places. |
 
-**Replacing a key.** Make a new pair, on the offline computer, into an empty directory, with `release/create-keys`. Take the **one new key** you need from it, and give it the name of the key it replaces. Then rebuild `import-pubring.pgp`, `auto/` and `FINGERPRINTS` with `release/create-keys --test` on a copy, which adds what is missing. Check the result against the paper, and update both sticks and `release/keys/`.
-
-This step is not automated or tested yet, so do it slowly. Releases signed until then keep working, because routers trust both keys.
+**Replacing a key** means making the next generation, as in "Keys over the years": all keys for updates and packages are replaced together. Secure Boot keys stay as they are.
 
 ## Tests
 
@@ -152,6 +206,8 @@ This step is not automated or tested yet, so do it slowly. Releases signed until
 4. signs and packages, and checks every signature against the right key and not the stranger's;
 5. boots the signed disk with blank firmware variables, as Proxmox does with `pre-enrolled-keys=0`, and checks that Secure Boot is on;
 6. accepts an update signed only with the backup keys, and refuses one signed by the stranger.
+
+`tests/vm/test_keys.py` does the same for generations of keys, again with throwaway keys only: a router refuses a rotation signed by a stranger; two generations behind, it walks the chain and installs an update; it refuses an update signed with an expired key, with a clear message, but still accepts the next generation from that key; and it refuses a revoked key. `internal/keys` has the same cases as Go tests, and also runs `release/create-keys`, `rotate-keys` and `revoke-key`.
 
 Development builds go the same way, `build/image.sh` signing with `release/sign` and the development keys of `build/genkeys.sh`, so every CI run exercises it.
 

@@ -26,12 +26,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/keys"
 )
 
 const (
 	Dir     = "/var/lib/thermopylae/packages" // NAME/VERSION/NAME.raw, and index.json
 	RunDir  = "/run/thermopylae/packages"     // NAME: link to the version in use; NAME.json: progress
-	keys    = "/usr/lib/verity.d"             // systemd takes the same certificates
 	urlFile = "/usr/share/thermopylae/packages-url"
 	maxSize = 1 << 30
 )
@@ -159,17 +160,14 @@ func (i *Index) IsUnsafe(name, version string) bool {
 	return i != nil && slices.Contains(i.Unsafe, name+" "+version)
 }
 
-// Verify checks an index against the certificates of the image, and reads it.
-func Verify(certDir string, data, sig []byte) (*Index, error) {
-	files, _ := filepath.Glob(filepath.Join(certDir, "*.crt"))
+// Verify checks an index against the package certificates of every generation
+// of keys the router trusts, and reads it. The index's own date is when it was
+// signed: it must be signed while that certificate was valid (see internal/keys).
+func Verify(trust *keys.Trust, data, sig []byte) (*Index, error) {
 	sum := sha256.Sum256(data)
-	ok := false
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		b, _ := pem.Decode(raw)
+	signer := ""
+	for _, k := range trust.PackageKeys() {
+		b, _ := pem.Decode([]byte(k.Certificate))
 		if b == nil {
 			continue
 		}
@@ -177,16 +175,20 @@ func Verify(certDir string, data, sig []byte) (*Index, error) {
 		if err != nil {
 			continue
 		}
-		if k, is := c.PublicKey.(*rsa.PublicKey); is && rsa.VerifyPKCS1v15(k, crypto.SHA256, sum[:], sig) == nil {
-			ok = true
+		if p, is := c.PublicKey.(*rsa.PublicKey); is && rsa.VerifyPKCS1v15(p, crypto.SHA256, sum[:], sig) == nil {
+			signer = k.SHA256
+			break
 		}
 	}
-	if !ok {
-		return nil, errors.New("the list of packages is not signed with our keys")
+	if signer == "" {
+		return nil, errors.New("the list of packages is not signed with any key this router knows. Look for system updates first: that brings the newest keys")
 	}
 	i := new(Index)
 	if err := json.Unmarshal(data, i); err != nil {
 		return nil, fmt.Errorf("the list of packages: %w", err)
+	}
+	if err := trust.Check(signer, i.Date); err != nil {
+		return nil, fmt.Errorf("the list of packages is refused: %w", err)
 	}
 	for _, e := range i.Packages {
 		if !Version.MatchString(e.Version) || e.File != filepath.Base(e.File) || e.Size < 1 || e.Size > maxSize || len(e.SHA256) != 64 {
@@ -338,7 +340,11 @@ func Fetch(name, cache, run string) (err error) {
 	if err != nil {
 		return err
 	}
-	i, err := Verify(keys, data, sig)
+	trust, err := keys.Load()
+	if err != nil {
+		return err
+	}
+	i, err := Verify(trust, data, sig)
 	if err != nil {
 		return err
 	}
@@ -387,7 +393,7 @@ func Fetch(name, cache, run string) (err error) {
 func Accept(name string) error {
 	cache := fetchCache + name
 	if name == System {
-		return acceptSystem(cache, systemKeys, systemDir)
+		return acceptSystem(cache, systemDir, keys.Refresh)
 	}
 	defer os.Remove(filepath.Join(cache, "image")) // ours is a copy
 	data, err := os.ReadFile(filepath.Join(cache, "index.json"))
@@ -398,7 +404,11 @@ func Accept(name string) error {
 	if err != nil {
 		return err
 	}
-	i, err := Verify(keys, data, sig)
+	trust, err := keys.Load()
+	if err != nil {
+		return err
+	}
+	i, err := Verify(trust, data, sig)
 	if err != nil {
 		return err
 	}
