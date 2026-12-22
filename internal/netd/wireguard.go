@@ -16,6 +16,9 @@ import (
 func serverConf(w *config.WireGuard) string {
 	s := fmt.Sprintf("[Interface]\nPrivateKey = %s\nListenPort = %d\n", w.PrivateKey, w.Port)
 	for _, p := range w.Peers {
+		if p.Off {
+			continue // the router does not let a turned-off device connect
+		}
 		s += fmt.Sprintf("\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32, %s/128\n", p.PublicKey, p.Address, w.Address6(p.Address))
 		if p.PresharedKey != "" {
 			s += fmt.Sprintf("PresharedKey = %s\n", p.PresharedKey)
@@ -130,6 +133,11 @@ type PeerStatus struct {
 	Name string `json:"name"`
 	// Seen is when the device last connected, in Unix seconds; 0: not since the router started.
 	Seen int64 `json:"seen"`
+	Off  bool  `json:"off,omitempty"`
+	// Rx and Tx are the bytes the device sent and the router sent back, since the
+	// router started. 0 while the device has never connected.
+	Rx int64 `json:"rx,omitempty"`
+	Tx int64 `json:"tx,omitempty"`
 }
 
 type WireGuardStatus struct {
@@ -148,9 +156,20 @@ func wireguardStatus(c *config.Config) *WireGuardStatus {
 			seen[f[0]], _ = strconv.ParseInt(f[1], 10, 64)
 		}
 	}
+	type flow struct{ rx, tx int64 }
+	moved := map[string]flow{}
+	out, _ = run("", "wg", "show", config.WireGuardDev, "transfer")
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Fields(line); len(f) == 3 {
+			rx, _ := strconv.ParseInt(f[1], 10, 64)
+			tx, _ := strconv.ParseInt(f[2], 10, 64)
+			moved[f[0]] = flow{rx, tx}
+		}
+	}
 	s := &WireGuardStatus{Peers: []PeerStatus{}}
 	for _, p := range c.WireGuard.Peers {
-		s.Peers = append(s.Peers, PeerStatus{p.Name, seen[p.PublicKey]})
+		m := moved[p.PublicKey]
+		s.Peers = append(s.Peers, PeerStatus{Name: p.Name, Seen: seen[p.PublicKey], Off: p.Off, Rx: m.rx, Tx: m.tx})
 	}
 	return s
 }
@@ -182,6 +201,9 @@ func cutOff(prev, c *config.Config) (out []netip.Addr) {
 
 // narrower tells whether q may reach less than p.
 func narrower(p, q config.Peer) bool {
+	if p.Off != q.Off {
+		return q.Off // turned off reaches nothing
+	}
 	rank := map[string]int{config.ReachRouter: 0, config.ReachNetworks: 1, config.ReachAll: 2}
 	if rank[q.Reach] != rank[p.Reach] {
 		return rank[q.Reach] < rank[p.Reach]

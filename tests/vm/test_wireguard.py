@@ -118,6 +118,19 @@ try:
     assert vm.run("wg show thm-wg public-key").splitlines()[-1] == public, "the server got a new key"
     assert ping("roam1", pc) and ping("roam3", pc), "a shown and reapplied configuration lost a key"
 
+    step("a device turned off keeps its keys but cannot connect, and its traffic is counted")
+    laptop = next(x for x in (lab.status()["wireguard"] or {"peers": []})["peers"] if x["name"] == "laptop")
+    print("laptop traffic rx/tx:", laptop.get("rx"), laptop.get("tx"))
+    assert laptop.get("rx", 0) > 0 and laptop.get("tx", 0) > 0, "no traffic counted for the laptop"
+    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "laptop")) |= (.off = true)' > /root/off.json""")
+    vm.run("thermo apply /root/off.json && thermo confirm")
+    lab.wait("the laptop can no longer reach home", lambda: not ping("roam3", pc), 15)
+    assert next(x for x in (lab.status()["wireguard"] or {"peers": []})["peers"] if x["name"] == "laptop").get("off"), "the status does not show it off"
+    assert '"private_key": "hidden"' in vm.run("thermo show"), "a turned-off device must keep its key"
+    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "laptop")) |= (.off = false)' > /root/on.json""")
+    vm.run("thermo apply /root/on.json && thermo confirm")
+    lab.wait("the laptop is back after it is turned on", lambda: ping("roam3", pc), 20)
+
     step("a device taken away is out at once")
     vm.run("""thermo show | jq '.wireguard.peers |= map(select(.name != "tablet"))' > /root/less.json""")
     vm.run("thermo apply /root/less.json && thermo confirm")
@@ -144,7 +157,7 @@ with open(sys.argv[2], "a", buffering=1) as f:
     vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
     vm.run("thermo apply /root/wide.json")   # and no confirm
     hold("roam1", iot)
-    lab.wait("the undo", lambda: '"reach": "router"' in vm.run("thermo show | jq '.wireguard.peers[] | select(.name == \"phone\")'"), 120)
+    lab.wait("the undo", lambda: '"reach": "router"' in vm.run("thermo show | jq -M '.wireguard.peers[] | select(.name == \"phone\")'"), 120)
     lab.wait("the phone's connection ends", lambda: last("roam1", iot) == "dead", 15)
     assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
 

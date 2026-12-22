@@ -647,6 +647,9 @@ func peerForward(c *config.Config) (out []string) {
 		return nil
 	}
 	for _, p := range w.Peers {
+		if p.Off {
+			continue
+		}
 		from := fmt.Sprintf("iifname %q ip saddr %s ", config.WireGuardDev, p.Address)
 		switch p.Reach {
 		case config.ReachNetworks:

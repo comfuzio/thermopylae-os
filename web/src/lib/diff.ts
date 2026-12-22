@@ -23,7 +23,7 @@ function named<T extends object>(what: (name: string) => string, key: (v: T) => 
   for (const a of after) {
     const b = before.find((x) => key(x) === key(a))
     if (!b) {
-      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic).map(([l, v]) => `${l} ${v}`).join(', ')) })
+      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic && v !== t.wg.on).map(([l, v]) => `${l} ${v}`).join(', ')) })
       continue
     }
     const found = fields.filter(([, f]) => f(a) !== f(b)).map(([l, f]) => ({ kind: 'change' as const, text: t.diff.changed(what(name(a)), l, f(b), f(a)) }))
@@ -93,7 +93,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.port, (x) => String(x.port ?? 51820)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
     ], b.wireguard ? [b.wireguard] : [], a.wireguard ? [a.wireguard] : [] as WireGuard[]),
     ...named(t.diff.peer, (p) => p.public_key || `new ${p.name}`, (p) => p.name, [
-      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.wgState, (p) => (p.off ? t.wg.deviceOff : t.wg.on)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
     ], b.wireguard?.peers ?? [], a.wireguard?.peers ?? []),
     ...named(t.diff.group, (g) => g.name, (g) => g.name, [
       [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
