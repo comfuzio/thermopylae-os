@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/assistant"
+	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
@@ -124,6 +127,12 @@ func (s *Server) check(p *assistant.Proposal) {
 		return
 	}
 	p.Gen = c.Gen
+	// As the AI wrote it: putting the placeholders back reads it into a map,
+	// where a key that appears twice is lost.
+	if err := config.Exact(p.Config); err != nil {
+		p.Config, p.Problem = nil, "This proposal cannot be used: "+err.Error()
+		return
+	}
 	// Before the placeholders become your own values again.
 	if l := assistant.Secrets(p.Config); l != nil {
 		p.Config, p.Problem = nil, "This proposal sets passwords or keys ("+strings.Join(l, ", ")+"), which only you may enter. Nothing of it is used."
@@ -132,6 +141,9 @@ func (s *Server) check(p *assistant.Proposal) {
 	_, ph, err := assistant.Redact(c.Config)
 	if err == nil {
 		p.Config, err = assistant.Restore(p.Config, ph)
+	}
+	if err == nil {
+		p.Config, err = parsed(p.Config)
 	}
 	if err != nil {
 		p.Config, p.Problem = nil, "This proposal cannot be used: "+err.Error()
@@ -144,4 +156,20 @@ func (s *Server) check(p *assistant.Proposal) {
 			p.Problem = "the router could not check this proposal"
 		}
 	}
+}
+
+// parsed is the proposal as the router reads it, which is what the review
+// shows. Names that the router would read in another way than the web
+// interface, such as "Management" or a key twice, are refused first.
+func parsed(raw json.RawMessage) (json.RawMessage, error) {
+	if err := config.Exact(raw); err != nil {
+		return nil, err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	var c config.Config
+	if err := d.Decode(&c); err != nil {
+		return nil, err
+	}
+	return assistant.Marshal(&c)
 }

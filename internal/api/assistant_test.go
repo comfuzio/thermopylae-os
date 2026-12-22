@@ -133,6 +133,24 @@ func TestAssistantProposal(t *testing.T) {
 	if a.Proposal.Config == nil || !strings.Contains(a.Proposal.Problem, "port x: wrong") {
 		t.Errorf("the router's objections are missing: %+v", a.Proposal)
 	}
+	// What the router would read differently from the web interface is refused,
+	// so that the review cannot show one thing while the router does another.
+	for _, x := range []struct{ old, new string }{
+		{`"management": true`, `"management": true, "Management": true`},
+		{`"hostname": "renamed"`, `"hostname": "renamed", "Forwards": [{"wan": "wan1", "protocol": "tcp", "port": 2222, "to": "10.0.10.5", "to_port": 22}]`},
+		{`"vlan": 10`, `"vlan": 10, "vlan": 11`},
+		{`"start": "10.0.10.100"`, `"ſtart": "10.0.10.100"`},
+	} {
+		a = ask(block(strings.Replace(good, x.old, x.new, 1)))
+		if a.Proposal.Config != nil || !strings.Contains(a.Proposal.Problem, "cannot be used: configuration:") || p.checked != "" {
+			t.Errorf("%s: %+v", x.new, a.Proposal)
+		}
+	}
+	// The review shows the configuration as the router read it, not as written.
+	a = ask(block(strings.Replace(good, `"version": 1,`, `"through": [], "version": 1,`, 1)))
+	if conf := string(a.Proposal.Config); !strings.HasPrefix(conf, `{"version":1,"hostname":"renamed","ports":`) || strings.Contains(conf, "through") || p.checked != conf {
+		t.Error("not as the router reads it:", conf)
+	}
 	if a = ask("Your connection is fine."); a.Proposal != nil || a.Text != "Your connection is fine." {
 		t.Errorf("%+v", a)
 	}

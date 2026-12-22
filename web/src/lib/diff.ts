@@ -1,7 +1,7 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { clone, nameOf, renameExit, type Draft } from './edit.ts'
+import { clone, complete, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
 import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
@@ -13,17 +13,19 @@ const onOff = (v: unknown) => (v ? t.on : t.off)
 const DEFAULT_CHECKS = '86.54.11.100, 9.9.9.9'
 const checks = (v?: string[]) => (!v?.length || list(v) === DEFAULT_CHECKS ? t.automatic : list(v))
 const secret = (v?: string) => (!v ? t.diff.none : v === 'hidden' ? t.diff.sameKey : t.diff.newKey)
+const lease = (s?: number) => (!s || s === 43200 ? t.automatic : s % 360 ? t.diff.seconds(s) : t.hours(s / 3600))
 const rate = (v?: number) => (v ? `${v / 1000} Mbit/s` : t.diff.none)
 
 type Fields<T> = [string, (v: T) => string][]
 
 function named<T extends object>(what: (name: string) => string, key: (v: T) => string, name: (v: T) => string, fields: Fields<T>, before: T[], after: T[]): Line[] {
+  // A new thing's routing table is the router's own business: it shows only when it changes.
   const out: Line[] = []
   for (const b of before) if (!after.some((a) => key(a) === key(b))) out.push({ kind: 'remove', text: t.diff.removed(what(name(b))) })
   for (const a of after) {
     const b = before.find((x) => key(x) === key(a))
     if (!b) {
-      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic).map(([l, v]) => `${l} ${v}`).join(', ')) })
+      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([l, v]) => l !== t.fields.path && v !== t.diff.none && v !== t.off && v !== t.automatic).map(([l, v]) => `${l} ${v}`).join(', ')) })
       continue
     }
     const found = fields.filter(([, f]) => f(a) !== f(b)).map(([l, f]) => ({ kind: 'change' as const, text: t.diff.changed(what(name(a)), l, f(b), f(a)) }))
@@ -63,7 +65,8 @@ export function diff(before: Draft, after: Draft): Line[] {
   renamed.forEach(([, to], i) => renameExit(b, `\0${i}`, to))
   const a = after
   const f = t.fields
-  return [
+  const lines = [
+    ...(b.version !== a.version ? [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.format, String(b.version), String(a.version)) }] : []),
     ...(b.hostname !== a.hostname ? [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.name, b.hostname, a.hostname) }] : []),
     ...renamed.map(([from, to]) => ({ kind: 'change' as const, text: t.diff.changed(t.diff.port(from), f.name, from, to) })),
     ...named(t.diff.port, (p) => p.mac, (p) => p.name, [
@@ -71,29 +74,32 @@ export function diff(before: Draft, after: Draft): Line[] {
     ], b.ports, a.ports),
     ...named(t.diff.network, (n) => n.name, (n) => n.name, [
       [f.address, (n) => n.address], [f.vlan, (n) => String(n.vlan)], [f.dhcp, (n) => (n.dhcp ? `${n.dhcp.start} – ${n.dhcp.end}` : t.off)],
-      [f.lease, (n) => (n.dhcp && (n.dhcp.lease_seconds ?? 43200) !== 43200 ? t.hours(n.dhcp.lease_seconds! / 3600) : t.automatic)], [f.management, (n) => onOff(n.management)],
-      [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)],
+      [f.lease, (n) => lease(n.dhcp?.lease_seconds)], [f.management, (n) => onOff(n.management)],
+      [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)], [f.kind, (n) => n.kind ?? t.diff.none],
     ], b.networks, a.networks),
     ...named(t.diff.wan, nameOf, nameOf, [
       [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)],
-      [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.client_id && t.diff.set, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])],
+      [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])], [f.clientId, (w) => secret(w.dhcp?.client_id)],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
+      // Only a static connection uses them, but the router keeps what it is given.
+      [f.address, (w) => (w.addressing !== 'static' && (w.address || w.gateway) ? `${w.address ?? ''}, ${t.diff.gateway(w.gateway ?? '')}` : t.diff.none)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
       [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.queues, (w) => onOff(!!w.down_kbit && !w.queues?.off)],
-      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => onOff(w.ipv6)],
+      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => onOff(w.ipv6)], [f.path, (w) => String(w.path)],
     ], b.wans, a.wans),
     ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
       [f.endpoint, (v) => v.endpoint], [f.address, (v) => v.address], [f.address6, (v) => v.address6 || t.diff.none], [f.dns, (v) => v.dns || t.diff.none], [f.via, (v) => v.via || t.automatic],
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
-      [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+      [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.path, (v) => String(v.path)],
     ], b.vpns, a.vpns),
     ...named(() => t.wg.title, () => 'x', () => 'x', [
       [f.port, (x) => String(x.port ?? 51820)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
+      [f.key, (x) => secret(x.private_key)],
     ], b.wireguard ? [b.wireguard] : [], a.wireguard ? [a.wireguard] : [] as WireGuard[]),
     ...named(t.diff.peer, (p) => p.public_key || `new ${p.name}`, (p) => p.name, [
-      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.key, (p) => secret(p.private_key)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
     ], b.wireguard?.peers ?? [], a.wireguard?.peers ?? []),
     ...named(t.diff.group, (g) => g.name, (g) => g.name, [
       [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
@@ -115,6 +121,11 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
       [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
     ], b.containers, a.containers),
+    // Variables may hold passwords: the review names a changed one, but not its value.
+    ...a.containers.flatMap((x) => {
+      const o = b.containers.find((y) => y.name === x.name)?.env
+      return o ? Object.keys(x.env ?? {}).filter((k) => k in o && o[k] !== x.env![k]).map((k) => ({ kind: 'change' as const, text: t.diff.variable(t.diff.container(x.name), k) })) : []
+    }),
     ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
     ...named(() => 'Tailscale', () => 'x', () => 'x', [
       [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
@@ -141,6 +152,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
+  // Whatever the lines above miss still shows that something changes.
+  if (!lines.length && !same(complete(before), complete(after))) lines.push({ kind: 'change', text: t.diff.other })
+  return lines
 }
 
 export interface Impact {

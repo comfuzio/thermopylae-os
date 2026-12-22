@@ -18,8 +18,16 @@ import (
 // that point to the owner are replaced by placeholders, which come back as they
 // were when a proposal uses them.
 
-// Placeholders maps each placeholder to what it stands for.
-type Placeholders map[string]any
+// Placeholders maps each placeholder to what it stands for, and where.
+type Placeholders map[string]Place
+
+// Place is what a placeholder stands for, and the one place it may be used:
+// the same field of the same thing, found by its name, such as
+// "containers[web].env.TZ". Elsewhere it could carry a value somewhere new.
+type Place struct {
+	Value any
+	At    string
+}
 
 // secretField names fields that hold secrets, also those that do not exist yet.
 var secretField = regexp.MustCompile(`(?i)(password|passphrase|secret|private_key|preshared|psk|token|api_?key|client_id|auth_?key|setup_?key)`)
@@ -40,12 +48,12 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		if l, ok := v.([]any); ok {
 			for i := range l {
 				p := fmt.Sprintf("<hidden:%s-%d>", name, i+1)
-				ph[p], l[i] = l[i], p
+				ph[p], l[i] = Place{Value: l[i]}, p
 			}
 			return
 		}
 		p := "<hidden:" + name + ">"
-		ph[p], o[key] = v, p
+		ph[p], o[key] = Place{Value: v}, p
 	}
 	for _, x := range objects(m["ports"]) {
 		hide(x, "mac", fmt.Sprint(x["name"], "-mac"))
@@ -104,7 +112,7 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		for i, v := range l {
 			if !slices.Contains(config.EncryptedDNS, fmt.Sprint(v)) {
 				p := fmt.Sprintf("<hidden:dns-server-%d>", i+1)
-				ph[p], l[i] = v, p
+				ph[p], l[i] = Place{Value: v}, p
 			}
 		}
 	}
@@ -113,6 +121,15 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		if s, ok := v.(string); ok && s != "" && s != config.Hidden && secretField.MatchString(key) {
 			if _, ok := ph[s]; !ok { // a placeholder hides it already, and brings it back
 				return config.Hidden
+			}
+		}
+		return v
+	})
+	walkAt(m, "", "", func(at, _ string, v any) any {
+		if s, ok := v.(string); ok {
+			if p, ok := ph[s]; ok {
+				p.At = at
+				ph[s] = p
 			}
 		}
 		return v
@@ -147,6 +164,37 @@ func walk(v any, key string, f func(key string, v any) any) any {
 	return f(key, v)
 }
 
+// walkAt is walk with the place of each value: "wans[wan1].dns[]",
+// "containers[web].env.TZ". A thing in a list is known by its name (a WAN
+// without one by its port), not by where in the list it is.
+func walkAt(v any, at, key string, f func(at, key string, v any) any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, y := range x {
+			where := k
+			if at != "" {
+				where = at + "." + k
+			}
+			x[k] = walkAt(y, where, k, f)
+		}
+	case []any:
+		for i, y := range x {
+			x[i] = walkAt(y, at+"["+ident(y)+"]", key, f)
+		}
+	}
+	return f(at, key, v)
+}
+
+func ident(v any) string {
+	o, _ := v.(map[string]any)
+	for _, k := range []string{"name", "port"} {
+		if s, ok := o[k].(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
 func decode(b []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
@@ -158,7 +206,7 @@ func decode(b []byte) (any, error) {
 }
 
 // Restore puts back what placeholders stand for. A placeholder that this
-// router did not make is an error.
+// router did not make, or that is not in its own place, is an error.
 func Restore(proposal json.RawMessage, ph Placeholders) (json.RawMessage, error) {
 	tree, err := decode(proposal)
 	if err != nil {
@@ -167,34 +215,45 @@ func Restore(proposal json.RawMessage, ph Placeholders) (json.RawMessage, error)
 	if _, ok := tree.(map[string]any); !ok {
 		return nil, fmt.Errorf("the proposed configuration is not a JSON object")
 	}
-	var unknown []string
-	tree = walk(tree, "", func(_ string, v any) any {
+	var unknown, moved []string
+	tree = walkAt(tree, "", "", func(at, _ string, v any) any {
 		s, ok := v.(string)
 		if !ok || !strings.Contains(s, "<hidden:") {
 			return v
 		}
-		if o, ok := ph[s]; ok {
-			return o
+		p, ok := ph[s]
+		switch {
+		case !ok:
+			unknown = append(unknown, s)
+		case p.At != at:
+			moved = append(moved, s+" in "+at)
+		default:
+			return p.Value
 		}
-		unknown = append(unknown, s)
 		return v
 	})
 	if unknown != nil {
 		return nil, fmt.Errorf("it uses %s, which the router does not know", strings.Join(unknown, ", "))
 	}
+	if moved != nil {
+		slices.Sort(moved)
+		return nil, fmt.Errorf("it puts %s, but each may only stay where it was", strings.Join(moved, ", "))
+	}
 	return Marshal(tree)
 }
 
 // Secrets lists the fields in which a proposal sets a password or key of its
-// own. Only a person enters those, on the router's own pages.
+// own, or a webhook: it would send alerts, with whatever they say, to whoever
+// owns that address. Only a person enters those, on the router's own pages.
 func Secrets(proposal json.RawMessage) []string {
 	tree, err := decode(proposal)
 	if err != nil {
 		return nil
 	}
 	var out []string
-	walk(tree, "", func(key string, v any) any {
-		if s, ok := v.(string); ok && s != "" && s != config.Hidden && !strings.HasPrefix(s, "<hidden:") && secretField.MatchString(key) {
+	walkAt(tree, "", "", func(at, key string, v any) any {
+		webhook := strings.HasPrefix(at, "alerts.channels[") && key == "url"
+		if s, ok := v.(string); ok && s != "" && s != config.Hidden && !strings.HasPrefix(s, "<hidden:") && (webhook || secretField.MatchString(key)) {
 			out = append(out, key)
 		}
 		return v

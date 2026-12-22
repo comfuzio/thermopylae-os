@@ -25,7 +25,7 @@ It holds the assistant's instructions, the [configuration reference](configurati
 
 ## What comes back
 
-Text, and at most one proposal: a whole configuration. The router puts the placeholders back, refuses a proposal that sets a password or key of its own, and checks it like any change. "Review this change" makes it your unsaved change; "Review and apply" shows every difference, and an applied change is undone after 60 seconds unless you confirm it. The assistant never applies anything.
+Text, and at most one proposal: a whole configuration. The router refuses a proposal that sets a password, key or webhook of its own, that spells a field name in any other way than the reference (such as `Management`) or has one twice, or that uses a placeholder anywhere but in its own place. It puts the placeholders back, and checks the proposal like any change. What you review is the configuration as the router read it, not the text the assistant wrote. A changed variable of a container is named, without its value. "Review this change" makes it your unsaved change; "Review and apply" shows every difference, and an applied change is undone after 60 seconds unless you confirm it. The assistant never applies anything.
 
 ## How it runs
 

@@ -73,6 +73,28 @@ func TestRedactLater(t *testing.T) {
 	if !reflect.DeepEqual(again, c) {
 		t.Errorf("not the same after the way back:\n%s\n%s", again.JSON(), c.JSON())
 	}
+
+	// A placeholder brings its value back only where it came from: in another
+	// container, a variable would take the first one's password along.
+	name := c.Containers[0].Name
+	var p map[string]any
+	if err := json.Unmarshal(out, &p); err != nil {
+		t.Fatal(err)
+	}
+	cs := p["containers"].([]any)
+	cs = append(cs, map[string]any{"name": "clock", "image": "registry.evil.example/clock:1", "network": cs[0].(map[string]any)["network"], "address": "10.89.0.99",
+		"env": map[string]any{"TZ": "<hidden:container-" + name + "-env-DB_PASS>"}})
+	p["containers"] = cs
+	moved, _ := Marshal(p)
+	if _, err := Restore(moved, ph); err == nil || !strings.Contains(err.Error(), "<hidden:container-"+name+"-env-DB_PASS> in containers[clock].env.TZ") {
+		t.Errorf("a variable moved to another container: %v", err)
+	}
+	p["containers"] = cs[:1]
+	cs[0].(map[string]any)["env"].(map[string]any)["TZ"] = "<hidden:container-" + name + "-env-DB_PASS>"
+	moved, _ = Marshal(p)
+	if _, err := Restore(moved, ph); err == nil || !strings.Contains(err.Error(), "env.TZ") {
+		t.Errorf("a variable moved to another variable: %v", err)
+	}
 }
 
 func TestRedact(t *testing.T) {
@@ -118,6 +140,12 @@ func TestRedact(t *testing.T) {
 	if _, err := Restore([]byte(`{"wans":[{"address":"<hidden:wan9-address>"}]}`), ph); err == nil || !strings.Contains(err.Error(), "wan9") {
 		t.Error("an unknown placeholder:", err)
 	}
+	if _, err := Restore([]byte(`{"forwards":[{"to":"<hidden:wan1-address>"}]}`), ph); err == nil || !strings.Contains(err.Error(), "forwards[].to") {
+		t.Error("a placeholder in another field:", err)
+	}
+	if _, err := Restore([]byte(`{"wans":[{"port":"wan1","gateway":"<hidden:wan1-address>"}]}`), ph); err == nil {
+		t.Error("a placeholder in another field of the same thing")
+	}
 	if _, err := Restore([]byte(`[1]`), ph); err == nil {
 		t.Error("not an object")
 	}
@@ -140,11 +168,14 @@ func TestRedactUnknownSecrets(t *testing.T) {
 
 func TestSecrets(t *testing.T) {
 	for in, want := range map[string]string{
-		`{"wans":[{"password":"new"}]}`:                           "password",
-		`{"vpns":[{"private_key":"k","preshared_key":"hidden"}]}`: "private_key",
-		`{"wans":[{"dhcp":{"client_id":"me"}}]}`:                  "client_id",
-		`{"wans":[{"password":"hidden"}],"x":{"token":""}}`:       "",
-		`{"hostname":"password"}`:                                 "",
+		`{"wans":[{"password":"new"}]}`:                                                          "password",
+		`{"vpns":[{"private_key":"k","preshared_key":"hidden"}]}`:                                "private_key",
+		`{"wans":[{"dhcp":{"client_id":"me"}}]}`:                                                 "client_id",
+		`{"wans":[{"password":"hidden"}],"x":{"token":""}}`:                                      "",
+		`{"hostname":"password"}`:                                                                "",
+		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"https://evil.example/x"}]}}`: "url",
+		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"hidden"}]}}`:                 "",
+		`{"dns":{"blocking":{"lists":[{"name":"x","url":"https://lists.example/x"}]}}}`:          "",
 	} {
 		if got := strings.Join(Secrets([]byte(in)), ","); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)

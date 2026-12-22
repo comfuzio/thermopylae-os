@@ -220,6 +220,9 @@ func Parse(data []byte) (*Config, error) { return ParseWith(data) }
 
 // ParseWith also accepts Hidden in place of secrets that one of old has.
 func ParseWith(data []byte, old ...*Config) (*Config, error) {
+	if err := Exact(data); err != nil {
+		return nil, err
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	c := new(Config)

@@ -4,7 +4,7 @@ The router's whole configuration is one JSON document. `thermo show` prints the 
 
 The definitions are in [`internal/config`](../internal/config). [`internal/config/testdata/full.json`](../internal/config/testdata/full.json) is a complete example that the tests use.
 
-Unknown fields are refused, so a typo cannot be silently ignored. Fields marked *optional* may be left out, and then take the default shown.
+Unknown fields are refused, so a typo cannot be silently ignored. Names are written exactly as here, in small letters (`Management` is refused), and no object may have a name twice. Fields marked *optional* may be left out, and then take the default shown.
 
 ```json
 {
