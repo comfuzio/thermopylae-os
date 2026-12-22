@@ -323,3 +323,45 @@ func TestCheckURL(t *testing.T) {
 		}
 	}
 }
+
+// The key of your own model goes to your own model: with another address, it is
+// forgotten, and not sent there.
+func TestKeyStaysWithItsServer(t *testing.T) {
+	d := New(t.TempDir())
+	set := func(url, key string) *Status {
+		t.Helper()
+		s, err := d.Change(Change{Provider: "local", Model: "m", URL: url, Key: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := set("http://192.168.1.20/v1", "key-of-my-own"); len(s.Keys) != 1 {
+		t.Error(s)
+	}
+	if s := set("http://192.168.1.20/v1/", ""); len(s.Keys) != 1 {
+		t.Error("the same address keeps it:", s)
+	}
+	if s := set("http://192.0.2.66/v1", ""); len(s.Keys) != 0 {
+		t.Error("the key goes to another server:", s)
+	}
+	if s := set("http://192.168.1.21/v1", "another-key"); len(s.Keys) != 1 {
+		t.Error("a new key with a new address:", s)
+	}
+}
+
+// "Your own model" at someone else's address: the page must not say that the
+// data stays at home.
+func TestAtHome(t *testing.T) {
+	for u, want := range map[string]bool{"http://192.168.1.20:11434/v1": true, "http://[fd00::5]:1234/v1": true, "http://nas/v1": true, "http://nas.local/v1": true,
+		"https://api.example.com/v1": false, "http://203.0.113.9/v1": false, "http://[2001:db8::1]/v1": false} {
+		d := New(t.TempDir())
+		if _, err := d.Change(Change{On: true, Provider: "local", Model: "m", URL: u}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := d.Preview(Question{Text: "hi", Context: []byte("{}")})
+		if err != nil || p.EU != want {
+			t.Errorf("%s: %v, %v, want %v", u, p, err, want)
+		}
+	}
+}

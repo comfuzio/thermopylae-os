@@ -39,6 +39,6 @@ export function tidy(b: Blocking): Blocking | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
-export const isName = (s: string) => s.length <= 253 && /^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s)
+export const isName = (s: string) => s.length <= 200 && !/(^|\.)rpz-/.test(s) && /^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s)
 /** Lists that need much memory. */
 export const BIG = 500_000

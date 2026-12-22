@@ -215,6 +215,7 @@ func (d *Daemon) Change(c Change) (*Status, error) {
 	if c.Provider != "" && p == nil {
 		return nil, refuse("there is no such provider")
 	}
+	old := s.URL
 	s.On, s.Provider, s.Model, s.URL = c.On, c.Provider, strings.TrimSpace(c.Model), ""
 	if p != nil && p.Local && strings.TrimSpace(c.URL) != "" {
 		u, err := CheckURL(c.URL)
@@ -222,6 +223,9 @@ func (d *Daemon) Change(c Change) (*Status, error) {
 			return nil, refuse(err.Error())
 		}
 		s.URL = u
+	}
+	if p != nil && p.Local && s.URL != old {
+		delete(s.Keys, p.ID) // it belongs to the server at the old address
 	}
 	if s.Model != "" {
 		if err := CheckModel(s.Model); err != nil {
@@ -326,7 +330,7 @@ func (d *Daemon) Preview(q Question) (*Preview, error) {
 	}
 	b := make([]byte, 16)
 	rand.Read(b)
-	pv := &Preview{ID: hex.EncodeToString(b), Provider: p.Name, EU: p.EU, Request: o, Expires: time.Now().Add(keepPreview).UTC().Truncate(time.Second)}
+	pv := &Preview{ID: hex.EncodeToString(b), Provider: p.Name, EU: p.EU && (!p.Local || atHome(s.URL)), Request: o, Expires: time.Now().Add(keepPreview).UTC().Truncate(time.Second)}
 	d.mu.Lock()
 	d.expire()
 	if len(d.previews) >= 20 {

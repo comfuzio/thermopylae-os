@@ -352,6 +352,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.cloudRoutes(private)
 	s.assistantRoutes(private)
+	s.captureRoutes(private)
+	s.toolRoutes(private)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "there is no such request")

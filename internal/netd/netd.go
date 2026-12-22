@@ -56,6 +56,9 @@ type Daemon struct {
 	Store store.Store
 	Pings *ping.Store // the health check's history; nil keeps none
 
+	capturing sync.Mutex // one start of a recording at a time
+	tool      toolState
+
 	mu     sync.Mutex
 	cfg    *config.Config
 	state  applied
@@ -96,8 +99,9 @@ type Daemon struct {
 	shaped             map[string]string // the smart queues each WAN has, see shape
 	tests              []QueueTest       // the last tests of the delay
 	blocked            string            // version of the block lists in use
-	pausedPID          string            // the DNS server process that has blocking paused
-	counts             counter           // DNS questions and blocked answers
+	blockUse           map[string]listUse
+	pausedPID          string  // the DNS server process that has blocking paused
+	counts             counter // DNS questions and blocked answers
 }
 
 func New(s store.Store) *Daemon {
@@ -438,8 +442,15 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.rules(&s, c)
 	for _, w := range c.WANs {
-		if w.Addressing == "pppoe" && index(w.Dev()) == "" {
-			delete(d.leases, w.ID()) // it ended while this daemon was not looking
+		if w.Addressing == "pppoe" {
+			// It may have ended while this daemon was not looking, and the next one
+			// has its interface a few seconds before it has an address.
+			if l := session(w.Dev()); !l.Gateway.IsValid() {
+				delete(d.leases, w.ID())
+			} else if d.leases[w.ID()] != l {
+				d.leases[w.ID()] = l
+				delete(d.down, w.ID())
+			}
 		}
 		d.routes(&s, c, w)
 	}
@@ -1009,7 +1020,7 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	if err := blockLists(c); err != nil {
 		return err
 	}
-	zones, err := writeZones(c) // before the DNS server, which cannot start without them
+	zones, err := d.writeZones(c) // before the DNS server, which cannot start without them
 	if err != nil {
 		return err
 	}
@@ -1019,7 +1030,7 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 		return err
 	}
 	if !changed {
-		reloadZones(zones)
+		d.reloadZones(zones)
 	}
 	if err := d.serviceDNS(c, !changed); err != nil {
 		return err

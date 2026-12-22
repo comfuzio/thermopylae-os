@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -110,7 +111,25 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
 	}
 	switch op {
-	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
+	case "captures":
+		return give(netd.Captures{Files: []capture.Capture{{Request: capture.Request{ID: "20261222-120000"}, State: "done"}}})
+	case "capture":
+		b, _ := json.Marshal(args)
+		f.asked = op + " " + string(b)
+		return nil
+	case "tools":
+		return give(nil)
+	case "report":
+		f.asked = fmt.Sprint(op, " ", args)
+		return give(map[string]any{"version": "0.1.0", "sections": []any{}})
+	case "tool":
+		b, _ := json.Marshal(args)
+		f.asked = op + " " + string(b)
+		return nil
+	case "capture-stop", "tool-stop":
+		f.asked = op
+		return nil
+	case "package-fetch", "capture-delete", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
 		f.asked = op + " " + args.(string)
 		return nil
 	case "crowdsec-block":

@@ -36,6 +36,7 @@
   "dns.blocking.networks[].force",
   "dns.blocking.networks[].lists[]",
   "dns.blocking.networks[].network",
+  "dns.servers[]",
   "dns.tls_upstreams[]",
   "firewall[].action",
   "firewall[].from",

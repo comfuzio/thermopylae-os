@@ -4,8 +4,10 @@ package netd
 // pause, and counters of what devices asked. SPDX-License-Identifier: AGPL-3.0-or-later
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -29,6 +31,8 @@ type BlockListStatus struct {
 	Updated time.Time `json:"updated,omitzero"`
 	Tried   time.Time `json:"tried,omitzero"`
 	Error   string    `json:"error,omitempty"` // why the last download failed; the list in use stays
+	// Problem is why the DNS server does not use the list, although it is here.
+	Problem string `json:"problem,omitempty"`
 }
 
 type DNSStatus struct {
@@ -62,10 +66,87 @@ func blockLists(c *config.Config) error {
 	}
 	slices.Sort(lines)
 	more, err := writeFile(blocklists.Wanted, []byte(strings.Join(lines, "\n")))
+	if more {
+		os.Remove(overFile) // other lists may fit
+	}
 	if err == nil && more && len(lines) > 0 {
 		service("start", "thermo-blocklists.service")
 	}
 	return err
+}
+
+// listUse is what the DNS server has of a list.
+type listUse struct {
+	entries int
+	problem string
+}
+
+// overFile is there after the DNS server was killed because its memory was
+// full. Until other lists are chosen, or the router restarts, it does without.
+const overFile = runDir + "/dns-over"
+
+// room is how many records all lists together may have. The DNS server needs up
+// to 700 bytes for each, and twice that while it takes in a new list, and the
+// unit allows it half of the memory.
+func room() int {
+	if _, err := os.Stat(overFile); err == nil {
+		return 0
+	}
+	return memoryMB("MemTotal") << 20 / 2800
+}
+
+// DNSEnded looks at how the DNS server ended. If its memory was full, the lists
+// go, so that it can start again: names without blocking are better than none.
+func DNSEnded(result string) error {
+	if result != "oom-kill" {
+		return nil
+	}
+	if _, err := writeFile(overFile, []byte(result)); err != nil {
+		return err
+	}
+	files, _ := filepath.Glob(compile.BlockDir + "/list_*.zone")
+	var errs []error
+	for _, f := range files {
+		_, err := writeFile(f, blocklists.Zone(nil, false))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// fitting reads the lists that fit, in the order of the configuration.
+func fitting(zones []compile.Zone, room int, read func(compile.Zone) []string) (map[string][]string, map[string]listUse) {
+	entries, use := map[string][]string{}, map[string]listUse{}
+	left := room
+	for _, z := range zones {
+		if z.List == "" {
+			continue
+		}
+		l := read(z)
+		n := blocklists.Records(l)
+		switch {
+		case room == 0 && n > 0:
+			use[z.List] = listUse{problem: "the DNS server ran out of memory, so it works without lists; choose smaller ones"}
+		case n > left:
+			use[z.List] = listUse{problem: fmt.Sprintf("too large for the memory of this router, which has room for %d more names", left/2)}
+		default:
+			left -= n
+			entries[z.List], use[z.List] = l, listUse{entries: len(l)}
+		}
+	}
+	// An exception in a list is for that list only.
+	for i, z := range zones {
+		if entries[z.List] == nil {
+			continue
+		}
+		var later [][]string
+		for _, o := range zones[i+1:] {
+			if l := entries[o.List]; l != nil && slices.ContainsFunc(o.Tags, func(t string) bool { return slices.Contains(z.Tags, t) }) {
+				later = append(later, l)
+			}
+		}
+		entries[z.List] = blocklists.Settle(entries[z.List], later...)
+	}
+	return entries, use
 }
 
 // zoneEntries is what a zone is made of now.
@@ -94,12 +175,18 @@ func zoneEntries(c *config.Config, z compile.Zone) []string {
 }
 
 // writeZones writes every zone and returns the names of those that changed.
-// Zones nobody uses any more are removed.
-func writeZones(c *config.Config) ([]string, error) {
+// Zones nobody uses any more are removed. The caller holds the lock.
+func (d *Daemon) writeZones(c *config.Config) ([]string, error) {
 	var changed, keep []string
-	for _, z := range compile.Zones(c) {
+	zones := compile.Zones(c)
+	lists, use := fitting(zones, room(), func(z compile.Zone) []string { return zoneEntries(c, z) })
+	for _, z := range zones {
+		entries := lists[z.List]
+		if z.List == "" {
+			entries = zoneEntries(c, z)
+		}
 		keep = append(keep, z.File())
-		more, err := writeFile(z.File(), blocklists.Zone(zoneEntries(c, z), z.Pass))
+		more, err := writeFile(z.File(), blocklists.Zone(entries, z.Pass))
 		if err != nil {
 			return nil, err
 		}
@@ -113,6 +200,7 @@ func writeZones(c *config.Config) ([]string, error) {
 			os.Remove(f)
 		}
 	}
+	d.blockUse = use
 	return changed, nil
 }
 
@@ -122,10 +210,14 @@ func unboundControl(args ...string) error {
 }
 
 // reloadZones gives the running DNS server the zones that changed.
-func reloadZones(names []string) {
+// The caller holds the lock.
+func (d *Daemon) reloadZones(names []string) {
 	for _, n := range names {
 		if err := unboundControl("auth_zone_reload", n+".rpz.thermopylae"); err != nil {
 			log.Printf("DNS blocking: %s: %v", n, err) // it reads them when it starts
+			if l := strings.TrimPrefix(n, "list_"); l != n && d.blockUse[l].problem == "" {
+				d.blockUse[l] = listUse{problem: "the DNS server could not read it"}
+			}
 		}
 	}
 }
@@ -141,12 +233,16 @@ func bypassAddresses() (out []netip.Prefix) {
 	return out
 }
 
-// blockState changes whenever thermo-blocklists has tried again.
+// blockState changes whenever thermo-blocklists has tried again, and when the
+// DNS server had to go on without lists.
 func blockState() string {
-	if i, err := os.Stat(filepath.Join(blocklists.Dir, "results.json")); err == nil {
-		return fmt.Sprint(i.ModTime().UnixNano())
+	out := ""
+	for _, f := range []string{filepath.Join(blocklists.Dir, "results.json"), overFile} {
+		if i, err := os.Stat(f); err == nil {
+			out += fmt.Sprint(i.ModTime().UnixNano(), " ")
+		}
 	}
-	return ""
+	return out
 }
 
 // refreshBlocking takes in new lists. The caller holds the lock.
@@ -156,12 +252,12 @@ func (d *Daemon) refreshBlocking() {
 		return
 	}
 	d.blocked = now
-	changed, err := writeZones(d.cfg)
+	changed, err := d.writeZones(d.cfg)
 	if err != nil {
 		log.Printf("DNS blocking: %v", err)
 		return
 	}
-	reloadZones(changed)
+	d.reloadZones(changed)
 	if s := compile.BypassUpdate(d.cfg, bypassAddresses()); s != "" {
 		if err := nft(s); err != nil {
 			log.Printf("DNS blocking: %v", err)
@@ -232,7 +328,7 @@ func (d *Daemon) applyPause() {
 // DNS reports blocking and its counters.
 func (d *Daemon) DNS() *DNSStatus {
 	d.mu.Lock()
-	c := d.cfg
+	c, use := d.cfg, maps.Clone(d.blockUse)
 	d.mu.Unlock()
 	s := &DNSStatus{Presets: blocklists.Presets, Lists: []BlockListStatus{}, Counts: d.counts.report(), Counting: d.counts.connected()}
 	if c == nil || len(compile.Zones(c)) == 0 {
@@ -247,8 +343,10 @@ func (d *Daemon) DNS() *DNSStatus {
 		r := results[name]
 		x := BlockListStatus{Name: name, Title: title, URL: url, Tried: r.Tried, Error: r.Error}
 		if r.URL == url {
-			x.Updated = r.Updated
-			x.Entries = len(blocklists.Read(blocklists.Dir, name, url))
+			x.Updated, x.Entries = r.Updated, r.Entries
+			if u, ok := use[name]; ok {
+				x.Entries, x.Problem = u.entries, u.problem
+			}
 		}
 		s.Lists = append(s.Lists, x)
 	}

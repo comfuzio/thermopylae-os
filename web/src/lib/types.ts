@@ -92,7 +92,7 @@ export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
-  dns?: { tls_upstreams?: string[]; blocking?: Blocking }
+  dns?: { tls_upstreams?: string[]; servers?: string[]; blocking?: Blocking }
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
@@ -133,12 +133,35 @@ export interface Package {
 export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
+export interface Capture {
+  id: string; on: string; dev: string; filter?: string; full: boolean; seconds: number; mb: number
+  state: 'starting' | 'running' | 'done' | 'failed'; started: string; updated: string; packets: number; bytes: number
+  dropped?: number; end?: 'time' | 'size' | 'stopped' | 'gone'; problem?: string; lines?: string[]
+}
+export type Tool = 'ping' | 'trace' | 'dns' | 'port' | 'blocked' | 'scan' | 'speed' | 'neighbours'
+export interface Finding {
+  protocol: string; from: string; to: string; port?: number; result: 'passed' | 'router' | 'dropped' | 'nowhere'; count: number
+  why?: string; rule?: number; group?: string; text?: string; out?: string; now?: string; answered?: boolean
+}
+export interface ToolResult {
+  id: number; tool: Tool; target: string; via: string; port: number; state: 'running' | 'done' | 'failed'; started: string; updated: string; problem?: string; address?: string
+  ping?: { sent: number; received: number; min: number; avg: number; max: number; lines: string[] }
+  hops?: { address?: string; name?: string; sent: number; received: number; avg: number; best: number; worst: number }[]
+  dns?: { server: string; ms: number; status: string; secure: boolean; records: { name: string; type: string; ttl: number; value: string }[] }
+  open?: 'open' | 'refused' | 'silent' | 'unreachable'; ms?: number
+  devices?: { address: string; macs: string[]; own?: boolean }[]
+  neighbours?: { port: string; protocol: string; name: string; about?: string; remote?: string; address?: string }[]
+  speed?: { down: number; up: number }
+  findings?: Finding[]
+}
+export interface ProblemReport { made: string; version: string; hardware: string; hidden: boolean; sections: { name: string; text: string }[] }
+export interface Captures { running: Capture | null; files: Capture[] }
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface BlockPreset { name: string; title: string; about: string; license: string; url: string; names: number }
 export interface DNSStatus {
   on: boolean; paused_until?: string; counting: boolean
   counts: { questions: number; blocked: number; hours: { questions: number; blocked: number }[]; top_blocked: { name: string; count: number }[]; top_clients: { address: string; questions: number; blocked: number }[] }
-  lists: { name: string; title: string; url: string; entries: number; updated?: string; tried?: string; error?: string }[]
+  lists: { name: string; title: string; url: string; entries: number; updated?: string; tried?: string; error?: string; problem?: string }[]
   presets: BlockPreset[]
 }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }

@@ -2,7 +2,7 @@
 """What a container can reach and take, tried from inside one: the router, the other
 networks, the internet, the disk behind the limit, and the variables of others.
 Usage: test_container_walls.py <raw dev image>   Needs no internet: the image is made here."""
-import copy, hashlib, http.server, json, os, platform, shutil, sys, threading
+import copy, hashlib, http.server, json, os, platform, shutil, sys, threading, time
 from router_lab import CONF, W1, W2, Lab
 from ctrimage import build
 from vm import step
@@ -28,6 +28,7 @@ class Registry(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_HEAD(self): self.do_GET()
     def do_GET(self):
+        if self.path.startswith("/v2/slow/"): time.sleep(15)   # a download that takes its time, and fails
         b = FILES.get(self.path)
         self.send_response(200 if b is not None else 404); b = b or b""
         self.send_header("Content-Type", V2 if "/manifests/" in self.path else "application/octet-stream")
@@ -43,7 +44,7 @@ net = lambda name, address: {"name": name, "kind": "containers", "address": addr
 ct = lambda name, network, address, **more: {"name": name, "image": REF, "network": network, "address": address, "memory_mb": 64, **more}
 conf = copy.deepcopy(CONF)
 conf["networks"] += [net("apps", "10.89.0.1/24"), net("other", "10.90.0.1/24")]
-conf["containers"] = [ct("web", "apps", "10.89.0.10", volumes=["data:/data"], env={"PASSWORD": "swordfish"}), ct("near", "apps", "10.89.0.11"), ct("far", "other", "10.90.0.10", ports=["80"], **{"from": ["lan"]})]
+conf["containers"] = [ct("web", "apps", "10.89.0.10", volumes=["data:/data"], env={"PASSWORD": "swordfish", "KEY": "first line\nswordfish two"}), ct("near", "apps", "10.89.0.11"), ct("far", "other", "10.90.0.10", ports=["80"], **{"from": ["lan"]})]
 app = lambda args, name="web": vm.run(f"podman exec {name} /app {args}", timeout=90)
 running = lambda: {x["name"]: x["state"] for x in lab.status()["containers"]["list"]} == {"web": "running", "near": "running", "far": "running"}
 used = lambda path: int(vm.run(f"du -sm {path} | cut -f1"))
@@ -55,7 +56,7 @@ def dial(*to): return dict(line.split(" ", 1) for line in app("dial " + " ".join
 try:
     lab.up(); lab.install()
     vm.run(f"thermo apply {lab.write('first', CONF)} && thermo confirm", timeout=120); lab.wans("wan1", "wan2", "wan3")
-    vm.run("systemctl start thermo-container-setup", timeout=60)
+    # By hand, before there is a container: the limit must not depend on who comes first.
     vm.run(f"curl -fsS -o /root/v1.tar http://10.0.2.2:{PORT}/v1.tar && podman load -q -i /root/v1.tar", timeout=120)
     vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=180)
     lab.wait("the containers", running, 120)
@@ -91,6 +92,18 @@ try:
     assert "swordfish" in vm.run("cat /run/thermopylae/containers/web.json")
     code, out = vm.run("setpriv --reuid 65534 --regid 65534 --clear-groups grep -rs swordfish /run/thermopylae", check=False)
     assert "swordfish" not in out, "everybody may read a container's variables"
+    has = vm.run("tr '\\0\\n' '|/' < /proc/$(podman inspect -f '{{.State.Pid}}' web)/environ"); print(has)
+    assert "PASSWORD=swordfish|" in has and "KEY=first line/swordfish two|" in has, "the container has other variables than the configuration"
+    # Podman's command line can be read by all, for as long as the download of an image takes.
+    vm.run(f"printf '[[registry]]\\nlocation = \"10.0.2.2:{PORT}\"\\ninsecure = true\\n' > /etc/containers/registries.conf.d/test.conf")
+    slow = copy.deepcopy(conf); slow["containers"].append(ct("slow", "apps", "10.89.0.12", image=f"10.0.2.2:{PORT}/slow:1", env=conf["containers"][0]["env"]))
+    vm.run(f"thermo apply {lab.write('slow', slow)} && thermo confirm", timeout=180)
+    lines = lambda: vm.run("setpriv --reuid 65534 --regid 65534 --clear-groups sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\\0' '\\n'")
+    seen = []
+    lab.wait("the download", lambda: seen.append(lines()) or "/slow:1" in seen[-1], 30)
+    assert "swordfish" not in seen[-1], "a container's variables are on a command line"
+    vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=180)
+    assert vm.run("ls /run/thermopylae/containers").count("slow") == 0, "the variables of a removed container stay"
 
     step("the disk behind the limit: no way around it from inside a container")
     assert lab.status()["containers"]["storage_limit"] > 0, "there is no limit"
@@ -111,7 +124,6 @@ try:
     assert "quota" in out and int(out.split()[0]) <= 110, out
 
     step("a download counts towards the limit")
-    vm.run(f"printf '[[registry]]\\nlocation = \"10.0.2.2:{PORT}\"\\ninsecure = true\\n' > /etc/containers/registries.conf.d/test.conf")
     vm.run("systemd-run -q --unit=watch sh -c 'while :; do du -sm /var/tmp | cut -f1 >> /run/seen; ls /var/lib/containers/downloads >> /run/names; sleep 0.1; done'")
     code, out = vm.run(f"podman pull -q --retry 0 10.0.2.2:{PORT}/big:1", timeout=120, check=False); print(out[-300:])
     vm.run("systemctl stop watch")

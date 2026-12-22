@@ -38,7 +38,8 @@ const everything: Config = {
   forwards: [{ wan: 'fiber', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'] }],
   firewall: [{ from: 'lan', to: 'iot', protocol: 'tcp', ports: ['22'], action: 'accept', to_lists: ['office'] }],
   dns: {
-    tls_upstreams: ['9.9.9.9@dns.quad9.net'],
+    // The router takes one of these two, not both.
+    servers: ['10.0.10.53'], tls_upstreams: ['9.9.9.9@dns.quad9.net'],
     blocking: { lists: [{ name: 'ads', preset: 'hagezi-pro' }, { name: 'own', url: 'https://lists.example/x' }], allow: ['good.example'], block: ['bad.example'], networks: [{ network: 'iot', lists: ['ads'], force: true, block_bypass: true }] },
   },
   alerts: { channels: [{

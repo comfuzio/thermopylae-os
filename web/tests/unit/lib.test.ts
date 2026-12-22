@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
+import { bytes, clock } from '../../src/lib/format.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
@@ -468,4 +469,9 @@ describe('the assistant', () => {
     expect(blocked({ title: 't', explanation: '', gen: 3, config: conf }, 4)).toContain('changed since')
     expect(blocked({ title: 't', explanation: '', gen: 4, problem: 'sets passwords' }, 4)).toContain('cannot be used')
   })
+})
+
+it('sizes of files and time left', () => {
+  expect([24, 2048, 1536 * 1024, 50 * 1024 * 1024].map(bytes)).toEqual(['24 bytes', '2.0 KB', '1.5 MB', '50 MB'])
+  expect([-1, 9, 75, 3600].map(clock)).toEqual(['0:00', '0:09', '1:15', '60:00'])
 })

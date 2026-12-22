@@ -56,6 +56,9 @@ type ContainersStatus struct {
 type ContainerSpec struct {
 	Image string   `json:"image"`
 	Args  []string `json:"args"` // for podman
+	// The variables, see config.Container.Variables.
+	File string   `json:"file,omitempty"`
+	Own  []string `json:"own,omitempty"`
 }
 
 func unitOf(name string) string { return "thermo-container@" + name + ".service" }
@@ -123,7 +126,8 @@ func containers(c *config.Config) {
 			continue
 		}
 		running[x.Name] = true
-		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid")})
+		file, own := x.Variables()
+		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own})
 		// Its variables may hold passwords.
 		changed, err := writeFileMode(ContainerRun+"/"+x.Name+".json", spec, 0o600)
 		if err != nil {
@@ -144,6 +148,7 @@ func containers(c *config.Config) {
 				log.Print(err)
 			}
 			os.Remove(f)
+			os.Remove(config.EnvFile(name))
 		}
 	}
 }

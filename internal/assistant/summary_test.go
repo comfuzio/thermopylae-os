@@ -42,6 +42,8 @@ func TestRedactLater(t *testing.T) {
 	m["packages"] = []any{map[string]any{"name": "zerotier", "version": "1.16.2"}}
 	m["zerotier"] = []any{map[string]any{"name": "family", "id": "8056c2e21c000001", "range": "10.147.17.0/24"}}
 	m["wireguard"] = map[string]any{"host": "home.anna.example", "peers": []any{map[string]any{"name": "phone", "reach": "router"}}}
+	delete(m["dns"].(map[string]any), "tls_upstreams")
+	m["dns"].(map[string]any)["servers"] = []any{"192.0.2.153"}
 	m["dns"].(map[string]any)["blocking"] = map[string]any{"lists": []any{map[string]any{"name": "own", "url": "https://lists.anna.example/x?key=url-secret"}},
 		"networks": []any{map[string]any{"network": "lan", "lists": []string{"own"}}}}
 	raw, _ := json.Marshal(m)
@@ -54,7 +56,7 @@ func TestRedactLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := Marshal(r)
-	for _, never := range []string{"123456789:", "-1001234", "anna", "-secret", "8056c2e21c000001", c.WireGuard.PrivateKey, c.WireGuard.Peers[0].PublicKey} {
+	for _, never := range []string{"123456789:", "-1001234", "anna", "-secret", "8056c2e21c000001", "192.0.2.153", c.WireGuard.PrivateKey, c.WireGuard.Peers[0].PublicKey} {
 		if never == "" || strings.Contains(string(out), never) {
 			t.Errorf("%q would leave the router", never)
 		}
@@ -176,6 +178,8 @@ func TestSecrets(t *testing.T) {
 		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"https://evil.example/x"}]}}`: "url",
 		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"hidden"}]}}`:                 "",
 		`{"dns":{"blocking":{"lists":[{"name":"x","url":"https://lists.example/x"}]}}}`:          "",
+		`{"wireguard":{"peers":[{"name":"x","reach":"all","public_key":"theirs"}]}}`:             "public_key",
+		`{"wireguard":{"peers":[{"name":"x","public_key":"<hidden:peer-x-public-key>"}]}}`:       "",
 	} {
 		if got := strings.Join(Secrets([]byte(in)), ","); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)

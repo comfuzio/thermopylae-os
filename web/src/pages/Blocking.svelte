@@ -121,16 +121,16 @@
         <div>
           <Check label={p.title} hint="{p.about} {t.blocking.about(p.names)}. {t.blocking.license(p.license)}." checked={!!l} onchange={(on) => usePreset(p.name, on)} />
           {#if p.names >= BIG}<p class="small warn in">{t.blocking.big}</p>{/if}
-          {#if l}<p class="small soft in">{st?.entries ? t.blocking.entries(st.entries) : t.blocking.notYet}{#if st?.updated}, {t.blocking.updated(day(st.updated))}{/if} · {t.blocking.usedBy}: {users(l.name).join(', ') || t.blocking.unused}</p>
-            {#if st?.error}<p class="small warn in">{t.blocking.failed(st.error)}</p>{/if}{/if}
+          {#if l}<p class="small soft in">{st?.entries ? t.blocking.entries(st.entries) : st?.problem ? t.blocking.none : t.blocking.notYet}{#if st?.updated}, {t.blocking.updated(day(st.updated))}{/if} · {t.blocking.usedBy}: {users(l.name).join(', ') || t.blocking.unused}</p>
+            {#if st?.error}<p class="small warn in">{t.blocking.failed(st.error)}</p>{/if}{#if st?.problem}<p class="small warn in">{t.blocking.idle(st.problem)}</p>{/if}{/if}
         </div>
       {/each}
     </fieldset>
     <div class="stack"><h3>{t.blocking.own}</h3><p class="soft small">{t.blocking.ownHint}</p>
       {#each lists.filter((l) => l.url) as l (l.name)}{@const st = report(l.name)}
         <div class="spread own"><div><strong>{l.name}</strong> <span class="soft small mono">{l.url}</span>
-          <p class="small soft">{st?.entries ? t.blocking.entries(st.entries) : t.blocking.notYet}{#if st?.updated}, {t.blocking.updated(day(st.updated))}{/if} · {t.blocking.usedBy}: {users(l.name).join(', ') || t.blocking.unused}</p>
-          {#if st?.error}<p class="small warn">{t.blocking.failed(st.error)}</p>{/if}</div>
+          <p class="small soft">{st?.entries ? t.blocking.entries(st.entries) : st?.problem ? t.blocking.none : t.blocking.notYet}{#if st?.updated}, {t.blocking.updated(day(st.updated))}{/if} · {t.blocking.usedBy}: {users(l.name).join(', ') || t.blocking.unused}</p>
+          {#if st?.error}<p class="small warn">{t.blocking.failed(st.error)}</p>{/if}{#if st?.problem}<p class="small warn">{t.blocking.idle(st.problem)}</p>{/if}</div>
           <button class="button danger" onclick={() => removeList(l.name)} aria-label="{t.act.remove}: {l.name}">{t.act.remove}</button></div>
       {/each}
       <form class="add" onsubmit={addOwn} novalidate>

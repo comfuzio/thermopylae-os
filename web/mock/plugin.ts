@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Change, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -96,6 +96,50 @@ class Router {
   began = Date.now()
   down = new Set<string>()
   timer: NodeJS.Timeout | undefined
+  tool: ToolResult | null = null
+  /** The last tool: done after a moment, "blocked" when it is stopped. */
+  tools() {
+    const r = this.tool
+    if (!r) return null
+    r.updated = new Date().toISOString()
+    if (r.state !== 'running' || Date.now() - Date.parse(r.started) < 500) return r
+    const found: Record<string, Partial<ToolResult>> = {
+      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['64 bytes from 192.0.2.7: icmp_seq=1 ttl=57 time=9.12 ms', 'no answer yet for icmp_seq=2'] } },
+      trace: { address: '192.0.2.7', hops: [{ address: '198.51.100.1', name: 'gw.isp.example', sent: 10, received: 10, avg: 3.2, best: 2.9, worst: 4.4 }, { sent: 10, received: 0, avg: 0, best: 0, worst: 0 }, { address: '192.0.2.7', name: 'example.org', sent: 10, received: 9, avg: 9.4, best: 8.1, worst: 12.7 }] },
+      dns: { dns: r.target === 'nowhere.example' ? { server: '127.0.0.1', ms: 12, status: 'unknown', secure: false, records: [] } : { server: '127.0.0.1', ms: 23.4, status: 'ok', secure: true, records: [{ name: r.target, type: 'A', ttl: 300, value: '192.0.2.7' }] } },
+      port: { open: r.port === 443 ? 'open' : 'refused', ms: 9.3 },
+      scan: { devices: [{ address: '10.0.10.77', macs: ['02:aa:00:00:00:01', '02:aa:00:00:00:02'] }, { address: '10.0.10.101', macs: ['02:aa:00:00:01:01'] }, { address: '10.0.10.9', macs: ['02:aa:00:00:00:09'] }] },
+      speed: { speed: { down: 941e6, up: 936e6 } },
+      neighbours: { neighbours: [{ port: 'trunk1', protocol: 'LLDP', name: 'switch-1', about: '8 port switch', remote: 'port 8 (router)', address: '10.0.10.2' }] },
+      blocked: { findings: [
+        { protocol: 'tcp', from: '10.0.20.101', to: '10.0.10.9', port: 445, result: 'dropped', why: 'policy', count: 3 }, { protocol: 'udp', from: '10.0.20.101', to: '192.0.2.7', port: 53, result: 'dropped', why: 'rule', rule: 1, count: 1 },
+        { protocol: 'tcp', from: '10.0.20.101', to: '192.0.2.7', port: 443, result: 'passed', out: 'wan1', answered: false, count: 1 }] },
+    }
+    Object.assign(r, r.target === 'missing.example' ? { state: 'failed', problem: 'the name missing.example has no address, or the DNS server did not answer' } : { ...found[r.tool], ...(r.tool === 'blocked' ? {} : { state: 'done' }) })
+    return r
+  }
+  recording: Capture | null = null
+  recordings: Capture[] = []
+  /** What is being recorded, a few packets further each time. */
+  captures() {
+    const c = this.recording
+    if (c) {
+      const age = (Date.now() - Date.parse(c.started)) / 1000
+      if (c.filter?.includes('nonsense')) return this.stopCapture('failed')
+      if (age > c.seconds) return this.stopCapture('time')
+      if (age > .3) {
+        c.state = 'running'; c.packets += 3; c.bytes += 3 * (c.full ? 1200 : 144); c.updated = new Date().toISOString()
+        c.lines = [...(c.lines ?? []), ...[1, 2, 3].map((i) => `${new Date().toISOString().slice(0, 23).replace('T', ' ')} IP 10.0.10.101.5${i}100 > 192.0.2.7.443: Flags [P.], length ${i * 100}`)].slice(-200)
+      }
+    }
+    return { running: this.recording, files: this.recordings }
+  }
+  stopCapture(end: 'time' | 'stopped' | 'failed') {
+    const c = this.recording
+    if (c) this.recordings = [{ ...c, ...(end === 'failed' ? { state: 'failed' as const, problem: 'syntax error in filter expression: syntax error' } : { state: 'done' as const, end }) }, ...this.recordings].slice(0, 5)
+    this.recording = null
+    return { running: null, files: this.recordings }
+  }
   // Each package: which versions are here, how the download goes, and who is logged in.
   pk: Record<string, { versions: string[]; fetched: number; state: 'login' | 'up'; link: boolean; data: boolean }> = {
     tailscale: { versions: [], fetched: 0, state: 'login', link: false, data: false },
@@ -504,6 +548,13 @@ export function mock(): Plugin {
     if (key === 'POST /api/logout') { r.sessions.delete(id); return send(204) }
     if (!r.sessions.has(id)) return fail(401, 'please log in')
 
+    const recording = /^(GET|DELETE) \/api\/captures\/(\d{8}-\d{6})/.exec(key)
+    if (recording) {
+      if (!r.recordings.some((x) => x.id === recording[2])) return fail(404, 'there is no such recording')
+      if (recording[1] === 'DELETE') { r.recordings = r.recordings.filter((x) => x.id !== recording[2]); return send(204) }
+      a.writeHead(200, { 'Content-Type': 'application/vnd.tcpdump.pcap', 'Content-Disposition': `attachment; filename="capture-${recording[2]}.pcap"` }).end('pretend packets')
+      return
+    }
     switch (key) {
       case 'GET /api/status': return send(200, r.status())
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
@@ -552,6 +603,26 @@ export function mock(): Plugin {
       case 'GET /api/dns': return send(200, r.dns())
       case 'POST /api/dns/pause': r.pausedUntil = body.minutes ? Date.now() + body.minutes * 60_000 : 0; return send(204)
       case 'POST /api/dns/update': return r.dns().on ? send(204) : fail(422, 'no network uses a list')
+      case 'GET /api/tools': return send(200, { last: r.tools() })
+      case 'POST /api/tools':
+        if (r.tool?.state === 'running') return fail(409, 'another test is still running, please stop it first')
+        if (/^-|\s/.test(body.target)) return fail(422, `"${body.target}" is not a name or an address`)
+        r.tool = { ...body, id: Date.now(), state: 'running', started: new Date().toISOString(), updated: new Date().toISOString() }
+        return send(204)
+      case 'POST /api/tools/stop': if (r.tool) r.tool.state = 'done'; return send(204)
+      case 'POST /api/report': return send(200, { made: new Date().toISOString(), version: '0.1.0', hardware: 'Example Mini PC', hidden: body.hide !== false, sections: [
+        { name: 'system', text: 'Version    0.1.0\nKernel     7.3.4 amd64' }, { name: 'config', text: '{\n  "wans": [{ "port": "wan1", "password": [removed] }]\n}' },
+        { name: 'log', text: body.hide === false ? 'login from 198.51.100.7' : 'login from [public address 1]' }, { name: 'before', text: '(nothing)' }] })
+      case 'GET /api/captures': return send(200, r.captures())
+      case 'POST /api/captures': {
+        if (r.recording) return fail(409, 'a recording is running already, please stop it first')
+        if (body.address && !/^[0-9a-f.:/]+$/i.test(body.address)) return fail(422, `"${body.address}" is not an address, a range or a hardware address`)
+        const filter = [body.address && `host ${body.address}`, body.port ? `${body.protocol} port ${body.port}`.trim() : body.protocol, body.filter && `(${body.filter})`].filter(Boolean).join(' and '), at = new Date()
+        r.recording = { id: at.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-'), on: body.on, dev: 'br0.10', filter, full: !!body.full, seconds: body.seconds, mb: body.mb, state: 'starting', started: at.toISOString(), updated: at.toISOString(), packets: 0, bytes: 24 }
+        r.say('info', `A recording of the traffic on ${body.on.replace(':', ' ')} was started: ${body.full ? 'whole packets' : 'the start of each packet'}`)
+        return send(204)
+      }
+      case 'POST /api/captures/stop': r.stopCapture('stopped'); return send(204)
       case 'GET /api/packages': return send(200, r.packages())
       case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
       case 'POST /api/packages/wipe':

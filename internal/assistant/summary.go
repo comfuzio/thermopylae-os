@@ -108,6 +108,7 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 				hide(x, "url", fmt.Sprint("blocklist-", x["name"], "-url"))
 			}
 		}
+		hide(d, "servers", "own-dns")
 		l, _ := d["tls_upstreams"].([]any)
 		for i, v := range l {
 			if !slices.Contains(config.EncryptedDNS, fmt.Sprint(v)) {
@@ -243,8 +244,10 @@ func Restore(proposal json.RawMessage, ph Placeholders) (json.RawMessage, error)
 }
 
 // Secrets lists the fields in which a proposal sets a password or key of its
-// own, or a webhook: it would send alerts, with whatever they say, to whoever
-// owns that address. Only a person enters those, on the router's own pages.
+// own. So is a webhook: it would send alerts, with whatever they say, to whoever
+// owns that address. And the public key of a device of the WireGuard server:
+// whoever has the other half could come in. Only a person enters those, on the
+// router's own pages.
 func Secrets(proposal json.RawMessage) []string {
 	tree, err := decode(proposal)
 	if err != nil {
@@ -253,7 +256,8 @@ func Secrets(proposal json.RawMessage) []string {
 	var out []string
 	walkAt(tree, "", "", func(at, key string, v any) any {
 		webhook := strings.HasPrefix(at, "alerts.channels[") && key == "url"
-		if s, ok := v.(string); ok && s != "" && s != config.Hidden && !strings.HasPrefix(s, "<hidden:") && (webhook || secretField.MatchString(key)) {
+		device := strings.HasPrefix(at, "wireguard.peers[") && key == "public_key"
+		if s, ok := v.(string); ok && s != "" && s != config.Hidden && !strings.HasPrefix(s, "<hidden:") && (webhook || device || secretField.MatchString(key)) {
 			out = append(out, key)
 		}
 		return v

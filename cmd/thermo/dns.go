@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -54,6 +55,9 @@ func printDNS(s *netd.DNSStatus) {
 		if l.Error != "" {
 			fmt.Printf("  %-16s last download failed: %s\n", "", l.Error)
 		}
+		if l.Problem != "" {
+			fmt.Printf("  %-16s not in use: %s\n", "", l.Problem)
+		}
 	}
 	c := s.Counts
 	fmt.Printf("\nLast 24 hours: %d questions, %d blocked\n", c.Questions, c.Blocked)
@@ -75,6 +79,9 @@ func printDNS(s *netd.DNSStatus) {
 func blocklistsUpdate(args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: thermo blocklists-update DIR")
+	}
+	if why := os.Getenv("SERVICE_RESULT"); why != "" { // systemd: it has ended
+		return blocklists.Ended(args[0], why)
 	}
 	wanted, err := blocklists.ReadWanted(blocklists.Wanted)
 	if err != nil {

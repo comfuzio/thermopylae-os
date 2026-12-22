@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -312,4 +313,18 @@ func problem(status int, b []byte) string {
 		return fmt.Sprintf("the provider answered with an error (%d)", status)
 	}
 	return fmt.Sprintf("the provider says (%d): %s", status, text)
+}
+
+// atHome tells whether the address of "your own model" is in your own network.
+// Nobody checks a name with dots, so the page does not promise anything for it.
+func atHome(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast()
+	}
+	h := strings.ToLower(u.Hostname())
+	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") || strings.HasSuffix(h, ".home.arpa")
 }
