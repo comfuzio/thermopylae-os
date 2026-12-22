@@ -86,6 +86,8 @@ class Router {
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   // The system: what runs, what waits for a restart, and how the installation goes.
+  // Containers: what their last image update found.
+  ct: Record<string, { result: 'updated' | 'newest'; restarts: number }> = {}
   version = '0.1.0'
   ready = ''
   installing = 0
@@ -130,6 +132,8 @@ class Router {
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
       ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
       ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })).filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418 } } : {}),
+      ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
+        ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -234,6 +238,12 @@ class Router {
     }
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
+    const used = new Set<string>()
+    for (const x of c.containers ?? []) {
+      if (!c.networks.some((n) => n.name === x.network && n.kind === 'containers')) out.push(`container ${x.name}: "${x.network}" is not a network for containers`)
+      if (used.has(x.address)) out.push(`container ${x.name}: the address ${x.address} is used twice`)
+      used.add(x.address)
+    }
     const has = (n: string) => c.packages?.some((p) => p.name === n)
     if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
     return out
@@ -363,6 +373,24 @@ export function mock(): Plugin {
         else r.pk.netbird!.link = true
         return send(204)
       case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
+      case 'POST /api/containers/compose': {
+        // Enough of a compose file for the pages: service names and images.
+        const text: string = body.text ?? ''
+        if (/privileged:\s*true/.test(text)) return fail(422, 'service app: privileged is not allowed on the router')
+        const services = [...text.matchAll(/^ {2}([a-z][\w-]*):\s*\n {4}image:\s*(\S+)/gm)]
+        if (!services.length) return fail(422, 'the file has no services')
+        const cfg: Config = body.config, net = cfg.networks.find((n) => n.name === body.network)!
+        const base = net.address.split('.').slice(0, 3).join('.')
+        const taken = new Set((cfg.containers ?? []).map((x) => x.address))
+        let n = 1
+        const free = () => { while (taken.has(`${base}.${++n}`)); taken.add(`${base}.${n}`); return `${base}.${n}` }
+        const qualify = (i: string) => (i.split('/')[0]!.includes('.') ? i : `docker.io/${i.includes('/') ? '' : 'library/'}${i}`)
+        return send(200, { containers: services.map(([, name, image]) => ({ name: name!.replace(/-/g, '_'), image: qualify(image!), network: net.name, address: free(), memory_mb: 256, cpus: 1 })),
+          notes: /volumes:\s*\n\s*- \.\//.test(text) ? ['a folder on your computer became a volume on the router: copy its files there'] : [] })
+      }
+      case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
+      case 'POST /api/containers/update': r.ct[body.name] = { restarts: r.ct[body.name]?.restarts ?? 0, result: r.ct[body.name] ? 'newest' : 'updated' }; return send(204)
+      case 'GET /api/containers/logs': return send(200, { text: `${new URL(q.url!, 'http://x').searchParams.get('name')}: listening on :80\n` })
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {
         const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()

@@ -3,7 +3,16 @@ export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number }
 export interface DHCP { start: string; end: string; lease_seconds?: number }
-export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number } }
+export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
+/** A service that runs on the router itself, see docs/configuration.md#containers. */
+export interface Container {
+  name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; cpus?: number; stopped?: boolean
+}
+export interface ContainerState {
+  name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
+  update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }
+}
 export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   username?: string; password?: string; vlan?: number
@@ -45,6 +54,7 @@ export interface Config {
   dns?: { tls_upstreams?: string[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
+  containers?: Container[]
 }
 
 export interface Status {
@@ -57,6 +67,7 @@ export interface Status {
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number }
+  containers?: { list: ContainerState[]; storage_limit: number }
   system?: System
   pending: { from: number; to: number } | null
   left: number

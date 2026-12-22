@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -130,6 +131,22 @@ func (s *Server) Handler() http.Handler {
 		answer(w, l, err)
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
+	private.HandleFunc("POST /api/containers/compose", parseCompose)
+	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update"} {
+		private.HandleFunc("POST /api/containers/"+path, func(w http.ResponseWriter, r *http.Request) {
+			var q struct {
+				Name string `json:"name"`
+			}
+			if read(w, r, &q) {
+				answer(w, nil, s.Call(rpc.NetdAPI, op, q.Name, nil, quick))
+			}
+		})
+	}
+	private.HandleFunc("GET /api/containers/logs", func(w http.ResponseWriter, r *http.Request) {
+		var text string
+		err := s.Call(rpc.NetdAPI, "container-logs", r.URL.Query().Get("name"), &text, quick)
+		answer(w, map[string]string{"text": text}, err)
+	})
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
 		var p netd.PackagesStatus
 		err := s.Call(rpc.NetdAPI, "packages", nil, &p, quick)
@@ -345,6 +362,30 @@ func parseVPN(w http.ResponseWriter, r *http.Request) {
 		notes = []string{}
 	}
 	answer(w, map[string]any{"vpn": entry, "notes": notes}, nil)
+}
+
+// parseCompose turns a compose file into containers for the draft the page
+// edits, which may have a network for containers that is not applied yet.
+func parseCompose(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Text    string          `json:"text"`
+		Network string          `json:"network"`
+		Config  json.RawMessage `json:"config"`
+	}
+	if !read(w, r, &q) {
+		return
+	}
+	var c config.Config
+	if err := json.Unmarshal(q.Config, &c); err != nil {
+		fail(w, http.StatusBadRequest, "the request is not valid: "+err.Error())
+		return
+	}
+	res, err := compose.Convert([]byte(q.Text), &c, q.Network)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	answer(w, res, nil)
 }
 
 // ---- status

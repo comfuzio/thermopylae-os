@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { app } from '../lib/app.svelte.ts'
-  import { carried, clone, freeName, freePath, isReserved, onPort, portName, renameExit, usesOfExit, usesOfNetwork } from '../lib/edit.ts'
+  import { carried, vlans, clone, freeName, freePath, isReserved, onPort, portName, renameExit, usesOfExit, usesOfNetwork } from '../lib/edit.ts'
   import { bits } from '../lib/format.ts'
   import type { Port, Role } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -27,7 +27,7 @@
     errors = {}
     const was = d.ports.find((p) => p.mac === mac)
     const found = app.status?.ports.find((p) => p.mac === mac)
-    const p: Port = was ? clone(was) : { name: portName.test(found?.name ?? '') ? found!.name : freeName(d.ports.map((x) => x.name), 'port'), mac, role: 'lan', network: d.networks[0]?.name ?? '' }
+    const p: Port = was ? clone(was) : { name: portName.test(found?.name ?? '') ? found!.name : freeName(d.ports.map((x) => x.name), 'port'), mac, role: 'lan', network: vlans(d)[0]?.name ?? '' }
     edit = { p: { tagged: [], network: '', ...p }, was: was ?? null, mtu: p.mtu ? String(p.mtu) : '' }
   }
   onMount(() => {
@@ -35,7 +35,7 @@
     if (mac) { history.replaceState(null, ''); open(mac) }
   })
   function role(r: string) {
-    if (r === 'lan' && !edit!.p.network) edit!.p.network = d.networks[0]?.name ?? ''
+    if (r === 'lan' && !edit!.p.network) edit!.p.network = vlans(d)[0]?.name ?? ''
   }
   function tag(n: string, on: boolean) { edit!.p.tagged = carried(d).map((x) => x.name).filter((x) => (x === n ? on : edit!.p.tagged!.includes(x))) }
 

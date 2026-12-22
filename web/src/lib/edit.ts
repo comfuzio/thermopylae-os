@@ -1,16 +1,16 @@
 // Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { isGateway, overlap, parsePrefix } from './ip.ts'
+import { formatIP, isGateway, overlap, parseIP, parsePrefix } from './ip.ts'
 import type { Config, Network, Rule, WAN } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
+export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates' | 'containers'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
+export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, containers: [], ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
-const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default|any|internet)$/
+const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
 /** What rules call a WAN: its own name, or its port's. */
@@ -18,7 +18,9 @@ export const nameOf = (w: WAN) => w.name ?? w.port
 /** A service of the provider, such as voice, and not the internet. */
 export const isService = (w: WAN) => !!w.only?.length || !!w.dhcp?.routes
 /** Everything a LAN port can carry, with its VLAN on this side. */
-export const carried = (c: Draft) => [...c.networks.map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+export const carried = (c: Draft) => [...vlans(c).map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+/** The networks that are VLANs, not those of containers on the router. */
+export const vlans = (c: Config) => c.networks.filter((n) => n.kind !== 'containers')
 /** What a WAN port brings, by name. */
 export const onPort = (c: Draft, port: string) => ({ wans: c.wans.filter((w) => w.port === port).map(nameOf), through: c.through.filter((x) => x.port === port).map((x) => x.name) })
 /** Nothing carries this any more. A port that had nothing else is disabled. */
@@ -53,6 +55,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.tailscale?.networks?.includes(name) ? ['Tailscale'] : []),
     ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
+    ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -70,6 +73,10 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   if (c.tailscale?.networks) c.tailscale.networks = c.tailscale.networks.map((x) => (x === from ? to : x))
   if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const w of c.wans) if (w.tv) w.tv = w.tv.map((x) => (x === from ? to : x))
+  for (const x of c.containers) {
+    if (x.network === from) x.network = to
+    if (x.from) x.from = x.from.map((n) => (n === from ? to : n))
+  }
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to
@@ -158,4 +165,26 @@ export const exitOf = (c: Draft, network: string) => c.rules.find((r) => isWhole
 export function sendNetwork(c: Draft, network: string, via: string | null) {
   c.rules = c.rules.filter((r) => !(isWhole(r) && r.network === network))
   if (via && via !== 'default') c.rules.unshift({ network, via })
+}
+
+/** The first address in the network for containers that no container has yet. */
+export function freeContainerAddress(c: Draft): string | null {
+  const n = c.networks.find((x) => x.kind === 'containers')
+  const p = n && parsePrefix(n.address)
+  if (!p) return null
+  const used = new Set(c.containers.filter((x) => x.network === n.name).map((x) => parseIP(x.address)))
+  for (let ip = p.first + 1; ip < p.last; ip++) if (ip !== p.ip && !used.has(ip)) return formatIP(ip)
+  return null
+}
+
+/** Adds the network for containers, in the first 10.89.x.0/24 nobody uses. */
+export function makeContainerNetwork(c: Draft) {
+  const taken = c.networks.map((n) => parsePrefix(n.address)).filter((p) => !!p)
+  for (let i = 0; i < 256; i++) {
+    const p = parsePrefix(`10.89.${i}.1/24`)!
+    if (taken.some((q) => overlap(p, q))) continue
+    const names = c.networks.map((n) => n.name)
+    c.networks.push({ name: names.includes('apps') ? freeName(names, 'apps') : 'apps', vlan: 0, address: `10.89.${i}.1/24`, kind: 'containers' })
+    return
+  }
 }

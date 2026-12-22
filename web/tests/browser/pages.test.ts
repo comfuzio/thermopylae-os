@@ -373,6 +373,45 @@ test('a firewall rule for an address list', async ({ page: p }) => {
   await expect(p.getByText('In use by port forward 443, firewall rule 2. Change those first.')).toBeVisible()
 })
 
+test('a container on the router, reachable from one network', async ({ page: p }) => {
+  await open(p, '/settings/containers')
+  await button(p, 'Make the network for containers').click()
+  await button(p, 'New container').click()
+  await p.getByLabel('Name', { exact: true }).fill('web')
+  await p.getByLabel('Image', { exact: true }).fill('nginx')
+  await p.getByLabel('Ports', { exact: true }).fill('80')
+  await button(p, 'Done').click()
+  await expect(p.getByText('Enter the image with its registry')).toBeVisible()
+  await p.getByLabel('Image', { exact: true }).fill('docker.io/library/nginx:1.27')
+  await expect(p.getByLabel('Address', { exact: true })).toHaveValue('10.89.0.2')
+  await expect(p.getByRole('checkbox', { name: 'home' })).toBeChecked()
+  await button(p, 'Done').click()
+  // A compose file adds more; what is unsafe on a router is refused.
+  await button(p, 'From a compose file').click()
+  await p.getByLabel('Compose file', { exact: true }).fill('services:\n  app:\n    image: busybox\n    privileged: true\n')
+  await button(p, 'Done').click()
+  await expect(p.getByText('privileged is not allowed')).toBeVisible()
+  await p.getByLabel('Compose file', { exact: true }).fill('services:\n  cache:\n    image: redis:7\n')
+  await button(p, 'Done').click()
+  await expect(p.getByRole('row').filter({ hasText: 'cache' })).toContainText('docker.io/library/redis:7')
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Network apps: new')).toBeVisible()
+  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home/)).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  const row = p.getByRole('row').filter({ hasText: 'web' })
+  await expect(row).toContainText('Running')
+  await row.getByRole('button', { name: 'Look for a newer image' }).click()
+  await expect(row).toContainText('Updated')
+  await row.getByRole('button', { name: 'What it wrote' }).click()
+  await expect(p.getByText('web: listening on :80')).toBeVisible()
+  await button(p, 'Done').click()
+  // The network for containers is not one that ports carry.
+  await tab(p, 'Networks')
+  await expect(p.getByRole('row').filter({ hasText: 'apps' })).toHaveCount(0)
+})
+
 test('go back to an older configuration', async ({ page: p }) => {
   await steer(p, { someoneElse: true })
   await open(p, '/history')
@@ -394,7 +433,7 @@ test('a broken configuration is announced', async ({ page: p }) => {
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
-  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'updates', 'cloud', 'system'].map((x) => `/settings/${x}`)]) {
+  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'containers', 'updates', 'cloud', 'system'].map((x) => `/settings/${x}`)]) {
     await p.goto(path)
     await expect(p.locator('main h1')).toBeVisible()
     await p.waitForTimeout(200)

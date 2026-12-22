@@ -13,7 +13,7 @@
   const internet = $derived(wans.filter((w) => !w.service))
   const up = $derived(internet.filter((w) => w.up).length)
   const active = $derived(app.clients.filter((c) => c.port))
-  const networks = $derived((app.base?.networks ?? []).map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
+  const networks = $derived((app.base?.networks ?? []).filter((n) => n.kind !== 'containers').map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
   const most = $derived(Math.max(1, ...networks.map((n) => n.count)))
   const system = $derived(app.status?.system)
   const uses = (vpn: string) => (app.base ? networksVia(app.base, vpn) : [])
