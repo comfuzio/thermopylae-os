@@ -70,6 +70,10 @@ const this6 = (address?: string, allowed?: string) => {
   return a6 && allowed?.split(',').some((x) => ['::/0', '::0/0'].includes(x.trim())) ? { address6: a6 } : {}
 }
 
+/** Where a mail password goes: as the router, it is kept only for the same server, port, security and user. */
+const mailTarget = (a: { server?: string; port?: number; security?: string; user?: string }) =>
+  [a.server?.toLowerCase(), a.port || (a.security === 'tls' ? 465 : 587), a.security || 'starttls', a.user].join(' ')
+
 class Router {
   stored = new Map<number, Config>()
   gen = 1
@@ -80,7 +84,8 @@ class Router {
   events: Event[] = []
   alerts: Alert[] = []
   // The real secrets behind "hidden", by channel and field.
-  secrets = new Map<string, Partial<Record<'url' | 'token' | 'password', string>>>([['team', { url: 'https://discord.com/api/webhooks/1/mock' }]])
+  // `target` is where the password was entered for (see mailTarget).
+  secrets = new Map<string, Partial<Record<'url' | 'token' | 'password' | 'target', string>>>([['team', { url: 'https://discord.com/api/webhooks/1/mock' }]])
   /** Browsers signed up for push channels: endpoints by channel. */
   browsers = new Map<string, Set<string>>()
   sessions = new Set<string>()
@@ -354,7 +359,8 @@ class Router {
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
     for (const a of c.alerts?.channels ?? []) {
       const old = this.config.alerts?.channels?.find((x) => x.name === a.name)?.type === a.type ? this.secrets.get(a.name) ?? {} : {}
-      for (const k of ['url', 'token', 'password'] as const) if (a[k] === 'hidden' && !old[k]) out.push(`alert channel ${a.name}: the ${k === 'url' ? 'webhook' : k === 'token' ? 'bot token' : 'password'} is not known: enter it again`)
+      if (a.password === 'hidden' && old.password && old.target !== mailTarget(a)) out.push(`alert channel ${a.name}: the mail server, port, security or user changed, and the old password is never sent anywhere else: enter it again`)
+      else for (const k of ['url', 'token', 'password'] as const) if (a[k] === 'hidden' && !old[k]) out.push(`alert channel ${a.name}: the ${k === 'url' ? 'webhook' : k === 'token' ? 'bot token' : 'password'} is not known: enter it again`)
       if (a.type === 'discord' && a.url !== 'hidden' && !a.url?.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
       if (a.type === 'telegram' && a.token !== 'hidden' && !/^\d+:[\w-]{20,}$/.test(a.token ?? '')) out.push(`alert channel ${a.name}: the bot token looks like 123456789:AA… as BotFather gave it`)
       if (a.type === 'email' && !a.to?.length) out.push(`alert channel ${a.name}: send to one address, and at most 10`)
@@ -395,6 +401,7 @@ class Router {
     for (const c of hidden.alerts?.channels ?? []) {
       const s = { ...(this.config.alerts?.channels?.find((x) => x.name === c.name)?.type === c.type ? this.secrets.get(c.name) : {}) }
       for (const k of ['url', 'token', 'password'] as const) if (c[k]) { if (c[k] !== 'hidden') s[k] = c[k]; c[k] = 'hidden' }
+      if (c.type === 'email') s.target = mailTarget(c)
       this.secrets.set(c.name, s)
     }
     if (hidden.wireguard) this.wireguard(hidden)

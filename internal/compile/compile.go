@@ -117,7 +117,9 @@ func Ruleset(c *config.Config) string {
 	}
 	if len(dns) > 0 {
 		p("    # Where a network uses a VPN, its DNS questions do, too.")
-		p("    ct state new iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path")
+		for _, in := range dnsIfs(c) {
+			p("    ct state new iifname %s fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path", in)
+		}
 	}
 	p("    meta mark set ct mark & 0x000000ff\n  }")
 	if len(dns) > 0 {
@@ -324,7 +326,9 @@ func Ruleset(c *config.Config) string {
 		}
 	}
 	if len(dns) > 0 {
-		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
+		for _, in := range dnsIfs(c) {
+			p("    iifname %s fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", in, strings.Join(servers, ", "))
+		}
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
 	if len(c.Forwards) > 0 {
@@ -658,6 +662,15 @@ func wanDevs(c *config.Config) (out []string) {
 		out = append(out, w.Dev())
 	}
 	return out
+}
+
+// dnsIfs are where DNS questions come from that a VPN rule may take: the
+// networks, and the devices of the WireGuard server.
+func dnsIfs(c *config.Config) []string {
+	if c.WireGuard == nil {
+		return []string{"@lan_ifs"}
+	}
+	return []string{"@lan_ifs", fmt.Sprintf("%q", config.WireGuardDev)}
 }
 
 // peerForward lets each device of the WireGuard server reach what it may.

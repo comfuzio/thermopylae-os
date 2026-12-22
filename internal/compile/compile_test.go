@@ -341,6 +341,8 @@ func TestWireGuardServerRules(t *testing.T) {
 		{Name: "laptop", Reach: config.ReachNetworks, Networks: []string{"iot"}},
 		{Name: "tab", Reach: config.ReachRouter, PublicKey: own},
 	}}
+	// The phone's questions take the VPN, like those of a device at home.
+	c.Rules = append(c.Rules, config.TrafficRule{Source: netip.MustParsePrefix("10.100.0.2/32"), Via: "mullvad"})
 	c, err := config.Parse(c.JSON())
 	if err != nil {
 		t.Fatal(err)
@@ -356,6 +358,9 @@ func TestWireGuardServerRules(t *testing.T) {
 		`iifname "thm-wg" ip saddr 10.100.0.3 oifname "br0.20" accept`,
 		`ct state new iifname "thm-wg" ip daddr != @lan_nets fib daddr type unicast jump choose_path`,
 		`iifname "thm-wg" oifname @egress_ifs meta mark . oifname @path_egress accept`,
+		`ct state new iifname "thm-wg" fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path`,
+		`ip saddr 10.100.0.2/32 ct mark set 0x0a return`,
+		`iifname "thm-wg" fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { 0x0a : 10.64.0.1 }`,
 	} {
 		if !strings.Contains(r, want+"\n") {
 			t.Errorf("missing: %s", want)

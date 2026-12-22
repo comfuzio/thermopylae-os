@@ -154,3 +154,58 @@ func wireguardStatus(c *config.Config) *WireGuardStatus {
 	}
 	return s
 }
+
+// cutOff are the tunnel addresses of devices that may reach less under c than
+// under prev: removed, given a narrower reach, or moved to another address.
+// The firewall lets open connections pass, so theirs must end. Devices that
+// keep what they had keep their connections.
+func cutOff(prev, c *config.Config) (out []netip.Addr) {
+	if prev == nil || prev.WireGuard == nil {
+		return nil
+	}
+	for _, p := range prev.WireGuard.Peers {
+		var q *config.Peer
+		if c.WireGuard != nil {
+			for i := range c.WireGuard.Peers {
+				if c.WireGuard.Peers[i].PublicKey == p.PublicKey {
+					q = &c.WireGuard.Peers[i]
+				}
+			}
+		}
+		a6 := prev.WireGuard.Address6(p.Address)
+		if q == nil || q.Address != p.Address || c.WireGuard.Address6(q.Address) != a6 || narrower(p, *q) {
+			out = append(out, p.Address, a6)
+		}
+	}
+	return out
+}
+
+// narrower tells whether q may reach less than p.
+func narrower(p, q config.Peer) bool {
+	rank := map[string]int{config.ReachRouter: 0, config.ReachNetworks: 1, config.ReachAll: 2}
+	if rank[q.Reach] != rank[p.Reach] {
+		return rank[q.Reach] < rank[p.Reach]
+	}
+	if p.Reach != config.ReachNetworks {
+		return false
+	}
+	for _, n := range p.Networks {
+		if !slices.Contains(q.Networks, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// forgetDevices ends the open connections of these tunnel addresses, both ways.
+func forgetDevices(as []netip.Addr) {
+	for _, a := range as {
+		family := "ipv4"
+		if a.Is6() {
+			family = "ipv6"
+		}
+		for _, dir := range []string{"-s", "-d"} {
+			run("", "conntrack", "-D", "-f", family, dir, a.String()) // fails when there are none
+		}
+	}
+}
