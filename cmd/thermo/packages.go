@@ -462,8 +462,14 @@ func suricataRules(args []string) error {
 		}
 	}
 	fmt.Println("Getting the rules, and checking that Suricata reads them. This takes a minute or two.")
-	if out, err := exec.Command("systemctl", "start", suricata.RulesUnit).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+	// If an update ran already, systemctl waits for it, and the file is taken by the next.
+	for range 2 {
+		if out, err := exec.Command("systemctl", "start", suricata.RulesUnit).CombinedOutput(); err != nil {
+			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		}
+		if _, err := os.Stat(suricata.Import); err != nil {
+			break
+		}
 	}
 	var u suricata.Update
 	if !suricata.Read(suricata.StateDir+"/update.json", &u) || !u.Checked.After(before.Checked) {

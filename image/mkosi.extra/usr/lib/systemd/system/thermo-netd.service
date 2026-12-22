@@ -16,8 +16,9 @@ Restart=always
 RestartSec=1
 OOMScoreAdjust=-950
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
-# To reach the sockets of NetBird, CrowdSec and the DNS server, which run as their own users.
-SupplementaryGroups=thermo-netbird thermo-crowdsec unbound
+# To reach the sockets of NetBird, CrowdSec and the DNS server, and the alerts of
+# Suricata, which run as their own users.
+SupplementaryGroups=thermo-netbird thermo-crowdsec thermo-suricata unbound
 NoNewPrivileges=yes
 ProtectSystem=strict
 # To have agetty redraw the screen before login (see tmpfiles.d/thermopylae-console.conf).

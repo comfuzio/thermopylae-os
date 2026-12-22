@@ -80,6 +80,7 @@ func (d *Daemon) suricata(ctx context.Context) {
 	seen := int64(-1) // the newest alert told as an event; -1: none read yet
 	failed := ""      // the last problem with an update, told once
 	told, since := 0, time.Now()
+	asked := time.Time{} // when we last fetched rules because there were none
 	for {
 		st, up := suricata.Load()
 		s := &SuricataStatus{State: "starting", Alerts: []suricata.Alert{}, Checked: up.Checked, Update: up.Problem}
@@ -97,6 +98,13 @@ func (d *Daemon) suricata(ctx context.Context) {
 				restarted = cur.Date.String()
 				log.Printf("suricata: new rules, %s", cur.Version)
 				if err := service("restart", suricata.Unit); err != nil {
+					log.Print(err)
+				}
+			}
+			// Without rules yet: fetch them now, not at the next daily turn.
+			if st.State == "rules" && time.Since(up.Checked) > 10*time.Minute && time.Since(asked) > 10*time.Minute {
+				asked = time.Now()
+				if err := service("start", suricata.RulesUnit); err != nil {
 					log.Print(err)
 				}
 			}

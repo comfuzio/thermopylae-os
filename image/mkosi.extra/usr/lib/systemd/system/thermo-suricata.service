@@ -1,0 +1,61 @@
+# Runs the optional package "suricata". thermo-netd starts and stops it, and
+# restarts it for new rules. The programs come from a signed image that only
+# this service sees; systemd checks the signature at every start.
+[Unit]
+Description=Suricata
+After=network.target
+Wants=thermo-suricata-rules.timer
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExtensionImages=/run/thermopylae/packages/suricata/suricata.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+ExecStart=/usr/bin/thermo suricata-run
+# If it crashes, traffic flows without it until it is back.
+Restart=always
+RestartSec=5
+# It reads the traffic, and in IPS mode gives the verdicts: nothing else.
+User=thermo-suricata
+Group=thermo-suricata
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+# Its rules, and its alerts: for this user and its group, of which thermo-netd is the only member.
+StateDirectory=suricata
+StateDirectoryMode=0750
+RuntimeDirectory=suricata
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=restart
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird -/var/lib/crowdsec
+PrivateMounts=yes
+PrivateTmp=yes
+# systemd itself opens the image under the same rules, so they name what it needs for that.
+PrivateDevices=yes
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# Packets come by AF_PACKET or netlink. It talks to nobody: IP sockets only for
+# asking about interfaces.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+IPAddressDeny=any
+# ET Open takes about 400 MB. If memory runs out, this goes first and routing stays.
+MemoryHigh=750M
+MemoryMax=900M
+OOMScoreAdjust=500
