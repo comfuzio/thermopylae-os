@@ -2,34 +2,42 @@
 # Everything that needs a VM. Takes about 25 minutes on 16 cores, without the kernel build.
 set -euo pipefail
 cd "$(dirname "$0")/../.."; mkdir -p /work/vm; o=/work/out/0.1.0-dev
+# Runs one test, then removes the disks of its virtual machines: 1 to 6 GB each,
+# and all together more than a CI machine has. After a failure they stay, to be
+# looked at. What a later test needs from an earlier one is in folders.
+vm() {
+  python3 "tests/vm/test_$1.py" "${@:2}"
+  rm -f /work/vm/*.qcow2 /work/vm/*.qcow2.vars
+  echo "disk: $(df -h --output=avail /work | tail -1 | tr -d ' ') free after $1"
+}
 bash tests/vm/build-fixtures.sh
 VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
-python3 tests/vm/test_boot.py "$o/thermopylae-os_0.1.0.raw" 0.1.0
-python3 tests/vm/test_net.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_router.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_vpn.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_pppoe.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_vlans.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_switch.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_services.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_dns.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_fast.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_ipv6.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_api.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_capture.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_tools.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_report.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_etc.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_alerts.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_packages.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_netbird.py "$o/thermopylae-os_0.1.0.raw"
+vm boot "$o/thermopylae-os_0.1.0.raw" 0.1.0
+vm net "$o/thermopylae-os_0.1.0.raw"
+vm router "$o/thermopylae-os_0.1.0.raw"
+vm vpn "$o/thermopylae-os_0.1.0.raw"
+vm pppoe "$o/thermopylae-os_0.1.0.raw"
+vm vlans "$o/thermopylae-os_0.1.0.raw"
+vm switch "$o/thermopylae-os_0.1.0.raw"
+vm services "$o/thermopylae-os_0.1.0.raw"
+vm dns "$o/thermopylae-os_0.1.0.raw"
+vm fast "$o/thermopylae-os_0.1.0.raw"
+vm ipv6 "$o/thermopylae-os_0.1.0.raw"
+vm api "$o/thermopylae-os_0.1.0.raw"
+vm capture "$o/thermopylae-os_0.1.0.raw"
+vm tools "$o/thermopylae-os_0.1.0.raw"
+vm report "$o/thermopylae-os_0.1.0.raw"
+vm etc "$o/thermopylae-os_0.1.0.raw"
+vm alerts "$o/thermopylae-os_0.1.0.raw"
+vm packages "$o/thermopylae-os_0.1.0.raw"
+vm netbird "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.
-python3 tests/vm/test_zerotier.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_crowdsec.py "$o/thermopylae-os_0.1.0.raw"
-python3 tests/vm/test_iso.py "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
-python3 tests/vm/test_update.py /work/out
-python3 tests/vm/test_keys.py /work/out
-python3 tests/vm/test_cloud.py /work/out
-python3 tests/vm/test_signing.py
+vm zerotier "$o/thermopylae-os_0.1.0.raw"
+vm crowdsec "$o/thermopylae-os_0.1.0.raw"
+vm iso "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
+vm update /work/out
+vm keys /work/out
+vm cloud /work/out
+vm signing
 # test_upgrade.py needs an image of an older version, so it runs before a release, by hand.
 echo ALL VM TESTS PASSED
