@@ -64,10 +64,10 @@ while True:
     q, who = s.recvfrom(4000); end = q.index(b"\\0", 12) + 5; a = q[end - 4:end - 2] == b"\\0\\1"
     s.sendto(q[:2] + b"\\x85\\x80\\0\\1" + (b"\\0\\1" if a else b"\\0\\0") + bytes(4) + q[12:end] + (b"\\xc0\\x0c\\0\\1\\0\\1\\0\\0\\0\\x3c\\0\\4\\xc0\\0\\2\\x50" if a else b""), who)""")
     vm.run("systemd-run -q --unit lab-names ip netns exec isp python3 /root/answer.py")
-    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
 
     step("before blocking, every network gets every answer")
     apply("plain", CONF)
+    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
     assert ask("pc", "ads.lab.test") == "192.0.2.80" and ask("iot", "ads.lab.test") == "192.0.2.80"
 
     step("the list is downloaded, and blocks on lan but not on iot")
