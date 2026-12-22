@@ -14,6 +14,9 @@ const NoIPS = "table inet thermopylae_ips\ndelete table inet thermopylae_ips\n"
 // mode. It is apart from the firewall and comes after it: what the firewall
 // refused never gets here, and what Suricata lets through goes on. "bypass"
 // lets traffic flow while Suricata is not there, so routing never depends on it.
+// Not "fanout": that picks the queue by processor, so the packets of one
+// connection could reach Suricata's threads in the wrong order. Without it, both
+// directions of a connection always go to the same queue.
 func IPS(c *config.Config) string {
 	var b strings.Builder
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
@@ -28,7 +31,7 @@ func IPS(c *config.Config) string {
 	p("    ct mark & %s == %s accept", mark, mark)
 	p("    # TV: many packets, and nothing to look for.")
 	p("    ip daddr 224.0.0.0/4 accept\n    ip6 daddr ff00::/8 accept")
-	p("    queue flags bypass,fanout to %d-%d\n  }", suricata.QueueFirst, suricata.QueueFirst+suricata.Queues-1)
+	p("    queue flags bypass to %d-%d\n  }", suricata.QueueFirst, suricata.QueueFirst+suricata.Queues-1)
 	p("  # Suricata marks a packet when it no longer needs to see the connection: the connection keeps that.")
 	p("  chain postrouting {\n    type filter hook postrouting priority filter + 10; policy accept;")
 	p("    meta mark & %s == %s ct mark set ct mark | %s\n  }\n}", mark, mark, mark)
