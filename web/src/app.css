@@ -5,7 +5,7 @@
   --ink: #1b1f24; --soft: #5b636e; --hover: #eef1f5;
   --accent: #1c5cad; --accent-ink: #ffffff; --accent-soft: #e4edf8;
   --good: #0b7a1c; --good-fill: #0aac23; --warn: #8a5800; --warn-soft: #fff4da; --bad: #b92525; --bad-fill: #dc3c3d; --bad-soft: #fdeaea;
-  --download: #257de0; --upload: #f47230; --grid: #e7e7e7;
+  --download: #257de0; --upload: #f47230; --grid: #e7e7e7; --ping3: #7c4dcc; --ping4: #0a8f82;
   --shadow: 0 8px 30px rgb(20 30 45 / 0.18);
   --chassis: #e9ecf0; --socket: #3a4048;
   font: 14px/1.5 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -16,7 +16,7 @@
   --ink: #eceff3; --soft: #9da5b0; --hover: #23282f;
   --accent: #5b9be8; --accent-ink: #0c1117; --accent-soft: #1b2c42;
   --good: #53c556; --good-fill: #0aac23; --warn: #f3b63f; --warn-soft: #33290f; --bad: #f18080; --bad-fill: #dc3c3d; --bad-soft: #3a1c1e;
-  --download: #338ced; --upload: #e76624; --grid: #303030;
+  --download: #338ced; --upload: #e76624; --grid: #303030; --ping3: #a585e6; --ping4: #2fc1b2;
   --shadow: 0 8px 30px rgb(0 0 0 / 0.6);
   --chassis: #262b32; --socket: #0b0d10;
 }

@@ -50,6 +50,17 @@ export const t = {
     table: 'Show as a table', tableShort: 'Table', time: 'Time', seconds: (n: number) => `${n} s ago`, now: 'now',
   },
 
+  ping: {
+    title: 'Latency', card: 'Latency', all: 'Show history',
+    intro: 'How fast the internet answers through each connection, and how often it does not. The router pings the check targets of each connection every 2 seconds, and its gateway too. It keeps an hour in full, a week by the minute and a year by the quarter hour.',
+    targets: 'To ping other targets, change Check targets in the Advanced part of an internet connection or VPN.',
+    latency: 'Latency', jitter: 'Jitter', loss: 'Packet loss', gateway: 'Gateway', path: 'Connection',
+    range: 'Time range', ranges: { '1h': 'Hour', '1d': 'Day', '7d': 'Week', '30d': 'Month', '1y': 'Year' } as Record<string, string>,
+    csv: 'Download as CSV', none: 'No pings yet.', last: 'Last 5 minutes',
+    chart: (what: string, path: string) => `${what} of ${path}`,
+    spark: (path: string) => `Latency of ${path} during the last hour`,
+  },
+
   ports: {
     title: 'Ports', intro: 'Choose a port to change what it does.', front: 'Router ports',
     up: 'Connected', down: 'No cable, or the other side is off', new: 'New network card', missing: 'This network card is missing',

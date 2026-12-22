@@ -73,6 +73,8 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/containers/update` | `{name}` | 204. The router downloads the image again in the background and restarts the container if it changed; the status says how it ended |
 | `GET /api/containers/logs?name=NAME` | | `{text}`: the last 200 lines it wrote |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
+| `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
+| `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
@@ -115,6 +117,16 @@ With a network for containers, the status has `containers`: `{list, storage_limi
 With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused, console}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed or you blocked by hand, and blocks now (`{address, reason, until}`, at most 100; `reason` is `thermopylae/manual` for blocks by hand), `console` is when the router joined the CrowdSec console, if it did, `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
 
 With Suricata installed, the status has `suricata`: `{state, mode, problem, rules, checked, update, packets, missed, blocked, alerts}`. `state` is `rules` (waiting for its first rules), `starting` or `on`. `rules` is the set in use, `{version, date, rules, failed}`; `checked` when the router last looked for new ones, and `update` why that failed, if it did. `alerts` are the latest 200, newest first: `{id, time, first, count, sid, rule, category, severity, proto, from, to, blocked}`; the same rule between the same addresses within 10 minutes counts up. Severity 1 and alerts that stopped a connection also become events, as warnings; severity 2 as information; at most 10 a minute. The configuration's part is `"suricata": {"mode": "ips", "ignore": [2100498]}`, see [configuration.md](configuration.md#suricata).
+
+Ping history. The health check pings each WAN's and VPN's `check` targets (by default DNS4EU and Quad9) every 2 seconds, and a WAN's gateway too; the gateway does not count for health, because some providers' gateways do not answer. The router keeps every 2 s for an hour, every minute for 7 days and every 15 minutes for a year, in `/var/lib/thermopylae/ping`, which survives restarts and updates. Each path and target takes 1.1 MB, and there are at most 24 (27 MB): beyond that the one written longest ago goes. Reading the history writes it out; otherwise a crash loses the last minute at most.
+
+```json
+{"range": "1h", "step": 6, "from": 1798534806, "to": 1798538406,
+ "series": [{"path": "wan1", "target": "gateway", "kind": "wan",
+             "points": [{"t": 1798538400, "sent": 3, "lost": 1, "ms": 1.5, "jitter": 0.5, "max": 2}]}]}
+```
+
+`step` is the seconds per point, chosen so that a series has at most about 720; `t` is the start of a step in Unix seconds. Steps without pings (the path had no connection, or the router was off) are left out: draw a gap where two points are more than one `step` apart. `ms` is the average time of the answers, `jitter` the average change between two answers in a row, `max` the slowest; all three are missing when every ping was lost. A series is listed for every target of the configuration that runs, also before it has points. `kind` is `wan` or `vpn`; a VPN has no gateway.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 

@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 )
 
@@ -83,12 +87,16 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 		}
 		d.mu.Lock()
 		connected := ctx.Err() == nil && d.connected(w.Name)
+		var gw netip.Addr
+		if c := d.cfg.WAN(w.Name); c != nil && connected {
+			gw = d.gateway(*c)
+		}
 		d.mu.Unlock()
 		if !connected {
 			count = 0
 			continue
 		}
-		ok := probe(w)
+		ok := probe(w, gw, d.Pings)
 		d.mu.Lock()
 		if ctx.Err() != nil {
 			d.mu.Unlock()
@@ -105,21 +113,61 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 }
 
 // probe pings the targets through this path only: the mark selects its routing
-// table, so a dead WAN cannot look healthy through another one.
-func probe(w config.Egress) bool {
-	got := make(chan bool, len(w.Check))
-	for _, t := range w.Check {
-		go func(t netip.Addr) {
-			_, err := run("", "ping", "-n", "-q", "-c", "1", "-W", "1", "-I", w.Dev, "-m", fmt.Sprint(w.Path), t.String())
-			got <- err == nil
-		}(t)
+// table, so a dead WAN cannot look healthy through another one. The answers,
+// and one from the WAN's gateway if it has one, go into the ping history; the
+// gateway does not count for health, the provider's own may not answer.
+func probe(w config.Egress, gw netip.Addr, history *ping.Store) bool {
+	targets := append([]netip.Addr(nil), w.Check...)
+	if gw.IsValid() {
+		targets = append(targets, gw)
 	}
-	for range w.Check {
-		if <-got {
+	got := make([]ping.Sample, len(targets))
+	var wg sync.WaitGroup
+	for i, t := range targets {
+		wg.Go(func() {
+			out, err := pinger(w, t)
+			got[i] = ping.Sample{Key: ping.Key{Path: w.Name, Target: t.String()}, Lost: true}
+			if i == len(w.Check) {
+				got[i].Key.Target = "gateway"
+			}
+			if err == nil {
+				got[i].RTT, got[i].Lost = rtt(out)
+			}
+		})
+	}
+	wg.Wait()
+	history.Add(got...)
+	for _, s := range got[:len(w.Check)] {
+		if !s.Lost {
 			return true
 		}
 	}
 	return false
+}
+
+// pinger sends one ping. Tests replace it.
+var pinger = func(w config.Egress, t netip.Addr) ([]byte, error) {
+	return run("", "ping", "-n", "-q", "-c", "1", "-W", "1", "-I", w.Dev, "-m", fmt.Sprint(w.Path), t.String())
+}
+
+// rtt reads the time from ping's summary, such as
+// "rtt min/avg/max/mdev = 11.271/11.271/11.271/0.000 ms". lost is true if there
+// is none: then the answer did not come.
+func rtt(out []byte) (ms float64, lost bool) {
+	_, after, ok := strings.Cut(string(out), "min/avg/max")
+	if !ok {
+		return 0, true
+	}
+	_, after, ok = strings.Cut(after, "= ")
+	f := strings.Split(after, "/")
+	if !ok || len(f) < 2 {
+		return 0, true
+	}
+	v, err := strconv.ParseFloat(f[1], 64)
+	if err != nil || v < 0 {
+		return 0, true
+	}
+	return v, false
 }
 
 type PortStatus struct {

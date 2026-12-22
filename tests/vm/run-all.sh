@@ -15,6 +15,7 @@ python3 tests/vm/test_ipv6.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_api.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_etc.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_alerts.py "$o/thermopylae-os_0.1.0.raw"
+python3 tests/vm/test_ping.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_packages.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_netbird.py "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.

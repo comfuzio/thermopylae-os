@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
@@ -52,6 +53,7 @@ type applied struct {
 
 type Daemon struct {
 	Store store.Store
+	Pings *ping.Store // the health check's history; nil keeps none
 
 	mu     sync.Mutex
 	cfg    *config.Config
