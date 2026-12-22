@@ -65,6 +65,9 @@ export const t = {
     needsTagged: 'Choose at least one tagged network.', needsNetwork: 'Choose a network.', link: 'Link', now: 'Now', you: 'You are connected here',
     loop: (port: string, other: string, networks: string) => `${port} and ${other} are connected to each other, for example by two cables to the same switch. This makes a loop, so ${networks} is blocked on ${port}. Remove one of the two cables, and it works again within half a minute.`,
     looped: 'Loop',
+    speed: 'Speed', speedAuto: 'Automatic (recommended)', speedOnly: (s: string) => `Only ${s}`, speedHint: 'Both sides agree on the fastest speed they share. If you choose one and the other side does not have it, there is no link.',
+    speedNow: (s: string, half: boolean) => `Connected with ${s}${half ? ', half duplex' : ''}`,
+    slow: (s: string, best: string) => `This link runs at ${s}, and the port can do ${best}. That is normal for some printers and TVs, and for a computer that sleeps. Otherwise try another cable: one with only 4 wires, or with a broken one, does not get past 100 Mbit/s.`,
     switch: 'Your router also works as a switch',
     switchIntro: 'Ports in the same network reach each other directly:',
     switchMore: 'What to know about this',
@@ -191,6 +194,7 @@ export const t = {
   },
 
   packages: {
+    unknown: 'It cannot be installed yet, because it is not in the list this router has from the update server. Choose “Look for updates”. If that fails, the router cannot reach the update server.',
     title: 'Packages', intro: 'Optional programs. Each one runs apart from the rest of the router, and only if it carries our signature.',
     install: 'Install', update: (v: string) => `Update to ${v}`, remove: 'Remove', settings: 'Log in and settings', back: (v: string) => `Go back to ${v}`, check: 'Look for updates', checking: 'Looking…',
     checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
@@ -296,10 +300,10 @@ export const t = {
     empty: 'Nothing has happened yet.', when: 'When', what: 'What',
     // What a channel can be sent, in the words of the settings.
     kinds: {
-      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back',
+      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'port.unstable': 'A port goes up and down',
       'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
@@ -418,7 +422,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,
