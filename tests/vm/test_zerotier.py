@@ -62,7 +62,7 @@ try:
         assert vm.run(f"nsenter -t {p} -m ls -A {d} 2>/dev/null", check=False)[1] == "", f"ZeroTier sees {d}"
     for d in ("/etc", "/usr", "/var/lib/thermopylae", "/root"):
         assert vm.run(f"nsenter -t {p} -m -S follow -G follow touch {d}/zt-was-here 2>&1", check=False)[0] != 0, f"it can write to {d}"
-    assert vm.run("stat -c '%a %G' /var/lib/zerotier-one/authtoken.secret") == "640 thermo-zerotier"
+    assert vm.run("stat -c '%a %U %G' /var/lib/zerotier-one/authtoken.secret") == "640 root thermo-zerotier"
     assert vm.run("readlink /var/lib/zerotier-one/local.conf") == "/usr/share/thermopylae/zerotier-local.conf"
     assert "zerotier" not in vm.run("nft list tables")
     assert not opens("pc", "10.0.10.1", 9993), "its API is open to the network"
