@@ -81,6 +81,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/containers/update` | `{name}` | 204. The router downloads the image again in the background and restarts the container if it changed; the status says how it ended |
 | `GET /api/containers/logs?name=NAME` | | `{text}`: the last 200 lines it wrote |
 | `GET /api/wireguard/{peer}` | | `{name, text, note}`: the WireGuard file of a device of the server, from the running configuration, and the file name to save it under. It contains the device's private key. `note`, if there, tells about the address in it: the router's current one, which may change, or one behind another router. 409 while the router has no internet address and the configuration names none |
+| `POST /api/report` | `{hide}`: also hide names and addresses, true if left out | `{made, version, hardware, hidden, sections}`, see below. Takes a few seconds |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
 | `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
@@ -229,3 +230,9 @@ One tool at a time. `via` is the way out, `wan:NAME` or `vpn:NAME`; without it, 
 `blocked` marks new connections as they arrive, at most ten packets a second, and nftables tells which rules they meet. So it says what happened, not what the configuration should do. Each finding is `{protocol, from, to, port, result, why, rule, group, text, out, now, answered, count}`. `result` is `passed` (`out` is where to, `answered` whether the other side sent anything back), `router` (the router itself took it), `nowhere` (no way there) or `dropped`. `why` is then `rule` (`rule` is its number, from 1), `policy` (no rule allows it), `router` (not offered to this network), `path` (nothing in `group` works, and it blocks then), `guard` (it would have left by a wrong way), `source`, `invalid`, `crowdsec` or `other` (with the rule as `text`). `now` is the address behind a port forward. The connection between the browser and the router is left out.
 
 The tools run as a user of their own, whose only right is to send and receive raw packets. Only `blocked` runs in the network daemon, because only that may see the firewall.
+
+### `/api/report`
+
+What helps others to find a fault, as `sections`: `[{name, text}]`, with `name` one of `system`, `status`, `config`, `history`, `network`, `firewall`, `services`, `warnings`, `log`, `kernel` and `before` (the last warnings before the last restart). The router sends it to nobody, and keeps no copy. `thermo report` makes the same on the console, also while the network daemon does not run.
+
+Taken out, always: every value that the configuration keeps as a secret, now or in a stored older version, wherever it turns up; PPPoE user names; and what looks like a private key, a token or a login link. Logs of logins are left out, because some people type their password where the name belongs, and so are serial numbers. With `hide`, also public addresses, hardware addresses, mail addresses, the router's name and machine ID, and the names of devices. The same address gets the same number everywhere. Names that no program recognises, such as those of websites or networks, stay: read a report before you give it to someone.

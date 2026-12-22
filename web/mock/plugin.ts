@@ -573,6 +573,9 @@ export function mock(): Plugin {
         r.tool = { ...body, id: Date.now(), state: 'running', started: new Date().toISOString(), updated: new Date().toISOString() }
         return send(204)
       case 'POST /api/tools/stop': if (r.tool) r.tool.state = 'done'; return send(204)
+      case 'POST /api/report': return send(200, { made: new Date().toISOString(), version: '0.1.0', hardware: 'Example Mini PC', hidden: body.hide !== false, sections: [
+        { name: 'system', text: 'Version    0.1.0\nKernel     7.3.4 amd64' }, { name: 'config', text: '{\n  "wans": [{ "port": "wan1", "password": [removed] }]\n}' },
+        { name: 'log', text: body.hide === false ? 'login from 198.51.100.7' : 'login from [public address 1]' }, { name: 'before', text: '(nothing)' }] })
       case 'GET /api/captures': return send(200, r.captures())
       case 'POST /api/captures': {
         if (r.recording) return fail(409, 'a recording is running already, please stop it first')

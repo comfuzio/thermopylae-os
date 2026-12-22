@@ -149,6 +149,7 @@ export interface ToolResult {
   speed?: { down: number; up: number }
   findings?: Finding[]
 }
+export interface ProblemReport { made: string; version: string; hardware: string; hidden: boolean; sections: { name: string; text: string }[] }
 export interface Captures { running: Capture | null; files: Capture[] }
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
