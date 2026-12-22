@@ -54,6 +54,7 @@ type Daemon struct {
 	Store store.Store
 
 	capturing sync.Mutex // one start of a recording at a time
+	tool      toolState
 
 	mu     sync.Mutex
 	cfg    *config.Config

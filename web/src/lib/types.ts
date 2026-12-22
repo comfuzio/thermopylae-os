@@ -100,6 +100,22 @@ export interface Capture {
   state: 'starting' | 'running' | 'done' | 'failed'; started: string; updated: string; packets: number; bytes: number
   dropped?: number; end?: 'time' | 'size' | 'stopped' | 'gone'; problem?: string; lines?: string[]
 }
+export type Tool = 'ping' | 'trace' | 'dns' | 'port' | 'blocked' | 'scan' | 'speed' | 'neighbours'
+export interface Finding {
+  protocol: string; from: string; to: string; port?: number; result: 'passed' | 'router' | 'dropped' | 'nowhere'; count: number
+  why?: string; rule?: number; group?: string; text?: string; out?: string; now?: string; answered?: boolean
+}
+export interface ToolResult {
+  id: number; tool: Tool; target: string; via: string; port: number; state: 'running' | 'done' | 'failed'; started: string; updated: string; problem?: string; address?: string
+  ping?: { sent: number; received: number; min: number; avg: number; max: number; lines: string[] }
+  hops?: { address?: string; name?: string; sent: number; received: number; avg: number; best: number; worst: number }[]
+  dns?: { server: string; ms: number; status: string; secure: boolean; records: { name: string; type: string; ttl: number; value: string }[] }
+  open?: 'open' | 'refused' | 'silent' | 'unreachable'; ms?: number
+  devices?: { address: string; macs: string[]; own?: boolean }[]
+  neighbours?: { port: string; protocol: string; name: string; about?: string; remote?: string; address?: string }[]
+  speed?: { down: number; up: number }
+  findings?: Finding[]
+}
 export interface Captures { running: Capture | null; files: Capture[] }
 export interface Preset { name: string; title: string; url: string; ranges: number }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }

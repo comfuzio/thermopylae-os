@@ -168,8 +168,8 @@ func Ruleset(c *config.Config) string {
 	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
-	for _, r := range c.Firewall {
-		m := "iifname @lan_ifs "
+	for i, r := range c.Firewall {
+		m, name := "iifname @lan_ifs ", fmt.Sprintf(`comment "rule %d"`, i+1) // see tools/blocked.go
 		if r.From != "any" {
 			m = fmt.Sprintf("iifname %q ", c.Network(r.From).Dev())
 		}
@@ -181,10 +181,10 @@ func Ruleset(c *config.Config) string {
 			m += fmt.Sprintf("oifname %q ", c.Network(r.To).Dev())
 		}
 		if len(r.ToLists) == 0 {
-			p("    %s%s%s", m, l4(r.Protocol, r.Ports), r.Action)
+			p("    %s%s%s %s", m, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 		for _, l := range r.ToLists { // a set per list: nftables cannot join them in one match
-			p("    %sip daddr @list_%s %s%s", m, l, l4(r.Protocol, r.Ports), r.Action)
+			p("    %sip daddr @list_%s %s%s %s", m, l, l4(r.Protocol, r.Ports), r.Action, name)
 		}
 	}
 	// Answers belong to a known connection. Devices cannot start one towards the tailnet.
