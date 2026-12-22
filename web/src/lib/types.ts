@@ -87,7 +87,7 @@ export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
   vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
-  dns?: { tls_upstreams?: string[] }
+  dns?: { tls_upstreams?: string[]; servers?: string[] }
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }

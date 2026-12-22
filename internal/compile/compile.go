@@ -584,6 +584,17 @@ func unbound(c *config.Config) string {
 	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
 		p("  private-address: %s", x)
 	}
+	if len(c.DNS.Servers) > 0 {
+		p("  # Your own server is trusted. It may block names, which no signature allows.\n  module-config: \"iterator\"")
+		p("  # Names that exist only at home may point there.\n  local-zone: \"home.arpa\" nodefault")
+		for _, d := range []string{"home.arpa", "internal", "lan", "home", "localdomain"} {
+			p("  private-domain: %q", d)
+		}
+		p("forward-zone:\n  name: \".\"\n  forward-first: no")
+		for _, a := range c.DNS.Servers {
+			p("  forward-addr: %s", a)
+		}
+	}
 	if len(c.DNS.TLSUpstreams) > 0 {
 		p("  tls-system-cert: yes\nforward-zone:\n  name: \".\"\n  forward-tls-upstream: yes")
 		for _, u := range c.DNS.TLSUpstreams {

@@ -310,8 +310,9 @@ A list in use by a rule cannot be deleted.
 | Field | What it is |
 |---|---|
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
+| `servers` | *Optional.* Up to 4 DNS servers of your own, such as a Pi-hole: `["192.168.50.2"]`. IPv4 addresses, asked unencrypted, and nobody else is asked. Not together with `tls_upstreams`. The router trusts them: it does not check DNSSEC signatures itself, because a blocked name has none. Names that end in `.lan`, `.home`, `.internal`, `.localdomain` or `.home.arpa` may point into your networks. The server must not ask this router in turn. |
 
-Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+Every network asks the router, which validates answers with DNSSEC (unless you use `servers`), and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
 
 ## Alerts
 
