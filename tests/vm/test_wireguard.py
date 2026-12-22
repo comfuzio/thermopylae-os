@@ -16,7 +16,7 @@ def device(ns, i, name):
     """A device on the internet, behind the provider, set up from the file `thermo vpn peer` gives."""
     vm.run(f"thermo vpn peer {name} > /root/{ns}.conf")
     gw, me = f"100.64.10.{4 * i + 1}", f"100.64.10.{4 * i + 2}"
-    vm.run(f"""set -e
+    vm.run(f"""(set -e   # in a shell of its own: the console's would end at the next command that fails
 ip netns add {ns}; ip -n {ns} link set lo up
 ip link add d{i} type veth peer name e{i}
 ip link set d{i} netns isp name o{i}; ip -n isp addr add {gw}/30 dev o{i}; ip -n isp link set o{i} up
@@ -28,7 +28,7 @@ ip netns exec {ns} wg setconf wg0 /root/{ns}.wg
 for a in $(sed -n 's/^Address = //p' /root/{ns}.conf | tr , ' '); do ip -n {ns} addr add $a dev wg0 nodad 2>/dev/null || ip -n {ns} addr add $a dev wg0; done
 ip -n {ns} link set wg0 up
 ip -n {ns} route add {W1} via {gw}
-for a in $(sed -n 's/^AllowedIPs = //p' /root/{ns}.conf | tr , ' '); do ip -n {ns} route replace $a dev wg0; done""")
+for a in $(sed -n 's/^AllowedIPs = //p' /root/{ns}.conf | tr , ' '); do ip -n {ns} route replace $a dev wg0; done)""")
 
 
 def widen(ns):
