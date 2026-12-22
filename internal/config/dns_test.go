@@ -34,6 +34,9 @@ func TestOwnDNS(t *testing.T) {
 		{nil, []string{"192.168.50.2"}, ""},
 		{nil, []string{"10.0.10.5", "192.0.2.53"}, ""}, // also in a network of the router
 		{EncryptedDNS, []string{"192.168.50.2"}, "either"},
+		{[]string{"9.9.9.9@d"}, nil, "must look like"}, // half typed
+		{[]string{"9.9.9.9@9.9.9.9"}, nil, "must look like"},
+		{[]string{"9.9.9.9@dns.quad9.net"}, nil, ""},
 		{nil, []string{"10.0.10.1"}, "itself"},
 		{nil, []string{"198.51.100.2"}, "itself"},
 		{nil, []string{"127.0.0.1"}, "must be"},

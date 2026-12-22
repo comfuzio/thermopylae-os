@@ -1069,6 +1069,11 @@ test('a filter that tcpdump does not understand', async ({ page: p }) => {
 
 test('a DNS server of your own instead of an encrypted one, and back', async ({ page: p }) => {
   await open(p, '/settings/system')
+  // A name that is not finished must not be applied.
+  await p.getByRole('radio', { name: 'Other encrypted servers' }).check()
+  await p.locator('textarea').fill('9.9.9.9@d')
+  await expect(p.getByText('9.9.9.9@d must look like', { exact: false })).toBeVisible()
+  await expect(p.getByText('1 change', { exact: true })).toBeHidden()
   await p.getByRole('radio', { name: 'Your own server' }).check()
   await expect(p.getByText('1 change', { exact: true })).toBeHidden()
   const address = p.getByLabel('Address', { exact: true })

@@ -14,7 +14,7 @@
   const choice = $derived(picked || named)
   let text = $state('')
   const words = (x: string) => x.split(/[\s,]+/).filter(Boolean)
-  const bad = $derived(words(text).find((x) => { const [ip = '', name = ''] = x.split('@'); return parseIP(ip) === null || (choice === 'own' ? x !== ip : !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) }))
+  const bad = $derived(words(text).find((x) => { const [ip = '', name = ''] = x.split('@'); return parseIP(ip) === null || (choice === 'own' ? x !== ip : !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name) || !name.includes('.') || parseIP(name) !== null) }))
   const hostOK = $derived(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.hostname))
   // One kind of server at a time, or some names would pass by your own.
   function use(own: string[], tls: string[]) {

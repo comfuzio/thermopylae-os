@@ -628,7 +628,9 @@ func (c *Config) Validate() error {
 	for _, u := range c.DNS.TLSUpstreams {
 		addr, name, ok := strings.Cut(u, "@")
 		a, err := netip.ParseAddr(addr)
-		if !ok || err != nil || a.Zone() != "" || !dnsName.MatchString(name) {
+		_, ip := netip.ParseAddr(name)
+		// Without a dot it is a name that was not finished, and OpenSSL refuses one letter.
+		if !ok || err != nil || a.Zone() != "" || !dnsName.MatchString(name) || !strings.Contains(name, ".") || ip == nil {
 			bad("DNS upstream %q must look like 9.9.9.9@dns.quad9.net", u)
 		}
 	}
