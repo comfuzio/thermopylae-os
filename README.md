@@ -41,6 +41,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
+| Packet capture | Record the traffic of a network, connection, VPN or port as a file for Wireshark, and watch a part of it live. It ends by itself, records only the start of each packet unless you want everything, and deletes the files after a day |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
 | Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
 | Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |

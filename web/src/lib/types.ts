@@ -87,4 +87,10 @@ export interface Event { id: number; time: string; level: 'info' | 'warning' | '
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
 export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }
 export interface ChannelStatus { name: string; state: 'ok' | 'retrying' | 'refused'; error?: string; last_sent?: string; waiting: number }
+export interface Capture {
+  id: string; on: string; dev: string; filter?: string; full: boolean; seconds: number; mb: number
+  state: 'starting' | 'running' | 'done' | 'failed'; started: string; updated: string; packets: number; bytes: number
+  dropped?: number; end?: 'time' | 'size' | 'stopped' | 'gone'; problem?: string; lines?: string[]
+}
+export interface Captures { running: Capture | null; files: Capture[] }
 export interface Alerts { alerts: Alert[]; channels: ChannelStatus[] }

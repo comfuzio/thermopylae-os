@@ -64,6 +64,11 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
 | `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
+| `GET /api/captures` | | `{running, files}`: the recording of traffic that runs, or null, and the finished ones, newest first, see below |
+| `POST /api/captures` | `{on, address, protocol, port, filter, full, own, seconds, mb}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
+| `POST /api/captures/stop` | | 204: it ends, and the file stays |
+| `GET /api/captures/{id}.pcap` | | the file, for Wireshark or tcpdump |
+| `DELETE /api/captures/{id}` | | 204. 409 while it is running |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
@@ -167,3 +172,11 @@ Rules worth checking in the browser (the router checks all of them again):
 - Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
 - `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.
+
+### `/api/captures`
+
+`on` is `network:NAME`, `wan:NAME`, `vpn:NAME` or `port:NAME`. `seconds` is 5 to 3600 and `mb` 1 to 500: at the first of the two limits, the recording ends. The rest is optional: `address` (an IP address, a range or a hardware address), `protocol` (`tcp`, `udp`, `icmp` or `arp`), `port`, and `filter`, one more condition in tcpdump's language. Only the first 128 bytes of each packet are recorded, unless `full` is true. The connection between the browser and the router is left out unless `own` is true, except on a port, where packets carry VLAN tags.
+
+A recording is `{id, on, dev, filter, full, seconds, mb, state, started, updated, packets, bytes, dropped, end, problem, lines}`. `state` is `starting`, `running`, `done` or `failed`, and then `problem` says why. `end` is `time`, `size`, `stopped`, or `gone` if the network or connection went away. `lines` are the last packets as text, at most 20 of each second. A filter that tcpdump does not understand is accepted, and the recording then fails with tcpdump's words.
+
+One recording runs at a time. The router keeps 5, each for a day. Every start is noted among the events. The program that records has a user of its own, whose only right is to listen on the network; the one that turns packets into text has no rights at all.

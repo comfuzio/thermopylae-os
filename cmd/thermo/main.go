@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/backup"
+	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
@@ -105,7 +106,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
@@ -172,6 +173,7 @@ func runNetd([]string) error {
 			d.Console()
 		}
 	}()
+	go netd.TidyCaptures()
 	ready()
 	serve := func(op string, decode func(any) error) (any, error) {
 		switch op {
@@ -255,6 +257,22 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			return d.Events(after), nil
+		case "captures":
+			return d.Captures(), nil
+		case "capture":
+			var w capture.Wish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Capture(w)
+		case "capture-stop":
+			return nil, d.StopCapture()
+		case "capture-delete":
+			var id string
+			if err := decode(&id); err != nil {
+				return nil, err
+			}
+			return nil, d.DeleteCapture(id)
 		}
 		return servePackages(d, op, decode)
 	})

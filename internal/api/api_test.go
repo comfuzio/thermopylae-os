@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -85,7 +86,16 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
 	}
 	switch op {
-	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
+	case "captures":
+		return give(netd.Captures{Files: []capture.Capture{{Request: capture.Request{ID: "20261222-120000"}, State: "done"}}})
+	case "capture":
+		b, _ := json.Marshal(args)
+		f.asked = op + " " + string(b)
+		return nil
+	case "capture-stop":
+		f.asked = op
+		return nil
+	case "package-fetch", "capture-delete", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
 		f.asked = op + " " + args.(string)
 		return nil
 	case "crowdsec-block":

@@ -53,6 +53,8 @@ type applied struct {
 type Daemon struct {
 	Store store.Store
 
+	capturing sync.Mutex // one start of a recording at a time
+
 	mu     sync.Mutex
 	cfg    *config.Config
 	state  applied
