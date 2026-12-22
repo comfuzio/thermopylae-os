@@ -165,12 +165,6 @@ func (v *VPN) validate(c *Config) (errs []error) {
 	if v.DNS.IsValid() && !v.DNS.Is4() {
 		bad("the DNS server must be IPv4")
 	}
-	for _, net := range c.Networks {
-		// The router would look for these in the local network, not in the tunnel.
-		if net.Address.IsValid() && (net.Address.Contains(v.Address) || net.Address.Contains(v.DNS)) {
-			bad("its addresses are inside your network %s, please change that network", net.Name)
-		}
-	}
 	for _, a := range v.Check {
 		if !a.Is4() {
 			bad("check target %s is not IPv4", a)

@@ -3,6 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import { conflicts, message, uses } from '../src/lib/ranges.ts'
 import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
@@ -251,8 +252,7 @@ class Router {
       else if (a.url !== 'hidden' && !a.url.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
       if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
     }
-    const has = (n: string) => c.packages?.some((p) => p.name === n)
-    if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
+    out.push(...conflicts(uses(c)).map(message)) // as the router says it
     return out
   }
   run(gen: number) {

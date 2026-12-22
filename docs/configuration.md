@@ -75,7 +75,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 |---|---|
 | `name` | See the name rules above. Unique. |
 | `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. |
-| `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. Networks must not overlap each other or a fixed WAN address. |
+| `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
 | `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
@@ -171,7 +171,7 @@ Good to know:
 |---|---|
 | `vendor_class` | *Optional.* Option 60. Plain text, up to 200 characters. |
 | `client_id` | *Optional.* Option 61. Plain text, or bytes as `01:02:03`. Some providers use it as a login, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
-| `routes` | *Optional*, default `false`. Makes this a service, like `only`, and takes its addresses from the provider: options 121 and 249, and the range of the WAN's own address. Ranges larger than /8, or that overlap your networks, are ignored. The router remembers them, so that nothing takes the internet instead while the service is down. |
+| `routes` | *Optional*, default `false`. Makes this a service, like `only`, and takes its addresses from the provider: options 121 and 249, and the range of the WAN's own address. Ranges larger than /8, or that overlap your networks or anything else on the router (see [Addresses used twice](#addresses-used-twice)), are ignored. The router remembers them, so that nothing takes the internet instead while the service is down. |
 
 Every DHCP WAN understands options 121 and 249 for its gateway. Not supported: options 77, 125 and 90 (authentication).
 
@@ -288,6 +288,18 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. |
 
 Installing a version, and restarting into it, is always up to you: see "Updates of the system" in the [README](../README.md).
+
+## Addresses used twice
+
+Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale (`100.64.0.0/10`) and NetBird (its `range`). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
+
+- two VPN tunnels: providers often give every customer the same address;
+- WANs and services of the provider, with each other;
+- Tailscale and the provider's WANs and services: Tailscale gives each device a single address, so the provider's carrier-grade NAT can use the same range.
+
+A configuration that the router stored before a rule here existed still starts, so that an update never leaves the router closed. It cannot be applied again until the conflict is gone.
+
+Where the router chooses a range itself, it takes one that nothing uses, starting at `10.100.0.0`. For NetBird, whose server chooses, the web interface shows such a free range to set there.
 
 ## Packages
 

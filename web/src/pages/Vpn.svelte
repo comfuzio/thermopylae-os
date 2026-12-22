@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
   import { exitOf, isService, freePath, isReserved, nameOf, networksVia, portName, sendNetwork, usesOfExit } from '../lib/edit.ts'
+  import { conflictsOf } from '../lib/ranges.ts'
   import type { VPN } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
@@ -52,6 +53,8 @@
     f = { v: { dns: '', via: '', ...$state.snapshot(v) }, fresh: !!notes, notes: notes ?? [], nets: networksVia(d, v.name), mtu: String(v.mtu ?? 1420) }
   }
   const leaving = $derived(f ? networksVia(d, f.v.name).filter((n) => !f!.nets.includes(n)) : [])
+  /** Addresses of the tunnel that something else on the router uses, too. */
+  const clash = $derived(f ? conflictsOf({ ...d, vpns: [...d.vpns.filter((x) => x.name !== f!.v.name), f.v] }, 'vpn', f.v.name) : [])
   const others = $derived(f ? usesOfExit({ ...d, rules: d.rules.filter((r) => !networksVia(d, f!.v.name).includes(r.network ?? '')) }, f.v.name) : [])
   function save(): boolean {
     const { v, fresh, nets, mtu } = f!
@@ -70,6 +73,7 @@
 <Page title={t.vpn.title} intro={t.vpn.intro}>
   {#snippet action()}<Add label={t.vpn.add} onclick={() => (adding = true)} />{/snippet}
   {#each broken as v (v.name)}<p class="note warn" role="status">{t.vpn.offline(networksVia(app.base!, v.name).join(', '))}</p>{/each}
+  {#each d.vpns.flatMap((v) => conflictsOf(d, 'vpn', v.name)) as c (c)}<p class="note bad" role="alert">{c}</p>{/each}
   <div class="card">
     <h2>{t.vpn.providers}</h2>
     {#if d.vpns.length}<table class="table">
@@ -99,6 +103,7 @@
 {#if f}
   <Editor title={t.diff.vpn(f.v.name)} onclose={() => (f = null)} onsave={save} uses={f.fresh ? [] : [...networksVia(d, f.v.name).map((n) => t.uses.network(n)), ...others]}
     onremove={f.fresh ? undefined : () => { d.vpns = d.vpns.filter((v) => v.name !== f!.v.name) }}>
+    {#if clash.length}<div class="note bad" role="alert"><strong>{t.vpn.clash}</strong><ul>{#each clash as c (c)}<li>{c}</li>{/each}</ul></div>{/if}
     {#if f.notes.length}<div class="note"><strong>{t.vpn.notes}</strong><ul>{#each f.notes as n (n)}<li>{n}</li>{/each}</ul></div>{/if}
     <fieldset><legend>{t.vpn.networks}</legend><p class="soft small">{t.vpn.networksHint}</p>
       {#each d.networks as n (n.name)}{@const via = exitOf(d, n.name)}

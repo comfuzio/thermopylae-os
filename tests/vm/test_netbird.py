@@ -269,7 +269,7 @@ try:
 
     step("Tailscale next to it: refused while both use the same addresses")
     vm.run("""thermo show | jq '.packages=[{name:"netbird",version:"%s"},{name:"tailscale",version:"1.106.6"}]' > /root/both.json""" % VERSION)
-    said = vm.run("thermo check /root/both.json 2>&1", check=False)[1]; print(said); assert "both use addresses in 100.64.0.0/10" in said
+    said = vm.run("thermo check /root/both.json 2>&1", check=False)[1]; print(said); assert "Tailscale (100.64.0.0/10) and NetBird (100.64.0.0/10) overlap" in said
 
     step("NetBird moves to another range: stopped until the router knows it")
     account = json.loads(api("GET", "/api/accounts"))[0]

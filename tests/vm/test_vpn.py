@@ -67,6 +67,11 @@ try:
     vm.run("thermo apply /root/named.json && thermo confirm"); lab.wait("the tunnel", lambda: vpn_up()["sweden"] and lab.sources("iot") == {VPN: 40})
     assert "203.0.113.2" in vm.run("ip netns exec vps wg show wg0 endpoints") and dns("iot", "10.0.20.1") == VPN_DNS
 
+    step("a network on the addresses of the tunnel: refused, with both named")
+    vm.run("""thermo show | jq '(.networks[] | select(.name=="iot")) |= (.address="10.64.0.1/24" | del(.dhcp))' > /root/clash.json""")
+    said = vm.run("thermo check /root/clash.json 2>&1", check=False)[1]; print(said)
+    assert f"network iot (10.64.0.0/24) and VPN sweden ({VPN}) overlap: change the address of network iot" in said
+
     step("the daemon crashes, then the router restarts")
     vm.run("systemctl kill -s KILL thermo-netd"); assert lab.sources("iot") == {VPN: 40}
     lab.wait("netd", lambda: vpn_up()["sweden"]); assert lab.sources("iot") == {VPN: 40}

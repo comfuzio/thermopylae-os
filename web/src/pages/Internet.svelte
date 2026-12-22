@@ -4,6 +4,7 @@
   import { address, carried, clone, freePath, isReserved, isService, label, nameOf, portName, renameExit, renameNetwork, unplug, usesOfExit } from '../lib/edit.ts'
   import { drafts, unknown } from '../lib/providers.ts'
   import { host, parseIP, parsePrefix } from '../lib/ip.ts'
+  import { conflictsOf } from '../lib/ranges.ts'
   import type { Through, WAN } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
@@ -144,6 +145,12 @@
       ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up } : {}),
       ...(x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
     }
+    // Shown where it can be fixed: here, if this connection is the one to change.
+    const trial = { ...d, wans: i < 0 ? [...d.wans, next] : d.wans.map((w, j) => (j === i ? next : w)) }
+    const clash = (k: 'wan' | 'service') => conflictsOf(trial, k, nameOf(next)).join(' ')
+    if (x.addressing === 'static' && clash('wan')) e.address = clash('wan')
+    if (service && clash('service')) e.only = clash('service')
+    if (Object.keys(e).length) { errors = e; return false }
     if (i < 0) d.wans.push(next)
     else {
       if (x.was !== nameOf(next)) renameExit(d, x.was, nameOf(next))

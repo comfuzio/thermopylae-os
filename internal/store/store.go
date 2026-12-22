@@ -121,7 +121,7 @@ func (s Store) Load(n int) (*config.Config, map[string][]byte, error) {
 		}
 		files[name] = data
 	}
-	c, err := config.Parse(files["config.json"])
+	c, err := config.ParseStored(files["config.json"])
 	return c, files, err
 }
 

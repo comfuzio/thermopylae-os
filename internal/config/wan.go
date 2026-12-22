@@ -56,17 +56,13 @@ func (c *Config) WANsOn(port string) (on []WAN) {
 func (w *WAN) Service() bool { return len(w.Only) > 0 || w.DHCP != nil && w.DHCP.Routes }
 
 // Usable tells whether a provider may name this range as part of its service. It
-// must not take over the internet or your networks.
+// must not take over the internet, your networks or anything else that has
+// addresses of its own (see ranges.go).
 func (c *Config) Usable(p netip.Prefix) bool {
 	if !p.IsValid() || !p.Addr().Is4() || p.Bits() < 8 || p.Addr().IsLoopback() || p.Addr().IsMulticast() {
 		return false
 	}
-	for _, n := range c.Networks {
-		if n.Address.IsValid() && n.Address.Overlaps(p) {
-			return false
-		}
-	}
-	return true
+	return Fits(c.Uses(), Use{Kind: UseService, Range: p.Masked()})
 }
 
 var option = regexp.MustCompile(`^[ -~]{1,200}$`)
@@ -76,12 +72,6 @@ func (w *WAN) validateService(c *Config) (errs []error) {
 	for _, p := range w.Only {
 		if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 {
 			bad("only: %s is not an IPv4 range", p)
-			continue
-		}
-		for _, n := range c.Networks {
-			if n.Address.IsValid() && n.Address.Overlaps(p) {
-				bad("only: %s overlaps your network %s", p, n.Name)
-			}
 		}
 	}
 	if w.PBit < 0 || w.PBit > 7 || (w.PBit > 0 && w.VLAN == 0) {
