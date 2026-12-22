@@ -86,7 +86,11 @@ try:
     r = use("ping", target="does-not.exist.invalid"); assert r["state"] == "failed" and "no address" in r["problem"], r
 
     step("route trace")
-    r = good("trace", target="192.0.2.1", via="wan:wan2"); assert r["hops"][-1]["address"] == "192.0.2.1" and r["hops"][-1]["received"] >= 9, r
+    r = good("trace", target="192.0.2.1", via="wan:wan2"); assert [h["address"] for h in r["hops"]] == ["192.0.2.1"] and r["hops"][0]["received"] >= 9, r
+    for via, gw in (("wan:wan2", "203.0.113.1"), ("wan:wan1", "198.51.100.1")):
+        r = good("trace", target="100.64.9.2", via=via); assert [h["address"] for h in r["hops"]] == [gw, "100.64.9.2"] and all(h["received"] >= 8 for h in r["hops"]), r
+    r = good("trace", target="192.0.2.77", via="wan:wan2"); assert not r.get("hops"), r
+    r = good("trace", target="::1"); assert [h["address"] for h in r["hops"]] == ["::1"], r
     r = good("trace", target=iot); assert [h["address"] for h in r["hops"]] == [iot], r
 
     step("DNS: a server of one's own choice, over the chosen way, and the router's")

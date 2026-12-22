@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -200,120 +199,6 @@ func (p *Ping) line(s string) {
 	} else if pingTime.MatchString(s) {
 		p.Received++
 	}
-}
-
-// Hop is one router on the way.
-type Hop struct {
-	Address  string  `json:"address,omitempty"` // empty: it does not answer
-	Name     string  `json:"name,omitempty"`
-	Sent     int     `json:"sent"`
-	Received int     `json:"received"`
-	Avg      float64 `json:"avg"` // milliseconds
-	Best     float64 `json:"best"`
-	Worst    float64 `json:"worst"`
-}
-
-func (j *job) trace(ctx context.Context, q *Request) error {
-	a, err := j.resolve(ctx, q.Target)
-	if err != nil {
-		return err
-	}
-	args := []string{"--raw", "-n", "-c", "10", "-i", "1", "-G", "2", "-m", "30"} // faster is only for root
-	if q.Mark > 0 {
-		args = append(args, "-I", q.Dev, "-M", strconv.Itoa(q.Mark))
-	}
-	t := &path{target: a.String()}
-	var names sync.WaitGroup
-	asked := map[string]bool{}
-	err = lines(ctx, func(s string) {
-		at := t.line(s)
-		j.set(func(r *Result) { r.Hops = t.hops() })
-		if at != "" && !asked[at] && len(asked) < 60 {
-			asked[at] = true
-			names.Go(func() {
-				c, end := context.WithTimeout(ctx, 3*time.Second)
-				defer end()
-				if n, err := net.DefaultResolver.LookupAddr(c, at); err == nil && len(n) > 0 {
-					j.set(func(r *Result) { t.name(at, clean(strings.TrimSuffix(n[0], "."), 100)); r.Hops = t.hops() })
-				}
-			})
-		}
-	}, "/usr/bin/mtr", append(args, a.String())...)
-	names.Wait()
-	return err
-}
-
-// path collects what "mtr --raw" says: "x HOP SEQ" sent, "h HOP ADDRESS",
-// "p HOP MICROSECONDS SEQ" answered.
-type path struct {
-	mu     sync.Mutex
-	target string
-	all    []Hop
-}
-
-// line returns the address if the line names one.
-func (t *path) line(s string) string {
-	f := strings.Fields(s)
-	if len(f) < 3 {
-		return ""
-	}
-	n, err := strconv.Atoi(f[1])
-	if err != nil || n < 0 || n > 63 {
-		return ""
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for len(t.all) <= n {
-		t.all = append(t.all, Hop{})
-	}
-	h := &t.all[n]
-	switch f[0] {
-	case "x":
-		h.Sent++
-	case "h":
-		if a, ok := address(f[2]); ok {
-			if h.Address != a.String() {
-				h.Address, h.Name = a.String(), ""
-			}
-			return h.Address
-		}
-	case "p":
-		us, _ := strconv.ParseFloat(f[2], 64)
-		ms := math.Round(us/10) / 100
-		h.Avg = (h.Avg*float64(h.Received) + ms) / float64(h.Received+1)
-		if h.Received == 0 || ms < h.Best {
-			h.Best = ms
-		}
-		h.Worst = max(h.Worst, ms)
-		h.Received++
-	}
-	return ""
-}
-
-func (t *path) name(address, name string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := range t.all {
-		if t.all[i].Address == address {
-			t.all[i].Name = name
-		}
-	}
-}
-
-// hops ends with the target, or else with the last hop that answered.
-func (t *path) hops() []Hop {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	last := 0
-	for i, h := range t.all {
-		if h.Address != "" {
-			last = i + 1
-		}
-		if h.Address == t.target {
-			break
-		}
-	}
-	return append([]Hop{}, t.all[:last]...)
 }
 
 // control sends a connection the chosen way.

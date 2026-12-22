@@ -37,14 +37,72 @@ func TestPing(t *testing.T) {
 }
 
 func TestPath(t *testing.T) {
-	p := &path{target: "192.0.2.1"}
-	for l := range strings.Lines("x 0 1\nh 0 10.0.0.1\nh 0 10.0.0.1\np 0 1000 1\nx 1 2\nx 2 3\nh 2 192.0.2.1\np 2 3000 3\nx 3 4\nh 3 192.0.2.1\nx 0 5\np 0 3000 5\nx 99 1\nh 1 rubbish\nq\n") {
-		p.line(strings.TrimSpace(l))
+	p, at := &path{sent: map[uint16]time.Time{}}, time.Now()
+	after := func(n uint16, from string, last bool, ms int) string {
+		return p.answer(n, from, last, at.Add(time.Duration(ms)*time.Millisecond))
 	}
-	p.name("192.0.2.1", "example")
+	a, b, c, d := p.next(0, 1, at), p.next(0, 2, at), p.next(0, 3, at), p.next(0, 4, at)
+	if after(a, "10.0.0.1", false, 1) != "10.0.0.1" || len(p.hops()) != 1 {
+		t.Errorf("%+v", p.hops())
+	}
+	after(d, "192.0.2.1", true, 9)
+	after(c, "192.0.2.1", true, 5)
+	e := p.next(1, 1, at)
+	if after(e, "10.0.0.1", false, 3) != "" || after(e, "10.0.0.1", false, 4) != "" || after(999, "10.0.0.9", false, 4) != "" {
+		t.Error("an answer that is not new")
+	}
 	h := p.hops()
-	if len(h) != 3 || h[0].Sent != 2 || h[0].Received != 2 || h[0].Avg != 2 || h[0].Best != 1 || h[0].Worst != 3 || h[1].Address != "" || h[2].Name != "example" {
+	if len(h) != 3 || h[0].Sent != 2 || h[0].Received != 2 || h[0].Avg != 2 || h[0].Best != 1 || h[0].Worst != 3 || h[1].Address != "" || h[2].Address != "192.0.2.1" || b == c {
 		t.Errorf("%+v", h)
+	}
+}
+
+func TestEcho(t *testing.T) {
+	head4 := append([]byte{0x46, 0, 0, 0, 0, 0, 0, 0, 64, 1}, make([]byte, 14)...) // with an option
+	head6 := append([]byte{0x60, 0, 0, 0, 0, 40, 58, 1}, make([]byte, 32)...)
+	for _, v4 := range []bool{true, false} {
+		ask := echo(v4, 7, 0x1234)
+		head, reply, exceeded, unreachable := head6, byte(129), byte(3), byte(1)
+		if v4 {
+			head, reply, exceeded, unreachable = head4, 0, 11, 3
+			sum := uint32(0)
+			for i := 0; i < len(ask); i += 2 {
+				sum += uint32(binary.BigEndian.Uint16(ask[i:]))
+			}
+			if sum>>16+sum&0xffff != 0xffff {
+				t.Errorf("checksum %x", sum)
+			}
+		}
+		pack := func(b ...byte) []byte {
+			if v4 {
+				return append(append([]byte{}, head...), b...)
+			}
+			return b
+		}
+		whole := pack(append(append([]byte{exceeded, 0, 0, 0, 0, 0, 0, 0}, head...), ask...)...)
+		if n, last, ok := echoed(whole, v4, 7); n != 0x1234 || last || !ok {
+			t.Error(v4, n, last, ok)
+		}
+		if _, _, ok := echoed(whole, v4, 8); ok {
+			t.Error("the question of another program")
+		}
+		if n, last, ok := echoed(pack(append([]byte{unreachable, 0, 0, 0, 0, 0, 0, 0}, append(append([]byte{}, head...), ask...)...)...), v4, 7); n != 0x1234 || !last || !ok {
+			t.Error(v4, n, last, ok)
+		}
+		if n, last, ok := echoed(pack(append([]byte{reply}, ask[1:]...)...), v4, 7); n != 0x1234 || !last || !ok {
+			t.Error(v4, n, last, ok)
+		}
+		if _, _, ok := echoed(pack(ask...), v4, 7); ok {
+			t.Error("a question is no answer")
+		}
+		for i := range whole {
+			echoed(whole[:i], v4, 7)
+			for _, x := range []byte{0, 0x0f, 0xff} {
+				b := append([]byte{}, whole...)
+				b[i] = x
+				echoed(b, v4, 7)
+			}
+		}
 	}
 }
 
