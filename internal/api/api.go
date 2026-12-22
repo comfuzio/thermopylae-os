@@ -107,6 +107,33 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/config/rollback", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.GuardAPI, "revert", nil, nil, slow))
 	})
+	// A settings file: encrypted on the router, so that the secrets in it never
+	// pass through here unencrypted on the way out.
+	private.HandleFunc("POST /api/settings/export", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.SettingsRequest
+		if !read(w, r, &q) {
+			return
+		}
+		var f string
+		if err := s.Call(rpc.NetdAPI, "export", q, &f, slow); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="thermopylae-settings.json"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write([]byte(f))
+	})
+	private.HandleFunc("POST /api/settings/open", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.SettingsRequest
+		if !read(w, r, &q) {
+			return
+		}
+		var o netd.Opened
+		err := s.Call(rpc.NetdAPI, "open", q, &o, slow)
+		w.Header().Set("Cache-Control", "no-store")
+		answer(w, &o, err)
+	})
 	private.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
 		h := []store.Event{}
 		err := s.Call(rpc.GuardAPI, "history", nil, &h, quick)
