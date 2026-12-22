@@ -1,13 +1,14 @@
 <script lang="ts">
   // The router seen from the front: one socket for each port.
   import { app } from '../lib/app.svelte.ts'
-  import { bits } from '../lib/format.ts'
+  import { slow } from '../lib/edit.ts'
+  import { bits, link } from '../lib/format.ts'
   import type { Role } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Icon from './Icon.svelte'
   let { onopen, selected = '' }: { onopen: (mac: string) => void; selected?: string } = $props()
 
-  interface Socket { mac: string; name: string; role?: Role; up: boolean; missing: boolean; sub: string; you: boolean; busy: number; loop?: boolean }
+  interface Socket { mac: string; name: string; role?: Role; up: boolean; missing: boolean; sub: string; you: boolean; busy: number; loop?: boolean; speed: string; slow: boolean }
   /** The VLANs of a provider, if it uses any. */
   function vlans(port: string): string {
     const all = [...app.draft!.wans, ...app.draft!.through].flatMap((x) => (x.port === port && x.vlan ? [x.vlan] : []))
@@ -18,12 +19,12 @@
     const out: Socket[] = (app.draft?.ports ?? []).map((p) => {
       const s = seen.get(p.mac)
       const r = s && app.now[s.name]
-      return { mac: p.mac, name: p.name, role: p.role, up: s?.state === 'UP', missing: !!app.status && !s, sub: p.role === 'wan' ? vlans(p.name) : p.role === 'trunk' ? [p.network, ...(p.tagged ?? [])].filter(Boolean).join(', ') : p.network ?? '', you: !!s && app.me?.port === s.name, busy: r ? r.rx_bps + r.tx_bps : 0, loop: !!s?.loop }
+      return { mac: p.mac, name: p.name, role: p.role, up: s?.state === 'UP', missing: !!app.status && !s, sub: p.role === 'wan' ? vlans(p.name) : p.role === 'trunk' ? [p.network, ...(p.tagged ?? [])].filter(Boolean).join(', ') : p.network ?? '', you: !!s && app.me?.port === s.name, busy: r ? r.rx_bps + r.tx_bps : 0, loop: !!s?.loop, speed: s?.speed ? link(s.speed) : '', slow: slow(s) && !p.speed }
     })
-    for (const s of app.status?.ports ?? []) if (!app.draft?.ports.some((p) => p.mac === s.mac)) out.push({ mac: s.mac, name: s.name, up: s.state === 'UP', missing: false, sub: t.ports.new, you: false, busy: 0 })
+    for (const s of app.status?.ports ?? []) if (!app.draft?.ports.some((p) => p.mac === s.mac)) out.push({ mac: s.mac, name: s.name, up: s.state === 'UP', missing: false, sub: t.ports.new, you: false, busy: 0, speed: '', slow: false })
     return out
   })
-  const says = (s: Socket) => [t.diff.port(s.name), t.roles[s.role ?? 'none'], s.sub, s.missing ? t.ports.missing : s.up ? t.ports.up : t.ports.down, s.loop ? t.ports.looped : '', s.you ? t.ports.you : ''].filter(Boolean).join(', ')
+  const says = (s: Socket) => [t.diff.port(s.name), t.roles[s.role ?? 'none'], s.sub, s.missing ? t.ports.missing : s.up ? s.speed || t.ports.up : t.ports.down, s.loop ? t.ports.looped : '', s.you ? t.ports.you : ''].filter(Boolean).join(', ')
 </script>
 <div class="front" role="group" aria-label={t.ports.front}>
   {#each sockets as s (s.mac)}
@@ -36,6 +37,7 @@
       </svg>
       <span class="name">{s.name}{#if s.you}<span class="you" title={t.ports.you}><Icon name="check" size={13} /></span>{/if}</span>
       {#if s.loop}<span class="sub warn">{t.ports.looped}</span>{:else}<span class="sub">{t.roles[s.role ?? 'none']}</span>{/if}
+      {#if s.speed}<span class="sub" class:warn={s.slow}>{s.speed}</span>{/if}
       <span class="sub">{s.sub || (s.up && s.role === 'wan' ? bits(s.busy) : '') || '–'}</span>
     </button>
   {/each}

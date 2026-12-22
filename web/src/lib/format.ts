@@ -10,6 +10,8 @@ export function bits(n: number): string {
     if (n >= size) return `${(n / size).toFixed(n / size < 10 ? 1 : 0)} ${unit}`
   return `${Math.round(n)} bit/s`
 }
+/** The speed of a link, given in Mbit/s: 2.5 Gbit/s. */
+export const link = (mbit: number) => (mbit >= 1000 ? `${mbit / 1000} Gbit/s` : `${mbit} Mbit/s`)
 /** A size in the units of files, such as 1.2 MB. */
 export function bytes(n: number): string {
   for (const [size, unit] of [[1 << 30, 'GB'], [1 << 20, 'MB'], [1 << 10, 'KB']] as const)

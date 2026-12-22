@@ -1186,6 +1186,26 @@ test('the fast path can be turned off', async ({ page: p }) => {
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/fast.png` })
 })
 
+test('the speed of a port', async ({ page: p }) => {
+  await open(p, '/ports')
+  const port = (n: string) => p.getByRole('button', { name: new RegExp(`^Port ${n},`) })
+  await expect(port('wan1')).toContainText('2.5 Gbit/s')
+  await expect(port('lan1')).toContainText('100 Mbit/s')
+  await port('wan1').click()
+  await expect(p.getByText('Connected with 2.5 Gbit/s')).toBeVisible()
+  await expect(p.getByText('one with only 4 wires')).toBeHidden()
+  await p.keyboard.press('Escape')
+  await port('lan1').click()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/port-speed.png` })
+  await expect(p.getByText('one with only 4 wires')).toBeVisible()
+  await p.getByLabel('Speed').selectOption('Only 1 Gbit/s')
+  await p.getByLabel('Name', { exact: true }).fill('desk')
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Port desk: speed automatic → 1 Gbit/s')).toBeVisible()
+  await expect(p.getByText('Port lan1: name lan1 → desk')).toBeVisible()
+})
+
 test('find a fault: every tool gives its answer', async ({ page: p }) => {
   await open(p, '/settings/tools')
   const f = p.getByRole('region', { name: 'Find a fault' }), what = f.getByLabel('What do you want to know?'), start = f.getByRole('button', { name: 'Start' })
