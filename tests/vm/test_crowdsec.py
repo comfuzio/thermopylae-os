@@ -21,6 +21,7 @@ os.makedirs(f"{ROOT}/stable"); shutil.copytree(f"{WORK}/good", f"{ROOT}/stable/p
 MANY = 50_000
 many = [f"11.{i >> 16}.{i >> 8 & 255}.{i & 255}" for i in range(MANY)]
 asked = []  # (method, path, body) of what CrowdSec sent to its server
+org = []  # once the router joined the console, its logins say so, as CrowdSec's do
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
@@ -46,9 +47,12 @@ class Server(http.server.SimpleHTTPRequestHandler):
             if "wrongwrongkey" in body:
                 b = b'{"message":"the attachment key provided is not valid"}'; self.send_response(403)
                 self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); return self.wfile.write(b)
+            org.append("lab-org")
         if self.path.endswith("/login"):
-            return self.answer({"code": 200, "token": f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part({'id': 'lab', 'exp': int(time.time()) + 86400})}.bGFi",
-                                "expire": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 86400))})
+            # Short, so that each start of CrowdSec logs in anew and learns of the console.
+            claims = {"id": "lab", "exp": int(time.time()) + 60, **({"organization_id": org[-1]} if org else {})}
+            return self.answer({"code": 200, "token": f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part(claims)}.bGFi",
+                                "expire": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 60))})
         self.answer({"message": "OK"})
 
 
@@ -177,7 +181,7 @@ try:
     assert cs()["state"] == "starting" and not reach("192.0.2.67") and reach("192.0.2.69"); print(vm.run("thermo status | grep -A3 CrowdSec"))
 
     step(f"a shared list of {MANY} addresses, some of which may never be blocked")
-    lab.put("/root/online.yaml", f"url: http://10.0.2.2:{PORT}/\nlogin: lab\npassword: lab")
+    lab.put("/root/online.yaml", f"url: http://10.0.2.2:{PORT}/\nlogin: lab\npassword: lab\npapi_url: http://10.0.2.2:{PORT}/papi/")
     vm.run("install -o thermo-crowdsec -g thermo-crowdsec -m 600 /root/online.yaml /var/lib/crowdsec/data/online.yaml")
     began = time.time(); lab.wait("the list", lambda: on() and cs()["community"] >= MANY, 240); print(f"LIST: {time.time() - began:.0f} s")
     s = cs(); print({**s, "noticed": len(s["noticed"])}); assert s["community"] == MANY + 1 and not s.get("problem"), s["community"]
@@ -215,8 +219,21 @@ try:
     assert vm.run("ls /run/thermopylae/crowdsec-enroll", check=False)[0] != 0, "the key stayed"
     assert vm.run("journalctl -b --no-pager -o cat | grep -c rightkey || true") == "0", "the key is in the log"
     print(vm.run("thermo status | grep -A6 CrowdSec"))
+    time.sleep(65)  # its login from before it joined has ended
     change('.crowdsec.allow=["192.0.2.128/25"]')  # restarts CrowdSec
     assert cs().get("console") and "blocklists: true" in vm.run(f"cat {conf}/config.yaml"), "it forgot the console after a restart"
+
+    step("in the console, blocks by hand and unblocking still work, and nothing of them is told")
+    # CrowdSec itself knows by its login that it is in the console, and then also takes the console's orders.
+    lab.wait("CrowdSec in the console", lambda: "Loading PAPI" in vm.run(f"journalctl -u {UNIT} -b --no-pager -o cat | grep -m1 'Loading PAPI' || true"), 60)
+    n = len(asked)
+    thermo("block 192.0.2.74"); lab.wait("the block by hand", lambda: "192.0.2.74" in noticed(), 15); assert not reach("192.0.2.74")
+    began = time.time(); thermo("unblock 192.0.2.74"); print(f"UNBLOCK IN THE CONSOLE: {time.time() - began:.1f} s")
+    lab.wait("the end of the block", lambda: "192.0.2.74" not in noticed(), 15); assert reach("192.0.2.74")
+    thermo("unblock 192.0.2.72"); lab.wait("the end of a noticed block", lambda: "192.0.2.72" not in noticed(), 15)
+    time.sleep(25)  # the console gets what was deleted every 10 s
+    told = [(m, q) for m, q, b in asked[n:] if "delete" in q or "192.0.2.74" in b]
+    assert not told, f"the console was told: {told}"
 
     step("turned off again, nothing of the shared list stays")
     change('.crowdsec={}'); lab.wait("CrowdSec", lambda: on() and cs()["community"] == 0, 90)

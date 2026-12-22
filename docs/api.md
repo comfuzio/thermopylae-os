@@ -60,7 +60,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/netbird/logout` | | 204 |
 | `POST /api/crowdsec/block` | `{address, hours}`: an address or a network (at most a /16, or a /32 for IPv6), for 1 to 8760 hours | 204. Blocked at once by hand, and never reported. 422 for your own networks, your providers' gateways, VPN servers and your exceptions |
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
-| `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. 409 while the shared list is off, or if the console refuses the key |
+| `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |

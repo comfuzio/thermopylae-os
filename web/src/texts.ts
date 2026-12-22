@@ -222,7 +222,7 @@ export const t = {
     now: 'Block or unblock now', address: 'Address or network', addressHint: 'For example 203.0.113.9 or 198.51.100.0/24. Unblocking also works for addresses of the shared list. Whoever tries again is blocked again.',
     hours: 'For', durations: [[4, '4 hours'], [24, '1 day'], [168, '1 week'], [720, '30 days']] as [number, string][], block: 'Block',
     blocked: (x: string) => `${x} is blocked.`, unblocked: (x: string) => `${x} is no longer blocked.`,
-    console: 'CrowdSec console', consoleAbout: 'In the console on crowdsec.net you see this router, and you can choose more blocklists for it. The router shares nothing more than set above. CrowdSec restarts to join.',
+    console: 'CrowdSec console', consoleAbout: 'In the console on crowdsec.net you see this router, and you can choose more blocklists for it. On a paid plan, the console can also block and unblock addresses here, with the same limits as above. The router shares nothing more than set above. CrowdSec restarts to join.',
     consoleOff: 'The console works through the shared list: turn it on first.', inConsole: (since: string) => `In the console since ${since}. The blocklists you choose there are used too. To leave, remove the router there.`,
     key: 'Key from the console', keyHint: 'In the console: Security Engines, Add Security Engine. It is used once and never stored.', join: 'Join the console', joined: 'The router joined the console. Accept it there.',
   },

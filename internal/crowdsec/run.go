@@ -15,8 +15,10 @@ import (
 
 const programs = "/usr/lib/thermopylae-packages/crowdsec"
 
-// files are CrowdSec's settings. Nothing of it listens on the network, nobody
-// can give it orders from outside, and it only reads what the firewall refused.
+// files are CrowdSec's settings. Nothing of it listens on the network, and it
+// only reads what the firewall refused. Nobody can give it orders from outside,
+// except the CrowdSec console on a paid plan, once the router joined it: then
+// the console can block and unblock too, within the same limits.
 // In the console, the lists chosen there come too.
 func files(s Settings, conf, data string, console bool) map[string]string {
 	online := ""
@@ -227,8 +229,9 @@ func enroll(s Settings, key string, cscli func(time.Duration, ...string) error, 
 	if name == "" {
 		name = "router"
 	}
-	if err := cscli(time.Minute, "console", "enroll", key, "--name", name, "--overwrite"); err != nil {
-		if text := strings.ToLower(string(*out)); strings.Contains(text, "attachment key") || strings.Contains(text, "403") || strings.Contains(text, "forbidden") {
+	// Without --disable all, it would turn on sharing more than was chosen here.
+	if err := cscli(time.Minute, "console", "enroll", key, "--name", name, "--overwrite", "--disable", "all"); err != nil {
+		if text := strings.ToLower(string(*out)); strings.Contains(text, "key") || strings.Contains(text, "403") || strings.Contains(text, "forbidden") || strings.Contains(text, "not valid") {
 			return "The console did not accept this key"
 		}
 		return "The console cannot be reached, please try again later"
