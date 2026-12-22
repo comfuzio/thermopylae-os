@@ -502,10 +502,14 @@ func suricataRules(args []string) error {
 		uid, _ := strconv.Atoi(u.Uid)
 		gid, _ := strconv.Atoi(u.Gid)
 		tmp := suricata.Import + ".new"
-		if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		// The folder belongs to Suricata's user, so root must not follow a link there.
+		os.Remove(tmp)
+		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
 			return rootHint(err)
 		}
-		if err := errors.Join(os.Chown(tmp, uid, gid), os.Rename(tmp, suricata.Import)); err != nil {
+		_, err = f.Write(b)
+		if err := errors.Join(err, f.Chown(uid, gid), f.Close(), os.Rename(tmp, suricata.Import)); err != nil {
 			os.Remove(tmp)
 			return err
 		}
