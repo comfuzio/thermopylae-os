@@ -3,7 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import type { Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -55,6 +55,7 @@ const start = (): Config => ({
   forwards: [{ wan: 'wan1', protocol: 'tcp', port: 443, to: '10.0.10.5', to_port: 443, from: ['web'] }],
   firewall: [{ from: 'home', to: 'iot', action: 'accept' }],
   dns: { tls_upstreams: ['86.54.11.100@unfiltered.joindns4.eu', '86.54.11.200@unfiltered.joindns4.eu'] },
+  alerts: { channels: [{ name: 'team', type: 'discord', url: 'hidden', events: ['wan.down', 'wan.up', 'vpn.down', 'config.failed', 'change.undone'] }] },
 })
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -72,6 +73,8 @@ class Router {
   pending: { from: number; to: number; nonce: string; until: number } | null = null
   history: Change[] = []
   events: Event[] = []
+  alerts: Alert[] = []
+  webhooks = new Map<string, string>([['team', 'https://discord.com/api/webhooks/1/mock']]) // the real ones, behind "hidden"
   sessions = new Set<string>()
   failures = 0
   control: Control = {}
@@ -100,14 +103,23 @@ class Router {
     this.say('info', 'VPN sweden is up')
   }
   get config() { return this.stored.get(this.gen)! }
-  say(level: Event['level'], text: string) {
-    this.events.push({ id: Math.max(Date.now(), (this.events.at(-1)?.id ?? 0) + 1), time: new Date().toISOString(), level, text })
+  say(level: Event['level'], text: string, kind?: AlertKind, subject?: string) {
+    const id = Math.max(Date.now(), (this.events.at(-1)?.id ?? 0) + 1)
+    this.events.push({ id, time: new Date().toISOString(), level, text })
+    if (kind) this.alerts.unshift({ id, time: new Date().toISOString(), kind, ...(subject ? { subject } : {}), level, text })
+  }
+  /** What the router reports about its alert channels. A webhook with "bad" in it was refused. */
+  channels() {
+    return (this.config.alerts?.channels ?? []).map((c) => this.webhooks.get(c.name)?.includes('bad')
+      ? { name: c.name, state: 'refused', error: 'refused with 404: Unknown Webhook', waiting: 0 }
+      : { name: c.name, state: 'ok', last_sent: this.alerts.find((a) => c.events.includes(a.kind as AlertKind))?.time, waiting: 0 })
   }
   set(name: string, up: boolean) {
     if (this.down.has(name) !== up) return
     if (up) this.down.delete(name)
     else this.down.add(name)
-    this.say(up ? 'info' : 'warning', `${this.config.vpns?.some((v) => v.name === name) ? 'VPN' : 'Internet connection'} ${name} is ${up ? 'up' : 'down'}`)
+    const vpn = this.config.vpns?.some((v) => v.name === name)
+    this.say(up ? 'info' : 'warning', `${vpn ? 'VPN' : 'Internet connection'} ${name} is ${up ? 'up' : 'down'}`, `${vpn ? 'vpn' : 'wan'}.${up ? 'up' : 'down'}` as AlertKind, name)
   }
   /** Once in 90 seconds the second connection fails, and the VPN once in 150. */
   age() {
@@ -234,6 +246,11 @@ class Router {
     }
     const lists = new Set((c.lists ?? []).map((l) => l.name))
     for (const [i, r] of (c.firewall ?? []).entries()) for (const l of r.to_lists ?? []) if (!lists.has(l)) out.push(`firewall rule ${i + 1}: list "${l}" does not exist`)
+    for (const a of c.alerts?.channels ?? []) {
+      if (a.url === 'hidden' && !this.webhooks.has(a.name)) out.push(`alert channel ${a.name}: the webhook is not known: enter it again, as an https:// address`)
+      else if (a.url !== 'hidden' && !a.url.startsWith('https://')) out.push(`alert channel ${a.name}: a webhook must be an https:// address`)
+      if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
+    }
     const has = (n: string) => c.packages?.some((p) => p.name === n)
     if (has('tailscale') && has('netbird') && !c.netbird?.range) out.push('Tailscale and NetBird both use addresses in 100.64.0.0/10: give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird')
     return out
@@ -249,12 +266,14 @@ class Router {
     this.pending = null
     this.cut = false
     this.history.unshift({ time: new Date().toISOString(), from, to, result: 'reverted', reason })
+    if (reason !== 'undone by the administrator') this.say('warning', `a change was undone (${reason}): configuration ${from} runs again`, 'change.undone')
     this.run(from)
   }
   commit(config: Config, nonce: string, seconds: number) {
     const to = this.next++
     const hidden = copy(config)
     for (const v of hidden.vpns ?? []) { v.private_key = 'hidden'; if (v.preshared_key) v.preshared_key = 'hidden' }
+    for (const c of hidden.alerts?.channels ?? []) { if (c.url !== 'hidden') this.webhooks.set(c.name, c.url); c.url = 'hidden' }
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
@@ -325,7 +344,27 @@ export function mock(): Plugin {
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
       case 'GET /api/history': return send(200, r.history)
       case 'GET /api/clients': return send(200, r.clients())
+      case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
+      case 'POST /api/alerts/test': {
+        const c = r.config.alerts?.channels?.find((x) => x.name === body.channel)
+        if (!c) return fail(422, `there is no alert channel ${body.channel} in the running configuration`)
+        await new Promise((f) => setTimeout(f, 400))
+        if (r.webhooks.get(c.name)?.includes('bad')) return fail(422, 'refused with 404: Unknown Webhook')
+        r.say('info', 'a test message from thermopylae-os. If you can read this, alerts reach this channel.')
+        return send(204)
+      }
       case 'GET /api/lists': return send(200, [['bunny', 'bunny.net', 1100], ['cloudflare', 'Cloudflare', 15], ['cloudfront', 'Amazon CloudFront', 190], ['fastly', 'Fastly', 19], ['gcore', 'Gcore', 0], ['quiccloud', 'QUIC.cloud', 120]].map(([name, title, ranges]) => ({ name, title, ranges, url: `https://${name}.example/ips` })))
+      // Pretend encryption: the real router seals the file with AES-GCM.
+      case 'POST /api/settings/export':
+        if ((body.password ?? '').length < 10) return fail(400, 'the password needs at least 10 characters')
+        return send(200, { kind: 'thermopylae-os settings', version: 1, made: new Date().toISOString(), router: r.config.hostname, system: '0.1.0', gen: r.gen, pretend: body.password, config: r.config })
+      case 'POST /api/settings/open': {
+        let f: { kind?: string; pretend?: string; config?: unknown; router?: string; system?: string; gen?: number; made?: string } = {}
+        try { f = JSON.parse(body.file) } catch { /* below */ }
+        if (f.kind !== 'thermopylae-os settings') return fail(400, 'this is not a settings file of thermopylae-os')
+        if (f.pretend !== body.password) return fail(403, 'the password is wrong, or the file was changed')
+        return send(200, { header: { router: f.router, system: f.system, gen: f.gen, made: f.made }, config: f.config })
+      }
       case 'GET /api/packages': return send(200, r.packages())
       case 'POST /api/packages/fetch': if (r.pk[body.name]) r.pk[body.name]!.fetched = Date.now(); return send(204)
       case 'POST /api/packages/wipe':
