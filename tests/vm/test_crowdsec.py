@@ -129,6 +129,7 @@ try:
 
     step("who tries many ports is kept out, and nobody else")
     scan("192.0.2.66"); lab.wait("the block", lambda: noticed() == {"192.0.2.66"}, 40)
+    first = time.time()
     assert not reach("192.0.2.66") and reach("192.0.2.67"); print(cs()); print(vm.run("thermo status | grep -A3 CrowdSec"))
     assert browse("192.0.2.66") == W1 or browse("192.0.2.66") == "203.0.113.2", "devices no longer reach a blocked address"
     lab.wait("the counter", lambda: cs()["refused"] > 0, 15)
@@ -152,6 +153,8 @@ try:
     print(thermo("unblock 192.0.2.96/28")); thermo("unblock 192.0.2.80"); lab.wait("the end of both", lambda: not {"192.0.2.80", "192.0.2.96/28"} & noticed(), 15)
     assert reach("192.0.2.80") and reach("192.0.2.100")
     code, out = thermo("enroll abcdefghijkl", check=False)[:2]; assert code != 0 and "shared list first" in out, out
+    # The scenario keeps quiet about an address for a minute after it blocked it.
+    time.sleep(max(0, first + 65 - time.time()))
     scan("192.0.2.66"); lab.wait("the block again", lambda: "192.0.2.66" in noticed(), 40)
 
     step("the same over IPv6")
