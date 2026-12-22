@@ -277,7 +277,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
 - `thermo etc reset` does not exist yet.
-- arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
+- arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner, or with cloud-init data.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.

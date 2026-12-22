@@ -66,7 +66,15 @@ case $(<$p/version) in 0.*) echo "EARLY ACCESS: this version is for testing. Do 
 if [ "$(uname -m)" = x86_64 ]; then
   for f in avx2 bmi1 bmi2 fma movbe f16c; do grep -qw "$f" /proc/cpuinfo || stop "the processor lacks '$f' (x86-64-v3 is required). In Proxmox, set the CPU type to x86-64-v3 or host."; done
 fi
-nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
+# Cards are counted without their drivers, which are not in here. Adapters on USB
+# do not say what they are, so the drivers of the usual ones are.
+count_nics() {
+  nics=$(cat /sys/bus/pci/devices/*/class 2>/dev/null | grep -c '^0x0200')
+  local n
+  for n in /sys/class/net/*/device/subsystem; do case $(readlink "$n") in */usb) nics=$((nics + 1));; esac; done
+}
+count_nics
+for _ in 1 2 3 4 5; do [ "$nics" -lt 2 ] || break; sleep 1; count_nics; done # USB takes a moment
 [ "$nics" -ge 2 ] || stop "at least two network ports are required, found $nics."
 
 # --- choose a disk: never the medium we started from
