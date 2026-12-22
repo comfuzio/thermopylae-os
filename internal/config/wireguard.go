@@ -38,6 +38,8 @@ type Peer struct {
 	PublicKey    string   `json:"public_key,omitempty"`
 	PrivateKey   string   `json:"private_key,omitempty"`
 	PresharedKey string   `json:"preshared_key,omitempty"`
+	// Off keeps the device and its keys, but the router does not let it connect.
+	Off bool `json:"off,omitempty"`
 }
 
 const (

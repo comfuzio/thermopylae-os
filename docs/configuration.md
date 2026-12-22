@@ -234,6 +234,7 @@ A peer:
 | `address` | *Optional.* Its IPv4 address in `range`. Left out: the next free one. |
 | `reach` | `router`: only the router itself (its web interface, SSH and DNS). `networks`: also the `networks` named. `all`: every network, and the internet through home. |
 | `networks` | Only with `reach` `networks`: the networks it may reach. |
+| `off` | *Optional.* `true`: the device keeps its name, address and keys, but the router does not let it connect. |
 | `public_key` | *Optional.* The device's key. Left out: the router makes a key pair, and the file contains the private key. Given without `private_key`: the device keeps its own private key, and the file has none. |
 | `private_key` | Made by the router. Shown as `"hidden"`, like the other keys. |
 | `preshared_key` | *Optional.* A second key, as WireGuard allows. Shown as `"hidden"`. |

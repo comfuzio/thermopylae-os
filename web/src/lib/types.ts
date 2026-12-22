@@ -43,7 +43,7 @@ export interface VPN {
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
 }
 /** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
-export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
+export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; off?: boolean; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
 /** The WireGuard server, for your own phone or laptop. */
 export interface WireGuard { port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
@@ -111,7 +111,7 @@ export interface Status {
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
   /** seen: when each device last connected, in Unix seconds; 0: not since the router started. */
-  wireguard?: { peers: { name: string; seen: number }[] }
+  wireguard?: { peers: { name: string; seen: number; off?: boolean; rx?: number; tx?: number }[] }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   suricata?: SuricataStatus
   containers?: { list: ContainerState[]; storage_limit: number }

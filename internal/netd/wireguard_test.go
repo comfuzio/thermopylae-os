@@ -22,6 +22,10 @@ func TestServerConf(t *testing.T) {
 	if strings.Contains(s, "Address =") || strings.Contains(s, "DNS") {
 		t.Error("wg cannot read the fields of wg-quick")
 	}
+	w.Peers[0].Off = true
+	if s := serverConf(w); strings.Contains(s, pub) || !strings.Contains(s, "PrivateKey = KEY\n") {
+		t.Errorf("a device that is turned off may still connect:\n%s", s)
+	}
 }
 
 func TestPublicHost(t *testing.T) {
@@ -76,6 +80,7 @@ func TestCutOff(t *testing.T) {
 		{"one network less", with(func(_, t *config.Peer) { t.Networks = []string{"iot"} }), []netip.Addr{a("10.100.0.3"), a("fd3c:9e4b:1a07::3")}},
 		{"another address", with(func(p, _ *config.Peer) { p.Address = a("10.100.0.9") }), phoneOut},
 		{"removed", server(tab), phoneOut},
+		{"turned off", with(func(p, _ *config.Peer) { p.Off = true }), phoneOut},
 		{"server off", &config.Config{}, append(slices.Clone(phoneOut), a("10.100.0.3"), a("fd3c:9e4b:1a07::3"))},
 	} {
 		if got := cutOff(prev, tc.next); !slices.Equal(got, tc.want) {

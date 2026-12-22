@@ -143,6 +143,7 @@
   "wireguard.peers[].address",
   "wireguard.peers[].name",
   "wireguard.peers[].networks[]",
+  "wireguard.peers[].off",
   "wireguard.peers[].preshared_key",
   "wireguard.peers[].private_key",
   "wireguard.peers[].public_key",

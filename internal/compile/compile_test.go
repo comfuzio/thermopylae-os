@@ -419,3 +419,18 @@ func TestResolverRefusesPrivateAnswers(t *testing.T) {
 		}
 	}
 }
+
+// A device that is turned off has no way anywhere, whatever it could reach before.
+func TestPeerTurnedOff(t *testing.T) {
+	c := load(t)
+	c.WireGuard = &config.WireGuard{Port: 51820, Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6,
+		Peers: []config.Peer{{Name: "phone", Address: netip.MustParseAddr("10.100.0.2"), Reach: config.ReachAll}}}
+	has := func() bool { return strings.Contains(strings.Join(peerForward(c), "\n"), "10.100.0.2") }
+	if !has() {
+		t.Fatal("a device that may reach everything has no rule")
+	}
+	c.WireGuard.Peers[0].Off = true
+	if has() {
+		t.Error("a device that is turned off still has a rule")
+	}
+}

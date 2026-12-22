@@ -4,7 +4,7 @@
   import { get, message } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { sayReach } from '../lib/diff.ts'
-  import { ago } from '../lib/format.ts'
+  import { ago, bytes } from '../lib/format.ts'
   import { badWgRange, nextPeerAddress } from '../lib/ip.ts'
   import { qr, qrPath } from '../lib/qr.ts'
   import { conflictsOf, freeRange, uses } from '../lib/ranges.ts'
@@ -42,7 +42,8 @@
 
   // Whether a device is on the router already: then its file is there.
   const applied = (p: Peer) => !!p.public_key && !!app.base?.wireguard?.peers?.some((x) => x.public_key === p.public_key && x.name === p.name)
-  const seen = (name: string) => app.status?.wireguard?.peers.find((p) => p.name === name)?.seen ?? 0
+  const peerStatus = (name: string) => app.status?.wireguard?.peers.find((p) => p.name === name)
+  const seen = (name: string) => peerStatus(name)?.seen ?? 0
   const connected = (name: string) => Date.now() / 1000 - seen(name) < 180
 
   let f = $state<{ p: Peer; index: number } | null>(null)
@@ -90,7 +91,7 @@
       <thead><tr><th>{t.wg.name}</th><th>{t.wg.status}</th><th>{t.wg.address}</th><th>{t.wg.reach}</th></tr></thead>
       <tbody>{#each peers as p, i (p.public_key ?? p.name)}<tr class="open" onclick={() => open(p, i)}>
         <td><button class="link">{p.name}</button></td>
-        <td data-label={t.wg.status}>{#if !applied(p)}<span class="soft">{t.wg.fresh}</span>{:else}<span class="state"><span class="dot" class:up={connected(p.name)}></span>{connected(p.name) ? t.wg.connected : seen(p.name) ? t.wg.seen(ago(new Date(seen(p.name) * 1000).toISOString())) : t.wg.notConnected}</span>{/if}</td>
+        <td data-label={t.wg.status}>{#if p.off}<span class="state"><span class="dot"></span>{t.wg.deviceOff}</span>{:else if !applied(p)}<span class="soft">{t.wg.fresh}</span>{:else}<span class="state"><span class="dot" class:up={connected(p.name)}></span>{connected(p.name) ? t.wg.connected : seen(p.name) ? t.wg.seen(ago(new Date(seen(p.name) * 1000).toISOString())) : t.wg.notConnected}</span>{#if (peerStatus(p.name)?.rx ?? 0) + (peerStatus(p.name)?.tx ?? 0) > 0}<span class="soft small numbers">{t.wg.traffic(bytes(peerStatus(p.name)!.tx ?? 0), bytes(peerStatus(p.name)!.rx ?? 0))}</span>{/if}{/if}</td>
         <td data-label={t.wg.address}>{p.address ?? ''}</td><td data-label={t.wg.reach}>{sayReach(p)}</td>
       </tr>{/each}</tbody></table>
     {:else}<p class="empty">{t.wg.empty}</p>{/if}
@@ -125,6 +126,7 @@
       </div>
     {/if}
     <Field label={t.wg.name} hint={t.wg.nameHint} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={f!.p.name} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
+    <label class="toggle"><input type="checkbox" role="switch" checked={!f.p.off} onchange={(e) => (f!.p.off = !e.currentTarget.checked)} /><span><span class="on">{t.wg.on}</span><span class="soft small">{t.wg.onHint}</span></span></label>
     <fieldset><legend>{t.wg.reach}</legend>
       {#each ['router', 'networks', 'all'] as const as k (k)}<Check type="radio" label={t.wg.reachChoice[k][0]} hint={t.wg.reachChoice[k][1]} value={k} bind:group={f.p.reach as string} />{/each}
     </fieldset>
@@ -138,4 +140,5 @@
   .pad { padding: 14px; } legend { font-weight: 500; padding: 0; }
   .file { display: grid; gap: 10px; justify-items: start; } h3 { font-size: 1em; font-weight: 500; margin: 0; }
   .qr { width: min(100%, 280px); height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .toggle { display: flex; gap: 10px; align-items: start; cursor: pointer; } .toggle input { margin-top: 2px; } .toggle .on { display: block; font-weight: 500; }
 </style>
