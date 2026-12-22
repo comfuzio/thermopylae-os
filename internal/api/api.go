@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/alerts"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -155,6 +156,23 @@ func (s *Server) Handler() http.Handler {
 			l[i].You = l[i].IP == me.Unmap()
 		}
 		answer(w, l, err)
+	})
+	private.HandleFunc("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) {
+		out := struct {
+			Alerts   []alerts.Alert         `json:"alerts"`
+			Channels []alerts.ChannelStatus `json:"channels"`
+		}{[]alerts.Alert{}, []alerts.ChannelStatus{}}
+		err := s.Call(rpc.AlertsAPI, "list", nil, &out, quick)
+		answer(w, out, err)
+	})
+	private.HandleFunc("POST /api/alerts/test", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Channel string `json:"channel"`
+		}
+		if read(w, r, &q) {
+			// It waits for the channel's answer, so the page can show it.
+			answer(w, nil, s.Call(rpc.AlertsAPI, "test", q.Channel, nil, slow))
+		}
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {

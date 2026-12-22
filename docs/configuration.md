@@ -40,6 +40,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
+| `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
@@ -267,6 +268,18 @@ A list in use by a rule cannot be deleted.
 | `tls_upstreams` | *Optional.* Servers asked over DNS-over-TLS, each `address@name`: `9.9.9.9@dns.quad9.net`. Left out: the router asks the responsible servers itself, unencrypted. `thermo setup` chooses DNS4EU. |
 
 Every network asks the router, which validates answers with DNSSEC, and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+
+## Alerts
+
+The router always keeps its own list of alerts, for the web interface and `thermo alerts`. `channels` also sends them elsewhere. Without a channel, nothing leaves the router.
+
+| Field | What it is |
+|---|---|
+| `name` | The channel's name, used once: lower-case letter first, then letters, digits or `_`; at most 24. |
+| `type` | `discord`. |
+| `url` | The webhook that Discord shows for the channel. Whoever has it can post there, so it is shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
+| `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 ## Updates
 

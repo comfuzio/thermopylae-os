@@ -54,6 +54,7 @@ const usage = `thermo: manage this router
   thermo rollback               undo the change now
   thermo restore [-t SECONDS] N go back to configuration N; needs confirming too
   thermo history                past changes
+  thermo alerts [-json]         alert channels and the latest alerts
   thermo export FILE            save the settings, with their passwords and keys,
                                 in a file encrypted with a password you choose
   thermo import [-t SECONDS] FILE
@@ -96,7 +97,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"netd": runNetd, "guard": runGuard, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
+		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },

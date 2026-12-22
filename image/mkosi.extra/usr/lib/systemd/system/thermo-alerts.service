@@ -1,0 +1,42 @@
+[Unit]
+Description=thermopylae-os alerts (the list in the web interface, and the channels)
+After=thermo-netd.service thermo-guard.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/thermo alertd
+Restart=always
+RestartSec=5
+# It reads the router's state and sends messages out; nothing more. Root only
+# to read the stored configurations (0600), with no capabilities at all.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+StateDirectory=thermopylae-alerts
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/run/thermopylae/api
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# If memory runs out, this goes before routing does.
+MemoryMax=64M
+OOMScoreAdjust=600
+
+[Install]
+WantedBy=multi-user.target

@@ -48,6 +48,14 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return nil
 	case "netd.sock status":
 		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
+	case "alerts.sock list":
+		return give(map[string]any{"alerts": []map[string]any{{"id": 1, "kind": "wan.down", "subject": "wan1", "text": "Internet connection wan1 is down"}},
+			"channels": []map[string]any{{"name": "team", "state": "ok", "waiting": 0}}})
+	case "alerts.sock test":
+		if args.(string) != "team" {
+			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
+		}
+		return nil
 	case "guard.sock status":
 		return give(guard.Status{Pending: f.pending, Left: 5})
 	case "netd.sock check", "netd.sock prepare":
@@ -288,6 +296,20 @@ func TestRates(t *testing.T) {
 	got := rates(st, old, now, 2)
 	if got["wan1"] != (rate{8000, 2000}) || got["lan1"] != (rate{}) || len(got) != 2 {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestAlerts(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/alerts", "")
+	b.want(401, "POST", "/api/alerts/test", `{"channel": "team"}`)
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/alerts", ""); !strings.Contains(got, "wan1 is down") || !strings.Contains(got, `"name":"team"`) {
+		t.Errorf("list: %s", got)
+	}
+	b.want(204, "POST", "/api/alerts/test", `{"channel": "team"}`)
+	if got := b.want(422, "POST", "/api/alerts/test", `{"channel": "gone"}`); !strings.Contains(got, "Unknown Webhook") {
+		t.Errorf("a refused test should say why: %s", got)
 	}
 }
 
