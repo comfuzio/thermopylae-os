@@ -27,6 +27,9 @@ ProtectHome=yes
 PrivateTmp=yes
 StateDirectory=thermopylae
 RuntimeDirectory=thermopylae
+# To delete recordings of thermo-capture.
+ReadWritePaths=-/var/lib/thermopylae-capture
+SupplementaryGroups=thermo-capture
 RuntimeDirectoryPreserve=yes
 
 [Install]
