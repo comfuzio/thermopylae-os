@@ -7,9 +7,10 @@
 set -euo pipefail
 [ $# = 3 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
 generation=$1; chain=$2; dir=$3
-[ -s "$chain" ] || chain=<(echo '{"statements": []}')
+# Before the first statement there is no chain.
+statements='{"statements": []}'; [ ! -s "$chain" ] || statements=$(cat "$chain")
 revoked=$(jq -c --argjson g "$(jq .generation "$generation")" \
-	'[.statements[].statement | @base64d | fromjson | select(.type == "thermopylae-keys" and .kind == "revoke" and .generation == $g) | .key]' "$chain")
+	'[.statements[].statement | @base64d | fromjson | select(.type == "thermopylae-keys" and .kind == "revoke" and .generation == $g) | .key]' <<< "$statements")
 mkdir -p "$dir"
 n=0
 while IFS=$'\t' read -r role sum; do
