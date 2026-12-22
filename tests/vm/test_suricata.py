@@ -137,6 +137,14 @@ S(("", 8000), H).serve_forever()""")
     assert ask("hi") == "hello" and vm.run("ip netns exec pc ping -c1 -W2 192.0.2.1", check=False)[0] == 0
     print("MEMORY IPS:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
 
+    step("when the router says that it blocks, it does: also right after the change, and for many at once")
+    for _ in range(4):
+        apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids", 120)
+        apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips", 120)
+        assert ask("GET /thermopylae-test-malware", 2) == "", "malware got through right after the change"
+    many = vm.run("for i in $(seq 40); do (printf 'GET /thermopylae-test-malware\\n' | ip netns exec pc timeout 6 ncat -w 4 192.0.2.80 8000; echo) & done; wait", timeout=60)
+    assert "checked in" not in many, f"{many.count('checked in')} of 40 got through"
+
     step("a crash of Suricata: the router still routes, and Suricata comes back")
     e = engine(); vm.run(f"kill -9 {e}")
     assert ask("hi", 2) == "hello", "no routing without Suricata"
