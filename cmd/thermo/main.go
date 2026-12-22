@@ -77,6 +77,8 @@ const usage = `thermo: manage this router
                                 join a NetBird network, with a link or a setup key
   thermo netbird logout
   thermo lists                  premade address lists for port forwards
+  thermo etc diff [PATH]        what you changed in /etc, compared with the image
+  thermo etc reset PATH...      at the next start, use the image's version again
   thermo tv                     which TV channels your networks watch
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
@@ -98,7 +100,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "tv": showTV, "tv-run": runTV,
+		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
 		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
