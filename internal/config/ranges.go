@@ -150,6 +150,9 @@ func (c *Config) Uses() (out []Use) {
 	for _, z := range c.ZeroTier {
 		add(UseZeroTier, z.Name, z.Range)
 	}
+	if c.WireGuard != nil {
+		add(UseWGServer, "", c.WireGuard.Range)
+	}
 	return out
 }
 

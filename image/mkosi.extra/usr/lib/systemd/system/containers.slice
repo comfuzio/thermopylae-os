@@ -2,5 +2,12 @@
 Description=All user containers
 
 [Slice]
+# Routing goes on whatever the containers do: half of the memory for all of them
+# together, no swap, and a small share of the processors and the disk when the
+# router's own programs need them.
 MemoryMax=50%
+MemorySwapMax=0
+CPUWeight=20
+IOWeight=20
+TasksMax=8192
 ManagedOOMMemoryPressure=kill

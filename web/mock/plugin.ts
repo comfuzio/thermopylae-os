@@ -3,8 +3,8 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import { conflicts, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
+import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
+import type { Alert, AlertKind, Capture, Change, Client, Config, Event, Package, Packages, Progress, QueueTest, Status, ToolResult, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -27,6 +27,8 @@ export interface Control {
   removed?: boolean
   down?: string[]
   still?: boolean // nothing goes down by itself
+  /** Milliseconds added to the pings of a connection, like tc netem's delay. */
+  lag?: Record<string, number>
   loop?: boolean // a cable connects trunk1 to lan1
 }
 
@@ -61,6 +63,8 @@ const start = (): Config => ({
 })
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** A pretend WireGuard key: random, the right length. */
+const fakeKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 /** The tunnel's IPv6 address, if it carries all IPv6. */
 const this6 = (address?: string, allowed?: string) => {
   const a6 = address?.split(',').map((x) => x.trim().split('/')[0]!).find((x) => x.includes(':'))
@@ -142,16 +146,25 @@ class Router {
     netbird: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     zerotier: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
+  rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
+  // Containers: what their last image update found.
+  ct: Record<string, { result: 'updated' | 'newest'; restarts: number }> = {}
   version = '0.1.0'
   ready = ''
   installing = 0
+  // Tests of the delay: the line is slow and its provider's queue long, unless smart queues are on.
+  tests: QueueTest[] = []
+  testing = ''
   cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
   // Whom CrowdSec blocks for this router, and since when it is in the console.
   cs: { blocked: { address: string; reason: string; until: string }[]; console: string } = {
     blocked: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })), console: '',
   }
+  // Keys of the WireGuard server, by public key; the router's own under "".
+  keys = new Map<string, string>()
 
   constructor() {
     this.stored.set(1, start())
@@ -199,6 +212,36 @@ class Router {
     this.set('sweden', s % 150 < 110 || s % 150 > 125)
   }
 
+  /** A made-up history of the health check's pings, shaped like the router's. */
+  pings(range: string) {
+    const spans: Record<string, [number, number]> = { '1h': [3600, 2], '1d': [86400, 60], '7d': [604800, 60], '30d': [2592000, 900], '1y': [31536000, 900] }
+    const [secs, res] = spans[range]!
+    const step = Math.max(res, Math.ceil(secs / 720 / res) * res)
+    const now = Math.floor(Date.now() / 1000), to = (Math.floor(now / step) + 1) * step, from = to - secs
+    const born = Math.floor(this.began / 1000) - 3 * 86400 // the pretend router has run for three days
+    const c = this.config, eu = ['86.54.11.100', '9.9.9.9']
+    const want = [
+      ...c.wans.map((w) => ({ w, check: w.check?.length ? w.check : w.only?.length ? [] : eu })).filter((x) => x.check.length)
+        .flatMap(({ w, check }) => ['gateway', ...check].map((target) => ({ path: w.name || w.port, target, kind: 'wan' as const }))),
+      ...(c.vpns ?? []).flatMap((v) => (v.check?.length ? v.check : eu).map((target) => ({ path: v.name, target, kind: 'vpn' as const }))),
+    ]
+    const series = want.map((x, n) => {
+      const points = []
+      const base = x.target === 'gateway' ? 0.6 : (x.kind === 'vpn' ? 31 : 11) + (n % 3) * 4 + (x.path === 'wan2' ? 9 : 0)
+      for (let t = Math.max(from, Math.floor(born / step) * step); t < Math.min(to, now + 1); t += step) {
+        const recent = now - t < 300
+        const sent = Math.max(1, Math.round(Math.min(step, now - t + 1) / 2))
+        const down = recent && this.down.has(x.path) && x.target !== 'gateway'
+        const wave = Math.sin(t / 5400 + n) * 0.25 + 1
+        const lost = down ? sent : (t / step) % 97 === n % 97 ? Math.ceil(sent / 4) : 0
+        const extra = recent ? this.control.lag?.[x.path] ?? 0 : 0
+        const ms = Math.round((base * wave + extra) * 1000) / 1000
+        points.push(lost === sent ? { t, sent, lost } : { t, sent, lost, ms, jitter: Math.round(base * 0.08 * wave * 1000) / 1000, max: Math.round(ms * 1.6 * 1000) / 1000 })
+      }
+      return { ...x, points }
+    })
+    return { range, step, from, to, series }
+  }
   status(): Status {
     const c = this.config
     return {
@@ -214,6 +257,10 @@ class Router {
       // A network whose ID ends in 1 is approved; others wait for their controller.
       ...(this.installed('zerotier') ? { zerotier: { state: 'up', node: 'a1b2c3d4e5', online: true, networks: (this.config.zerotier ?? []).map((z) => z.id.endsWith('1') ? { name: z.name, id: z.id, state: 'up', address: z.range.replace(/\.0\/\d+$/, '.5') } : { name: z.name, id: z.id, state: 'approval' }) } } : {}),
       ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: this.cs.blocked.filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418, ...(this.cs.console && (this.config.crowdsec?.community ?? 'off') !== 'off' ? { console: this.cs.console } : {}) } } : {}),
+      ...(this.installed('suricata') ? { suricata: this.suricata() } : {}),
+      ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
+        ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
+      ...(c.wireguard ? { wireguard: { peers: (c.wireguard.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off ? {} : i === 0 ? { rx: 820_000_000, tx: 5_400_000_000 } : {}) })) } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -234,6 +281,15 @@ class Router {
     const s = n.ipv6.subnet
     return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
+  suricata(): NonNullable<Status['suricata']> {
+    const ips = this.config.suricata?.mode === 'ips', ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+    const alerts = [
+      { id: 3, time: ago(4), first: ago(30), count: 12, sid: 2027865, rule: 'ET INFO Observed DNS Query to .cloud TLD', category: 'Potentially Bad Traffic', severity: 2, proto: 'UDP', from: '10.0.10.23', to: '10.0.10.1:53', blocked: false },
+      { id: 2, time: ago(18), first: ago(18), count: 1, sid: 2018959, rule: 'ET MALWARE Possible Trojan Checkin', category: 'A Network Trojan was detected', severity: 1, proto: 'TCP', from: '10.0.10.42', to: '198.51.100.9:80', blocked: ips },
+      { id: 1, time: ago(95), first: ago(95), count: 3, sid: 2100498, rule: 'GPL ATTACK_RESPONSE id check returned root', category: 'Potentially Bad Traffic', severity: 2, proto: 'TCP', from: '192.0.2.80:80', to: '10.0.10.23:51544', blocked: false },
+    ].filter((a) => !this.config.suricata?.ignore?.includes(a.sid))
+    return { state: 'on', mode: ips ? 'ips' : 'ids', rules: { version: '11361', date: this.rulesAt, rules: 39805, failed: 0 }, checked: this.rulesAt, packets: 18_234_771, missed: 0, blocked: ips ? 41 : 0, alerts }
+  }
   installed(name: string) { return this.config.packages?.find((p) => p.name === name)?.version ?? '' }
   fetching(name: string, latest: string): Progress {
     const k = this.pk[name]!
@@ -249,6 +305,7 @@ class Router {
       { name: 'tailscale', title: 'Tailscale', about: 'Reach this router and your networks from anywhere, without opening a port.', service: 'Tailscale Inc., Canada and USA, or your own Headscale server', license: 'BSD-3-Clause', memory_mb: 50, latest: '1.106.6', size: 46_486_016 },
       { name: 'netbird', title: 'NetBird', about: 'Reach this router and your networks from anywhere through NetBird, without opening a port.', service: 'NetBird GmbH, Germany (where it hosts is not confirmed), or your own NetBird server', license: 'BSD-3-Clause', memory_mb: 90, latest: '0.85.2', size: 20_381_696 },
       { name: 'zerotier', title: 'ZeroTier', about: 'Put this router in ZeroTier networks, to reach it and your networks from anywhere, without opening a port.', service: 'ZeroTier Inc., USA, or your own ZeroTier controller', license: 'MPL-2.0', memory_mb: 30, latest: '1.16.2', size: 2_441_216 },
+      { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
     ]
     const packages = about.map((a): Package => {
@@ -328,7 +385,18 @@ class Router {
       if (a.type === 'email' && !a.to?.length) out.push(`alert channel ${a.name}: send to one address, and at most 10`)
       if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
     }
+    if (c.wireguard) {
+      const names = (c.wireguard.peers ?? []).map((p) => p.name)
+      if (new Set(names).size !== names.length) out.push('WireGuard server: a device name is used twice')
+      if (c.packages?.some((p) => p.name === 'netbird') && (c.wireguard.port ?? 51821) === 51820) out.push('WireGuard server: NetBird uses port 51820, please choose another one, like 51821')
+    }
     out.push(...conflicts(uses(c)).map(message)) // as the router says it
+    const used = new Set<string>()
+    for (const x of c.containers ?? []) {
+      if (!c.networks.some((n) => n.name === x.network && n.kind === 'containers')) out.push(`container ${x.name}: "${x.network}" is not a network for containers`)
+      if (used.has(x.address)) out.push(`container ${x.name}: the address ${x.address} is used twice`)
+      used.add(x.address)
+    }
     return out
   }
   run(gen: number) {
@@ -355,6 +423,7 @@ class Router {
       if (c.type === 'email') s.target = mailTarget(c)
       this.secrets.set(c.name, s)
     }
+    if (hidden.wireguard) this.wireguard(hidden)
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
@@ -366,6 +435,31 @@ class Router {
     this.run(to)
     if (this.control.cutOnApply) this.cut = true
     return to
+  }
+  /** What the router does when it stores a WireGuard server: its defaults, and keys made once. */
+  wireguard(c: Config) {
+    const w = c.wireguard!
+    w.port ??= c.packages?.some((p) => p.name === 'netbird') ? 51821 : 51820
+    w.range ??= freeRange(uses(c), 'wgserver', 24)
+    w.range6 ??= 'fd3c:9e4b:1a07::/64'
+    if (!this.keys.has('')) this.keys.set('', fakeKey())
+    w.private_key = 'hidden'
+    const base = w.range.split('/')[0]!.split('.').slice(0, 3).join('.')
+    for (const [i, p] of (w.peers ?? []).entries()) {
+      p.address ??= `${base}.${i + 2}`
+      if (!p.public_key) { p.public_key = fakeKey(); this.keys.set(p.public_key, fakeKey()) }
+      if (this.keys.has(p.public_key)) p.private_key = 'hidden'
+    }
+  }
+  peerFile(name: string): [number, unknown] {
+    const c = this.config, w = c.wireguard, p = w?.peers?.find((x) => x.name === name)
+    if (!w || !p) return [404, { error: `there is no device "${name}", or it is not applied yet` }]
+    const server = w.range!.split('/')[0]!.replace(/\d+$/, '1'), six = (n: string) => w.range6!.replace('::/64', `::${n}`)
+    const host = w.host || '203.0.113.40'
+    const allowed = p.reach === 'all' ? '0.0.0.0/0, ::/0' : [`${server}/32`, `${six('1')}/128`, ...(p.reach === 'networks' ? (p.networks ?? []).map((n) => c.networks.find((x) => x.name === n)!.address.replace(/\.\d+\//, '.0/')) : [])].join(', ')
+    const text = [`# ${p.name}, to reach ${c.hostname} from anywhere. Made by thermopylae-os.`, '[Interface]', this.keys.has(p.public_key!) ? `PrivateKey = ${this.keys.get(p.public_key!)}` : '# PrivateKey = the key this device made itself',
+      `Address = ${p.address}/32, ${six(p.address!.split('.')[3]!)}/128`, ...(p.reach === 'router' ? [] : [`DNS = ${server}`]), '', '[Peer]', `PublicKey = ${fakeKey()}`, `AllowedIPs = ${allowed}`, `Endpoint = ${host.includes(':') ? `[${host}]` : host}:${w.port}`, 'PersistentKeepalive = 25', ''].join('\n')
+    return [200, { name: `${c.hostname.slice(0, 15)}.conf`, text, ...(w.host ? {} : { note: 'The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS) is better.' }) }]
   }
   confirm() {
     clearTimeout(this.timer)
@@ -431,6 +525,15 @@ export function mock(): Plugin {
       case 'GET /api/status': return send(200, r.status())
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
       case 'GET /api/history': return send(200, r.history)
+      case 'GET /api/ping': case 'GET /api/ping.csv': {
+        const range = new URL(q.url ?? '', 'http://x').searchParams.get('range') || '1h'
+        if (!['1h', '1d', '7d', '30d', '1y'].includes(range)) return fail(400, 'the range must be one of 1h, 1d, 7d, 30d, 1y')
+        const h = r.pings(range)
+        if (path === '/api/ping') return send(200, h)
+        const rows = h.series.flatMap((s) => s.points.map((p) => [new Date(p.t * 1000).toISOString().replace('.000', ''), s.path, s.kind, s.target, p.sent, p.lost, Math.round((p.lost * 100000) / p.sent) / 1000, p.ms ?? '', p.jitter ?? '', p.max ?? ''].join(',')))
+        a.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ping-${range}.csv"` })
+        return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
+      }
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
       case 'POST /api/alerts/test': {
@@ -497,6 +600,19 @@ export function mock(): Plugin {
         return send(204)
       case 'POST /api/cloud/unlink': r.cloud = { linked: false, updates: false }; return send(200, { told: false })
       case 'POST /api/cloud/updates': r.cloud.updates = body.on; return send(204)
+      case 'GET /api/queues/test': return send(200, { ...(r.testing ? { running: r.testing } : {}), last: r.tests })
+      case 'POST /api/queues/test': {
+        const w = r.config.wans.find((x) => (x.name ?? x.port) === body.wan)
+        if (!w) return fail(404, `there is no internet connection "${body.wan}"`)
+        if (r.testing) return fail(409, 'a test is already running')
+        r.testing = body.wan
+        await new Promise((f) => setTimeout(f, 1500))
+        r.testing = ''
+        const shaped = !!w.down_kbit && !w.queues?.off
+        const x: QueueTest = { wan: body.wan, time: new Date().toISOString(), shaped, idle_ms: 11.6, down_ms: shaped ? 16.2 : 312, up_ms: shaped ? 14.9 : 187.4, down_kbit: shaped ? w.down_kbit! * 0.88 : 487000, up_kbit: shaped ? w.up_kbit! * 0.93 : 98000 }
+        r.tests = [...r.tests.filter((o) => o.wan !== x.wan || o.shaped !== shaped), x]
+        return send(200, x)
+      }
       case 'GET /api/update': return send(200, r.update())
       case 'POST /api/update/check': return send(204)
       case 'POST /api/update/install': r.installing = Date.now(); return send(204)
@@ -530,7 +646,26 @@ export function mock(): Plugin {
         if (body.key === 'wrong-key') return fail(409, 'The console did not accept this key')
         r.cs.console = new Date().toISOString()
         return send(204)
+      case 'POST /api/suricata/rules': r.rulesAt = new Date().toISOString(); return send(204)
       case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
+      case 'POST /api/containers/compose': {
+        // Enough of a compose file for the pages: service names and images.
+        const text: string = body.text ?? ''
+        if (/privileged:\s*true/.test(text)) return fail(422, 'service app: privileged is not allowed on the router')
+        const services = [...text.matchAll(/^ {2}([a-z][\w-]*):\s*\n {4}image:\s*(\S+)/gm)]
+        if (!services.length) return fail(422, 'the file has no services')
+        const cfg: Config = body.config, net = cfg.networks.find((n) => n.name === body.network)!
+        const base = net.address.split('.').slice(0, 3).join('.')
+        const taken = new Set((cfg.containers ?? []).map((x) => x.address))
+        let n = 1
+        const free = () => { while (taken.has(`${base}.${++n}`)); taken.add(`${base}.${n}`); return `${base}.${n}` }
+        const qualify = (i: string) => (i.split('/')[0]!.includes('.') ? i : `docker.io/${i.includes('/') ? '' : 'library/'}${i}`)
+        return send(200, { containers: services.map(([, name, image]) => ({ name: name!.replace(/-/g, '_'), image: qualify(image!), network: net.name, address: free(), memory_mb: 256, cpus: 1 })),
+          notes: /volumes:\s*\n\s*- \.\//.test(text) ? ['a folder on your computer became a volume on the router: copy its files there'] : [] })
+      }
+      case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
+      case 'POST /api/containers/update': r.ct[body.name] = { restarts: r.ct[body.name]?.restarts ?? 0, result: r.ct[body.name] ? 'newest' : 'updated' }; return send(204)
+      case 'GET /api/containers/logs': return send(200, { text: `${new URL(q.url!, 'http://x').searchParams.get('name')}: listening on :80\n` })
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {
         const f = (n: string) => new RegExp(`^\\s*${n}\\s*=\\s*(.+)$`, 'mi').exec(body.text)?.[1]?.trim()
@@ -578,6 +713,8 @@ export function mock(): Plugin {
         return
       }
     }
+    const peer = /^GET \/api\/wireguard\/([^/]+)$/.exec(key)
+    if (peer) { const [status, v] = r.peerFile(decodeURIComponent(peer[1]!)); return send(status, v) }
     const old = /^GET \/api\/config\/(\d+)$/.exec(key)
     if (old) {
       const config = r.stored.get(Number(old[1]))

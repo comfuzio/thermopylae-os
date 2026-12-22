@@ -1,0 +1,274 @@
+package suricata
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	ruleA = `alert http any any -> any any (msg:"ET MALWARE Test"; content:"evil"; classtype:trojan-activity; sid:2000001; rev:1;)`
+	ruleB = `alert dns any any -> any any (msg:"ET INFO Lookup"; dns.query; content:"x"; classtype:misc-activity; sid:2000002; rev:1;)`
+	ruleP = `alert tcp any any -> any any (msg:"ET PRO"; classtype:trojan-activity; sid:2800001; rev:1;)`
+	ruleI = `alert tcp any any -> any any (msg:"ET INFO Skipped"; classtype:misc-activity; sid:2000003; rev:1;)`
+)
+
+func archive(t testing.TB, files map[string]string) []byte {
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	w := tar.NewWriter(z)
+	w.WriteHeader(&tar.Header{Name: "rules/", Typeflag: tar.TypeDir, Mode: 0o755})
+	for name, text := range files {
+		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(text)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(text))
+	}
+	w.Close()
+	z.Close()
+	return b.Bytes()
+}
+
+func etOpen(t testing.TB) []byte {
+	return archive(t, map[string]string{
+		"rules/emerging-malware.rules": "# a comment\n" + ruleA + "\n\n#" + ruleB + "\n" + ruleB + "\n" + ruleP + "\n",
+		"rules/emerging-info.rules":    ruleI + "\n",
+		"rules/classification.config":  "config classification: trojan-activity,A Network Trojan was detected, 1\n",
+		"rules/reference.config":       "config reference: url http://\n",
+		"rules/LICENSE":                "BSD",
+	})
+}
+
+func TestUnpack(t *testing.T) {
+	dir := t.TempDir()
+	n, err := Unpack(bytes.NewReader(etOpen(t)), dir)
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "all.rules"))
+	if string(b) != ruleA+"\n"+ruleB+"\n" {
+		t.Errorf("rules: %q", b)
+	}
+	for _, f := range []string{"classification.config", "reference.config", "threshold.config"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := Unpack(bytes.NewReader([]byte("not an archive")), t.TempDir()); err == nil {
+		t.Error("a damaged archive was taken")
+	}
+	if _, err := Unpack(bytes.NewReader(archive(t, map[string]string{"rules/emerging-info.rules": ruleI + "\n", "rules/classification.config": "x", "rules/reference.config": "x"})), t.TempDir()); err == nil {
+		t.Error("an archive without rules was taken")
+	}
+}
+
+func TestFlowbits(t *testing.T) {
+	set := `alert http any any -> any any (msg:"ET INFO Sets"; flowbits:set,ET.x; classtype:misc-activity; sid:2000004; rev:1;)`
+	other := `alert http any any -> any any (msg:"ET INFO Sets other"; flowbits:set,ET.y; classtype:misc-activity; sid:2000005; rev:1;)`
+	uses := `alert http any any -> any any (msg:"ET MALWARE Uses"; flowbits:isset,ET.x; classtype:trojan-activity; sid:2000006; rev:1;)`
+	dir := t.TempDir()
+	if _, err := Unpack(bytes.NewReader(archive(t, map[string]string{"rules/emerging-info.rules": set + "\n" + other + "\n", "rules/emerging-malware.rules": uses + "\n",
+		"rules/classification.config": "x", "rules/reference.config": "x"})), dir); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "all.rules"))
+	want := uses + "\n" + strings.TrimSuffix(set, ")") + " noalert;)\n"
+	if string(b) != want {
+		t.Errorf("%s\nwanted\n%s", b, want)
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "all.rules"), filepath.Join(dir, "run.rules")
+	os.WriteFile(from, []byte(ruleA+"\n"+ruleB+"\n"), 0o600)
+	for _, c := range []struct {
+		s    Settings
+		want string
+	}{
+		{Settings{Mode: "ids"}, ruleA + "\n" + ruleB + "\n"},
+		{Settings{Mode: "ips"}, "drop" + strings.TrimPrefix(ruleA, "alert") + "\n" + ruleB + "\n"},
+		{Settings{Mode: "ips", Ignore: []int{2000001}}, ruleB + "\n"},
+	} {
+		if err := Prepare(from, to, c.s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(to); string(b) != c.want {
+			t.Errorf("%+v:\n%s", c.s, b)
+		}
+	}
+}
+
+func TestGood(t *testing.T) {
+	old := &RuleSet{Version: "100", Rules: 30000}
+	for _, c := range []struct {
+		loaded, failed int
+		old            *RuleSet
+		ok             bool
+	}{
+		{30000, 10, old, true}, {16000, 0, old, true}, {14000, 0, old, false}, {0, 0, nil, false},
+		{900, 101, nil, false}, {900, 100, nil, true}, {10, 0, &RuleSet{Version: "file", Rules: 30000}, true},
+	} {
+		if err := good(c.loaded, c.failed, c.old); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
+func TestTake(t *testing.T) {
+	s := &Status{Alerts: []Alert{}}
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	alert := func(at time.Time, src string, action string) []byte {
+		return []byte(`{"timestamp":"` + at.Format("2006-01-02T15:04:05.000000+0000") + `","event_type":"alert","src_ip":"` + src +
+			`","src_port":40000,"dest_ip":"192.0.2.1","dest_port":80,"proto":"TCP","alert":{"action":"` + action +
+			`","signature_id":2000001,"signature":"ET MALWARE Test","category":"A Network Trojan was detected","severity":1}}`)
+	}
+	if !s.Take(alert(now, "10.0.10.5", "allowed"), now) || len(s.Alerts) != 1 {
+		t.Fatal(s.Alerts)
+	}
+	a := s.Alerts[0]
+	if a.From != "10.0.10.5" || a.To != "192.0.2.1:80" || a.Blocked || a.Severity != 1 || a.SID != 2000001 || a.ID == 0 || !a.Time.Equal(now) {
+		t.Errorf("%+v", a)
+	}
+	s.Take(alert(now.Add(time.Minute), "10.0.10.5", "allowed"), now)
+	if len(s.Alerts) != 1 || s.Alerts[0].Count != 2 || s.Alerts[0].ID != a.ID || !s.Alerts[0].First.Equal(now) {
+		t.Errorf("not counted up: %+v", s.Alerts)
+	}
+	s.Take(alert(now.Add(2*time.Minute), "10.0.10.6", "blocked"), now)
+	s.Take(alert(now.Add(20*time.Minute), "10.0.10.5", "allowed"), now)
+	if len(s.Alerts) != 3 || !s.Alerts[1].Blocked || s.Alerts[0].ID <= s.Alerts[1].ID || s.Last != s.Alerts[0].ID {
+		t.Errorf("%+v", s.Alerts)
+	}
+	for i := range MaxAlerts + 10 {
+		s.Take(alert(now, "10.1.0."+string(rune('0'+i%10))+string(rune('0'+i/10%10))+"", "allowed"), now)
+	}
+	if len(s.Alerts) > MaxAlerts {
+		t.Error(len(s.Alerts))
+	}
+	if !s.Take([]byte(`{"event_type":"stats","stats":{"capture":{"kernel_packets":120,"kernel_drops":3},"decoder":{"pkts":100},"ips":{"blocked":7}}}`), now) ||
+		s.Packets != 120 || s.Missed != 3 || s.Blocked != 7 {
+		t.Errorf("%+v", s)
+	}
+	if s.Take([]byte(`{"event_type":"flow"}`), now) || s.Take([]byte(`nonsense`), now) {
+		t.Error("took what it should not")
+	}
+}
+
+func TestConfig(t *testing.T) {
+	ids := Config(Settings{Mode: "ids", Devices: []string{"br0.10", "br0.20"}, Home: []netip.Prefix{netip.MustParsePrefix("192.168.1.1/24"), netip.MustParsePrefix("203.0.113.0/24")}}, "/r/run.rules", "/r/set", "/run/suricata")
+	for _, want := range []string{"interface: br0.10", "cluster-id: 91", `HOME_NET: "[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10,203.0.113.0/24]"`,
+		"rule-files: [ /r/run.rules ]", "filename: /run/suricata/eve.sock", "profile: low", "classification-file: /r/set/classification.config"} {
+		if !strings.Contains(ids, want) {
+			t.Errorf("no %q in\n%s", want, ids)
+		}
+	}
+	if strings.Contains(ids, "nfq:") {
+		t.Error("nfq in IDS mode")
+	}
+	ips := Config(Settings{Mode: "ips"}, "/r", "/s", "/run")
+	if !strings.Contains(ips, "bypass-mark: 0x40000000") || strings.Contains(ips, "af-packet") {
+		t.Error(ips)
+	}
+	if c := command(Settings{Mode: "ips"}, "x"); strings.Join(c[len(c)-4:], " ") != "-q 0 -q 1" {
+		t.Error(c)
+	}
+}
+
+func TestDownload(t *testing.T) {
+	body := etOpen(t)
+	sum := md5.Sum(body)
+	md5s := hex.EncodeToString(sum[:])
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/open/version.txt":
+			w.Write([]byte("11362\n"))
+		case "/open/emerging.rules.tar.gz.md5":
+			w.Write([]byte(md5s))
+		case "/open/emerging.rules.tar.gz":
+			w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := Source
+	defer func() { Source = old }()
+	Source = srv.URL + "/open"
+	v, b, err := download(context.Background(), nil)
+	if err != nil || v != "11362" || !bytes.Equal(b, body) {
+		t.Fatal(v, len(b), err)
+	}
+	if v, b, err := download(context.Background(), &RuleSet{Version: "11362"}); err != nil || b != nil || v != "11362" {
+		t.Error("the same version again", err)
+	}
+	md5s = "0123"
+	if _, _, err := download(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Error(err)
+	}
+	Source = srv.URL + "/gone"
+	if _, _, err := download(context.Background(), nil); err == nil {
+		t.Error("no error without a server")
+	}
+}
+
+// TestUpdate needs Suricata itself: SURICATA=path to the package's directory.
+// Without it, a stand-in that answers like Suricata does.
+func TestUpdate(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("STATE_DIRECTORY", state)
+	old := programs
+	defer func() { programs = old }()
+	if p := os.Getenv("SURICATA"); p != "" {
+		programs = p
+	} else {
+		programs = t.TempDir()
+		os.WriteFile(filepath.Join(programs, "suricata"), []byte("#!/bin/sh\necho \"1 rule files processed. $(grep -c . \"$6\") rules successfully loaded, 0 rules failed, 0 rules skipped\"\n"), 0o755)
+		os.WriteFile(filepath.Join(programs, "classification.config"), nil, 0o644)
+		os.WriteFile(filepath.Join(programs, "reference.config"), nil, 0o644)
+	}
+	load := func(b []byte) Update {
+		os.WriteFile(filepath.Join(state, "import.tar.gz"), b, 0o600)
+		if err := RunRules(); err != nil {
+			t.Fatal(err)
+		}
+		var u Update
+		Read(filepath.Join(state, "update.json"), &u)
+		return u
+	}
+	u := load(etOpen(t))
+	if u.Problem != "" || u.Current == nil || u.Current.Rules != 2 || u.Current.Version != "file" {
+		t.Fatalf("%+v %+v", u, u.Current)
+	}
+	set, dir := Current(state)
+	if set == nil || filepath.Dir(dir) != filepath.Join(state, "rules") {
+		t.Fatal(set, dir)
+	}
+	// A damaged archive changes nothing.
+	u = load([]byte("broken"))
+	if u.Problem == "" || u.Current == nil || u.Current.Rules != 2 {
+		t.Errorf("%+v", u)
+	}
+	if _, now := Current(state); now != dir {
+		t.Error("the last good set was replaced")
+	}
+	// A newer set replaces it; only one older set stays.
+	time.Sleep(1100 * time.Millisecond)
+	load(etOpen(t))
+	time.Sleep(1100 * time.Millisecond)
+	load(etOpen(t))
+	sets, _ := filepath.Glob(filepath.Join(state, "rules", "file-*"))
+	if len(sets) != 2 {
+		t.Error(sets)
+	}
+}

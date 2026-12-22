@@ -237,3 +237,59 @@ func (w *WAN) takePassword(old []*Config) {
 		}
 	}
 }
+
+// Queues are the smart queues of a WAN (CAKE): they keep the waiting in the
+// router, where calls and games can skip it, instead of in the provider's box.
+type Queues struct {
+	Off  bool   `json:"off,omitempty"`  // keep the speeds, but do not shape
+	Link string `json:"link,omitempty"` // what the line is: ethernet (default), docsis, vdsl or adsl
+}
+
+// MaxKbit is the fastest line smart queues are for: 40 Gbit/s.
+const MaxKbit = 40_000_000
+
+// Links are the kinds of line, and the bytes each adds to a packet on the wire.
+var Links = map[string]int{
+	"ethernet": 38, // fibre and Ethernet: header, check sum, preamble and gap
+	"docsis":   18, // cable: what the cable modem counts
+	"vdsl":     22, // VDSL2 (PTM): header, check sum and PTM
+	"adsl":     32, // ADSL (ATM, LLC/SNAP): header, check sum and AAL5, in 53-byte cells
+}
+
+// Shaped tells whether this WAN has smart queues.
+func (w *WAN) Shaped() bool { return w.UpKbit > 0 && (w.Queues == nil || !w.Queues.Off) }
+
+// Link is the kind of line.
+func (w *WAN) Link() string {
+	if w.Queues == nil || w.Queues.Link == "" {
+		return "ethernet"
+	}
+	return w.Queues.Link
+}
+
+// Overhead is how many bytes the line adds to every IP packet: those of the
+// kind of line, PPPoE and the VLAN tag.
+func (w *WAN) Overhead() int {
+	n := Links[w.Link()]
+	if w.Addressing == "pppoe" {
+		n += 8
+	}
+	if w.VLAN > 0 {
+		n += 4
+	}
+	return n
+}
+
+func (w *WAN) validateQueues() (errs []error) {
+	q := w.Queues
+	if q == nil {
+		return nil
+	}
+	if _, ok := Links[q.Link]; q.Link != "" && !ok {
+		errs = append(errs, fmt.Errorf("WAN %s: the line must be ethernet, docsis, vdsl or adsl", w.ID()))
+	}
+	if !q.Off && w.UpKbit == 0 {
+		errs = append(errs, fmt.Errorf("WAN %s: smart queues need the download and upload speeds", w.ID()))
+	}
+	return errs
+}

@@ -25,7 +25,9 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/loop"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
@@ -52,6 +54,7 @@ type applied struct {
 
 type Daemon struct {
 	Store store.Store
+	Pings *ping.Store // the health check's history; nil keeps none
 
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
@@ -68,6 +71,7 @@ type Daemon struct {
 	retry6  bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
+	wgAddrs   string // of the WireGuard server, as last set
 
 	down  map[string]bool // WANs and VPNs whose health check fails
 	news  news
@@ -87,15 +91,18 @@ type Daemon struct {
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	csWake             chan struct{}     // asks CrowdSec for its list at once
+	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	asked              time.Time         // when we last looked for an update by ourselves
 	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
 	order              *CloudOrder       // the last one
+	shaped             map[string]string // the smart queues each WAN has, see shape
+	tests              []QueueTest       // the last tests of the delay
 }
 
 func New(s store.Store) *Daemon {
 	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{},
-		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}, csWake: make(chan struct{}, 1),
+		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}, csWake: make(chan struct{}, 1), shaped: map[string]string{},
 		leases6: map[string]Lease6{}, live6: map[string]bool{}, nets6: map[string][]netip.Prefix{}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)
@@ -387,6 +394,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		delete(d.down, name)
 		delete(d.sessions, name)
 		delete(d.problems, name)
+		delete(d.shaped, name) // its interface loses its queues
 	}
 	if ls, err = links(); err != nil {
 		return err
@@ -435,7 +443,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		}
 		d.routes(&s, c, w)
 	}
+	d.shapeAll(&s, c)
 	stale := d.tunnels(&s, c, ls, old.VPNs, tunnels)
+	d.wireguard(&s, c, ls)
 	if s.err != nil {
 		return s.err
 	}
@@ -448,6 +458,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			stale = append(stale, e.Path)
 		}
 	}
+	cut := cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c) + d.learned(c)); err != nil {
@@ -467,10 +478,13 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	for _, path := range stale {
 		forget(path)
 	}
+	forgetDevices(cut)
 	d.stamp()
 	d.mainRoute()
 	d.blocking(c)
+	d.ips(c)
 	again := d.crowdsecSettings(c)
+	look := d.suricataSettings(c)
 	d.packages(c)
 	if again && d.missing["crowdsec"] == "" {
 		d.guards = nil // "starting", until it answers again
@@ -478,9 +492,16 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			log.Print(err)
 		}
 	}
+	if look && d.missing["suricata"] == "" {
+		// packages() started it if it did not run; then this changes nothing.
+		if err := service("try-restart", suricata.Unit); err != nil {
+			log.Print(err)
+		}
+	}
 	if err := d.services(c, files); err != nil {
 		return err
 	}
+	containers(c)
 	if err := verify(c, nics); err != nil {
 		return err
 	}
@@ -615,9 +636,10 @@ func (d *Daemon) networks(s *script, c *config.Config, ls []link) {
 			s.do("bridge", "vlan del dev br0 self vid", strings.TrimPrefix(l.Name, "br0."))
 		}
 	}
+	bridges(s, c, ls)
 	for _, n := range c.Networks {
 		vid := fmt.Sprint(n.VLAN)
-		if find(ls, n.Dev()) == nil {
+		if !n.Containers() && find(ls, n.Dev()) == nil {
 			s.do("bridge", "vlan add dev br0 self vid", vid)
 			s.do("ip", "link add link br0 name", n.Dev(), "type", "vlan", "id", vid)
 		}
@@ -1068,7 +1090,13 @@ func (d *Daemon) factory() error {
 	d.guard.Set(nil)
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
-	d.tailnet, d.mesh, d.zt, d.netbirdLink, d.guards = nil, nil, nil, "", nil
+	containers(new(config.Config))
+	if ls, err := links(); err == nil {
+		var s script
+		bridges(&s, new(config.Config), ls)
+	}
+	d.ips(new(config.Config))
+	d.tailnet, d.mesh, d.zt, d.netbirdLink, d.guards, d.ids = nil, nil, nil, "", nil, nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")
@@ -1091,7 +1119,14 @@ func (d *Daemon) factory() error {
 	d.leases6, d.live6, d.nets6, d.retry6 = map[string]Lease6{}, map[string]bool{}, map[string][]netip.Prefix{}, false
 	os.RemoveAll(runDir + "/services")
 	os.Remove(runDir + "/applied.json")
-	d.endpoints, d.sessions, d.problems = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}
+	if d.cfg != nil {
+		for _, w := range d.cfg.WANs {
+			w.Queues, w.UpKbit = &config.Queues{Off: true}, 0
+			d.shape(&script{}, w) // a port keeps its qdiscs
+		}
+	}
+	d.endpoints, d.sessions, d.problems, d.shaped = map[string]netip.AddrPort{}, map[string]string{}, map[string]string{}, map[string]string{}
+	d.shapeAll(&script{}, new(config.Config))
 	d.cfg, d.leases, d.down, d.live = nil, map[string]Lease{}, map[string]bool{}, nil
 	d.state = applied{Mode: "factory"}
 	return nil

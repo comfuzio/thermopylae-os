@@ -65,6 +65,7 @@ export function uses(c: Config): Use[] {
   if (has('tailscale')) add('tailscale', undefined, TAILNET)
   if (has('netbird')) add('netbird', undefined, c.netbird?.range || TAILNET)
   for (const z of c.zerotier ?? []) add('zerotier', z.name, z.range)
+  if (c.wireguard?.range) add('wgserver', undefined, c.wireguard.range)
   return out
 }
 

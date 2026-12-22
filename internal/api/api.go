@@ -22,9 +22,11 @@ import (
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
+	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -206,7 +208,42 @@ func (s *Server) Handler() http.Handler {
 			answer(w, nil, s.Call(rpc.AlertsAPI, "unsubscribe", q, nil, quick))
 		}
 	})
+	private.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
+		h, err := s.pings(r)
+		answer(w, h, err)
+	})
+	private.HandleFunc("GET /api/ping.csv", func(w http.ResponseWriter, r *http.Request) {
+		h, err := s.pings(r)
+		if err != nil {
+			answer(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="ping-`+h.Range+`.csv"`)
+		h.CSV(w)
+	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
+	private.HandleFunc("POST /api/containers/compose", parseCompose)
+	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update"} {
+		private.HandleFunc("POST /api/containers/"+path, func(w http.ResponseWriter, r *http.Request) {
+			var q struct {
+				Name string `json:"name"`
+			}
+			if read(w, r, &q) {
+				answer(w, nil, s.Call(rpc.NetdAPI, op, q.Name, nil, quick))
+			}
+		})
+	}
+	private.HandleFunc("GET /api/containers/logs", func(w http.ResponseWriter, r *http.Request) {
+		var text string
+		err := s.Call(rpc.NetdAPI, "container-logs", r.URL.Query().Get("name"), &text, quick)
+		answer(w, map[string]string{"text": text}, err)
+	})
+	private.HandleFunc("GET /api/wireguard/{peer}", func(w http.ResponseWriter, r *http.Request) {
+		var f netd.PeerFile
+		err := s.Call(rpc.NetdAPI, "peer-file", r.PathValue("peer"), &f, quick)
+		answer(w, &f, err)
+	})
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {
 		var p netd.PackagesStatus
 		err := s.Call(rpc.NetdAPI, "packages", nil, &p, quick)
@@ -251,6 +288,9 @@ func (s *Server) Handler() http.Handler {
 			answer(w, nil, s.Call(rpc.NetdAPI, "netbird-login", q.Key, nil, 2*time.Minute))
 		}
 	})
+	private.HandleFunc("POST /api/suricata/rules", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "suricata-rules", nil, nil, time.Minute))
+	})
 	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
 	})
@@ -277,6 +317,21 @@ func (s *Server) Handler() http.Handler {
 		}
 		if read(w, r, &q) {
 			answer(w, nil, s.Call(rpc.NetdAPI, "crowdsec-enroll", q.Key, nil, 3*time.Minute))
+		}
+	})
+	private.HandleFunc("GET /api/queues/test", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.QueueTests
+		err := s.Call(rpc.NetdAPI, "queue-tests", nil, &q, quick)
+		answer(w, &q, err)
+	})
+	private.HandleFunc("POST /api/queues/test", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			WAN string `json:"wan"` // the speed test server is always ours to choose
+		}
+		if read(w, r, &q) {
+			var t netd.QueueTest
+			err := s.Call(rpc.NetdAPI, "queue-test", netd.QueueTestArgs{WAN: q.WAN}, &t, 2*time.Minute)
+			answer(w, &t, err)
 		}
 	})
 	s.cloudRoutes(private)
@@ -368,6 +423,22 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // ---- configuration
 
+// pings asks for the history of the health check's pings; range is 1h unless said.
+func (s *Server) pings(r *http.Request) (*ping.History, error) {
+	span := r.URL.Query().Get("range")
+	if span == "" {
+		span = "1h"
+	}
+	if _, ok := ping.Ranges[span]; !ok {
+		return nil, &rpc.Error{Text: "the range must be one of 1h, 1d, 7d, 30d, 1y", Code: 400}
+	}
+	var h ping.History
+	if err := s.Call(rpc.NetdAPI, "ping", span, &h, quick); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
 func (s *Server) config(w http.ResponseWriter, gen int) {
 	var c netd.Configuration
 	err := s.Call(rpc.NetdAPI, "config", gen, &c, quick)
@@ -449,6 +520,30 @@ func parseVPN(w http.ResponseWriter, r *http.Request) {
 		notes = []string{}
 	}
 	answer(w, map[string]any{"vpn": entry, "notes": notes}, nil)
+}
+
+// parseCompose turns a compose file into containers for the draft the page
+// edits, which may have a network for containers that is not applied yet.
+func parseCompose(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Text    string          `json:"text"`
+		Network string          `json:"network"`
+		Config  json.RawMessage `json:"config"`
+	}
+	if !read(w, r, &q) {
+		return
+	}
+	var c config.Config
+	if err := json.Unmarshal(q.Config, &c); err != nil {
+		fail(w, http.StatusBadRequest, "the request is not valid: "+err.Error())
+		return
+	}
+	res, err := compose.Convert([]byte(q.Text), &c, q.Network)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	answer(w, res, nil)
 }
 
 // ---- status

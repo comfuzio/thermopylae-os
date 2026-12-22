@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 )
@@ -66,6 +68,10 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
 		}
 		return nil
+	case "netd.sock ping":
+		f.asked = "ping " + args.(string)
+		return give(ping.History{Range: args.(string), Step: 6, Series: []ping.Series{{Key: ping.Key{Path: "wan1", Target: "gateway"}, Kind: "wan",
+			Points: []ping.Point{{Time: 1798538400, Sent: 3, Lost: 1, RTT: 1.5, Jitter: 0.5, Max: 2}}}}})
 	case "guard.sock status":
 		return give(guard.Status{Pending: f.pending, Left: 5})
 	case "netd.sock check", "netd.sock prepare":
@@ -93,6 +99,16 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(`{"kind": "thermopylae-os settings"}`)
 		}
 		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
+	}
+	if op == "queue-test" {
+		f.asked = fmt.Sprintf("%s %+v", op, args)
+		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
+	}
+	if op == "peer-file" {
+		if args.(string) != "phone" {
+			return &rpc.Error{Text: "there is no device", Code: 404}
+		}
+		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
 	}
 	switch op {
 	case "captures":
@@ -294,6 +310,31 @@ func TestCrowdSec(t *testing.T) {
 	}
 }
 
+func TestPing(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "GET", "/api/ping", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/ping", ""); f.asked != "ping 1h" || !strings.Contains(got, `"target":"gateway"`) || !strings.Contains(got, `"ms":1.5`) {
+		t.Errorf("%s: %s", f.asked, got)
+	}
+	b.want(400, "GET", "/api/ping?range=2h", "")
+	got := b.want(200, "GET", "/api/ping.csv?range=7d", "")
+	if f.asked != "ping 7d" || got != "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms\n2026-12-29T10:00:00Z,wan1,wan,gateway,3,1,33.333,1.5,0.5,2\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// The web interface can start a test of the delay, but not choose its server.
+func TestQueueTest(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/queues/test", `{"wan":"wan1"}`)
+	b.want(204, "POST", "/api/login", right)
+	if out := b.want(200, "POST", "/api/queues/test", `{"wan":"wan1"}`); !strings.Contains(out, `"down_ms":300`) || f.asked != "queue-test {WAN:wan1 Server:}" {
+		t.Error(out, f.asked)
+	}
+	b.want(400, "POST", "/api/queues/test", `{"wan":"wan1","server":"http://evil.example"}`)
+}
+
 func TestParseVPN(t *testing.T) {
 	_, _, b := start(t)
 	b.want(204, "POST", "/api/login", right)
@@ -383,4 +424,14 @@ func TestSettingsFile(t *testing.T) {
 	}
 	b.want(403, "POST", "/api/settings/open", `{"password":"wrong-password","file":"{}"}`)
 	b.want(400, "POST", "/api/settings/open", `{"password":"x","file":"{}","more":1}`)
+}
+
+func TestPeerFile(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/wireguard/phone", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/wireguard/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
+		t.Error(got)
+	}
+	b.want(404, "GET", "/api/wireguard/nope", "")
 }

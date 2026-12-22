@@ -3,7 +3,7 @@
 import { t } from '../texts.ts'
 import { clone, nameOf, renameExit, type Draft } from './edit.ts'
 import { host } from './ip.ts'
-import type { Client, CrowdSec, FirewallRule, Forward, NetBird, Rule, Tailscale, ZeroTierNet } from './types.ts'
+import type { Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -23,7 +23,7 @@ function named<T extends object>(what: (name: string) => string, key: (v: T) => 
   for (const a of after) {
     const b = before.find((x) => key(x) === key(a))
     if (!b) {
-      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic).map(([l, v]) => `${l} ${v}`).join(', ')) })
+      out.push({ kind: 'add', text: t.diff.added(what(name(a)), fields.map(([l, f]) => [l, f(a)] as const).filter(([, v]) => v !== t.diff.none && v !== t.off && v !== t.automatic && v !== t.wg.on).map(([l, v]) => `${l} ${v}`).join(', ')) })
       continue
     }
     const found = fields.filter(([, f]) => f(a) !== f(b)).map(([l, f]) => ({ kind: 'change' as const, text: t.diff.changed(what(name(a)), l, f(b), f(a)) }))
@@ -52,6 +52,7 @@ export const sayExit = (via: string) => (via === 'default' ? t.rules.automatic :
 export const sayRule = (r: Rule) => t.diff.rule(r.network ?? r.source ?? t.rules.anyone, [r.network && r.source ? r.source : '', traffic(r.protocol, r.ports), r.dest ? t.rules.to(r.dest) : ''].filter(Boolean).join(' '), sayExit(r.via))
 export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === 'internet' ? t.rules.internet : p)
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
+export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
 export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
 
 export function diff(before: Draft, after: Draft): Line[] {
@@ -79,7 +80,8 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
-      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.ipv6, (w) => onOff(w.ipv6)],
+      [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.queues, (w) => onOff(!!w.down_kbit && !w.queues?.off)],
+      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => onOff(w.ipv6)],
     ], b.wans, a.wans),
     ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [
@@ -87,6 +89,12 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
       [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
     ], b.vpns, a.vpns),
+    ...named(() => t.wg.title, () => 'x', () => 'x', [
+      [f.port, (x) => String(x.port ?? 51820)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
+    ], b.wireguard ? [b.wireguard] : [], a.wireguard ? [a.wireguard] : [] as WireGuard[]),
+    ...named(t.diff.peer, (p) => p.public_key || `new ${p.name}`, (p) => p.name, [
+      [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.wgState, (p) => (p.off ? t.wg.deviceOff : t.wg.on)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
+    ], b.wireguard?.peers ?? [], a.wireguard?.peers ?? []),
     ...named(t.diff.group, (g) => g.name, (g) => g.name, [
       [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
       [f.allDown, (g) => (g.when_all_down === 'default' ? t.groups.fallback : t.groups.block)],
@@ -102,6 +110,11 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.login, (c) => c.user || t.diff.none], [f.mailPassword, (c) => secret(c.password)], [f.from, (c) => c.from || t.diff.none], [f.to, (c) => list(c.to)],
       [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
     ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
+    ...named(t.diff.container, (x) => x.name, (x) => x.name, [
+      [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
+      [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
+      [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
+    ], b.containers, a.containers),
     ...named(t.diff.package, (p) => p.name, (p) => p.name, [[f.version, (p) => p.version]], b.packages, a.packages),
     ...named(() => 'Tailscale', () => 'x', () => 'x', [
       [f.manage, (x) => onOff(x.manage)], [f.networks, (x) => list(x.networks)], [f.control, (x) => x.control_url || t.automatic], [f.name, (x) => x.hostname || t.automatic],
@@ -115,6 +128,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'CrowdSec', () => 'x', () => 'x', [
       [f.community, (x) => t.crowdsec.modes[x.community ?? 'off'][0]], [f.allow, (x) => list(x.allow)],
     ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
+    ...named(() => 'Suricata', () => 'x', () => 'x', [
+      [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
+    ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
     ...(same(b.dns.tls_upstreams ?? [], a.dns.tls_upstreams ?? []) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, b.dns.tls_upstreams?.join(', ') || t.system.direct, a.dns.tls_upstreams?.join(', ') || t.system.direct) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]

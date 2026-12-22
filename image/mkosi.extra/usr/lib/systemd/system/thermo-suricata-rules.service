@@ -1,0 +1,51 @@
+# Gets the latest rules for Suricata, checks that Suricata reads them, and only
+# then puts them in place of the last good ones. Started by its timer, by
+# thermo-netd while there are none, and by "thermo suricata-rules".
+[Unit]
+Description=Rules for Suricata
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExtensionImages=/run/thermopylae/packages/suricata/suricata.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+ExecStart=/usr/bin/thermo suricata-rules-run
+TimeoutStartSec=30min
+User=thermo-suricata
+Group=thermo-suricata
+CapabilityBoundingSet=
+AmbientCapabilities=
+StateDirectory=suricata
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird -/var/lib/crowdsec
+PrivateMounts=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# Reading the rules to check them takes as much memory as Suricata needs for
+# them. If there is not that much, this is what goes, and the rules stay as they are.
+MemoryMax=900M
+OOMScoreAdjust=900
+Nice=10
+CPUWeight=20
+IOWeight=20

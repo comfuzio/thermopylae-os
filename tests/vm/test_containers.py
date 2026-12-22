@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Containers on the router: reachable from the LAN and not from the internet, kept
+over a restart, updated to a newer image, and one that eats memory does not stop routing.
+Usage: test_containers.py <raw dev image>   Needs no internet: the image is made here."""
+import copy, functools, http.server, json, os, shutil, sys, threading, time
+from router_lab import CONF, W1, Lab
+from ctrimage import build
+from vm import step
+
+ROOT = "/work/vm/containers-server"
+shutil.rmtree(ROOT, ignore_errors=True); os.makedirs(ROOT)
+REF = "localhost/thermo-test:1"
+build(f"{ROOT}/v1.tar", REF, "1"); build(f"{ROOT}/v2.tar", REF, "2")
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 8000), functools.partial(Quiet, directory=ROOT)); threading.Thread(target=server.serve_forever, daemon=True).start()
+lab = Lab(sys.argv[1], "containers"); vm = lab.vm
+WEB = "10.89.0.10"
+conf = copy.deepcopy(CONF)
+conf["networks"].append({"name": "apps", "kind": "containers", "address": "10.89.0.1/24"})
+conf["containers"] = [{"name": "web", "image": REF, "network": "apps", "address": WEB, "ports": ["80"], "from": ["lan"],
+                       "env": {"NOTE": "first"}, "volumes": ["data:/data"], "memory_mb": 64}]
+hog = {"name": "hog", "image": REF, "network": "apps", "address": "10.89.0.11", "command": ["eat"], "memory_mb": 8192}
+
+load = lambda name: vm.run(f"curl -fsS -o /root/{name} http://10.0.2.2:8000/{name} && podman load -q -i /root/{name}", timeout=120)
+ask = lambda ns, host=WEB: vm.run(f"ip netns exec {ns} curl -sS -m 3 http://{host}/", check=False)
+answers = lambda ns, host=WEB: ask(ns, host)[0] == 0
+ct = lambda name: next((x for x in (lab.status().get("containers") or {}).get("list", []) if x["name"] == name), {})
+running = lambda name: ct(name).get("state") == "running"
+pid = lambda unit: vm.run(f"systemctl show -P MainPID {unit}")
+routes = lambda: vm.run("ip netns exec pc ping -c1 -W1 192.0.2.1", check=False)[0] == 0
+
+
+def apply(c):
+    vm.run(f"thermo apply {lab.write('c', c)} && thermo confirm", timeout=180)
+
+
+try:
+    step("a router with a network for containers, and a small web server in it")
+    lab.up(); lab.install()
+    apply(CONF); lab.wans("wan1", "wan2", "wan3")   # before that there is no DHCP, and no way to the image
+    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
+    vm.run("systemctl start thermo-container-setup", timeout=60)   # before the first image, or its data stops the limit
+    load("v1.tar")
+    apply(conf); lab.wans("wan1", "wan2", "wan3")
+    lab.wait("the container", lambda: running("web"), 120)
+    lab.wait("its answer", lambda: answers("pc"), 30)
+    out = ask("pc")[1]; print(out)
+    assert "version=1" in out and "note=first" in out, out
+    vm.run("ip link show ct-apps")
+
+    step("only the LAN reaches it: not the IoT network, not the internet")
+    assert not answers("iot"), "the IoT network is not in from"
+    vm.run("ip -n isp route replace 10.89.0.0/24 via 198.51.100.2")
+    assert not answers("isp"), "the internet reaches a container"
+    assert not answers("isp", W1), "the router's WAN address answers on port 80"
+    # It reaches the internet itself, as a device on a network does.
+    assert vm.run("nsenter -t $(podman inspect -f '{{.State.Pid}}' web) -n ping -c1 -W2 192.0.2.1", check=False)[0] == 0
+
+    step("root in the container is nobody on the router")
+    host_uid = int(vm.run("stat -c %u /proc/$(podman inspect -f '{{.State.Pid}}' web)"))
+    assert host_uid >= 2147483647, host_uid
+    assert "uid=0" in ask("pc")[1]
+
+    step("a port forward makes it reachable from the internet, and nothing else does")
+    fwd = copy.deepcopy(conf); fwd["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 8080, "to": WEB, "to_port": 80}]
+    apply(fwd)
+    lab.wait("the forward", lambda: vm.run(f"ip netns exec isp curl -sS -m 3 http://{W1}:8080/", check=False)[0] == 0, 30)
+    assert not answers("isp"), "the forward opened more than its port"
+    apply(conf)
+
+    step("it is still there after a restart, with its data")
+    vm.kill(); lab.up(); lab.wans("wan1", "wan2", "wan3")
+    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)   # the lab's devices are new, too
+    lab.wait("the container", lambda: running("web"), 120)
+    lab.wait("its answer", lambda: answers("pc"), 30)
+    assert "note=first" in ask("pc")[1]
+
+    step("a newer image: updated by hand, the data stays")
+    load("v2.tar")
+    print(vm.run("thermo container update web", timeout=300))
+    lab.wait("version 2", lambda: "version=2" in ask("pc")[1], 60)
+    assert "note=first" in ask("pc")[1]
+    assert ct("web").get("update", {}).get("result") == "updated", ct("web")
+    print(vm.run("thermo container update web", timeout=300))
+    assert ct("web")["update"]["result"] == "newest", ct("web")
+
+    step("a container that eats all memory: it is stopped, routing goes on")
+    netd, api = pid("thermo-netd"), pid("thermo-api")
+    hungry = copy.deepcopy(conf); hungry["containers"].append(hog)
+    apply(hungry)
+    lab.wait("the first kill", lambda: int(vm.run("systemctl show -P NRestarts thermo-container@hog")) >= 1, 180)
+    end, lost = time.time() + 60, 0
+    while time.time() < end:
+        lost += not routes()
+        assert lab.status()["wans"], "thermo status stops answering"
+        time.sleep(1)
+    print("pings lost while it ate:", lost)
+    assert lost <= 3, lost
+    assert answers("pc"), "the other container stops"
+    assert (pid("thermo-netd"), pid("thermo-api")) == (netd, api), "the router's own services were hit"
+    kills = vm.run("journalctl -k -o cat | grep -i 'oom-kill:' || true")
+    print(kills[-600:])
+    assert kills and all("/containers.slice/" in x for x in kills.splitlines() if "oom-kill:" in x), kills
+    used = int(vm.run("cat /sys/fs/cgroup/containers.slice/memory.peak")) // 2**20
+    total = int(vm.run("awk '/MemTotal/{print int($2/1024)}' /proc/meminfo"))
+    print(f"containers took at most {used} of {total} MiB")
+    assert used <= total // 2 + 16, used
+
+    step("removed: its unit stops, the others go on")
+    apply(conf)
+    lab.wait("hog gone", lambda: vm.run("systemctl is-active thermo-container@hog", check=False)[0] != 0, 60)
+    assert answers("pc")
+    # The lab has no update server, so the download of the package "system" fails.
+    failed = vm.run("systemctl --failed --no-legend --plain | grep -v 'thermo-container@hog\\|thermo-package-fetch@system' || true"); assert failed == "", failed
+    print("CONTAINERS TEST PASSED")
+finally:
+    vm.kill(); server.shutdown()

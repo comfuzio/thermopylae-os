@@ -302,6 +302,51 @@ s.send(bytes.fromhex(sys.argv[2].replace(":", "")) + s.getsockname()[4] + b"\x88
 EOF
   wait
   ;;
+slow)     # the line of wan1 becomes slow, with a long queue in the provider's box, as most have: $2 Mbit/s down, $3 up
+  ip netns exec isp tc qdisc replace dev w1 root netem rate "${2}mbit" limit 500   # about 300 ms at 20 Mbit/s
+  ip -n isp link add ifbu type ifb 2>/dev/null || true; ip -n isp link set ifbu up
+  ip netns exec isp tc qdisc replace dev ifbu root netem rate "${3}mbit" limit 300
+  ip netns exec isp tc qdisc replace dev w1 clsact
+  ip netns exec isp tc filter replace dev w1 ingress pref 1 matchall action mirred egress redirect dev ifbu
+  ;;
+speed)    # a speed test server, at http://100.64.9.2:8080, that speaks like speed.cloudflare.com, one hop behind the
+          # provider. It sends with CUBIC, as most servers do: the router's own BBR, which this namespace would
+          # inherit, fills the queue in front of w1 only at first and then empties it. It sends packets of the
+          # size on a real line: the queue counts packets, and one of 64 KB would count as one.
+  ip netns exec vps ethtool -K eth0 tso off gso off
+  cat > /root/speed.py <<'EOF'
+import http.server, socket, socketserver, urllib.parse
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path != "/__down": self.send_error(404); return
+        n = int(urllib.parse.parse_qs(u.query).get("bytes", ["0"])[0]); block = bytes(65536)
+        self.send_response(200); self.send_header("Content-Length", str(n)); self.end_headers()
+        try:
+            while n > 0: k = min(n, len(block)); self.wfile.write(block[:k]); n -= k
+        except OSError: pass
+    def do_POST(self):
+        if self.path != "/__up": self.send_error(404); return
+        n = int(self.headers["Content-Length"])
+        try:
+            while n > 0:
+                b = self.rfile.read(min(n, 65536))
+                if not b: return
+                n -= len(b)
+        except OSError: return
+        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True; allow_reuse_address = True
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_CONGESTION, b"cubic"); super().server_bind()
+S(("100.64.9.2", 8080), H).serve_forever()
+EOF
+  systemctl stop isp-speed 2>/dev/null || true; systemctl reset-failed isp-speed 2>/dev/null || true
+  systemd-run -q --unit isp-speed ip netns exec vps python3 /root/speed.py
+  for i in $(seq 50); do ip netns exec vps bash -c 'exec 3<>/dev/tcp/100.64.9.2/8080' 2>/dev/null && break; sleep 0.1; done
+  ;;
 pppoe-stop)
   systemctl stop pppoe-server 2>/dev/null || true; systemctl reset-failed pppoe-server 2>/dev/null || true
   ip -n isp link del w2v 2>/dev/null || true

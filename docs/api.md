@@ -66,6 +66,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/crowdsec/block` | `{address, hours}`: an address or a network (at most a /16, or a /32 for IPv6), for 1 to 8760 hours | 204. Blocked at once by hand, and never reported. 422 for your own networks, your providers' gateways, VPN servers and your exceptions |
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
 | `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
+| `POST /api/suricata/rules` | | 204: Suricata looks for new rules now |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `GET /api/captures` | | `{running, files}`: the recording of traffic that runs, or null, and the finished ones, newest first, see below |
 | `POST /api/captures` | `{on, address, protocol, port, filter, full, own, seconds, mb}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
@@ -75,7 +76,14 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/tools` | | `{last}`: what the tool that runs found so far, or the last one, or null, see below |
 | `POST /api/tools` | `{tool, target, via, type, server, to, protocol, port}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
 | `POST /api/tools/stop` | | 204: it ends, and what it found stays |
+| `POST /api/containers/compose` | `{text, network, config}`: a compose file, the network for containers to use (empty: the first one), and the configuration it is for, such as the draft being edited | `{containers, notes}`: entries for `containers` with free addresses, and what was left out. 422 for what is refused, such as `privileged` or the Docker socket |
+| `POST /api/containers/restart` | `{name}` | 204 |
+| `POST /api/containers/update` | `{name}` | 204. The router downloads the image again in the background and restarts the container if it changed; the status says how it ended |
+| `GET /api/containers/logs?name=NAME` | | `{text}`: the last 200 lines it wrote |
+| `GET /api/wireguard/{peer}` | | `{name, text, note}`: the WireGuard file of a device of the server, from the running configuration, and the file name to save it under. It contains the device's private key. `note`, if there, tells about the address in it: the router's current one, which may change, or one behind another router. 409 while the router has no internet address and the configuration names none |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
+| `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
+| `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
@@ -115,7 +123,23 @@ With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, ad
 
 With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"], "range": "10.100.0.0/16"}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from the addresses in `range` (default 100.64.0.0/10), and NetBird is stopped if its server gives the router another one. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused, unless `range` is outside 100.64.0.0/10.
 
+With a network for containers, the status has `containers`: `{list, storage_limit}`. Each entry of `list` is `{name, state, memory, restarts, since, updating, update}`: `state` is `running`, `starting` (also while its image downloads), `stopping`, `stopped`, `failed` or `off` (turned off in the configuration); `memory` is in bytes; `update` is `{time, result, text}` of the last look for a newer image, with `result` `updated`, `newest` or `failed`. `storage_limit` is how many bytes images and volumes may use, 0 for no limit. See [configuration.md](configuration.md#containers).
+
+With the WireGuard server on, the status has `wireguard`: `{peers: [{name, seen}]}`, where `seen` is when the device last connected, in Unix seconds, or 0 if not since the router started. A device that is in use connects again every two minutes.
+
 With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused, console}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed or you blocked by hand, and blocks now (`{address, reason, until}`, at most 100; `reason` is `thermopylae/manual` for blocks by hand), `console` is when the router joined the CrowdSec console, if it did, `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
+
+With Suricata installed, the status has `suricata`: `{state, mode, problem, rules, checked, update, packets, missed, blocked, alerts}`. `state` is `rules` (waiting for its first rules), `starting` or `on`. `rules` is the set in use, `{version, date, rules, failed}`; `checked` when the router last looked for new ones, and `update` why that failed, if it did. `alerts` are the latest 200, newest first: `{id, time, first, count, sid, rule, category, severity, proto, from, to, blocked}`; the same rule between the same addresses within 10 minutes counts up. Severity 1 and alerts that stopped a connection also become events, as warnings; severity 2 as information; at most 10 a minute. The configuration's part is `"suricata": {"mode": "ips", "ignore": [2100498]}`, see [configuration.md](configuration.md#suricata).
+
+Ping history. The health check pings each WAN's and VPN's `check` targets (by default DNS4EU and Quad9) every 2 seconds, and a WAN's gateway too; the gateway does not count for health, because some providers' gateways do not answer. The router keeps every 2 s for an hour, every minute for 7 days and every 15 minutes for a year, in `/var/lib/thermopylae/ping`, which survives restarts and updates. Each path and target takes 1.1 MB, and there are at most 24 (27 MB): beyond that the one written longest ago goes. Reading the history writes it out; otherwise a crash loses the last minute at most.
+
+```json
+{"range": "1h", "step": 6, "from": 1798534806, "to": 1798538406,
+ "series": [{"path": "wan1", "target": "gateway", "kind": "wan",
+             "points": [{"t": 1798538400, "sent": 3, "lost": 1, "ms": 1.5, "jitter": 0.5, "max": 2}]}]}
+```
+
+`step` is the seconds per point, chosen so that a series has at most about 720; `t` is the start of a step in Unix seconds. Steps without pings (the path had no connection, or the router was off) are left out: draw a gap where two points are more than one `step` apart. `ms` is the average time of the answers, `jitter` the average change between two answers in a row, `max` the slowest; all three are missing when every ping was lost. A series is listed for every target of the configuration that runs, also before it has points. `kind` is `wan` or `vpn`; a VPN has no gateway.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 

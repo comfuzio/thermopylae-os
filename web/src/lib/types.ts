@@ -3,11 +3,22 @@ export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number }
 export interface DHCP { start: string; end: string; lease_seconds?: number }
-export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number } }
+export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
+/** A service that runs on the router itself, see docs/configuration.md#containers. */
+export interface Container {
+  name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; cpus?: number; stopped?: boolean
+}
+export interface ContainerState {
+  name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
+  update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }
+}
 export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
+  /** Smart queues: on with the speeds, unless off. */
+  queues?: { off?: boolean; link?: Link }
   /** The provider's voice service instead of the internet: only for these addresses. */
   only?: string[]
   /** Its own names, and who knows them. */
@@ -18,6 +29,11 @@ export interface WAN {
   /** The networks that get its TV streams. One WAN at most. */
   tv?: string[]
 }
+/** The kind of line, for the bytes it adds to each packet. */
+export type Link = 'ethernet' | 'docsis' | 'vdsl' | 'adsl'
+/** The delay through a WAN without load and while downloading or uploading, in ms. */
+export interface QueueTest { wan: string; time: string; shaped: boolean; idle_ms: number; down_ms: number; up_ms: number; down_kbit: number; up_kbit: number }
+export interface QueueTests { running?: string; last: QueueTest[] }
 /** One VLAN of a provider, as it is now. */
 export interface Line { name: string; port: string; role: 'internet' | 'service' | 'bridge'; vlan_id: number; mode: string; pbit: number; state: 'up' | 'down'; up_since?: string }
 /** A VLAN of the provider that goes to your own ports as it is. */
@@ -26,6 +42,10 @@ export interface VPN {
   name: string; path: number; via?: string; endpoint: string; address: string; address6?: string; dns?: string
   public_key: string; private_key: string; preshared_key?: string; mtu?: number; check?: string[]
 }
+/** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
+export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; off?: boolean; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
+/** The WireGuard server, for your own phone or laptop. */
+export interface WireGuard { port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
 export interface Group { name: string; members: Member[]; when_all_down?: 'block' | 'default' }
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
@@ -53,15 +73,25 @@ export interface ZeroTierNet { name: string; id: string; range: string; manage?:
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
+/** ids: Suricata reads a copy of the traffic and tells. ips: the traffic waits for it, and it also stops malware and attacks. ignore: rules turned off. */
+export interface Suricata { mode?: 'ids' | 'ips'; ignore?: number[] }
+/** What Suricata noticed. The same rule between the same addresses counts up. severity 1 is high. */
+export interface SuricataAlert { id: number; time: string; first: string; count: number; sid: number; rule: string; category: string; severity: number; proto: string; from: string; to: string; blocked: boolean }
+export interface RuleSet { version: string; date: string; rules: number; failed: number }
+export interface SuricataStatus {
+  state: 'rules' | 'starting' | 'on'; mode: 'ids' | 'ips'; problem?: string; rules?: RuleSet; checked: string; update?: string
+  packets: number; missed: number; blocked: number; alerts: SuricataAlert[]
+}
 
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
-  vpns?: VPN[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
+  vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[] }
   alerts?: { channels?: AlertChannel[] }
-  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec
+  packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
+  containers?: Container[]
 }
 
 export interface Status {
@@ -74,7 +104,11 @@ export interface Status {
   tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
+  /** seen: when each device last connected, in Unix seconds; 0: not since the router started. */
+  wireguard?: { peers: { name: string; seen: number; off?: boolean; rx?: number; tx?: number }[] }
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
+  suricata?: SuricataStatus
+  containers?: { list: ContainerState[]; storage_limit: number }
   system?: System
   pending: { from: number; to: number } | null
   left: number

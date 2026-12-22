@@ -4,8 +4,10 @@ import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { bytes, clock } from '../../src/lib/format.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { grade, overhead } from '../../src/lib/queues.ts'
+import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -368,6 +370,86 @@ describe('packages', () => {
     setPackage(c, 'crowdsec', '1.8.3'); c.crowdsec = { community: 'receive' }
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
+  })
+  it('Suricata: its mode and the rules turned off, in the list of changes', () => {
+    const b = base(); setPackage(b, 'suricata', '8.0.9')
+    expect(texts(b, (c) => { c.suricata = { mode: 'ips', ignore: [2100498, 2018959] } })).toEqual(['Suricata: mode Tell me (IDS) → Also stop them (IPS)', 'Suricata: rules turned off none → 2100498, 2018959'])
+    const c = clone(b); c.suricata = { mode: 'ips' }
+    removePackage(c, 'suricata')
+    expect([c.packages, c.suricata]).toEqual([[], undefined])
+  })
+  it('containers: their own network, addresses, names and the change summary', () => {
+    const c = base()
+    expect(freeContainerAddress(c)).toBeNull()
+    c.networks.push({ name: 'apps', vlan: 0, address: '10.89.0.1/24' })
+    makeContainerNetwork(c)
+    const net = c.networks.find((n) => n.kind === 'containers')!
+    expect([net.name, net.address]).toEqual(['apps1', '10.89.1.1/24'])
+    // A network for containers is not a VLAN: ports cannot carry it.
+    expect(vlans(c).map((n) => n.name)).not.toContain('apps1')
+    expect(carried(c).map((n) => n.name)).not.toContain('apps1')
+    expect(freeContainerAddress(c)).toBe('10.89.1.2')
+    c.containers.push({ name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps1', address: '10.89.1.2', ports: ['80'], from: ['lan'], memory_mb: 128 })
+    expect(freeContainerAddress(c)).toBe('10.89.1.3')
+    expect(usesOfNetwork(c, 'apps1')).toEqual(['container web'])
+    expect(usesOfNetwork(c, 'lan')).toContain('container web')
+    renameNetwork(c, 'lan', 'home')
+    expect(c.containers[0]!.from).toEqual(['home'])
+    expect(texts(base(), (x) => { x.networks.push(clone(net)); x.containers = clone(c.containers) })).toContain(
+      'Container web: new, image docker.io/library/nginx:1.27, address apps1, 10.89.1.2, ports 80, reachable from home, memory 128 MB, processors 1, runs on')
+  })
+})
+
+describe('smart queues', () => {
+  it('counts the bytes of the line as the router does', () => {
+    expect(overhead('ethernet', false, false)).toBe(38)
+    expect(overhead('vdsl', true, true)).toBe(34)
+    expect(overhead('adsl', true, false)).toBe(40)
+    expect(overhead('docsis', false, true)).toBe(22)
+  })
+  it('grades the delay by the worse direction', () => {
+    const x = { wan: 'wan1', time: '', shaped: false, idle_ms: 10, down_ms: 25, up_ms: 12, down_kbit: 1, up_kbit: 1 }
+    expect(grade(x)).toBe('good')
+    expect(grade({ ...x, up_ms: 90 })).toBe('fair')
+    expect(grade({ ...x, down_ms: 400 })).toBe('bad')
+  })
+  it('says when they change', () => {
+    const b = base(), a = clone(b)
+    Object.assign(a.wans[0]!, { down_kbit: 100000, up_kbit: 20000, queues: { link: 'vdsl' } })
+    const text = diff(b, a).map((c) => c.text)
+    expect(text).toContain('Internet connection wan1: smart queues off → on')
+    expect(text).toContain('Internet connection wan1: kind of line Fibre, Ethernet or other → VDSL')
+    const c = clone(a); c.wans[0]!.queues = { off: true, link: 'vdsl' }
+    expect(diff(a, c).map((x) => x.text)).toEqual(['Internet connection wan1: smart queues on → off'])
+  })
+})
+
+describe('WireGuard server', () => {
+  it('takes a free range, and its range is one of all ranges', () => {
+    expect(freeRange(uses(base()), 'wgserver', 24)).toBe('10.100.0.0/24')
+    const b = base()
+    b.wireguard = { range: '10.0.20.0/24' }
+    expect(uses(b)).toContainEqual({ kind: 'wgserver', range: '10.0.20.0/24' })
+    expect(conflictsOf(b, 'wgserver')).toEqual(['network iot (10.0.20.0/24) and the WireGuard server (10.0.20.0/24) overlap: change the range of the WireGuard server'])
+  })
+  it('checks ranges and hands out addresses', () => {
+    expect(['10.255.0.0/24', '10.255.0.1/24', '10.0.0.0/8', '10.9.9.0/30', '100.64.0.0/24', '172.16.4.0/22'].map(badWgRange)).toEqual([false, true, true, true, true, false])
+    expect(nextPeerAddress('10.255.0.0/24', [])).toBe('10.255.0.2')
+    expect(nextPeerAddress('10.255.0.0/24', ['10.255.0.2', '10.255.0.4'])).toBe('10.255.0.3')
+    expect(nextPeerAddress('10.255.0.0/30', ['10.255.0.2'])).toBe('')
+  })
+  it('says what changes, and keeps networks in step', () => {
+    const b = base()
+    b.wireguard = { peers: [{ name: 'phone', address: '10.255.0.2', reach: 'networks', networks: ['iot'], public_key: 'p1', private_key: 'hidden' }] }
+    expect(texts(b, (a) => { a.wireguard!.peers![0]!.reach = 'all'; delete a.wireguard!.peers![0]!.networks; a.wireguard!.host = 'home.example.eu' })).toEqual([
+      'WireGuard server: address for devices the internet address of the moment → home.example.eu',
+      'WireGuard device phone: may reach the router and iot → everything, also the internet',
+    ])
+    expect(texts(b, (a) => { a.wireguard!.peers!.push({ name: 'laptop', address: '10.255.0.3', reach: 'router' }) })).toEqual(['WireGuard device laptop: new, name laptop, address 10.255.0.3, may reach only the router'])
+    expect(texts(b, (a) => { delete a.wireguard })).toEqual(['WireGuard server: deleted', 'WireGuard device phone: deleted'])
+    expect(usesOfNetwork(b, 'iot')).toContain('WireGuard device phone')
+    renameNetwork(b, 'iot', 'things')
+    expect(b.wireguard.peers![0]!.networks).toEqual(['things'])
   })
 })
 

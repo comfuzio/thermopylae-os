@@ -19,26 +19,31 @@ import (
 )
 
 type Config struct {
-	Version  int            `json:"version"`
-	Hostname string         `json:"hostname"`
-	Ports    []Port         `json:"ports"`
-	Networks []Network      `json:"networks"`
-	WANs     []WAN          `json:"wans"`
-	Through  []Through      `json:"through,omitempty"`
-	VPNs     []VPN          `json:"vpns,omitempty"`
-	Groups   []Group        `json:"groups,omitempty"`
-	Rules    []TrafficRule  `json:"rules,omitempty"`
-	Lists    []List         `json:"lists,omitempty"`
-	Forwards []Forward      `json:"forwards,omitempty"`
-	Firewall []FirewallRule `json:"firewall,omitempty"`
-	DNS      DNS            `json:"dns,omitzero"`
-	Alerts   Alerts         `json:"alerts,omitzero"`
+	Version  int       `json:"version"`
+	Hostname string    `json:"hostname"`
+	Ports    []Port    `json:"ports"`
+	Networks []Network `json:"networks"`
+	WANs     []WAN     `json:"wans"`
+	Through  []Through `json:"through,omitempty"`
+	VPNs     []VPN     `json:"vpns,omitempty"`
+	// WireGuard is the server for your own devices, see wireguard.go.
+	WireGuard *WireGuard     `json:"wireguard,omitempty"`
+	Groups    []Group        `json:"groups,omitempty"`
+	Rules     []TrafficRule  `json:"rules,omitempty"`
+	Lists     []List         `json:"lists,omitempty"`
+	Forwards  []Forward      `json:"forwards,omitempty"`
+	Firewall  []FirewallRule `json:"firewall,omitempty"`
+	DNS       DNS            `json:"dns,omitzero"`
+	Alerts    Alerts         `json:"alerts,omitzero"`
 
 	Packages  []Package     `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale    `json:"tailscale,omitempty"`
 	NetBird   *NetBird      `json:"netbird,omitempty"`
 	ZeroTier  []ZeroTierNet `json:"zerotier,omitempty"` // see zerotier.go
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
+	Suricata  *Suricata     `json:"suricata,omitempty"`
+
+	Containers []Container `json:"containers,omitempty"` // see containers.go
 
 	Updates Updates `json:"updates,omitzero"`
 }
@@ -67,6 +72,9 @@ type Network struct {
 	DHCP       *DHCP        `json:"dhcp,omitempty"`
 	Management bool         `json:"management,omitempty"` // may reach SSH and the web interface
 	IPv6       *NetIPv6     `json:"ipv6,omitempty"`       // see ipv6.go
+	// Kind is empty for a VLAN, or "containers" for a bridge of its own, without
+	// ports, for containers on the router: see containers.go.
+	Kind string `json:"kind,omitempty"`
 }
 
 type DHCP struct {
@@ -85,13 +93,14 @@ type WAN struct {
 	Gateway    netip.Addr   `json:"gateway,omitzero"`
 	Username   string       `json:"username,omitempty"` // for pppoe
 	Password   string       `json:"password,omitempty"`
-	VLAN       int          `json:"vlan,omitempty"`   // if the provider wants its traffic tagged
-	Tier       int          `json:"tier,omitempty"`   // the lowest healthy tier is used
-	Weight     int          `json:"weight,omitempty"` // share within a tier
-	Check      []netip.Addr `json:"check,omitempty"`  // pinged to see whether the path works
-	DownKbit   int          `json:"down_kbit,omitempty"`
+	VLAN       int          `json:"vlan,omitempty"`      // if the provider wants its traffic tagged
+	Tier       int          `json:"tier,omitempty"`      // the lowest healthy tier is used
+	Weight     int          `json:"weight,omitempty"`    // share within a tier
+	Check      []netip.Addr `json:"check,omitempty"`     // pinged to see whether the path works
+	DownKbit   int          `json:"down_kbit,omitempty"` // what the provider really delivers
 	UpKbit     int          `json:"up_kbit,omitempty"`
-	IPv6       string       `json:"ipv6,omitempty"` // "auto", or empty for none
+	Queues     *Queues      `json:"queues,omitempty"` // smart queues, on by default with the speeds above
+	IPv6       string       `json:"ipv6,omitempty"`   // "auto", or empty for none
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`
@@ -200,7 +209,7 @@ var (
 	hostRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	macRe    = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 	dnsName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
-	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default)$`)
+	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default)$`)
 )
 
 // Parse reads, fills in defaults and validates a configuration.
@@ -218,6 +227,7 @@ func ParseWith(data []byte, old ...*Config) (*Config, error) {
 		return nil, errors.New("configuration: unexpected data after the document")
 	}
 	c.takeSecrets(old)
+	c.makeKeys()
 	c.defaults()
 	return c, c.Validate()
 }
@@ -275,6 +285,8 @@ func (c *Config) defaults() {
 			v.Check = DefaultChecks
 		}
 	}
+	c.containerDefaults()
+	c.wireGuardDefaults()
 	for i := range c.Groups {
 		g := &c.Groups[i]
 		if g.WhenAllDown == "" {
@@ -326,7 +338,12 @@ func (c *Config) AllGroups() []Group {
 }
 
 // Dev is the gateway interface of a network.
-func (n *Network) Dev() string { return fmt.Sprintf("br0.%d", n.VLAN) }
+func (n *Network) Dev() string {
+	if n.Containers() {
+		return "ct-" + n.Name
+	}
+	return fmt.Sprintf("br0.%d", n.VLAN)
+}
 
 // Validate applies the rules of Phase 2, section 3.4, and reports every problem at once.
 func (c *Config) Validate() error {
@@ -348,10 +365,16 @@ func (c *Config) Validate() error {
 		if nets[n.Name] {
 			bad("network %s exists twice", n.Name)
 		}
-		if n.VLAN < 1 || n.VLAN > 4094 || vlans[n.VLAN] {
+		if n.Containers() {
+			if n.VLAN != 0 {
+				bad("network %s: a network for containers has no VLAN", n.Name)
+			}
+		} else if n.VLAN < 1 || n.VLAN > 4094 || vlans[n.VLAN] {
 			bad("network %s: VLAN %d is out of range or used twice", n.Name, n.VLAN)
+		} else {
+			vlans[n.VLAN] = true
 		}
-		nets[n.Name], vlans[n.VLAN] = true, true
+		nets[n.Name] = true
 		if !gateway(n.Address) {
 			bad("network %s: %s is not a usable IPv4 gateway address", n.Name, n.Address)
 			continue
@@ -369,6 +392,11 @@ func (c *Config) Validate() error {
 	}
 
 	carries := maps.Clone(nets) // what a LAN port can have
+	for _, n := range c.Networks {
+		if n.Containers() {
+			delete(carries, n.Name) // only its containers are in it
+		}
+	}
 	for _, x := range c.Through {
 		if !labelRe.MatchString(x.Name) || x.Name == "any" || x.Name == "internet" || carries[x.Name] {
 			bad("the name %q is not valid, or already used", x.Name)
@@ -465,9 +493,10 @@ func (c *Config) Validate() error {
 			bad("WAN %s: path %d is out of range or used twice", w.ID(), w.Path)
 		}
 		paths[w.Path] = true
-		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) {
+		if w.Weight > 100 || w.Tier > 100 || w.DownKbit < 0 || w.UpKbit < 0 || (w.DownKbit > 0) != (w.UpKbit > 0) || w.DownKbit > MaxKbit || w.UpKbit > MaxKbit {
 			bad("WAN %s: weight, tier or line rates are not valid", w.ID())
 		}
+		errs = append(errs, w.validateQueues()...)
 		for _, a := range w.Check {
 			if !a.Is4() {
 				bad("WAN %s: check target %s is not IPv4", w.ID(), a)
@@ -512,6 +541,8 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
+	errs = append(errs, c.validateContainers(nets)...)
+	errs = append(errs, c.validateWireGuard()...)
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
 	}

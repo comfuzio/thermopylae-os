@@ -6,6 +6,7 @@
   import Front from '../ui/Front.svelte'
   import Icon from '../ui/Icon.svelte'
   import Page from '../ui/Page.svelte'
+  import PingCard from '../ui/PingCard.svelte'
   import State from '../ui/State.svelte'
   import Throughput from '../ui/Throughput.svelte'
   const wans = $derived(app.status?.wans ?? [])
@@ -13,7 +14,7 @@
   const internet = $derived(wans.filter((w) => !w.service))
   const up = $derived(internet.filter((w) => w.up).length)
   const active = $derived(app.clients.filter((c) => c.port))
-  const networks = $derived((app.base?.networks ?? []).map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
+  const networks = $derived((app.base?.networks ?? []).filter((n) => n.kind !== 'containers').map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
   const most = $derived(Math.max(1, ...networks.map((n) => n.count)))
   const system = $derived(app.status?.system)
   const uses = (vpn: string) => (app.base ? networksVia(app.base, vpn) : [])
@@ -35,6 +36,7 @@
       </article>
     {/each}
   </div>
+  <PingCard />
   <section class="card pad"><h2 class="title">{t.dashboard.ports}</h2><Front onopen={(mac) => { history.replaceState({ port: mac }, ''); place.go('/ports'); history.replaceState({ port: mac }, '') }} /></section>
   <div class="two">
     <section class="card pad">

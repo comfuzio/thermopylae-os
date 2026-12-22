@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Suricata as a package: an attack pattern from a device raises an alert; with IPS on,
+malware is stopped; the router still routes while Suricata is gone.
+Usage: test_suricata.py <raw dev image>   Needs the internet to build the package.
+The rules come from a file made here: the VM has no internet, and the name of the
+server of the rules leads nowhere inside it."""
+import base64, http.server, io, json, os, platform, re, shutil, subprocess, sys, tarfile, threading, time
+from router_lab import CONF, Lab
+from vm import step
+
+arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+WORK, ROOT, KEYS, PORT = "/work/vm/suricata", "/work/vm/suricata-server", "/work/keys", 8101
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sh = lambda *a, **k: subprocess.run(a, check=True, **k)
+for d in (WORK, ROOT): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+sh("bash", "packages/build", f"{WORK}/tree", "suricata", stdout=subprocess.DEVNULL)
+sh("bash", "packages/sign", f"{WORK}/tree", f"{WORK}/good", f"{KEYS}/packages.key", f"{KEYS}/packages.crt", stdout=subprocess.DEVNULL)
+os.makedirs(f"{ROOT}/stable"); shutil.copytree(f"{WORK}/good", f"{ROOT}/stable/packages")
+
+MALWARE, ROOTED, INFO = 2999001, 2100498, 2999002
+RULES = {
+    # A device that calls home: stopped in IPS mode, as its kind is malware.
+    "rules/emerging-malware.rules": f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE Thermopylae test check-in"; flow:established,to_server; content:"thermopylae-test-malware"; classtype:trojan-activity; sid:{MALWARE}; rev:1;)\n',
+    # The classic answer of a broken-into server: only told, also in IPS mode.
+    "rules/emerging-attack_response.rules": f'alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"GPL ATTACK_RESPONSE id check returned root"; flow:established,to_client; content:"uid=0|28|root|29|"; classtype:bad-unknown; sid:{ROOTED}; rev:8;)\n',
+    # A kind of rules that the router leaves out.
+    "rules/emerging-info.rules": f'alert tcp any any -> any any (msg:"ET INFO left out"; content:"thermopylae-info"; classtype:misc-activity; sid:{INFO}; rev:1;)\n',
+    "rules/classification.config": "config classification: trojan-activity,A Network Trojan was detected, 1\nconfig classification: bad-unknown,Potentially Bad Traffic, 2\nconfig classification: misc-activity,Misc activity,3\n",
+    "rules/reference.config": "config reference: url http://\n",
+}
+
+
+def archive(files):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t:
+        for name, text in files.items():
+            data = text.encode(); i = tarfile.TarInfo(name); i.size = len(data); t.addfile(i, io.BytesIO(data))
+    return base64.b64encode(b.getvalue()).decode()
+
+
+class Server(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a): super().__init__(*a, directory=ROOT)
+    def log_message(self, *a): pass
+
+
+httpd = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Server); threading.Thread(target=httpd.serve_forever, daemon=True).start()
+lab = Lab(sys.argv[1], "suricata"); vm = lab.vm
+UNIT = "thermo-suricata"
+su = lambda: lab.status().get("suricata") or {}
+on = lambda: su().get("state") == "on"
+pid = lambda: vm.run(f"systemctl show -P MainPID {UNIT}")
+engine = lambda: vm.run("pgrep -u thermo-suricata -f /usr/lib/thermopylae-packages/suricata/suricata || true")
+apply = lambda change: vm.run(f"thermo show | jq '{change}' > /root/c.json && thermo apply /root/c.json && thermo confirm", timeout=180)
+alerts = lambda sid: [a for a in su().get("alerts", []) if a["sid"] == sid]
+
+
+def ask(what, seconds=4):
+    """A device asks a server on the internet; what comes back."""
+    return vm.run(f"printf '{what}\\n' | ip netns exec pc timeout {seconds + 2} ncat -w {seconds} 192.0.2.80 8000", check=False)[1].strip()
+
+
+def rules(name, files):
+    vm.run(f"echo {archive(files)} | base64 -d > /root/{name}.tar.gz")
+    return vm.run(f"thermo suricata-rules /root/{name}.tar.gz", check=False, timeout=600)
+
+
+try:
+    step("a router, and a server on the internet")
+    lab.up(); lab.install()
+    vm.run(f"printf '10.0.2.2 updates.lab\\n127.0.0.1 rules.emergingthreats.net\\n' >> /etc/hosts")
+    good = lab.write("good", CONF); vm.run(f"thermo apply {good} && thermo confirm"); lab.wans("wan1", "wan2", "wan3")
+    vm.run("/root/lab dhcp pc", timeout=60); pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
+    lab.put("/root/server.py", """import socketserver
+class H(socketserver.BaseRequestHandler):
+    def handle(self):
+        q = self.request.recv(1024)
+        self.request.sendall(b"checked in" if b"malware" in q else b"uid=0(root) gid=0(root)" if b"id" in q else b"hello")
+class S(socketserver.ThreadingTCPServer): allow_reuse_address = True
+S(("", 8000), H).serve_forever()""")
+    vm.run("systemd-run -q --unit attack-server ip netns exec isp python3 /root/server.py; sleep 1")
+    assert ask("hi") == "hello" and ask("thermopylae-test-malware") == "checked in"
+
+    step("install it: without the internet, it waits for its rules")
+    vm.run(f"mkdir -p /root/p && cd /root/p && for f in $(curl -fsS http://10.0.2.2:{PORT}/stable/packages/ | grep -o 'href=\"[^\"]*' | cut -c7-); do curl -fsSO http://10.0.2.2:{PORT}/stable/packages/$f; done", timeout=120)
+    raw = next(f for f in vm.run("ls /root/p").split() if f.endswith(f"{arch}.raw")); print("DOWNLOAD:", vm.run(f"stat -c %s /root/p/{raw}"))
+    print(vm.run(f"thermo package install suricata /root/p/{raw} && thermo confirm", timeout=240))
+    lab.wait("the first try for rules", lambda: su().get("state") == "rules" and "cannot be reached" in su().get("update", ""), 120)
+    print(su()); assert ask("hi") == "hello"
+    assert "thermopylae_ips" not in vm.run("nft list tables"), "IDS mode needs no queue"
+
+    step("rules from a file; Suricata reads them, and has no other rights")
+    print(rules("rules", RULES)); lab.wait("Suricata", on, 180)
+    s = su(); print({k: v for k, v in s.items() if k != "alerts"})
+    assert s["rules"]["rules"] == 2 and s["mode"] == "ids" and not s.get("update"), s
+    p = pid(); e = engine(); status = vm.run(f"cat /proc/{e}/status")
+    assert vm.run(f"stat -c %U /proc/{p}") == "thermo-suricata" and vm.run(f"stat -c %U /proc/{e}") == "thermo-suricata"
+    caps = int(re.search(r"CapEff:\t(\w+)", status)[1], 16); assert caps & ~((1 << 12) | (1 << 13)) == 0, f"it has more rights: {caps:x}"
+    assert vm.run(f"nsenter -t {e} -m ls -A /var/lib/thermopylae 2>/dev/null", check=False)[1] == ""
+    for d in ("/etc", "/usr", "/var/lib/thermopylae", "/root"):
+        assert vm.run(f"nsenter -t {e} -m -S follow -G follow touch {d}/was-here 2>&1", check=False)[0] != 0, f"it can write to {d}"
+    assert vm.run(f"ss -Hlntup | grep -c 'pid={e},' || true") == "0", "it listens on the network"
+    print(vm.run(f"systemd-analyze security --no-pager {UNIT} | tail -1; journalctl -u {UNIT} -p warning --no-pager -n 20 -o cat"))
+    print("MEMORY:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
+
+    step("IDS: an attack pattern from a device raises an alert, and nothing is stopped")
+    assert ask("GET /thermopylae-test-malware") == "checked in"
+    lab.wait("the alert", lambda: alerts(MALWARE), 30)
+    a = alerts(MALWARE)[0]; print(a)
+    assert a["from"] == pc and a["to"] == "192.0.2.80:8000" and not a["blocked"] and a["severity"] == 1 and a["rule"] == "ET MALWARE Thermopylae test check-in"
+    assert ask("id") == "uid=0(root) gid=0(root)"; lab.wait("the alert", lambda: alerts(ROOTED), 30)
+    assert ask("GET /thermopylae-info") == "hello"; time.sleep(5); assert not alerts(INFO), "a rule that is left out"
+    assert ask("GET /thermopylae-test-malware") == "checked in"; lab.wait("the count", lambda: alerts(MALWARE)[0]["count"] == 2, 30)
+    assert len(alerts(MALWARE)) == 1, "the same alert again, rather than counted"
+    print(vm.run("thermo status | grep -A6 Suricata"))
+
+    step("broken rules are not taken: Suricata goes on with the last good ones")
+    nonsense = "".join(f'alert tcp nonsense (msg:"broken"; sid:{2999100 + i}; rev:1;)\n' for i in range(50))
+    out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, "rules/emerging-attack_response.rules": ""}); print(out)
+    assert out[0] != 0 and "goes on with the rules it has" in out[1]
+    time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == 2 and s.get("update"), s
+    n = alerts(MALWARE)[0]["count"]; assert ask("GET /thermopylae-test-malware") == "checked in"
+    lab.wait("an alert with the old rules", lambda: alerts(MALWARE)[0]["count"] > n, 30)
+    out = rules("empty", {"rules/classification.config": "x"}); assert out[0] != 0, out
+
+    step("a rule turned off")
+    apply(f".suricata={{ignore:[{ROOTED}]}}"); lab.wait("the restart", lambda: on() and engine() not in ("", e), 120)
+    n = alerts(ROOTED)[0]["count"]; assert ask("id") == "uid=0(root) gid=0(root)"; time.sleep(8)
+    assert alerts(ROOTED)[0]["count"] == n, "a rule that is turned off"
+
+    step("IPS: malware is stopped, everything else flows")
+    apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips", 120)
+    print(vm.run("nft list table inet thermopylae_ips"))
+    assert ask("hi") == "hello" and ask("id") == "uid=0(root) gid=0(root)"
+    assert ask("GET /thermopylae-test-malware") == "", "malware got through"
+    lab.wait("the alert", lambda: any(x["blocked"] for x in alerts(MALWARE)), 30)
+    lab.wait("the counter", lambda: su()["blocked"] > 0, 60)
+    assert ask("hi") == "hello" and vm.run("ip netns exec pc ping -c1 -W2 192.0.2.1", check=False)[0] == 0
+    print("MEMORY IPS:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
+
+    step("when the router says that it blocks, it does: also right after the change, and for many at once")
+    for _ in range(4):
+        apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids", 120)
+        apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips", 120)
+        assert ask("GET /thermopylae-test-malware", 2) == "", "malware got through right after the change"
+    many = vm.run("for i in $(seq 40); do (printf 'GET /thermopylae-test-malware\\n' | ip netns exec pc timeout 6 ncat -w 4 192.0.2.80 8000; echo) & done; wait", timeout=60)
+    assert "checked in" not in many, f"{many.count('checked in')} of 40 got through"
+
+    step("a crash of Suricata: the router still routes, and Suricata comes back")
+    e = engine(); vm.run(f"kill -9 {e}")
+    assert ask("hi", 2) == "hello", "no routing without Suricata"
+    lab.wait("Suricata again", lambda: on() and engine() not in ("", e), 120)
+    assert ask("GET /thermopylae-test-malware") == "", "it does not block after the crash"
+    vm.run(f"systemctl stop {UNIT}"); assert ask("hi", 2) == "hello" and ask("GET /thermopylae-test-malware") == "checked in", "routing stops with Suricata"
+    vm.run(f"systemctl start {UNIT}"); lab.wait("Suricata", on, 120)
+    vm.run("systemctl kill -s KILL thermo-netd"); time.sleep(3); lab.wait("netd", on, 60)
+    assert ask("GET /thermopylae-test-malware") == "" and ask("hi") == "hello"
+
+    step("back to IDS, then remove it")
+    apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids", 120)
+    assert "thermopylae_ips" not in vm.run("nft list tables") and ask("GET /thermopylae-test-malware") == "checked in"
+    print(vm.run("thermo package remove suricata && thermo confirm")); lab.wait("the removal", lambda: not su() and vm.run(f"systemctl is-active {UNIT}", check=False)[1].splitlines()[-1] != "active", 60)
+    assert "suricata" not in json.loads(vm.run("thermo show")) and ask("hi") == "hello"
+    print(vm.run("thermo package wipe suricata")); assert vm.run("ls -d /var/lib/suricata", check=False)[0] != 0
+    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
+    print("SURICATA TEST PASSED")
+finally:
+    vm.kill(); httpd.shutdown()

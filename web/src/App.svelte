@@ -10,6 +10,7 @@
   import Ports from './pages/Ports.svelte'
   import Devices from './pages/Devices.svelte'
   import History from './pages/History.svelte'
+  import Latency from './pages/Latency.svelte'
   import Networks from './pages/Networks.svelte'
   import Internet from './pages/Internet.svelte'
   import Vpn from './pages/Vpn.svelte'
@@ -18,23 +19,25 @@
   import Forwards from './pages/Forwards.svelte'
   import Lists from './pages/Lists.svelte'
   import Packages from './pages/Packages.svelte'
+  import Containers from './pages/Containers.svelte'
   import Cloud from './pages/Cloud.svelte'
   import System from './pages/System.svelte'
   import Tools from './pages/Tools.svelte'
   import Alerts from './pages/Alerts.svelte'
   import AlertChannels from './pages/AlertChannels.svelte'
   import Updates from './pages/Updates.svelte'
+  import Security from './pages/Security.svelte'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/alerts', t.nav.alerts, 'alerts'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/alerts': Alerts, '/history': History }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency }
   const inSettings = $derived(place.path.startsWith('/settings'))
   const setting = $derived(settings.find((s) => s[0] === place.path) ?? settings[0])
   const Page = $derived(inSettings ? setting[2] : (pages[place.path] ?? Dashboard))
-  const here = (p: string) => (p === '/settings' ? inSettings : p === place.path || (p === '/' && !inSettings && !pages[place.path]))
+  const here = (p: string) => (p === '/settings' ? inSettings : p === place.path || (p === '/' && !inSettings && (!pages[place.path] || place.path === '/latency')))
   /** On a phone, the current tab may be outside the screen. */
   const reveal = (path: string) => (a: HTMLElement) => { if (setting[0] === path) a.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   const themes: Choice[] = ['auto', 'light', 'dark']
@@ -49,7 +52,7 @@
     version ||= now
   })
 
-  // Links inside the page do not load it again.
+  // Links inside the page do not load it again. Downloads are no pages.
   function follow(e: MouseEvent) {
     const a = (e.target as Element).closest('a')
     if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.hasAttribute('download') || a.origin !== location.origin || a.hash) return

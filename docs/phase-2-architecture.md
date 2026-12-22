@@ -615,7 +615,7 @@ table inet thermopylae {
   # With IPS off this chain only accepts, and the flowtable rule drops its mark test.
   chain inspect {
     ct mark & 0x01000000 == 0x01000000 accept
-    queue flags bypass,fanout to 0-1
+    queue flags bypass to 0-1
   }
 
   chain input {
