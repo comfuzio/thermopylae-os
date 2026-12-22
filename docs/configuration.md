@@ -424,6 +424,6 @@ How the router keeps routing:
 - They get a small share of the processors whenever the router's own programs need them.
 - Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
 - Containers in one network reach each other, on every port, like devices of one network. Give a container that should be alone a network of its own.
-- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
+- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.

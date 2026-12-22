@@ -44,7 +44,6 @@ try:
     lab.up(); lab.install()
     apply(CONF); lab.wans("wan1", "wan2", "wan3")   # before that there is no DHCP, and no way to the image
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
-    vm.run("systemctl start thermo-container-setup", timeout=60)   # before the first image, or its data stops the limit
     load("v1.tar")
     apply(conf); lab.wans("wan1", "wan2", "wan3")
     lab.wait("the container", lambda: running("web"), 120)

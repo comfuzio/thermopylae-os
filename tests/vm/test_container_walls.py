@@ -56,7 +56,7 @@ def dial(*to): return dict(line.split(" ", 1) for line in app("dial " + " ".join
 try:
     lab.up(); lab.install()
     vm.run(f"thermo apply {lab.write('first', CONF)} && thermo confirm", timeout=120); lab.wans("wan1", "wan2", "wan3")
-    vm.run("systemctl start thermo-container-setup", timeout=60)
+    # By hand, before there is a container: the limit must not depend on who comes first.
     vm.run(f"curl -fsS -o /root/v1.tar http://10.0.2.2:{PORT}/v1.tar && podman load -q -i /root/v1.tar", timeout=120)
     vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=180)
     lab.wait("the containers", running, 120)
