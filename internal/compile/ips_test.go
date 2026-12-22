@@ -18,7 +18,7 @@ func TestIPS(t *testing.T) {
 	}
 	c.Suricata = &config.Suricata{Mode: "ips"}
 	r := IPS(c)
-	for _, want := range []string{"priority filter + 10; policy accept", "queue flags bypass,fanout to 0-1", "ct mark & 0x40000000 == 0x40000000 accept",
+	for _, want := range []string{"priority filter + 10; policy accept", "queue flags bypass to 0-1", "ct mark & 0x40000000 == 0x40000000 accept",
 		"ct mark set ct mark | 0x40000000"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("no %q in\n%s", want, r)

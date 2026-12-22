@@ -412,15 +412,8 @@ func dhcp6Event([]string) error {
 		}
 	case "BOUND6", "RENEW6", "REBIND6", "REBOOT6":
 		e.What = "dhcp6"
-		p, err1 := netip.ParseAddr(env("new_dhcp6_ia_pd1_prefix1"))
-		bits, err2 := strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_length"))
-		if err1 != nil || err2 != nil || !p.Is6() {
-			e.Lost = true // an address, but no prefix
-		} else {
-			e.Prefix = netip.PrefixFrom(p, bits)
-			e.Valid, _ = strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_vltime"))
-			e.Preferred, _ = strconv.Atoi(env("new_dhcp6_ia_pd1_prefix1_pltime"))
-		}
+		e.Prefix, e.Valid, e.Preferred = delegated(env)
+		e.Lost = !e.Prefix.IsValid() // an address, but no prefix
 		if a, err := netip.ParseAddr(env("new_dhcp6_ia_na1_ia_addr1")); err == nil {
 			e.Address = netip.PrefixFrom(a, 128)
 		}
@@ -432,6 +425,26 @@ func dhcp6Event([]string) error {
 		return nil
 	}
 	return rpc.Call(rpc.Netd, "dhcp6", e, nil, 10*time.Second)
+}
+
+// delegated reads the prefix from what dhcpcd reports. A provider takes a prefix
+// back by sending it once more with a valid lifetime of 0, and may send the new
+// one next to it: the first prefix that is still valid counts.
+func delegated(env func(string) string) (p netip.Prefix, valid, preferred int) {
+	for i := 1; ; i++ {
+		name := fmt.Sprintf("new_dhcp6_ia_pd1_prefix%d", i)
+		if env(name) == "" {
+			return netip.Prefix{}, 0, 0
+		}
+		a, err1 := netip.ParseAddr(env(name))
+		bits, err2 := strconv.Atoi(env(name + "_length"))
+		valid, _ = strconv.Atoi(env(name + "_vltime"))
+		if err1 != nil || err2 != nil || !a.Is6() || valid <= 0 {
+			continue
+		}
+		preferred, _ = strconv.Atoi(env(name + "_pltime"))
+		return netip.PrefixFrom(a, bits), valid, preferred
+	}
 }
 
 // pppEvent is called by pppd when a connection comes up or goes down, and by
@@ -526,6 +539,9 @@ func status(args []string) error {
 			role = "not configured"
 		}
 		fmt.Printf("  %-12s %-18s %-15s %s\n", p.Name, p.MAC, role, strings.ToLower(p.State))
+		if p.Loop != nil {
+			fmt.Printf("  %-12s makes a loop with %s, blocked here: %s\n", "", p.Loop.With, strings.Join(p.Loop.Networks, ", "))
+		}
 	}
 	for i, w := range s.WANs {
 		if i == 0 {
