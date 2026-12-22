@@ -1,0 +1,25 @@
+package api
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestTools(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "GET", "/api/tools", "")
+	b.want(401, "POST", "/api/tools", "{}")
+	b.want(204, "POST", "/api/login", right)
+	if s := b.want(200, "GET", "/api/tools", ""); strings.TrimSpace(s) != `{"last":null}` {
+		t.Error(s)
+	}
+	b.want(204, "POST", "/api/tools", `{"tool":"ping","target":"a","client":"1.2.3.4"}`)
+	if !strings.HasPrefix(f.asked, `tool {"tool":"ping"`) || strings.Contains(f.asked, "1.2.3.4") {
+		t.Error(f.asked)
+	}
+	b.want(400, "POST", "/api/tools", `{"command":"reboot"}`)
+	b.want(204, "POST", "/api/tools/stop", "")
+	if f.asked != "tool-stop" {
+		t.Error(f.asked)
+	}
+}

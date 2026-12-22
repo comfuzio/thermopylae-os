@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, Event, Package, Packages, Progress, Status, Traffic, Update } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -92,6 +92,28 @@ class Router {
   began = Date.now()
   down = new Set<string>()
   timer: NodeJS.Timeout | undefined
+  tool: ToolResult | null = null
+  /** The last tool: done after a moment, "blocked" when it is stopped. */
+  tools() {
+    const r = this.tool
+    if (!r) return null
+    r.updated = new Date().toISOString()
+    if (r.state !== 'running' || Date.now() - Date.parse(r.started) < 500) return r
+    const found: Record<string, Partial<ToolResult>> = {
+      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['64 bytes from 192.0.2.7: icmp_seq=1 ttl=57 time=9.12 ms', 'no answer yet for icmp_seq=2'] } },
+      trace: { address: '192.0.2.7', hops: [{ address: '198.51.100.1', name: 'gw.isp.example', sent: 10, received: 10, avg: 3.2, best: 2.9, worst: 4.4 }, { sent: 10, received: 0, avg: 0, best: 0, worst: 0 }, { address: '192.0.2.7', name: 'example.org', sent: 10, received: 9, avg: 9.4, best: 8.1, worst: 12.7 }] },
+      dns: { dns: r.target === 'nowhere.example' ? { server: '127.0.0.1', ms: 12, status: 'unknown', secure: false, records: [] } : { server: '127.0.0.1', ms: 23.4, status: 'ok', secure: true, records: [{ name: r.target, type: 'A', ttl: 300, value: '192.0.2.7' }] } },
+      port: { open: r.port === 443 ? 'open' : 'refused', ms: 9.3 },
+      scan: { devices: [{ address: '10.0.10.77', macs: ['02:aa:00:00:00:01', '02:aa:00:00:00:02'] }, { address: '10.0.10.101', macs: ['02:aa:00:00:01:01'] }, { address: '10.0.10.9', macs: ['02:aa:00:00:00:09'] }] },
+      speed: { speed: { down: 941e6, up: 936e6 } },
+      neighbours: { neighbours: [{ port: 'trunk1', protocol: 'LLDP', name: 'switch-1', about: '8 port switch', remote: 'port 8 (router)', address: '10.0.10.2' }] },
+      blocked: { findings: [
+        { protocol: 'tcp', from: '10.0.20.101', to: '10.0.10.9', port: 445, result: 'dropped', why: 'policy', count: 3 }, { protocol: 'udp', from: '10.0.20.101', to: '192.0.2.7', port: 53, result: 'dropped', why: 'rule', rule: 1, count: 1 },
+        { protocol: 'tcp', from: '10.0.20.101', to: '192.0.2.7', port: 443, result: 'passed', out: 'wan1', answered: false, count: 1 }] },
+    }
+    Object.assign(r, r.target === 'missing.example' ? { state: 'failed', problem: 'the name missing.example has no address, or the DNS server did not answer' } : { ...found[r.tool], ...(r.tool === 'blocked' ? {} : { state: 'done' }) })
+    return r
+  }
   recording: Capture | null = null
   recordings: Capture[] = []
   /** What is being recorded, a few packets further each time. */
@@ -441,6 +463,13 @@ export function mock(): Plugin {
         if (f.pretend !== body.password) return fail(403, 'the password is wrong, or the file was changed')
         return send(200, { header: { router: f.router, system: f.system, gen: f.gen, made: f.made }, config: f.config })
       }
+      case 'GET /api/tools': return send(200, { last: r.tools() })
+      case 'POST /api/tools':
+        if (r.tool?.state === 'running') return fail(409, 'another test is still running, please stop it first')
+        if (/^-|\s/.test(body.target)) return fail(422, `"${body.target}" is not a name or an address`)
+        r.tool = { ...body, id: Date.now(), state: 'running', started: new Date().toISOString(), updated: new Date().toISOString() }
+        return send(204)
+      case 'POST /api/tools/stop': if (r.tool) r.tool.state = 'done'; return send(204)
       case 'GET /api/captures': return send(200, r.captures())
       case 'POST /api/captures': {
         if (r.recording) return fail(409, 'a recording is running already, please stop it first')
