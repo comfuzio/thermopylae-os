@@ -260,7 +260,7 @@ class Router {
       ...(this.installed('suricata') ? { suricata: this.suricata() } : {}),
       ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
         ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
-      ...(c.wireguard ? { wireguard: { peers: (c.wireguard.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off ? {} : i === 0 ? { rx: 820_000_000, tx: 5_400_000_000 } : {}) })) } } : {}),
+      ...(c.wireguard ? { wireguard: { peers: (c.wireguard.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off ? {} : i === 0 ? { rx: 800 * 1024 * 1024, tx: 5 * 1024 * 1024 * 1024 } : {}) })) } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }

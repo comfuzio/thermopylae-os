@@ -1452,7 +1452,7 @@ test('a WireGuard device shows its traffic and can be turned off', async ({ page
   await button(p, 'Close').last().click()
   // Connected, with the bytes each way.
   await expect(card.getByText('Connected', { exact: true })).toBeVisible()
-  await expect(card.getByText('\u2193 5.4 GB \u00b7 \u2191 820 MB')).toBeVisible()
+  await expect(card.getByText('\u2193 5.0 GB \u00b7 \u2191 800 MB')).toBeVisible()
   // Turn the device off: it keeps its keys but may no longer connect.
   await card.getByRole('button', { name: 'desk' }).click()
   await expect(dialog.getByRole('switch', { name: 'Turned on' })).toBeChecked()
