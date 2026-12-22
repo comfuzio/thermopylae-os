@@ -42,6 +42,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
+| Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
 | Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
 | End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
 | Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
@@ -88,6 +89,8 @@ SSH accepts keys only, never a password. The setup offers to fetch yours from Gi
 
 To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
 
+To keep the settings for a reinstall or another router, save them in a file under System in the web interface, or with `sudo thermo export settings.json`. The file holds the passwords of your internet connections and the keys of your VPNs, encrypted with a password you choose (AES-256-GCM). `sudo thermo import settings.json` puts them back, undone after 60 seconds like any change unless you confirm. Packages and their logins are not in the file.
+
 `thermo help` lists the other commands. [full.json](internal/config/testdata/full.json) shows most settings. Ports belong to their network card by MAC address, so cards can change slots.
 
 ### Only accept some addresses
@@ -112,7 +115,7 @@ sudo thermo confirm
 
 That network now uses nothing but the VPN, including its DNS questions. If the tunnel fails, its devices are offline until it returns: they never fall back to your normal connection. All other networks stay as they were. If the internet connection under the tunnel fails, the tunnel moves to another one.
 
-Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys, for a backup.
+Without `-for`, the VPN is only added. Use its name in `rules`, or put it in a group with others. Import a new file under the same name to change the server. `thermo show` prints `hidden` in place of keys, and `thermo apply` understands that, so a shown configuration can be edited and applied. `-secrets` shows the keys. For a backup, a settings file is safer: it is encrypted.
 
 The kill-switch covers everything the devices send to the internet. Other things still see your normal address: the router's own traffic, such as updates, and devices that a rule limited to some ports or destinations sends elsewhere. With such a limited rule, DNS also stays with the router.
 

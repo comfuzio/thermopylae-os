@@ -105,6 +105,20 @@ try:
     n = ok("POST", "/api/config", {"base": n["gen"], "config": old["config"]}); ok("POST", "/api/config/confirm", {"nonce": n["nonce"]})
     assert key in vm.run("thermo show -secrets"); assert call("GET", "/api/config/9999")[0] == 404
 
+    step("a settings file, with the secrets, encrypted")
+    assert call("POST", "/api/settings/export", {"password": "short"})[0] == 400
+    vm.run("ip netns exec pc curl -sk -b /root/jar -H 'Content-Type: application/json' -d '{\"password\":\"correct-horse-42\"}' -o /root/web.json https://10.0.10.1/api/settings/export")
+    f = vm.run("cat /root/web.json"); h = json.loads(f); print({k: h[k] for k in ("kind", "router", "gen", "system", "iterations")})
+    assert key not in f and psk not in f and h["kind"] == "thermopylae-os settings" and h["cipher"] == "aes-256-gcm"
+    assert call("POST", "/api/settings/open", {"file": f, "password": "wrong-horse-42"})[0] == 403
+    o = ok("POST", "/api/settings/open", {"file": f, "password": "correct-horse-42"}); assert o["config"]["vpns"][0]["private_key"] == key
+    assert vm.run("printf 'cli-password-1\\ncli-password-1\\n' | thermo export /root/cli.json >/dev/null; stat -c %a /root/cli.json") == "600"
+    before = vm.run("thermo show -secrets")
+    n = ok("POST", "/api/config", {"base": n["gen"], "config": {**conf, "vpns": [], "hostname": "elsewhere"}}); ok("POST", "/api/config/confirm", {"nonce": n["nonce"]})
+    assert "wrong" in vm.run("printf 'cli-password-2\\n' | thermo import /root/cli.json 2>&1", check=False)[1]
+    print(vm.run("printf 'cli-password-1\\n' | thermo import /root/cli.json && thermo confirm"))
+    assert vm.run("thermo show -secrets") == before, "the same settings, secrets too"
+
     step("the live stream")
     vm.run("(ip netns exec pc curl -skN -m 45 -b /root/jar https://10.0.10.1/api/events > /root/stream 2>/dev/null &); sleep 4; ip -n isp link set w2 down")
     lab.wans("wan1", "wan3"); vm.run("/root/lab from pc >/dev/null; sleep 4; ip -n isp link set w2 up"); lab.wans("wan1", "wan2", "wan3"); time.sleep(3)
