@@ -62,10 +62,11 @@ try:
     q = qdiscs("ppp.2") + qdiscs("ifb2"); print(q)
     assert q.count("cake") == 2 and "overhead 34" in q and "ptm" in q and "bandwidth 38Mbit" in q, q   # 22 + 8 PPPoE + 4 VLAN
     assert "cake" in qdiscs("wan1") and "cake" in qdiscs("ifb1"), "the other WAN keeps its queues"
-    vm.run("ip netns exec isp timeout 20 tcpdump -e -n -l -Q in -i w2 -c 6 'vlan 7 and pppoes' > /root/cap 2>/dev/null & sleep 2; "
+    # No filter: this kernel refuses tcpdump's for PPPoE in a VLAN, and then nothing is captured.
+    vm.run("ip netns exec isp timeout 8 tcpdump --immediate-mode -e -n -l -Q in -i w2 > /root/cap 2>/root/cap.err & sleep 2; "
            "ping -c 8 -i 0.2 -I ppp.2 -m 2 192.0.2.1 >/dev/null; wait", timeout=60)
-    cap = vm.run("cat /root/cap"); print(cap)
-    assert cap.count("vlan 7, p 5") == 6, "the priority stays on the wire under CAKE"
+    cap = [l for l in vm.run("cat /root/cap").splitlines() if "PPPoE" in l]; print("\n".join(cap[:3]))
+    assert sum("echo request" in l for l in cap) >= 8 and all("vlan 7, p 5" in l for l in cap), "the priority stays on the wire under CAKE"
     t = measure("wan2"); assert t["shaped"] and t["down_kbit"] > 1000, t
 
     step("new speeds and another line do not interrupt the connection")
@@ -87,7 +88,8 @@ try:
     apply("restarted", conf)
     for dev in ("wan1", "ppp.2"):
         assert "cake" in qdiscs(dev) and mirred(dev) == 1, dev
-    assert sorted(x.split()[0] for x in vm.run("ip -br link").splitlines() if x.startswith("ifb")) == ["ifb1", "ifb2"]
+    ifbs = vm.run("echo /sys/class/net/ifb*").split()   # `ip` and `ls` colour names on a console
+    assert ifbs == ["/sys/class/net/ifb1", "/sys/class/net/ifb2"], ifbs
 
     step("a WAN without speeds has no queues")
     del w1["down_kbit"], w1["up_kbit"]; apply("none", conf)
