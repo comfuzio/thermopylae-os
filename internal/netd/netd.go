@@ -79,6 +79,7 @@ type Daemon struct {
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
 	mesh               *NetBirdStatus    // nil: not installed
+	zt                 *ZeroTierStatus   // nil: not installed
 	netbirdLink        string            // the login link, while someone may use it
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
@@ -1064,7 +1065,7 @@ func (d *Daemon) factory() error {
 	d.guard.Set(nil)
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
-	d.tailnet, d.mesh, d.netbirdLink, d.guards = nil, nil, "", nil
+	d.tailnet, d.mesh, d.zt, d.netbirdLink, d.guards = nil, nil, nil, "", nil
 	for name, p := range d.state.Ports {
 		stopWAN(name, p)
 		run("", "ip", "link", "set", "dev", name, "nomaster")

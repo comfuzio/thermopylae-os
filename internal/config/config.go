@@ -34,10 +34,11 @@ type Config struct {
 	DNS      DNS            `json:"dns,omitzero"`
 	Alerts   Alerts         `json:"alerts,omitzero"`
 
-	Packages  []Package  `json:"packages,omitempty"` // see packages.go
-	Tailscale *Tailscale `json:"tailscale,omitempty"`
-	NetBird   *NetBird   `json:"netbird,omitempty"`
-	CrowdSec  *CrowdSec  `json:"crowdsec,omitempty"`
+	Packages  []Package     `json:"packages,omitempty"` // see packages.go
+	Tailscale *Tailscale    `json:"tailscale,omitempty"`
+	NetBird   *NetBird      `json:"netbird,omitempty"`
+	ZeroTier  []ZeroTierNet `json:"zerotier,omitempty"` // see zerotier.go
+	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 }

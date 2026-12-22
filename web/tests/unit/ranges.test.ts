@@ -22,9 +22,10 @@ group('ranges, as on the router', () => {
       networks: [{ name: 'lan', vlan: 10, address: '10.0.10.1/24' }],
       wans: [{ port: 'wan1', path: 1, addressing: 'static', address: '198.51.100.7/24', gateway: '198.51.100.1' }, { port: 'wan1', name: 'tv', path: 2, addressing: 'dhcp', only: ['10.99.0.0/16'] }],
       vpns: [{ name: 'x', path: 3, endpoint: 'e:1', address: '10.0.10.9', dns: '10.64.0.1', public_key: 'k', private_key: 'k' }],
-      packages: [{ name: 'netbird', version: '1' }], netbird: { range: '10.100.0.0/16' },
+      packages: [{ name: 'netbird', version: '1' }, { name: 'zerotier', version: '1' }], netbird: { range: '10.100.0.0/16' },
+      zerotier: [{ name: 'office', id: '8056c2e21c000001', range: '10.147.17.0/24' }],
     })
-    expect(uses(c).map((u) => `${u.kind} ${u.name ?? ''} ${u.range}`)).toEqual(['network lan 10.0.10.0/24', 'wan wan1 198.51.100.0/24', 'service tv 10.99.0.0/16', 'vpn x 10.0.10.9/32', 'vpn x 10.64.0.1/32', 'netbird  10.100.0.0/16'])
+    expect(uses(c).map((u) => `${u.kind} ${u.name ?? ''} ${u.range}`)).toEqual(['network lan 10.0.10.0/24', 'wan wan1 198.51.100.0/24', 'service tv 10.99.0.0/16', 'vpn x 10.0.10.9/32', 'vpn x 10.64.0.1/32', 'netbird  10.100.0.0/16', 'zerotier office 10.147.17.0/24'])
     expect(conflictsOf(c, 'vpn', 'x')).toEqual(['network lan (10.0.10.0/24) and VPN x (10.0.10.9) overlap: change the address of network lan'])
     expect(conflictsOf(c, 'netbird')).toEqual([])
   })

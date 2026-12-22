@@ -130,7 +130,7 @@ export const t = {
 
   vpn: {
     clash: 'Something else on the router uses addresses of this tunnel. The router does not accept it until one of them changes:',
-    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale or NetBird.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
+    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale, NetBird or ZeroTier.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
@@ -229,6 +229,21 @@ export const t = {
     networks: 'Networks that the tailnet may reach', networksHint: 'You also have to approve these routes in the admin page of Tailscale. Devices in these networks cannot open connections to the tailnet.',
     server: 'Your own server', serverHint: 'For example https://headscale.example.eu. Leave this empty to use Tailscale\'s.', badServer: 'This must look like https://headscale.example.eu', hostname: 'Name in the tailnet', hostnameHint: 'Leave this empty to use the name of the router.',
     first: 'Apply the change first. Then you can log in here.',
+  },
+
+  zerotier: {
+    title: 'ZeroTier', first: 'Apply the change first. Then the router joins its networks.', starting: 'Starting…',
+    node: 'Node ID of this router', nodeHint: 'Approve this ID in the controller of each network, under Members.',
+    states: { joining: 'Joining…', approval: 'Waiting for approval', up: 'Connected', left: 'Left' } as Record<'joining' | 'approval' | 'up' | 'left', string>,
+    notApplied: 'Joins when you apply the change.',
+    join: 'Join a network', id: 'Network ID', idHint: '16 digits and letters a to f, as its controller shows it.', badId: 'Enter the 16 digits and letters of the network ID.', idTaken: 'The router is in this network already.',
+    name: 'Name', nameHint: 'Ours, for the firewall and the interface zt-NAME. Up to 12 lower case letters and digits.', badName: 'Use up to 12 lower case letters and digits, starting with a letter.',
+    range: 'Address range of the network', rangeHint: 'Where its controller gives out addresses, under Advanced, Auto-Assign. Set the same there. This one is free on the router.', badRange: 'This must be a private network, such as 10.147.17.0/24.',
+    add: 'Join', remove: 'Leave', removeAsk: (n: string) => `Leave ZeroTier network ${n}? If you are connected through it, you lose the connection.`,
+    manage: 'Manage this router from this network', manageHint: 'Opens this page and SSH to its members. Nothing else is open to them.',
+    networks: 'Networks that its members may reach', networksHint: 'In the controller, also add a route for them through the address of this router. Devices in these networks cannot open connections to it.',
+    controller: 'Its controller decides who is in the network and which addresses they get. The router takes only addresses and routes inside the range you enter for the network: no routes to the internet, no DNS. If it gets anything else, it leaves the network.',
+    address: 'Address',
   },
 
   crowdsec: {
@@ -340,7 +355,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`,

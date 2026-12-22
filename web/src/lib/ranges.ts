@@ -64,6 +64,7 @@ export function uses(c: Config): Use[] {
   const has = (n: string) => !!c.packages?.some((p) => p.name === n)
   if (has('tailscale')) add('tailscale', undefined, TAILNET)
   if (has('netbird')) add('netbird', undefined, c.netbird?.range || TAILNET)
+  for (const z of c.zerotier ?? []) add('zerotier', z.name, z.range)
   return out
 }
 

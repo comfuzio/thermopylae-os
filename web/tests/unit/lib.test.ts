@@ -351,6 +351,12 @@ describe('packages', () => {
     renameNetwork(c, old, 'fresh')
     expect(c.netbird.networks).toEqual(['fresh'])
     expect(usesOfNetwork(c, 'fresh')).toContain('NetBird')
+    setPackage(c, 'zerotier', '1'); c.zerotier = [{ name: 'office', id: '8056c2e21c000001', range: '10.147.17.0/24', networks: ['fresh'] }]
+    expect(usesOfNetwork(c, 'fresh')).toContain('ZeroTier office')
+    renameNetwork(c, 'fresh', 'again')
+    expect(c.zerotier[0]!.networks).toEqual(['again'])
+    removePackage(c, 'zerotier')
+    expect(c.zerotier).toBeUndefined()
     removePackage(c, 'netbird')
     expect([c.packages, c.netbird]).toEqual([[], undefined])
   })
