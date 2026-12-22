@@ -194,10 +194,14 @@ func (s *Store) open(k Key) *series {
 			f.Close()
 			return nil
 		}
-		if _, err := f.WriteAt(h, 0); err != nil {
+		// On disk before anything else, the name too: after a power cut a file
+		// without its header would be started again, and its history lost.
+		if _, err := f.WriteAt(h, 0); err != nil || f.Sync() != nil {
 			f.Close()
 			return nil
 		}
+		syncDir(s.dir) // Linux can; elsewhere it is not needed for the tests
+
 	}
 	r := &series{f: f, pending: map[int64]bucket{}, last: -1}
 	// Continue the buckets that are still current, after a restart.
@@ -269,6 +273,10 @@ func (s *Store) flush() error {
 			if _, err := r.f.WriteAt(p, o); err != nil {
 				errs = append(errs, err)
 			}
+		}
+		// A power cut must not take more than what came since the last flush.
+		if len(r.pending) > 0 {
+			errs = append(errs, r.f.Sync())
 		}
 		clear(r.pending)
 	}
@@ -415,3 +423,11 @@ func points(raw []byte, res, step, from, to int64) []Point {
 }
 
 func round(v float64) float64 { return math.Round(v*1000) / 1000 }
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
