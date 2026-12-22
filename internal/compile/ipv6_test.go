@@ -114,6 +114,10 @@ func TestRadvd(t *testing.T) {
 			t.Errorf("missing: %s\n%s", want, conf)
 		}
 	}
+	// One that just ran out: valid must not be less than preferred, or radvd stops for all networks.
+	if out := Radvd([]RA{{Dev: "br0.10", Prefixes: []Announce{{netip.MustParsePrefix("2001:db8:100::/64"), 0, 0}}}}); !strings.Contains(out, "AdvValidLifetime 1;\n    AdvPreferredLifetime 1;") {
+		t.Errorf("radvd refuses this:\n%s", out)
+	}
 	if strings.Contains(Radvd([]RA{{Dev: "br0.10"}}), "AdvDefaultLifetime 1800") {
 		t.Error("without a provider, devices must not send IPv6 to the router")
 	}
