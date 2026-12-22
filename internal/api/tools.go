@@ -1,0 +1,34 @@
+package api
+
+import (
+	"net/http"
+	"net/netip"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/tools"
+)
+
+func (s *Server) toolRoutes(private *http.ServeMux) {
+	private.HandleFunc("GET /api/tools", func(w http.ResponseWriter, r *http.Request) {
+		var last *tools.Result
+		err := s.Call(rpc.NetdAPI, "tools", nil, &last, quick)
+		answer(w, struct {
+			Last *tools.Result `json:"last"`
+		}{last}, err)
+	})
+	private.HandleFunc("POST /api/tools", func(w http.ResponseWriter, r *http.Request) {
+		var q tools.Wish
+		if !read(w, r, &q) {
+			return
+		}
+		q.Client, q.Router = connection(r)
+		if q.Client.Is4() != q.Router.Is4() {
+			q.Client, q.Router = netip.Addr{}, netip.Addr{}
+		}
+		answer(w, nil, s.Call(rpc.NetdAPI, "tool", q, nil, time.Minute))
+	})
+	private.HandleFunc("POST /api/tools/stop", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "tool-stop", nil, nil, time.Minute))
+	})
+}
