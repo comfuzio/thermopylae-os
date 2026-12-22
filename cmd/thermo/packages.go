@@ -46,7 +46,13 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return nil, d.InstallUpdate()
 	case "restart":
 		return nil, d.RestartRouter()
-	case "package-fetch", "package-wipe", "tailscale-login", "netbird-login":
+	case "crowdsec-block":
+		var q CrowdSecBlock
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		return nil, d.CrowdSecBlock(q.Address, q.Hours)
+	case "package-fetch", "package-wipe", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
 		if err := decode(&arg); err != nil {
 			return nil, err
 		}
@@ -60,8 +66,18 @@ func servePackages(d *netd.Daemon, op string, decode func(any) error) (any, erro
 		return nil, d.TailscaleLogin(arg)
 	case "netbird-login":
 		return nil, d.NetBirdLogin(arg)
+	case "crowdsec-unblock":
+		return nil, d.CrowdSecUnblock(arg)
+	case "crowdsec-enroll":
+		return nil, d.CrowdSecEnroll(arg)
 	}
 	return nil, fmt.Errorf("unknown operation %q", op)
+}
+
+// CrowdSecBlock is an address or a network to block by hand, and for how long.
+type CrowdSecBlock struct {
+	Address string `json:"address"`
+	Hours   int    `json:"hours"`
 }
 
 // ---- run by systemd, see the units thermo-package-*
@@ -366,6 +382,35 @@ func tailscale(args []string) error {
 		}
 	}
 	return errors.New("nobody logged in")
+}
+
+func crowdsecCommand(args []string) error {
+	usage := errors.New("usage: thermo crowdsec block [-h HOURS] ADDRESS | unblock ADDRESS | enroll KEY")
+	if len(args) == 0 {
+		return usage
+	}
+	var err error
+	switch args[0] {
+	case "block":
+		f := flag.NewFlagSet("block", flag.ContinueOnError)
+		hours := f.Int("h", 4, "how many hours")
+		if f.Parse(args[1:]) != nil || f.NArg() != 1 {
+			return usage
+		}
+		err = rpc.Call(rpc.Netd, "crowdsec-block", CrowdSecBlock{f.Arg(0), *hours}, nil, time.Minute)
+	case "unblock", "enroll":
+		if len(args) != 2 {
+			return usage
+		}
+		err = rpc.Call(rpc.Netd, "crowdsec-"+args[0], args[1], nil, 3*time.Minute)
+	default:
+		return usage
+	}
+	if err != nil {
+		return rootHint(err)
+	}
+	fmt.Println(map[string]string{"block": "Blocked.", "unblock": "No longer blocked.", "enroll": "The router joined the CrowdSec console. Accept it there."}[args[0]])
+	return nil
 }
 
 func netbird(args []string) error {

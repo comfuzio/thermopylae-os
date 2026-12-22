@@ -76,6 +76,11 @@ const usage = `thermo: manage this router
   thermo netbird login [-key FILE]
                                 join a NetBird network, with a link or a setup key
   thermo netbird logout
+  thermo crowdsec block [-h HOURS] ADDRESS
+                                block an address or a network by hand (4 hours)
+  thermo crowdsec unblock ADDRESS
+                                end its block now; who tries again is blocked again
+  thermo crowdsec enroll KEY    join the CrowdSec console, with a key from there
   thermo lists                  premade address lists for port forwards
   thermo etc diff [PATH]        what you changed in /etc, compared with the image
   thermo etc reset PATH...      at the next start, use the image's version again
@@ -101,7 +106,7 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV,
-		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird,
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
 		"api": runAPI, "auth": auth,
@@ -586,7 +591,14 @@ func status(args []string) error {
 		}
 		fmt.Printf("  blocked: %d noticed by this router, %d from the shared list; refused packets: %d\n", len(g.Noticed), g.Community, g.Refused)
 		for _, b := range g.Noticed[:min(len(g.Noticed), 10)] {
-			fmt.Printf("  %-40s until %s\n", b.Address, b.Until.Local().Format("15:04"))
+			by := ""
+			if b.Reason == crowdsec.Manual {
+				by = ", by hand"
+			}
+			fmt.Printf("  %-40s until %s%s\n", b.Address, b.Until.Local().Format("Jan 2 15:04"), by)
+		}
+		if g.Console != "" {
+			fmt.Println("  in the CrowdSec console")
 		}
 	}
 	for i, v := range s.VPNs {

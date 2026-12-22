@@ -222,6 +222,31 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/netbird/logout", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "netbird-logout", nil, nil, time.Minute))
 	})
+	private.HandleFunc("POST /api/crowdsec/block", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Address string `json:"address"`
+			Hours   int    `json:"hours"`
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "crowdsec-block", q, nil, time.Minute))
+		}
+	})
+	private.HandleFunc("POST /api/crowdsec/unblock", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Address string `json:"address"`
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "crowdsec-unblock", q.Address, nil, time.Minute))
+		}
+	})
+	private.HandleFunc("POST /api/crowdsec/enroll", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Key string `json:"key"` // from the CrowdSec console
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "crowdsec-enroll", q.Key, nil, 3*time.Minute))
+		}
+	})
 	s.cloudRoutes(private)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

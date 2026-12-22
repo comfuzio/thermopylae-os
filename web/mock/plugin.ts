@@ -94,6 +94,10 @@ class Router {
   ready = ''
   installing = 0
   cloud: { linked: boolean; updates: boolean; account?: string; since?: string; contact?: string; ended?: string } = { linked: false, updates: false }
+  // Whom CrowdSec blocks for this router, and since when it is in the console.
+  cs: { blocked: { address: string; reason: string; until: string }[]; console: string } = {
+    blocked: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })), console: '',
+  }
 
   constructor() {
     this.stored.set(1, start())
@@ -142,7 +146,7 @@ class Router {
       networks: c.networks.map((n) => ({ name: n.name, ipv6: this.ipv6(c, n.name), ...(n.ipv6 && !this.ipv6(c, n.name).length ? { no_ipv6: this.noIPv6(c, n.name) } : {}) })),
       ...(this.installed('tailscale') ? { tailscale: (({ state, link }) => ({ state, address: state === 'up' ? ['100.64.0.7', 'fd7a:115c:a1e0::7'] : [], devices: state === 'up' ? 3 : 0, ...(state === 'up' ? { name: 'gate.example.ts.net', tailnet: 'example.eu' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.tailscale.com/a/0123456789ab' } : {}) }))(this.pk.tailscale!) } : {}),
       ...(this.installed('netbird') ? { netbird: (({ state, link }) => ({ state, devices: state === 'up' ? 2 : 0, ...(state === 'up' ? { name: 'gate.netbird.cloud', address: '100.92.4.17' } : {}), ...(link && state === 'login' ? { login_url: 'https://login.netbird.io/activate?user_code=ABCD-EFGH' } : {}) }))(this.pk.netbird!) } : {}),
-      ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: ['203.0.113.66', '2001:db8:66::1'].map((address) => ({ address, reason: 'crowdsecurity/iptables-scan-multi_ports', until: new Date(Date.now() + 3 * 3600_000).toISOString() })).filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418 } } : {}),
+      ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: this.cs.blocked.filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418, ...(this.cs.console && (this.config.crowdsec?.community ?? 'off') !== 'off' ? { console: this.cs.console } : {}) } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -400,6 +404,20 @@ export function mock(): Plugin {
         if (body.key === 'wrong') return fail(422, 'NetBird refused this: setup key is invalid')
         if (body.key) r.pk.netbird!.state = 'up'
         else r.pk.netbird!.link = true
+        return send(204)
+      case 'POST /api/crowdsec/unblock':
+        if (!r.installed('crowdsec')) return fail(409, 'CrowdSec is not installed')
+        r.cs.blocked = r.cs.blocked.filter((x) => x.address !== body.address)
+        return send(204)
+      case 'POST /api/crowdsec/block':
+        if (!r.installed('crowdsec')) return fail(409, 'CrowdSec is not installed')
+        if (/^(10|192\.168)\./.test(body.address)) return fail(422, `${body.address} is never blocked: it is or holds one of your own networks, a gateway of a provider, a VPN server, or an address on your list of exceptions`)
+        r.cs.blocked = [{ address: body.address, reason: 'thermopylae/manual', until: new Date(Date.now() + body.hours * 3600_000).toISOString() }, ...r.cs.blocked.filter((x) => x.address !== body.address)]
+        return send(204)
+      case 'POST /api/crowdsec/enroll':
+        if ((r.config.crowdsec?.community ?? 'off') === 'off') return fail(409, 'turn on the shared list first: the console works through it')
+        if (body.key === 'wrong-key') return fail(409, 'The console did not accept this key')
+        r.cs.console = new Date().toISOString()
         return send(204)
       case 'POST /api/netbird/logout': Object.assign(r.pk.netbird!, { state: 'login', link: false }); return send(204)
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }

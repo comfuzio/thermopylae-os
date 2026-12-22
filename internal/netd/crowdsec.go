@@ -3,10 +3,13 @@ package netd
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/packages"
+	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
 
 // CrowdSec decides whom to block, and this file does it: CrowdSec has no right
@@ -26,9 +30,10 @@ const crowdsecUnit = "thermo-crowdsec.service"
 type CrowdSecStatus struct {
 	State     string         `json:"state"` // starting, on
 	Problem   string         `json:"problem,omitempty"`
-	Noticed   []BlockedEntry `json:"noticed"`   // by this router, latest first, at most 100
-	Community int            `json:"community"` // addresses and networks from shared lists
-	Refused   int64          `json:"refused"`   // packets since the last change of the configuration
+	Noticed   []BlockedEntry `json:"noticed"`           // by this router, latest first, at most 100
+	Community int            `json:"community"`         // addresses and networks from shared lists
+	Refused   int64          `json:"refused"`           // packets since the last change of the configuration
+	Console   string         `json:"console,omitempty"` // when the router joined the CrowdSec console
 }
 
 type BlockedEntry struct {
@@ -102,11 +107,13 @@ func (d *Daemon) crowdsec(ctx context.Context, c *config.Config) {
 		}
 		s.fill(d.blocks, never)
 		s.Refused = refused()
+		s.Console = crowdsec.Console(crowdsec.RunDir)
 		d.guards = s
 		d.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
+		case <-d.csWake:
 		case <-time.After(5 * time.Second):
 		}
 	}
@@ -189,3 +196,127 @@ func refused() int64 {
 	}
 	return n
 }
+
+// crowdsecReady is the configuration, if CrowdSec runs.
+func (d *Daemon) crowdsecReady() (*config.Config, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg == nil || d.cfg.Package("crowdsec") == "" || d.missing["crowdsec"] != "" {
+		return nil, &rpc.Error{Text: "CrowdSec is not installed", Code: 409}
+	}
+	return d.cfg, nil
+}
+
+// wakeCrowdSec asks CrowdSec for its list now, not in a few seconds.
+func (d *Daemon) wakeCrowdSec() {
+	select {
+	case d.csWake <- struct{}{}:
+	default:
+	}
+}
+
+// CrowdSecUnblock ends the block of an address or a network now. Who tries
+// again is blocked again: to never block someone, there is the list in the
+// configuration.
+func (d *Daemon) CrowdSecUnblock(address string) error {
+	if _, err := d.crowdsecReady(); err != nil {
+		return err
+	}
+	p, err := config.AllowEntry(strings.TrimSpace(address))
+	if err != nil {
+		return &rpc.Error{Text: err.Error(), Code: 422}
+	}
+	if err := crowdsec.Lift(context.Background(), crowdsec.RunDir, p); err != nil {
+		return &rpc.Error{Text: err.Error(), Code: 409}
+	}
+	d.news.add("info", "CrowdSec: %s is no longer blocked", show(p))
+	d.wakeCrowdSec()
+	return nil
+}
+
+// CrowdSecBlock blocks an address or a network for some hours, by hand. It is
+// never reported to CrowdSec.
+func (d *Daemon) CrowdSecBlock(address string, hours int) error {
+	c, err := d.crowdsecReady()
+	if err != nil {
+		return err
+	}
+	if err := blockable(address, hours, compile.Never(c)); err != nil {
+		return &rpc.Error{Text: err.Error(), Code: 422}
+	}
+	p, _ := config.AllowEntry(strings.TrimSpace(address))
+	if err := crowdsec.Ban(context.Background(), crowdsec.RunDir, p, time.Duration(hours)*time.Hour, time.Now()); err != nil {
+		return &rpc.Error{Text: err.Error(), Code: 409}
+	}
+	d.news.add("info", "CrowdSec: %s is blocked by hand for %d hours", show(p), hours)
+	d.wakeCrowdSec()
+	return nil
+}
+
+// blockable tells why this cannot be blocked by hand, or nil.
+func blockable(address string, hours int, never []netip.Prefix) error {
+	p, err := config.AllowEntry(strings.TrimSpace(address))
+	if err != nil {
+		return err
+	}
+	if hours < 1 || hours > 24*365 {
+		return errors.New("a block lasts from 1 hour to 1 year")
+	}
+	if (p.Addr().Is4() && p.Bits() < 16) || (p.Addr().Is6() && p.Bits() < 32) {
+		return fmt.Errorf("%s is too large: at most a /16, or a /32 for IPv6", p)
+	}
+	for _, n := range never {
+		if n.Overlaps(p) {
+			return fmt.Errorf("%s is never blocked: it is or holds one of your own networks, a gateway of a provider, a VPN server, or an address on your list of exceptions", show(p))
+		}
+	}
+	return nil
+}
+
+var enrollKey = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+
+// CrowdSecEnroll joins the CrowdSec console with a key from there. CrowdSec
+// restarts for it, and the console's lists come too from then on.
+func (d *Daemon) CrowdSecEnroll(key string) error {
+	c, err := d.crowdsecReady()
+	if err != nil {
+		return err
+	}
+	key = strings.TrimSpace(key)
+	if !enrollKey.MatchString(key) {
+		return &rpc.Error{Text: "this is not a key of the CrowdSec console", Code: 422}
+	}
+	if c.CommunityMode() == "off" {
+		return &rpc.Error{Text: "turn on the shared list first: the console works through it", Code: 409}
+	}
+	// The answer to an earlier key stays: only one written from now on counts.
+	since := time.Now()
+	// Only for CrowdSec, and only until it has used it.
+	defer os.Remove(crowdsec.EnrollFile)
+	if err := os.WriteFile(crowdsec.EnrollFile, []byte(key), 0o640); err != nil {
+		return err
+	}
+	if err := os.Chown(crowdsec.EnrollFile, 0, crowdsecGID); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.guards = nil
+	d.mu.Unlock()
+	if err := service("restart", crowdsecUnit); err != nil {
+		return err
+	}
+	for end := time.Now().Add(150 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+		switch a := crowdsec.EnrollAnswer(crowdsec.RunDir, since); a {
+		case "":
+		case "ok":
+			d.news.add("info", "CrowdSec: the router joined the CrowdSec console")
+			d.wakeCrowdSec()
+			return nil
+		default:
+			return &rpc.Error{Text: a, Code: 409}
+		}
+	}
+	return &rpc.Error{Text: "CrowdSec did not answer in time, please try again", Code: 504}
+}
+
+const crowdsecGID = 903 // see sysusers.d/thermopylae.conf
