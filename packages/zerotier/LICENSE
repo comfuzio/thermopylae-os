@@ -1,0 +1,12 @@
+ZeroTier One, the client, is under the Mozilla Public License 2.0: see
+LICENSE-MPL.txt next to this file. Its source is at
+https://github.com/zerotier/ZeroTierOne, and this package was built from the
+commit named in packages/zerotier/recipe of thermopylae-os, without changes.
+
+ZeroTier's network controller, in the directory nonfree/ of that repository,
+is under another licence. It is not built into this package.
+
+The libraries that the program carries inside are listed, with their
+licences, in NOTICES next to this file.
+
+Copyright (c) 2013-2026 ZeroTier, Inc.

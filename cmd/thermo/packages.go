@@ -268,6 +268,8 @@ func packageInstall(args []string) error {
 		fmt.Println("Then join your tailnet with: thermo tailscale login")
 	case "netbird":
 		fmt.Println("Then join your NetBird network with: thermo netbird login")
+	case "zerotier":
+		fmt.Println("Then add your ZeroTier networks under VPN in the web interface, or to \"zerotier\" in the configuration")
 	}
 	return nil
 }
@@ -295,6 +297,8 @@ func packageRemove(args []string) error {
 		c.Tailscale = nil
 	case "netbird":
 		c.NetBird = nil
+	case "zerotier":
+		c.ZeroTier = nil
 	case "crowdsec":
 		c.CrowdSec = nil
 	}

@@ -556,6 +556,22 @@ func status(args []string) error {
 			fmt.Println("  " + b.Problem)
 		}
 	}
+	if z := s.ZeroTier; z != nil {
+		fmt.Println("\nZeroTier")
+		if z.Node != "" {
+			fmt.Printf("  node ID %s: approve this in the controller of each network\n", z.Node)
+		}
+		if z.State != "up" {
+			fmt.Println("  " + z.State)
+		}
+		for _, n := range z.Networks {
+			line := map[string]string{"up": "up, as " + n.Address, "approval": "waiting until its controller approves this router", "joining": "joining", "left": "left"}[n.State]
+			fmt.Printf("  %s (%s): %s\n", n.Name, n.ID, line)
+			if n.Problem != "" {
+				fmt.Println("    " + n.Problem)
+			}
+		}
+	}
 	if g := s.CrowdSec; g != nil {
 		fmt.Println("\nCrowdSec")
 		if g.State != "on" {

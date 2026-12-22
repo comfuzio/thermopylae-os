@@ -62,6 +62,12 @@ var Known = []Info{{
 	License:  "BSD-3-Clause",
 	MemoryMB: 90, Unit: "thermo-netbird.service", State: "/var/lib/netbird",
 }, {
+	Name: "zerotier", Title: "ZeroTier",
+	About:    "Put this router in ZeroTier networks, to reach it and your networks from anywhere, without opening a port.",
+	Service:  "ZeroTier Inc., USA, or your own ZeroTier controller",
+	License:  "MPL-2.0",
+	MemoryMB: 30, Unit: "thermo-zerotier.service", State: "/var/lib/zerotier-one",
+}, {
 	Name: "crowdsec", Title: "CrowdSec",
 	About:    "Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.",
 	Service:  "Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)",
