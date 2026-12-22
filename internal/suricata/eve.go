@@ -5,7 +5,9 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // eve is the part of Suricata's EVE events that we read.
@@ -78,6 +80,7 @@ func (s *Status) Take(b []byte, now time.Time) bool {
 	if len(a.Rule) > 300 {
 		a.Rule = a.Rule[:300]
 	}
+	a.Rule, a.Category = plain(a.Rule), plain(a.Category)
 	for i, o := range s.Alerts {
 		if o.SID == a.SID && o.From == a.From && host(o.To) == host(a.To) && o.Blocked == a.Blocked && t.Sub(o.Time) < together {
 			o.Count++
@@ -90,6 +93,16 @@ func (s *Status) Take(b []byte, now time.Time) bool {
 	s.Last = a.ID
 	s.Alerts = append([]Alert{a}, s.Alerts[:min(len(s.Alerts), MaxAlerts-1)]...)
 	return true
+}
+
+// plain takes out what could control a terminal: the text comes from the rules.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func host(s string) string {

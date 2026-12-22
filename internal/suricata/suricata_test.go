@@ -89,6 +89,23 @@ func TestFlowbits(t *testing.T) {
 	}
 }
 
+// Only Prepare decides what stops a connection, never the rule file.
+func TestUnpackActions(t *testing.T) {
+	rule := func(action, more string, id string) string {
+		return action + ` ip any any -> any any (msg:"all"; ` + more + `sid:` + id + `; rev:1;)`
+	}
+	in := []string{rule("drop", "", "1"), rule("reject", "", "2"), rule("rejectboth", "", "3"), rule("pass", "", "4"),
+		rule("config", "", "5"), rule("alert", "bypass; ", "6"), rule("alert", "", "7"), "drop\tip any any -> any any (sid:8;)"}
+	dir := t.TempDir()
+	n, err := Unpack(bytes.NewReader(archive(t, map[string]string{"rules/emerging-malware.rules": strings.Join(in, "\n") + "\n",
+		"rules/classification.config": "x", "rules/reference.config": "x"})), dir)
+	b, _ := os.ReadFile(filepath.Join(dir, "all.rules"))
+	want := rule("alert", "", "1") + "\n" + rule("alert", "", "2") + "\n" + rule("alert", "", "3") + "\n" + rule("alert", "", "7") + "\n"
+	if err != nil || n != 4 || string(b) != want {
+		t.Errorf("%d %v\n%s", n, err, b)
+	}
+}
+
 func TestPrepare(t *testing.T) {
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "all.rules"), filepath.Join(dir, "run.rules")
@@ -155,6 +172,10 @@ func TestTake(t *testing.T) {
 	}
 	if len(s.Alerts) > MaxAlerts {
 		t.Error(len(s.Alerts))
+	}
+	s.Take(bytes.Replace(alert(now, "10.0.10.9", "allowed"), []byte("ET MALWARE Test"), []byte(`x \u001b[31mred\u0007 \u009b1m`), 1), now)
+	if r := s.Alerts[0].Rule; r != "x [31mred 1m" {
+		t.Errorf("this can control a terminal: %q", r)
 	}
 	if !s.Take([]byte(`{"event_type":"stats","stats":{"capture":{"kernel_packets":120,"kernel_drops":3},"decoder":{"pkts":100},"ips":{"blocked":7}}}`), now) ||
 		s.Packets != 120 || s.Missed != 3 || s.Blocked != 7 {
@@ -233,7 +254,7 @@ func TestUpdate(t *testing.T) {
 		programs = p
 	} else {
 		programs = t.TempDir()
-		os.WriteFile(filepath.Join(programs, "suricata"), []byte("#!/bin/sh\necho \"1 rule files processed. $(grep -c . \"$6\") rules successfully loaded, 0 rules failed, 0 rules skipped\"\n"), 0o755)
+		os.WriteFile(filepath.Join(programs, "suricata"), []byte("#!/bin/sh\necho \"1 rule files processed. $(grep -c . \"$8\") rules successfully loaded, 0 rules failed, 0 rules skipped\"\n"), 0o755)
 		os.WriteFile(filepath.Join(programs, "classification.config"), nil, 0o644)
 		os.WriteFile(filepath.Join(programs, "reference.config"), nil, 0o644)
 	}

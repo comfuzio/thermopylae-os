@@ -28,6 +28,13 @@ ProtectHome=yes
 PrivateTmp=yes
 StateDirectory=thermopylae
 RuntimeDirectory=thermopylae
+# To delete recordings of thermo-capture.
+ReadWritePaths=-/var/lib/thermopylae-capture
+SupplementaryGroups=thermo-capture
+# To read what thermo-tools found.
+SupplementaryGroups=thermo-tools
+# To hide the names of devices in a problem report: they are in the leases.
+SupplementaryGroups=kea
 RuntimeDirectoryPreserve=yes
 
 [Install]

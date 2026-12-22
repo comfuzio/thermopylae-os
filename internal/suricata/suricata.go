@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/foreign"
 )
 
 const (
@@ -90,11 +92,9 @@ type Status struct {
 
 const MaxAlerts = 200
 
-// Read reads a JSON file that one of our programs wrote, or leaves v as it is.
-func Read(file string, v any) bool {
-	b, err := os.ReadFile(file)
-	return err == nil && json.Unmarshal(b, v) == nil
-}
+// Read reads a JSON file of Suricata's user, or leaves v as it is. thermo-netd
+// reads them as root, so it does not trust them.
+func Read(file string, v any) bool { return foreign.ReadJSON(file, v) }
 
 // write replaces a file at once, so that a reader never sees half of it.
 func write(file string, v any) error {

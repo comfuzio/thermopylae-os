@@ -72,6 +72,15 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/containers/restart` | `{name}` | 204 |
 | `POST /api/containers/update` | `{name}` | 204. The router downloads the image again in the background and restarts the container if it changed; the status says how it ended |
 | `GET /api/containers/logs?name=NAME` | | `{text}`: the last 200 lines it wrote |
+| `GET /api/captures` | | `{running, files}`: the recording of traffic that runs, or null, and the finished ones, newest first, see below |
+| `POST /api/captures` | `{on, address, protocol, port, filter, full, own, seconds, mb}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
+| `POST /api/captures/stop` | | 204: it ends, and the file stays |
+| `GET /api/captures/{id}.pcap` | | the file, for Wireshark or tcpdump |
+| `DELETE /api/captures/{id}` | | 204. 409 while it is running |
+| `GET /api/tools` | | `{last}`: what the tool that runs found so far, or the last one, or null, see below |
+| `POST /api/tools` | `{tool, target, via, type, server, to, protocol, port}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
+| `POST /api/tools/stop` | | 204: it ends, and what it found stays |
+| `POST /api/report` | `{hide}`: also hide names and addresses, true if left out | `{made, version, hardware, hidden, sections}`, see below. Takes a few seconds |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
 | `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
 | `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
@@ -191,3 +200,36 @@ Rules worth checking in the browser (the router checks all of them again):
 - Devices in your own networks reach a forward by the WAN's public address too (hairpin). Such connections reach the device from the router's address in its network. A forward without `from` is open to every network. One with `from` is open only to networks with `management: true`, and to addresses in its lists, so that a guest or IoT network cannot get around the limit.
 - Networks cannot reach each other unless a firewall rule allows it. They can reach the internet unless a rule blocks it. The first matching rule wins.
 - `to_lists` in a firewall rule limits it to destinations in one of these lists, for example to block known bad addresses, or to let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule does not match IPv6. A list in use by a rule cannot be deleted.
+
+### `/api/captures`
+
+`on` is `network:NAME`, `wan:NAME`, `vpn:NAME` or `port:NAME`. `seconds` is 5 to 3600 and `mb` 1 to 500: at the first of the two limits, the recording ends. The rest is optional: `address` (an IP address, a range or a hardware address), `protocol` (`tcp`, `udp`, `icmp` or `arp`), `port`, and `filter`, one more condition in tcpdump's language. Only the first 128 bytes of each packet are recorded, unless `full` is true. The connection between the browser and the router is left out unless `own` is true, except on a port, where packets carry VLAN tags.
+
+A recording is `{id, on, dev, filter, full, seconds, mb, state, started, updated, packets, bytes, dropped, end, problem, lines}`. `state` is `starting`, `running`, `done` or `failed`, and then `problem` says why. `end` is `time`, `size`, `stopped`, or `gone` if the network or connection went away. `lines` are the last packets as text, at most 20 of each second. A filter that tcpdump does not understand is accepted, and the recording then fails with tcpdump's words.
+
+One recording runs at a time. The router keeps 5, each for a day. Every start is noted among the events. The program that records has a user of its own, whose only right is to listen on the network; the one that turns packets into text has no rights at all.
+
+### `/api/tools`
+
+One tool at a time. `via` is the way out, `wan:NAME` or `vpn:NAME`; without it, the router chooses as for its own connections. Every result has `state` (`running`, `done` or `failed`, and then `problem` says why), and `address` if `target` was a name. Lists that are empty are left out.
+
+| `tool` | Needs | Result |
+|---|---|---|
+| `ping` | `target`, a name or address | `ping`: `{sent, received, min, avg, max, lines}`, in milliseconds |
+| `trace` | `target` | `hops`: `[{address, name, sent, received, avg, best, worst}]`, without `address` where a router does not answer |
+| `dns` | `target`, `type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `SOA`, `SRV`, `TXT`, `CAA`); for an address, its name is looked up. Optional `server`, an address | `dns`: `{server, ms, status, secure, records}`. `status` is `ok`, `nothing` (no such record), `unknown` (no such name), `refused`, `failed`, or the number of the error |
+| `port` | `target`, `port` | `open`: `open`, `refused`, `silent` or `unreachable`, and `ms`. TCP only |
+| `scan` | `via`: `network:NAME`, up to 1024 addresses | `devices`: `[{address, macs, own}]`. More than one of `macs`: several devices use the address. `own`: another device uses the router's address |
+| `speed` | `target`, a device in one of your networks that runs `iperf3 -s` | `speed`: `{down, up}` in bits per second, seen from the device |
+| `neighbours` | | `neighbours`: `[{port, protocol, name, about, remote, address}]`, from LLDP and CDP, for 65 seconds |
+| `blocked` | `via`: where it comes from, also `network:NAME`. Optional `target` (the device), `to` (both addresses), `protocol` (`tcp`, `udp`, `icmp`), `port` | `findings`, for 60 seconds, see below |
+
+`blocked` marks new connections as they arrive, at most ten packets a second, and nftables tells which rules they meet. So it says what happened, not what the configuration should do. Each finding is `{protocol, from, to, port, result, why, rule, group, text, out, now, answered, count}`. `result` is `passed` (`out` is where to, `answered` whether the other side sent anything back), `router` (the router itself took it), `nowhere` (no way there) or `dropped`. `why` is then `rule` (`rule` is its number, from 1), `policy` (no rule allows it), `router` (not offered to this network), `path` (nothing in `group` works, and it blocks then), `guard` (it would have left by a wrong way), `source`, `invalid`, `crowdsec` or `other` (with the rule as `text`). `now` is the address behind a port forward. The connection between the browser and the router is left out.
+
+The tools run as a user of their own, whose only right is to send and receive raw packets. Only `blocked` runs in the network daemon, because only that may see the firewall.
+
+### `/api/report`
+
+What helps others to find a fault, as `sections`: `[{name, text}]`, with `name` one of `system`, `status`, `config`, `history`, `network`, `firewall`, `services`, `warnings`, `log`, `kernel` and `before` (the last warnings before the last restart). The router sends it to nobody, and keeps no copy. `thermo report` makes the same on the console, also while the network daemon does not run.
+
+Taken out, always: every value that the configuration keeps as a secret, now or in a stored older version, wherever it turns up; PPPoE user names; and what looks like a private key, a token or a login link. Logs of logins are left out, because some people type their password where the name belongs, and so are serial numbers. With `hide`, also public addresses, hardware addresses, mail addresses, the router's name and machine ID, and the names of devices. The same address gets the same number everywhere. Names that no program recognises, such as those of websites or networks, stay: read a report before you give it to someone.

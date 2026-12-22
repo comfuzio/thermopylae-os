@@ -217,6 +217,29 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 	return errs
 }
 
+// EnvFile is where a container's variables are while it runs, for root only.
+func EnvFile(name string) string { return "/run/thermopylae/containers/" + name + ".env" }
+
+// Variables splits a container's variables into a file for Podman and those that
+// a line of such a file cannot hold: they are given to Podman as its own. That
+// is not for all of them, because Podman would follow some, like PATH, itself.
+func (x *Container) Variables() (file string, own []string) {
+	keys := make([]string, 0, len(x.Env))
+	for k := range x.Env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		// Podman reads lines of up to 64 KiB, and takes a \r off their end.
+		if v := x.Env[k]; strings.ContainsAny(v, "\r\n") || len(k)+len(v) > 60000 {
+			own = append(own, k+"="+v)
+		} else {
+			file += k + "=" + v + "\n"
+		}
+	}
+	return file, own
+}
+
 // PodmanArgs is what `podman run` gets for a container: in its own network,
 // with its own user IDs, limits, and no port of the router.
 func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
@@ -232,13 +255,13 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 		"--security-opt=seccomp=" + ContainerCalls,
 		"--log-driver=journald", "--pull=missing", "--label=thermopylae=1",
 	}
-	keys := make([]string, 0, len(x.Env))
-	for k := range x.Env {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		a = append(a, "--env="+k+"="+x.Env[k])
+	// Never the values: every user of the router may read a command line.
+	if file, own := x.Variables(); file != "" || len(own) > 0 {
+		a = append(a, "--env-file="+EnvFile(x.Name))
+		for _, kv := range own {
+			k, _, _ := strings.Cut(kv, "=")
+			a = append(a, "--env="+k) // Podman takes the value from its own variables
+		}
 	}
 	for _, s := range x.Volumes {
 		v, _ := ParseVolume(s) // validated

@@ -47,7 +47,8 @@ func RunRules() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	err := update(ctx, state, &u)
-	u.Checked, u.Problem = time.Now().UTC().Truncate(time.Second), ""
+	// Not in whole seconds: "thermo suricata-rules" tells by it that this one ran.
+	u.Checked, u.Problem = time.Now().UTC(), ""
 	if err != nil {
 		u.Problem = err.Error()
 		log.Print(err)
