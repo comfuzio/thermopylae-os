@@ -80,6 +80,7 @@ type Daemon struct {
 	netbirdLink        string            // the login link, while someone may use it
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
+	csWake             chan struct{}     // asks CrowdSec for its list at once
 	system             *SystemStatus     // nil: not updated from here
 	asked              time.Time         // when we last looked for an update by ourselves
 	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
@@ -88,7 +89,7 @@ type Daemon struct {
 
 func New(s store.Store) *Daemon {
 	d := &Daemon{Store: s, leases: map[string]Lease{}, down: map[string]bool{}, endpoints: map[string]netip.AddrPort{},
-		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {},
+		sessions: map[string]string{}, problems: map[string]string{}, stop: func() {}, csWake: make(chan struct{}, 1),
 		leases6: map[string]Lease6{}, live6: map[string]bool{}, nets6: map[string][]netip.Prefix{}}
 	if b, err := os.ReadFile(runDir + "/applied.json"); err == nil {
 		json.Unmarshal(b, &d.state)

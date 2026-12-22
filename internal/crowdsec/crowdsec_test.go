@@ -56,12 +56,18 @@ func TestMerge(t *testing.T) {
 
 func TestFiles(t *testing.T) {
 	for mode, want := range map[string]string{"off": "", "receive": "sharing: false", "share": "sharing: true"} {
-		f := files(Settings{Community: mode, Never: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}, "/c", "/d")
+		f := files(Settings{Community: mode, Never: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}, "/c", "/d", false)
 		if c := f["config.yaml"]; strings.Contains(c, "online_client") != (mode != "off") || !strings.Contains(c, want) || strings.Contains(c, "listen_uri") {
 			t.Errorf("%s:\n%s", mode, c)
 		}
 		if !strings.Contains(f["parsers/s02-enrich/never.yaml"], `- "10.0.0.0/8"`) {
 			t.Error("it could report a private address")
 		}
+	}
+	if c := files(Settings{Community: "receive"}, "/c", "/d", true)["config.yaml"]; !strings.Contains(c, "blocklists: true") {
+		t.Errorf("in the console, the lists chosen there come too:\n%s", c)
+	}
+	if c := files(Settings{Community: "receive"}, "/c", "/d", true)["console.yaml"]; !strings.Contains(c, "share_manual_decisions: false") {
+		t.Errorf("blocks by hand are shared:\n%s", c)
 	}
 }

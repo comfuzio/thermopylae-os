@@ -84,8 +84,13 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		}
 		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
 	}
-	if op == "package-fetch" || op == "tailscale-login" || op == "netbird-login" {
+	switch op {
+	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
 		f.asked = op + " " + args.(string)
+		return nil
+	case "crowdsec-block":
+		b, _ := json.Marshal(args)
+		f.asked = op + " " + string(b)
 		return nil
 	}
 	return errors.New("unexpected " + socket + " " + op)
@@ -244,6 +249,23 @@ func TestPackages(t *testing.T) {
 	b.want(204, "POST", "/api/netbird/login", `{"key":"setup"}`)
 	if f.asked != "netbird-login setup" {
 		t.Error(f.asked)
+	}
+}
+
+func TestCrowdSec(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/crowdsec/unblock", `{"address":"203.0.113.66"}`)
+	b.want(401, "POST", "/api/crowdsec/block", `{"address":"203.0.113.66","hours":4}`)
+	b.want(204, "POST", "/api/login", right)
+	for q, want := range map[[2]string]string{
+		{"unblock", `{"address":"203.0.113.66"}`}:             "crowdsec-unblock 203.0.113.66",
+		{"block", `{"address":"198.51.100.0/24","hours":24}`}: `crowdsec-block {"address":"198.51.100.0/24","hours":24}`,
+		{"enroll", `{"key":"abcdefghij"}`}:                    "crowdsec-enroll abcdefghij",
+	} {
+		b.want(204, "POST", "/api/crowdsec/"+q[0], q[1])
+		if f.asked != want {
+			t.Errorf("%s: %s", q[0], f.asked)
+		}
 	}
 }
 
