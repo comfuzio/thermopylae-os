@@ -93,6 +93,7 @@ type Daemon struct {
 	csWake             chan struct{}     // asks CrowdSec for its list at once
 	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
+	fast               string            // the cards on the fast path, see fastPath
 	asked              time.Time         // when we last looked for an update by ourselves
 	cloudMu            sync.Mutex        // for order and cloud.json; taken before mu
 	order              *CloudOrder       // the last one
@@ -464,6 +465,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + d.addresses(c) + d.learned(c)); err != nil {
 		return err
 	}
+	d.fast = ""
+	d.fastPath(c)
+
 	for name := range d.leases6 {
 		if w := c.WAN(name); w == nil || w.IPv6 != config.IPv6Auto {
 			d.storeLease6(name, Lease6{})
@@ -577,6 +581,7 @@ func (d *Daemon) Reconcile() {
 		}
 		d.listed = now
 	}
+	d.fastPath(d.cfg)
 	ls, err := links()
 	if err != nil {
 		log.Print(err)

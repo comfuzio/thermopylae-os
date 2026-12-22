@@ -134,6 +134,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
     ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
     ...(resolver(b) === resolver(a) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, resolver(b), resolver(a)) }]),
+    ...(b.fast_path === 'off' === (a.fast_path === 'off') ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, t.fast.title, onOff(b.fast_path !== 'off'), onOff(a.fast_path !== 'off')) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
 }
