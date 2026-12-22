@@ -21,6 +21,7 @@ python3 tests/vm/test_packages.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_netbird.py "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.
 python3 tests/vm/test_zerotier.py "$o/thermopylae-os_0.1.0.raw"
+python3 tests/vm/test_wireguard.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_crowdsec.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_suricata.py "$o/thermopylae-os_0.1.0.raw"
 python3 tests/vm/test_containers.py "$o/thermopylae-os_0.1.0.raw"

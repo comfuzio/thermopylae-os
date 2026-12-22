@@ -137,7 +137,7 @@ export const t = {
 
   vpn: {
     clash: 'Something else on the router uses addresses of this tunnel. The router does not accept it until one of them changes:',
-    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach your networks from outside with Tailscale, NetBird or ZeroTier.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
+    title: 'VPN', intro: 'Send a network through a WireGuard provider, or reach home from outside with your own WireGuard server, Tailscale, NetBird or ZeroTier.', add: 'Add a VPN', providers: 'WireGuard providers', or: ' or ', more: (n: string) => `Install ${n} under`, empty: 'No provider yet. Get a WireGuard file from your provider and add it here.',
     choose: 'Choose a file', drop: 'or drop it here, or paste its text below', text: 'Text of the file', name: 'Name', nameHint: 'For example the country. At most 12 lower case letters, digits, - and _', read: 'Read the file',
     notes: 'Left out', networks: 'Networks that use this VPN', networksHint: 'All their traffic and DNS questions go through the VPN.',
     kill: 'If the VPN is down, these networks are offline. This is intended: nothing leaves the router outside the VPN.',
@@ -148,6 +148,27 @@ export const t = {
     tooLarge: 'This is not a WireGuard file.',
   },
 
+  wg: {
+    title: 'WireGuard server', intro: 'Reach home from anywhere with your phone or laptop. Each device gets its own file, as a QR code for the WireGuard app or as a download.',
+    off: 'The server is off. Nothing listens on the internet.', turnOn: 'Turn on', turnOff: 'Turn off', turnOffAsk: 'Turn off the WireGuard server? All its devices lose the connection, and their files stop working.',
+    add: 'Add a device', empty: 'No devices yet.', name: 'Name', nameHint: 'For example phone or laptop. Lower case letters, digits, - and _.', address: 'Address', reach: 'May reach', status: 'Status',
+    reachChoice: {
+      router: ['Only the router', 'Its web interface and SSH. Nothing else.'],
+      networks: ['Some networks', 'The router, and the networks you choose.'],
+      all: ['Everything', 'All networks, and the internet through home, as if the device were at home.'],
+    } as Record<'router' | 'networks' | 'all', [string, string]>,
+    reachShort: { router: 'only the router', networks: 'networks', all: 'everything, also the internet' } as Record<'router' | 'networks' | 'all', string>,
+    reachNets: (n: string) => `the router and ${n}`, needNets: 'Choose at least one network.', networks: 'Networks',
+    connected: 'Connected', notConnected: 'Not connected', seen: (ago: string) => `Last connected ${ago}`, fresh: 'Not applied yet',
+    file: 'File for the device', scan: 'Scan this in the WireGuard app: add a tunnel, then scan from QR code.', download: 'Download the file', loading: 'Getting the file…',
+    secret: 'The file contains the key of this device. Whoever has it can connect as this device. If it gets lost, delete the device and add it again.',
+    first: 'Apply the change first. Then its file is here.', noQR: 'This file is too long for a QR code. Download it instead.', ownKey: 'This device made its own key, so the file has none. Add the key on the device.',
+    port: 'Port', portHint: 'UDP, open on every internet connection. Behind another router, forward it there to this router.', host: 'Address for devices', hostHint: 'A name like home.example.eu that always points to your home. Leave this empty to use the router\'s internet address at the moment, which most providers change now and then.',
+    hostAuto: 'the internet address of the moment', badHost: 'Enter a name like home.example.eu, or an address.',
+    range: 'Address range', rangeHint: 'The router has the first address, the devices the rest.', badRange: 'This must be a private range from /16 to /29, like 10.100.0.0/24.',
+    range6: 'IPv6 range', range6Hint: 'Private, a /64. The devices reach the internet over IPv6 with the router\'s address.', badRange6: 'This must be a private /64, like fd3c:9e4b:1a07::/64.',
+    netbird: 'NetBird uses port 51820. Choose another one, like 51821.',
+  },
   groups: {
     title: 'Groups', intro: 'A group combines internet connections and VPNs. Rules can send traffic to it.', add: 'New group', empty: 'No groups yet.', name: 'Name', members: 'Members',
     tier: 'Priority', weight: 'Share', share: (a: number, b: number) => `priority ${a}, share ${b}`,
@@ -397,17 +418,17 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', mayReach: 'may reach' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`, container: (n: string) => `Container ${n}`,
     none: 'none', sameKey: 'unchanged', newKey: 'new', router: 'Router',
-    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, through: (n: string) => `Provider service ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`, channel: (n: string) => `Alert channel ${n}`,
+    port: (n: string) => `Port ${n}`, network: (n: string) => `Network ${n}`, wan: (n: string) => `Internet connection ${n}`, through: (n: string) => `Provider service ${n}`, vpn: (n: string) => `VPN ${n}`, peer: (n: string) => `WireGuard device ${n}`, group: (n: string) => `Group ${n}`, list: (n: string) => `Address list ${n}`, channel: (n: string) => `Alert channel ${n}`,
     gateway: (g: string) => `gateway ${g}`, pppoe: (u: string) => `PPPoE as ${u}`, added: (w: string, d: string) => (d ? `${w}: new, ${d}` : `${w}: new`), removed: (w: string) => `${w}: deleted`, changed: (w: string, f: string, a: string, b: string) => `${w}: ${f} ${a} → ${b}`, order: (w: string) => `${w}: new order of the rules`,
     rule: (who: string, what: string, via: string) => `${who}, ${what}, through ${via}`, firewall: (ok: boolean, a: string, b: string, w: string) => `${ok ? 'allow' : 'block'} ${a} to ${b}, ${w}`, forward: (w: string, p: string, to: string, from: string) => `${p} on ${w} to ${to}, for ${from}`,
     kinds: { add: 'New', remove: 'Deleted', change: 'Changed' },
   },
-  uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, tv: (w: string) => `the TV of ${w}`, container: (n: string) => `container ${n}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
+  uses: { network: (n: string) => `network ${n}`, vpn: (n: string) => `VPN ${n}`, group: (n: string) => `group ${n}`, rule: (n: number) => `routing rule ${n}`, firewall: (n: number) => `firewall rule ${n}`, forward: (n: number) => `port forward ${n}`, port: (n: string) => `port ${n}`, tv: (w: string) => `the TV of ${w}`, container: (n: string) => `container ${n}`, peer: (n: string) => `WireGuard device ${n}`, inUse: (u: string) => `In use by ${u}. Change those first.` },
   errors: {
     unreachable: 'The router does not answer.', unexpected: (n: number) => `The router answered with an error (${n}).`,
     gateway: 'Enter an address inside a network, such as 10.0.20.1/24.', overlap: (what: string, range: string) => `This overlaps with ${what} (${range}).`, name: 'Use lower case letters, digits and _, starting with a letter. At most 24 characters.', portName: 'Use lower case letters, digits, - and _, starting with a letter. At most 12 characters.', taken: 'This name is already used.', reserved: 'This name is reserved.',

@@ -67,6 +67,7 @@ type Daemon struct {
 	retry6  bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
+	wgAddrs   string // of the WireGuard server, as last set
 
 	down  map[string]bool // WANs and VPNs whose health check fails
 	news  news
@@ -439,6 +440,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	d.shapeAll(&s, c)
 	stale := d.tunnels(&s, c, ls, old.VPNs, tunnels)
+	d.wireguard(&s, c, ls)
 	if s.err != nil {
 		return s.err
 	}

@@ -219,7 +219,8 @@ type Status struct {
 	ZeroTier  *ZeroTierStatus  `json:"zerotier,omitempty"`
 	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
 	Suricata  *SuricataStatus  `json:"suricata,omitempty"`
-	System    *SystemStatus    `json:"system,omitempty"` // missing where the system is not updated from here
+	WireGuard *WireGuardStatus `json:"wireguard,omitempty"` // the server, if it is on
+	System    *SystemStatus    `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
 }
@@ -247,7 +248,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: wireguardStatus(d.cfg)}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State}

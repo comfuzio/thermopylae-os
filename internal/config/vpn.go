@@ -54,6 +54,9 @@ func (c *Config) WithoutSecrets() *Config {
 		}
 	}
 	out.hideAlertSecrets()
+	if c.WireGuard != nil {
+		out.WireGuard = c.WireGuard.withoutSecrets()
+	}
 	return &out
 }
 
@@ -64,6 +67,9 @@ func (c *Config) takeSecrets(old []*Config) {
 	c.takeAlertSecrets(old)
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)
+	}
+	if c.WireGuard != nil {
+		c.WireGuard.takeSecrets(old)
 	}
 	for i := range c.VPNs {
 		v := &c.VPNs[i]

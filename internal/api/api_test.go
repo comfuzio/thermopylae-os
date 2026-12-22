@@ -103,6 +103,12 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		f.asked = fmt.Sprintf("%s %+v", op, args)
 		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
 	}
+	if op == "peer-file" {
+		if args.(string) != "phone" {
+			return &rpc.Error{Text: "there is no device", Code: 404}
+		}
+		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
+	}
 	switch op {
 	case "package-fetch", "tailscale-login", "netbird-login", "crowdsec-unblock", "crowdsec-enroll":
 		f.asked = op + " " + args.(string)
@@ -402,4 +408,14 @@ func TestSettingsFile(t *testing.T) {
 	}
 	b.want(403, "POST", "/api/settings/open", `{"password":"wrong-password","file":"{}"}`)
 	b.want(400, "POST", "/api/settings/open", `{"password":"x","file":"{}","more":1}`)
+}
+
+func TestPeerFile(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/wireguard/phone", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/wireguard/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
+		t.Error(got)
+	}
+	b.want(404, "GET", "/api/wireguard/nope", "")
 }

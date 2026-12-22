@@ -51,10 +51,10 @@
     version ||= now
   })
 
-  // Links inside the page do not load it again.
+  // Links inside the page do not load it again. Downloads are no pages.
   function follow(e: MouseEvent) {
     const a = (e.target as Element).closest('a')
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.origin !== location.origin || a.hash) return
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.hasAttribute('download') || a.origin !== location.origin || a.hash) return
     e.preventDefault()
     place.go(a.pathname)
   }

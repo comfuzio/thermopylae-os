@@ -34,6 +34,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `wans` | Internet connections, see [WANs](#wans). At least one. |
 | `through` | *Optional.* VLANs of the provider that go to your own ports, see [Several VLANs from one provider](#several-vlans-from-one-provider). |
 | `vpns` | *Optional.* WireGuard tunnels to a provider, see [VPNs](#vpns). |
+| `wireguard` | *Optional.* A WireGuard server for your own phone or laptop, see [WireGuard server](#wireguard-server). |
 | `groups` | *Optional.* Choices of WANs and VPNs, see [Groups](#groups). |
 | `rules` | *Optional.* Which way traffic takes, see [Routing rules](#routing-rules). |
 | `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
@@ -208,6 +209,33 @@ WireGuard tunnels to a provider. A VPN is a way out like a WAN, but only [rules]
 | `dns` | *Optional.* The provider's DNS server, asked through the tunnel. IPv4, not inside one of your networks. Without it, DNS4EU is asked through the tunnel. |
 | `mtu` | *Optional*, default 1420, from 1280 to 9000. |
 | `check` | *Optional*, as for WANs, pinged through the tunnel. |
+
+## WireGuard server
+
+Your own phone or laptop connects to the router from anywhere, and reaches home. Each device is a peer. The web interface shows each one's file as a QR code and as a download; `thermo vpn peer NAME` prints it.
+
+| Field | What it is |
+|---|---|
+| `port` | *Optional.* The UDP port on every WAN. Left out: 51820, or 51821 with the package `netbird`, whose own WireGuard uses 51820. |
+| `host` | *Optional.* The name or address that devices connect to, `home.example.eu`. Left out: the router's internet address at the moment the file is made. If that address changes, as most home connections' do now and then, use a name that follows it (dynamic DNS). |
+| `range` | *Optional.* Private IPv4 addresses for the devices, from /16 to /29. The router has the first. Left out: the first free /24 from `10.100.0.0/24` on, chosen once and then stored. Like every range, it must not overlap anything else, see [Addresses used twice](#addresses-used-twice). |
+| `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
+| `private_key` | The router's key. Left out: the router makes one. Shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `peers` | The devices, below. |
+
+A peer:
+
+| Field | What it is |
+|---|---|
+| `name` | Lower-case letters, digits, `-` or `_`, at most 24, starting with a letter or digit. Unique. |
+| `address` | *Optional.* Its IPv4 address in `range`. Left out: the next free one. |
+| `reach` | `router`: only the router itself (its web interface, SSH and DNS). `networks`: also the `networks` named. `all`: every network, and the internet through home. |
+| `networks` | Only with `reach` `networks`: the networks it may reach. |
+| `public_key` | *Optional.* The device's key. Left out: the router makes a key pair, and the file contains the private key. Given without `private_key`: the device keeps its own private key, and the file has none. |
+| `private_key` | Made by the router. Shown as `"hidden"`, like the other keys. |
+| `preshared_key` | *Optional.* A second key, as WireGuard allows. Shown as `"hidden"`. |
+
+Devices that reach `networks` or `all` ask the router for names. Traffic from a device to the internet takes the [routing rules](#routing-rules) without `network`, or the default group.
 
 ## Groups
 

@@ -5,7 +5,8 @@ import { Commit, type Outside, type Saved, type State } from '../../src/lib/comm
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { grade, overhead } from '../../src/lib/queues.ts'
-import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
 import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
@@ -419,5 +420,34 @@ describe('smart queues', () => {
     expect(text).toContain('Internet connection wan1: kind of line Fibre, Ethernet or other → VDSL')
     const c = clone(a); c.wans[0]!.queues = { off: true, link: 'vdsl' }
     expect(diff(a, c).map((x) => x.text)).toEqual(['Internet connection wan1: smart queues on → off'])
+  })
+})
+
+describe('WireGuard server', () => {
+  it('takes a free range, and its range is one of all ranges', () => {
+    expect(freeRange(uses(base()), 'wgserver', 24)).toBe('10.100.0.0/24')
+    const b = base()
+    b.wireguard = { range: '10.0.20.0/24' }
+    expect(uses(b)).toContainEqual({ kind: 'wgserver', range: '10.0.20.0/24' })
+    expect(conflictsOf(b, 'wgserver')).toEqual(['network iot (10.0.20.0/24) and the WireGuard server (10.0.20.0/24) overlap: change the range of the WireGuard server'])
+  })
+  it('checks ranges and hands out addresses', () => {
+    expect(['10.255.0.0/24', '10.255.0.1/24', '10.0.0.0/8', '10.9.9.0/30', '100.64.0.0/24', '172.16.4.0/22'].map(badWgRange)).toEqual([false, true, true, true, true, false])
+    expect(nextPeerAddress('10.255.0.0/24', [])).toBe('10.255.0.2')
+    expect(nextPeerAddress('10.255.0.0/24', ['10.255.0.2', '10.255.0.4'])).toBe('10.255.0.3')
+    expect(nextPeerAddress('10.255.0.0/30', ['10.255.0.2'])).toBe('')
+  })
+  it('says what changes, and keeps networks in step', () => {
+    const b = base()
+    b.wireguard = { peers: [{ name: 'phone', address: '10.255.0.2', reach: 'networks', networks: ['iot'], public_key: 'p1', private_key: 'hidden' }] }
+    expect(texts(b, (a) => { a.wireguard!.peers![0]!.reach = 'all'; delete a.wireguard!.peers![0]!.networks; a.wireguard!.host = 'home.example.eu' })).toEqual([
+      'WireGuard server: address for devices the internet address of the moment → home.example.eu',
+      'WireGuard device phone: may reach the router and iot → everything, also the internet',
+    ])
+    expect(texts(b, (a) => { a.wireguard!.peers!.push({ name: 'laptop', address: '10.255.0.3', reach: 'router' }) })).toEqual(['WireGuard device laptop: new, name laptop, address 10.255.0.3, may reach only the router'])
+    expect(texts(b, (a) => { delete a.wireguard })).toEqual(['WireGuard server: deleted', 'WireGuard device phone: deleted'])
+    expect(usesOfNetwork(b, 'iot')).toContain('WireGuard device phone')
+    renameNetwork(b, 'iot', 'things')
+    expect(b.wireguard.peers![0]!.networks).toEqual(['things'])
   })
 })
