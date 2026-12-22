@@ -287,6 +287,22 @@ describe('apply and confirm', () => {
   })
 })
 
+describe('alert channels in the review', () => {
+  it('say what changes, and never show the webhook', () => {
+    const a = base(), b = clone(a)
+    b.alerts = { channels: [{ name: 'team', type: 'discord', url: 'https://discord.com/api/webhooks/9/secret', events: ['wan.down'] }] }
+    const added = diff(a, b).map((l) => l.text).join('\n')
+    expect(added).toContain('Alert channel team: new, webhook new, sends Internet down')
+    expect(added).not.toContain('secret')
+    const c = clone(b)
+    c.alerts!.channels![0] = { ...c.alerts!.channels![0]!, url: 'hidden', details: true }
+    const after = clone(c)
+    after.alerts!.channels![0]!.events.push('wan.up')
+    expect(diff(c, after).map((l) => l.text)).toEqual(['Alert channel team: sends Internet down → Internet down, Internet back'])
+    expect(diff(after, base()).map((l) => l.text)).toEqual(['Alert channel team: deleted'])
+  })
+})
+
 describe('packages', () => {
   it('are said in words, and follow a renamed network', () => {
     expect(texts(base(), (c) => { setPackage(c, 'tailscale', '1.106.6'); c.tailscale = { manage: true, networks: [c.networks[0]!.name] } })).toEqual([

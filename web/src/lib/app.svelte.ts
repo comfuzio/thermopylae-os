@@ -4,7 +4,7 @@ import { get, message, post, request, Refused, whenLoggedOut } from './api.ts'
 import { Commit, idle, newNonce, type Saved, type State } from './commit.ts'
 import { diff } from './diff.ts'
 import { complete, type Draft } from './edit.ts'
-import type { Client, Config, Event, Preset, Status, Traffic } from './types.ts'
+import type { Alerts, Client, Config, Event, Preset, Status, Traffic } from './types.ts'
 
 const KEEP = 300 // seconds of throughput
 const SAVED = 'change'
@@ -26,6 +26,10 @@ class App {
   clients = $state.raw<Client[]>([])
   presets = $state.raw<Preset[]>([])
   now = $state.raw<Traffic>({})
+  alerts = $state.raw<Alerts>({ alerts: [], channels: [] })
+  /** The newest alert this browser has shown on the Alerts page. */
+  seenAlert = $state(Number(localStorage.getItem('seen-alert') ?? 0))
+  unread = $derived(this.alerts.alerts.filter((a) => a.id > this.seenAlert).length)
   samples: { at: number; traffic: Traffic }[] = []
 
   gen = $state(0)
@@ -111,6 +115,20 @@ class App {
     try {
       this.clients = await get<Client[]>('/api/clients', 15)
     } catch { /* asked again soon */ }
+    await this.refreshAlerts()
+  }
+  async refreshAlerts() {
+    try {
+      this.alerts = await get<Alerts>('/api/alerts', 15)
+    } catch { /* the alerts service may be restarting: asked again soon */ }
+  }
+  /** The Alerts page was seen: what is listed now is not new any more. */
+  readAlerts() {
+    const newest = this.alerts.alerts[0]?.id ?? 0
+    if (newest > this.seenAlert) {
+      this.seenAlert = newest
+      localStorage.setItem('seen-alert', String(newest))
+    }
   }
   discard() {
     if (this.base) this.draft = complete(this.base)
