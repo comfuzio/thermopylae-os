@@ -6,6 +6,9 @@ import (
 	"errors"
 	"log"
 	"net/netip"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/compile"
@@ -81,7 +84,14 @@ func (d *Daemon) suricata(ctx context.Context) {
 	failed := ""      // the last problem with an update, told once
 	told, since := 0, time.Now()
 	asked := time.Time{} // when we last fetched rules because there were none
+	hang := queueWatch{}
 	for {
+		if b, err := os.ReadFile("/proc/net/netfilter/nfnetlink_queue"); err == nil && hang.stuck(string(b), time.Now()) {
+			d.news.add("warning", "Suricata did not answer any more, so it was started again")
+			if _, err := run("", "systemctl", "kill", "--kill-whom=main", "-s", "USR1", suricata.Unit); err != nil {
+				log.Print(err)
+			}
+		}
 		st, up := suricata.Load()
 		s := &SuricataStatus{State: "starting", Alerts: []suricata.Alert{}, Checked: up.Checked, Update: up.Problem}
 		d.mu.Lock()
@@ -133,6 +143,52 @@ func (d *Daemon) suricata(ctx context.Context) {
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// queueWatch notices when Suricata hangs in IPS mode. A crash takes the queue
+// away and traffic flows, but a hanging Suricata still holds it: every packet
+// would wait, until the queue is full.
+type queueWatch map[string]struct {
+	done  uint64 // packets that got an answer
+	since time.Time
+}
+
+const hangs = 9 * time.Second
+
+// stuck reads the kernel's list of queues, and tells whether packets have been
+// waiting in one while none got an answer.
+func (q queueWatch) stuck(queues string, now time.Time) bool {
+	found := false
+	for i := range suricata.Queues {
+		num := strconv.Itoa(suricata.QueueFirst + i)
+		waits := false
+		for line := range strings.Lines(queues) {
+			// number, process, waiting, copy mode, copy range, dropped, dropped, last ID, 1
+			f := strings.Fields(line)
+			if len(f) < 8 || f[0] != num {
+				continue
+			}
+			waiting, _ := strconv.ParseUint(f[2], 10, 32)
+			last, _ := strconv.ParseUint(f[7], 10, 32)
+			if waiting == 0 {
+				continue
+			}
+			waits = true
+			if done := last - waiting; q[num].since.IsZero() || q[num].done != done {
+				q[num] = struct {
+					done  uint64
+					since time.Time
+				}{done, now}
+			}
+			if now.Sub(q[num].since) >= hangs {
+				found, waits = true, false
+			}
+		}
+		if !waits {
+			delete(q, num)
+		}
+	}
+	return found
 }
 
 // suricataState is what Suricata does in the mode that is configured. What the
