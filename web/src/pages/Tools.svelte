@@ -3,5 +3,6 @@
   import Capture from '../ui/Capture.svelte'
   import Finder from '../ui/Finder.svelte'
   import Page from '../ui/Page.svelte'
+  import Report from '../ui/Report.svelte'
 </script>
-<Page title={t.tools.title} intro={t.tools.intro}><Finder /><Capture /></Page>
+<Page title={t.tools.title} intro={t.tools.intro}><Finder /><Capture /><Report /></Page>

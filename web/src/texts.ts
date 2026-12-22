@@ -363,6 +363,16 @@ export const t = {
     } as Record<string, string>,
     rule: (n: number) => `Blocked by firewall rule ${n}`, group: (g: string) => `Blocked: nothing in the group ${g} works now, and it is set to block then.`, other: 'Blocked by a rule of the system:', toRule: 'Go to the firewall rules',
   },
+  report: {
+    title: 'Report a problem', intro: 'Collects what helps others to find a fault: version, hardware, status, settings and recent logs. Passwords, keys and tokens are taken out on the router. Nothing is sent: you read it, and you decide who gets it.',
+    what: 'What is wrong?', whatHint: 'What you did, what you expected, and what happened instead.', hide: 'Also hide names and addresses', hideHint: 'Public and hardware addresses, mail addresses, and the names of your devices. The same one gets the same number everywhere. Private addresses such as 10.0.10.5 stay.',
+    make: 'Make the report', again: 'Make a new one', making: 'Collecting…', read: 'Read it before you give it to someone', readHint: 'We take out what we recognise, but a log can hold things that no program recognises, such as names of websites or networks. Untick what you do not want to give away.',
+    save: 'Save the file', issue: 'Open an issue on GitHub', issueHint: 'GitHub issues are public. The page that opens holds only the version, the kind of hardware and your description, and is sent only when you send it there. The report itself is not in it.',
+    include: (x: string) => `Put ${x} in the file`, saved: 'Saved on your device.', nothing: 'Pick at least one part.', hidden: 'Names and addresses are hidden.', shown: 'Names and addresses are in it.',
+    parts: { system: 'Hardware and system', status: 'Status', config: 'Settings', history: 'Changes', network: 'Addresses and routes', firewall: 'Firewall', services: 'Services', warnings: 'Warnings since the start', log: 'Log of the router', kernel: 'Kernel log', before: 'Warnings before the last restart' } as Record<string, string>,
+    head: (v: string, h: string, at: string) => `Problem report of thermopylae-os ${v}\nHardware: ${h}\nMade: ${at}`,
+    issueTitle: 'Problem: ', issueBody: (v: string, h: string, what: string) => `**What is wrong?**\n\n${what || '(please describe it)'}\n\n**Version:** ${v}\n**Hardware:** ${h}\n`,
+  },
   capture: {
     title: 'Packet capture', intro: 'Records the traffic that passes the router, as a file for Wireshark. It ends by itself. The router deletes the files after a day.',
     on: 'Where', networks: 'Networks', wans: 'Internet connections', vpns: 'VPNs', ports: 'Ports',

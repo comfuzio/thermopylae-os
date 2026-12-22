@@ -9,6 +9,7 @@ func TestTools(t *testing.T) {
 	f, _, b := start(t)
 	b.want(401, "GET", "/api/tools", "")
 	b.want(401, "POST", "/api/tools", "{}")
+	b.want(401, "POST", "/api/report", "{}")
 	b.want(204, "POST", "/api/login", right)
 	if s := b.want(200, "GET", "/api/tools", ""); strings.TrimSpace(s) != `{"last":null}` {
 		t.Error(s)
@@ -21,5 +22,10 @@ func TestTools(t *testing.T) {
 	b.want(204, "POST", "/api/tools/stop", "")
 	if f.asked != "tool-stop" {
 		t.Error(f.asked)
+	}
+	for body, want := range map[string]string{`{}`: "report true", `{"hide":true}`: "report true", `{"hide":false}`: "report false"} {
+		if b.want(200, "POST", "/api/report", body); f.asked != want {
+			t.Error(body, f.asked)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/tools"
 )
@@ -27,6 +28,17 @@ func (s *Server) toolRoutes(private *http.ServeMux) {
 			q.Client, q.Router = netip.Addr{}, netip.Addr{}
 		}
 		answer(w, nil, s.Call(rpc.NetdAPI, "tool", q, nil, time.Minute))
+	})
+	private.HandleFunc("POST /api/report", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Hide *bool `json:"hide"`
+		}
+		if !read(w, r, &q) {
+			return
+		}
+		var p netd.Report
+		err := s.Call(rpc.NetdAPI, "report", q.Hide == nil || *q.Hide, &p, 2*time.Minute)
+		answer(w, &p, err)
 	})
 	private.HandleFunc("POST /api/tools/stop", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "tool-stop", nil, nil, time.Minute))
