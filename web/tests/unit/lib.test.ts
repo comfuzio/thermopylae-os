@@ -5,6 +5,7 @@ import { bytes, clock } from '../../src/lib/format.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { inNetwork, inVPN, matches, nameOf, vpnKey } from '../../src/lib/devices.ts'
 import { grade, overhead } from '../../src/lib/queues.ts'
 import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
@@ -474,4 +475,29 @@ describe('the assistant', () => {
 it('sizes of files and time left', () => {
   expect([24, 2048, 1536 * 1024, 50 * 1024 * 1024].map(bytes)).toEqual(['24 bytes', '2.0 KB', '1.5 MB', '50 MB'])
   expect([-1, 9, 75, 3600].map(clock)).toEqual(['0:00', '0:09', '1:15', '60:00'])
+})
+
+describe('the devices', () => {
+  const c = (ip: string, hostname: string, network = 'lan', more = {}): Client => ({ mac: '02:00:00:00:00:0a', ip, hostname, network, port: 'lan1', last_seen: '', ...more })
+  const list = [c('10.0.10.5', 'printer'), c('10.0.10.6', '', 'lan', { ipv6: ['2001:db8::6'] }), c('10.0.20.5', 'printer', 'iot')]
+  it('are found by every word, in any case, by name and by address', () => {
+    expect(matches('PRINT 10.5', 'Printer', '10.0.10.5')).toBe(true)
+    expect(matches('print scan', 'Printer')).toBe(false)
+    expect(inNetwork(list, 'lan', 'printer').map((x) => x.ip)).toEqual(['10.0.10.5'])
+    expect(inNetwork(list, 'lan', '2001:db8::6').map((x) => x.ip)).toEqual(['10.0.10.6'])
+    expect(inNetwork(list, 'iot', '')).toHaveLength(1)
+  })
+  it('take the name of a container from its address', () => {
+    const web = { name: 'web', image: 'x', network: 'lan', address: '10.0.10.6' }
+    expect(nameOf(list[1]!, [web])).toBe('web')
+    expect(nameOf(list[0]!, [web])).toBe('printer')
+    expect(inNetwork(list, 'lan', 'web', [web])).toHaveLength(1)
+  })
+  it('of a VPN are found by owner and by the name of the VPN', () => {
+    const g = { kind: 'zerotier' as const, name: 'family', up: true, devices: [{ name: 'nas', addresses: ['10.147.17.9'], state: 'online' as const, owner: 'anna@example.org' }] }
+    expect(vpnKey(g)).toBe('zerotier:family')
+    expect(vpnKey({ kind: 'netbird' })).toBe('netbird')
+    for (const s of ['anna', 'zerotier nas', '147.17']) expect(inVPN(g, 'ZeroTier: family', s), s).toHaveLength(1)
+    expect(inVPN(g, 'ZeroTier: family', 'iot')).toHaveLength(0)
+  })
 })

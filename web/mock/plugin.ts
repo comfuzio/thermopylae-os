@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -30,6 +30,8 @@ export interface Control {
   /** Milliseconds added to the pings of a connection, like tc netem's delay. */
   lag?: Record<string, number>
   loop?: boolean // a cable connects trunk1 to lan1
+  /** Every VPN is set up and logged in, with devices in it. */
+  vpns?: boolean
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -385,8 +387,42 @@ class Router {
       ['iot', 'thermostat', 100, 'trunk1', 20], ['iot', 'camera-door', 101, 'trunk1', 1], ['guest', 'tablet', 100, 'trunk1', 60],
     ]
     return list.filter(([n]) => this.config.networks.some((x) => x.name === n)).map(([network, hostname, ip, port, s], i) => ({
-      mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: at(network, ip), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
+      mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: at(network, ip), ...(i < 3 ? { ipv6: [`2001:db8:a00::${(i + 16).toString(16)}`] } : {}), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
     }))
+  }
+
+  everyVPN() {
+    const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='
+    c.wireguard = { port: 51820, range: '10.100.0.0/24', range6: 'fd3c:9e4b:1a07::/64', private_key: 'hidden', peers: (['phone', 'laptop', 'old-tablet'] as const).map((name, i) => ({
+      name, address: `10.100.0.${i + 2}`, reach: i ? 'networks' as const : 'all' as const, ...(i ? { networks: ['home'] } : {}), public_key: `${i}${key.slice(1)}`, private_key: 'hidden', ...(i === 2 ? { off: true } : {}) })) }
+    c.packages = ['tailscale', 'netbird', 'zerotier'].map((name) => ({ name, version: '1.0' }))
+    c.zerotier = [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24' }, { name: 'club', id: '8056c2e21c000002', range: '10.147.18.0/24' }]
+    for (const n of ['tailscale', 'netbird']) Object.assign(this.pk[n]!, { state: 'up', data: true })
+  }
+  /** The devices in each VPN, with made-up names and addresses. */
+  vpnDevices(): VPNDevices[] {
+    const at = (s: number) => new Date(Date.now() - s * 1000).toISOString(), st = this.status(), c = this.config
+    const up = (name: string) => this.pk[name]!.state === 'up'
+    const range6 = c.wireguard?.range6?.replace(/::\/\d+$/, '') ?? 'fd3c:9e4b:1a07'
+    return [
+      ...(c.wireguard ? [{ kind: 'wireguard' as const, up: true, devices: (c.wireguard.peers ?? []).map((p, i) => {
+        const x = st.wireguard!.peers[i]!
+        return { name: p.name, addresses: [p.address!, `${range6}::${p.address!.split('.').at(-1)}`], state: p.off ? 'off' as const : i === 0 ? 'online' as const : 'offline' as const,
+          ...(x.seen ? { seen: new Date(x.seen * 1000).toISOString(), way: 'direct' as const, from: `192.0.2.${60 + i}:51820` } : {}), rx: x.rx, tx: x.tx }
+      }) }] : []),
+      ...(this.installed('tailscale') ? [{ kind: 'tailscale' as const, up: up('tailscale'), devices: up('tailscale') ? [
+        { name: 'office-pc', addresses: ['100.64.0.21', 'fd7a:115c:a1e0::21'], state: 'online' as const, seen: at(20), way: 'direct' as const, from: '192.0.2.80:41641', rx: 48_000_000, tx: 310_000_000, os: 'windows', owner: 'anna@example.org', added: '2026-03-02T09:00:00Z', expires: '2027-03-02T09:00:00Z' },
+        { name: 'tablet', addresses: ['100.64.0.22', 'fd7a:115c:a1e0::22'], state: 'online' as const, seen: at(50), way: 'relay' as const, relay: 'fra', rx: 900_000, tx: 5_100_000, os: 'android', owner: 'anna@example.org', added: '2026-05-11T09:00:00Z' },
+        { name: 'summer-house', addresses: ['100.64.0.23', 'fd7a:115c:a1e0::23'], state: 'offline' as const, seen: at(4 * 86400), os: 'linux', owner: 'anna@example.org', networks: ['192.168.77.0/24'], added: '2026-05-20T09:00:00Z' },
+      ] : [] }] : []),
+      ...(this.installed('netbird') ? [{ kind: 'netbird' as const, up: up('netbird'), devices: up('netbird') ? [
+        { name: 'workshop', addresses: ['100.92.7.3'], state: 'online' as const, seen: at(65), way: 'direct' as const, from: '192.0.2.81:51820', latency_ms: 23.7, rx: 12_000_000, tx: 2_000_000 },
+        { name: 'backup-box', addresses: ['100.92.7.4'], state: 'offline' as const, seen: at(7200) },
+      ] : [] }] : []),
+      ...(this.installed('zerotier') ? (c.zerotier ?? []).map((z) => ({ kind: 'zerotier' as const, name: z.name, up: z.id.endsWith('1'), devices: z.id.endsWith('1') ? [
+        { addresses: [z.range.replace(/\.0\/\d+$/, '.21')], mac: '02:a1:b2:df:36:27', id: 'a1b2c3d4e5', state: 'online' as const, seen: at(12), way: 'direct' as const, from: '192.0.2.82:9993', latency_ms: 31, version: '1.16.2' },
+      ] : [] })) : []),
+    ]
   }
 
   problems(c: Config): string[] {
@@ -520,6 +556,7 @@ export function mock(): Plugin {
     if (c.reset) { clearTimeout(r.timer); r = new Router() }
     r.control = { ...r.control, ...c }
     for (const n of c.down ?? []) r.set(n, false)
+    if (c.vpns) r.everyVPN()
     if (c.logout) r.sessions.clear()
     if (c.timeUp) r.revert('not confirmed in time')
     if (c.someoneElse) { r.commit({ ...copy(r.config), hostname: 'other' }, 'x', 60); r.confirm() }
@@ -577,6 +614,7 @@ export function mock(): Plugin {
         return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
       }
       case 'GET /api/clients': return send(200, r.clients())
+      case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
       case 'POST /api/alerts/test': {
         const c = r.config.alerts?.channels?.find((x) => x.name === body.channel)

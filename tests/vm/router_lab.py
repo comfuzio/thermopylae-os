@@ -52,6 +52,19 @@ class Lab:
     def status(self):
         return json.loads(self.vm.run("thermo status -json").splitlines()[-1])
 
+    def api(self, op, args=None):
+        """What netd tells the web interface, asked at its socket."""
+        self.put("/root/ask", json.dumps({"op": op, "args": args}))
+        out = json.loads(self.vm.run("ncat -U /run/thermopylae/api/netd.sock < /root/ask").splitlines()[-1])
+        assert not out.get("error"), out
+        return out.get("data")
+
+    def vpn_devices(self, kind, name=""):
+        """The devices in one VPN, by name, as the page Devices shows them."""
+        v = next(x for x in self.api("vpn-devices") if x["kind"] == kind and x.get("name", "") == name); print(v)
+        assert v["up"] and not v.get("problem"), v
+        return {x.get("name") or x["addresses"][0]: x for x in v["devices"]}
+
     def wait(self, what, test, seconds=30):
         end = time.time() + seconds
         def ok():

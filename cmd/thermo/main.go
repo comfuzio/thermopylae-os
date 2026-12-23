@@ -287,6 +287,8 @@ func runNetd([]string) error {
 			return d.Configuration(gen)
 		case "lists":
 			return d.Lists(), nil
+		case "vpn-devices":
+			return d.VPNDevices(), nil
 		case "export", "open":
 			var q netd.SettingsRequest
 			if err := decode(&q); err != nil {

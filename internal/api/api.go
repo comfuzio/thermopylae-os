@@ -176,6 +176,11 @@ func (s *Server) Handler() http.Handler {
 		}
 		answer(w, l, err)
 	})
+	private.HandleFunc("GET /api/vpn-devices", func(w http.ResponseWriter, r *http.Request) {
+		l := []netd.VPNDevices{}
+		err := s.Call(rpc.NetdAPI, "vpn-devices", nil, &l, quick)
+		answer(w, l, err)
+	})
 	private.HandleFunc("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) {
 		out := struct {
 			Alerts   []alerts.Alert         `json:"alerts"`

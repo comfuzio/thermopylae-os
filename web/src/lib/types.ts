@@ -135,7 +135,14 @@ export interface Package {
 }
 export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
-export interface Client { mac: string; ip: string; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
+export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
+export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
+/** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */
+export interface VPNDevice {
+  name?: string; addresses: string[]; mac?: string; state: 'online' | 'offline' | 'off'; seen?: string; way?: 'direct' | 'relay'; relay?: string; from?: string
+  latency_ms?: number; rx?: number; tx?: number; os?: string; version?: string; owner?: string; id?: string; added?: string; expires?: string; networks?: string[]
+}
+export interface VPNDevices { kind: VPNKind; name?: string; up: boolean; problem?: string; devices: VPNDevice[] }
 export interface Capture {
   id: string; on: string; dev: string; filter?: string; full: boolean; seconds: number; mb: number
   state: 'starting' | 'running' | 'done' | 'failed'; started: string; updated: string; packets: number; bytes: number

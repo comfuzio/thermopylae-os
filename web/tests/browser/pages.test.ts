@@ -1614,3 +1614,88 @@ test('a WireGuard device shows its traffic and can be turned off', async ({ page
   await button(p, 'Close').last().click()
   await expect(card.getByText('Turned off', { exact: true })).toBeVisible()
 })
+
+/** Both sizes and both themes: nothing is wider than the page, and nothing is cut off. */
+async function looks(p: Page, name: string) {
+  for (const [size, width, height] of [['desktop', 1280, 900], ['phone', 375, 812]] as const)
+    for (const dark of [false, true]) {
+      await p.setViewportSize({ width, height })
+      await p.evaluate((d) => { document.documentElement.dataset.theme = d ? 'dark' : 'light' }, dark)
+      expect(await p.evaluate(() => document.documentElement.scrollWidth), `${name}, ${size}`).toBeLessThanOrEqual(width)
+      if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/${name}-${size}-${dark ? 'dark' : 'light'}.png`, fullPage: true })
+    }
+  await p.setViewportSize({ width: 1280, height: 720 })
+}
+
+test('devices by network and by VPN, with what each VPN tells', async ({ page: p }) => {
+  await steer(p, { vpns: true })
+  await open(p, '/devices')
+  const group = (name: string) => p.getByRole('region', { name, exact: true })
+  await expect(group('home').getByText('VLAN 10')).toBeVisible()
+  await expect(group('home').getByText('5 devices, 4 connected')).toBeVisible()
+  await expect(group('home').getByRole('row')).toHaveCount(6) // with the heading
+  await expect(group('iot').getByText('camera-door')).toBeVisible()
+  await expect(group('home').getByText('camera-door')).toBeHidden()
+  await expect(group('WireGuard server').getByText('3 devices, 1 connected')).toBeVisible()
+  await expect(group('WireGuard server').getByRole('row', { name: /old-tablet/ })).toContainText('Turned off')
+  await expect(group('Tailscale').getByRole('row', { name: /tablet/ })).toContainText('Through a relay')
+  await expect(group('NetBird').getByRole('row', { name: /workshop/ })).toContainText('Direct')
+  await expect(group('ZeroTier: family').getByText('02:a1:b2:df:36:27')).toBeVisible()
+  await expect(group('ZeroTier: club').getByText('This VPN is not connected')).toBeVisible()
+  await looks(p, 'devices')
+
+  // What is known about one device, and nothing that is not.
+  await group('Tailscale').getByRole('button', { name: 'office-pc', exact: true }).click()
+  const box = p.getByRole('dialog', { name: 'office-pc' })
+  await expect(box.getByText('192.0.2.80:41641')).toBeVisible()
+  await expect(box.getByText('anna@example.org')).toBeVisible()
+  await expect(box.getByText('Must log in again')).toBeVisible()
+  await expect(box.getByText('ZeroTier ID')).toBeHidden()
+  if (process.env.SHOTS) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.SHOTS}/device-panel.png` }) } // it slides in
+  await p.keyboard.press('Escape')
+  await group('WireGuard server').getByRole('button', { name: 'laptop', exact: true }).click()
+  await expect(p.getByRole('dialog').getByText('fd3c:9e4b:1a07::3')).toBeVisible()
+  await expect(p.getByRole('dialog').getByText(/home/)).toBeVisible() // may reach
+  await p.keyboard.press('Escape')
+
+  // One network, one VPN, and the search in all of them.
+  await p.getByLabel('Network', { exact: true }).selectOption('iot')
+  await expect(group('home')).toBeHidden()
+  await expect(group('Tailscale')).toBeHidden()
+  await p.getByLabel('Network', { exact: true }).selectOption('ZeroTier: family')
+  await expect(p.getByRole('main').getByRole('region')).toHaveCount(1)
+  await p.getByLabel('Network', { exact: true }).selectOption('')
+  await p.getByLabel('Search').fill('tablet')
+  await expect(p.getByRole('main').getByRole('region')).toHaveCount(3) // guest, WireGuard, Tailscale
+  await p.getByLabel('Search').fill('nobody has this')
+  await expect(p.getByText('No devices found.')).toBeVisible()
+})
+
+for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 }, false], ['a phone', { width: 375, height: 812 }, true]] as const)
+  test.describe(`copying on ${size}`, () => {
+    test.use({ viewport, hasTouch: touch, permissions: ['clipboard-read', 'clipboard-write'] })
+    test('one click copies any IP or MAC address', async ({ page: p }) => {
+      await open(p, '/devices')
+      const press = (name: string) => (touch ? button(p, name).tap() : button(p, name).click())
+      const has = () => p.evaluate(() => navigator.clipboard.readText())
+      const row = p.getByRole('region', { name: 'home', exact: true }).getByRole('row', { name: /laptop/ })
+      const [ip, mac] = await row.locator('.copy .text').allTextContents()
+      expect(ip).toMatch(/^10\.0\.10\.\d+$/)
+      expect(mac).toMatch(/^02(:[0-9a-f]{2}){5}$/)
+      for (const x of [ip!, mac!]) {
+        await press(`${x}, Copy`)
+        await expect(row.getByRole('status')).toHaveText('Copied')
+        expect(await has()).toBe(x)
+        await expect(p.getByRole('dialog')).toBeHidden() // it does not open the device
+      }
+      // Every address of the device, in its window too. Here without a clipboard, as in some old browsers.
+      await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+      await row.getByRole('button', { name: 'laptop' }).click()
+      const box = p.getByRole('dialog')
+      await expect(box.getByText('2001:db8:a00::10')).toBeVisible()
+      await box.getByRole('button', { name: '2001:db8:a00::10, Copy' }).click()
+      await expect(box.getByRole('status')).toHaveText('Copied')
+      await p.evaluate(() => { delete (navigator as { clipboard?: unknown }).clipboard })
+      expect(await has()).toBe('2001:db8:a00::10')
+    })
+  })

@@ -68,6 +68,8 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
 		}
 		return nil
+	case "netd.sock vpn-devices":
+		return give([]netd.VPNDevices{{Kind: "wireguard", Up: true, Devices: []netd.VPNDevice{{Name: "phone", Addresses: []string{"10.100.0.2"}, State: "online"}}}})
 	case "netd.sock ping":
 		f.asked = "ping " + args.(string)
 		return give(ping.History{Range: args.(string), Step: 6, Series: []ping.Series{{Key: ping.Key{Path: "wan1", Target: "gateway"}, Kind: "wan",
@@ -437,4 +439,30 @@ func TestPeerFile(t *testing.T) {
 		t.Error(got)
 	}
 	b.want(404, "GET", "/api/wireguard/nope", "")
+}
+
+func TestClientsIPv6(t *testing.T) {
+	c := &config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}, {Name: "iot", VLAN: 20}}}
+	home, iot := c.Networks[0].Dev(), c.Networks[1].Dev()
+	a := netip.MustParseAddr
+	got := withIPv6(c, []Client{{MAC: "02:00:00:00:00:0a", Network: "home"}, {MAC: "02:00:00:00:00:0b", Network: "home"}}, []neighbour{
+		{a("2001:db8::a"), home, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("fd00::a"), home, "02:00:00:00:00:0a", 1, []string{"STALE"}},
+		{a("fe80::a"), home, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("2001:db8::b"), home, "02:00:00:00:00:0a", 1, []string{"FAILED"}},
+		{a("2001:db8:1::a"), iot, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("2001:db8::c"), home, "", 1, []string{"INCOMPLETE"}},
+	})
+	if fmt.Sprint(got[0].IPv6) != "[2001:db8::a fd00::a]" || got[1].IPv6 != nil {
+		t.Errorf("%v %v", got[0].IPv6, got[1].IPv6)
+	}
+}
+
+func TestVPNDevices(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/vpn-devices", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/vpn-devices", ""); !strings.Contains(got, `"state":"online"`) || strings.Contains(got, "seen") {
+		t.Errorf("a time that is not known must be left out: %s", got)
+	}
 }
