@@ -39,9 +39,10 @@ type Device struct {
 }
 
 type Usage struct {
-	Since   time.Time `json:"since"`   // counting began then, or the span
-	Devices []Device  `json:"devices"` // most first
-	Others  Device    `json:"others"`  // the rest, added up
+	Counting bool      `json:"counting"` // false: the kernel or the counter does not count now
+	Since    time.Time `json:"since"`    // counting began then, or the span
+	Devices  []Device  `json:"devices"`  // most first
+	Others   Device    `json:"others"`   // the rest, added up
 }
 
 // Home is what belongs to you: the networks behind the router, the router's own
@@ -50,6 +51,20 @@ type Home struct {
 	Networks []netip.Prefix
 	Router   map[netip.Addr]bool
 	MACs     map[netip.Addr]string
+	// Second is for devices without a hardware address, as in a VPN: their IPv6
+	// address, and the IPv4 one that stands for the device.
+	Second map[netip.Addr]netip.Addr
+}
+
+// who is the device with this address: its hardware address if it has one.
+func (h *Home) who(a netip.Addr) string {
+	if m := h.MACs[a]; m != "" {
+		return m
+	}
+	if f, ok := h.Second[a]; ok {
+		return f.String()
+	}
+	return a.String()
 }
 
 type sum struct{ down, up uint64 }
@@ -91,31 +106,42 @@ func (c *Counter) Know(h Home) {
 		}
 	}
 	c.home = h
-	// What a new device used before its hardware address was known is its own.
-	for a, mac := range h.MACs {
-		who := a.String()
-		if len(c.names[who]) == 0 {
+	// What a new device used before it was known is its own.
+	for a := range h.MACs {
+		c.join(a)
+	}
+	for a := range h.Second {
+		c.join(a)
+	}
+}
+
+// join gives what was counted for an address alone to the device that has it.
+func (c *Counter) join(a netip.Addr) {
+	from, to := a.String(), c.home.who(a)
+	if from == to || len(c.names[from]) == 0 {
+		return
+	}
+	for _, b := range c.ring {
+		s := b[from]
+		if s == nil {
 			continue
 		}
-		for _, b := range c.ring {
-			s := b[who]
-			if s == nil {
-				continue
-			}
-			delete(b, who)
-			if b[mac] == nil {
-				b[mac] = &sum{}
-			}
-			b[mac].down += s.down
-			b[mac].up += s.up
+		delete(b, from)
+		if b[to] == nil {
+			b[to] = &sum{}
 		}
-		delete(c.names, who)
-		c.name(mac, a)
+		b[to].down += s.down
+		b[to].up += s.up
 	}
+	delete(c.names, from)
+	c.name(to, a)
 }
 
 // name remembers the address a device used last.
 func (c *Counter) name(who string, a netip.Addr) {
+	if f, ok := c.home.Second[a]; ok && who == f.String() && len(c.names[who]) == 0 {
+		c.names[who] = []netip.Addr{f} // the name of the device is found by this one
+	}
 	l := c.names[who]
 	if len(l) > 0 && l[len(l)-1] == a {
 		return
@@ -162,10 +188,7 @@ func (c *Counter) Add(x Conn, ended bool) {
 
 func (c *Counter) count(a netip.Addr, down, up uint64) {
 	b := c.bucket()
-	who := c.home.MACs[a]
-	if who == "" {
-		who = a.String()
-	}
+	who := c.home.who(a)
 	if b[who] == nil {
 		if len(b) >= maxDevices {
 			who = ""
