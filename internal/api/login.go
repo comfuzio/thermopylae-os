@@ -32,7 +32,30 @@ type sessions struct {
 	mu       sync.Mutex
 	open     map[string]*session
 	failed   map[string]*failures // by address
+	busy     map[string]bool      // addresses with a password check in flight
 	checking chan struct{}        // password hashing is expensive on purpose, so limit it
+}
+
+// begin claims the one password check an address may have in flight at a time,
+// so a single source cannot tie up the scarce hashing slots with many parallel
+// connections. It returns false if that address is already being checked.
+func (s *sessions) begin(addr string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy[addr] {
+		return false
+	}
+	if s.busy == nil {
+		s.busy = map[string]bool{}
+	}
+	s.busy[addr] = true
+	return true
+}
+
+func (s *sessions) end(addr string) {
+	s.mu.Lock()
+	delete(s.busy, addr)
+	s.mu.Unlock()
 }
 
 func (s *sessions) valid(r *http.Request) bool {
@@ -120,6 +143,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "too many wrong passwords, please wait a few minutes")
 		return
 	}
+	if !s.sessions.begin(from) {
+		fail(w, http.StatusTooManyRequests, "a login from your address is already being checked, please wait")
+		return
+	}
+	defer s.sessions.end(from)
 	select {
 	case s.sessions.checking <- struct{}{}:
 		defer func() { <-s.sessions.checking }()

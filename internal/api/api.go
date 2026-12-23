@@ -41,6 +41,7 @@ type Server struct {
 
 	sessions sessions
 	streams  chan struct{} // limits open event streams
+	bodies   chan struct{} // limits requests being read at once, so slow or many of them cannot take all the memory
 
 	mu       sync.Mutex
 	cached   *Status
@@ -61,8 +62,8 @@ type Status struct {
 }
 
 func New(web fs.FS) *Server {
-	return &Server{Web: web, Call: rpc.Call, streams: make(chan struct{}, 20),
-		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, checking: make(chan struct{}, 2)}}
+	return &Server{Web: web, Call: rpc.Call, streams: make(chan struct{}, 20), bodies: make(chan struct{}, 64),
+		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, busy: map[string]bool{}, checking: make(chan struct{}, 2)}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -312,6 +313,18 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
+		}
+		// A request with a body is read into memory (up to 1 MiB). Too many at
+		// once, or slow ones held open, would take all the memory, so limit how
+		// many are read at the same time and turn the rest away at once.
+		if r.ContentLength != 0 && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			select {
+			case s.bodies <- struct{}{}:
+				defer func() { <-s.bodies }()
+			default:
+				fail(w, http.StatusServiceUnavailable, "the router is busy, please try again")
+				return
+			}
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		inner.ServeHTTP(w, r)
