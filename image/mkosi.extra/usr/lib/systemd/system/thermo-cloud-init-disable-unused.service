@@ -1,0 +1,15 @@
+[Unit]
+Description=Disable cloud-init when a boot had no cloud data, so a disk plugged in later is ignored
+# No ordering on cloud-init: cloud-final runs after multi-user.target here, so it
+# must not be waited for. This only acts on a boot where cloud-init did not run.
+ConditionPathExists=!/etc/cloud/cloud-init.disabled
+
+[Service]
+Type=oneshot
+# If cloud-init is running or done this boot, leave it: thermo-cloud-init-once
+# disables it after cloud-final. Only when it did not run (no data, or disabled)
+# do we write the mark, so later cloud data is not picked up on a restart.
+ExecStart=/bin/sh -c 's=$(cloud-init status 2>/dev/null); case "$s" in *running*|*done*) : ;; *) touch /etc/cloud/cloud-init.disabled ;; esac'
+
+[Install]
+WantedBy=multi-user.target

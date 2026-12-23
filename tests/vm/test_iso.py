@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Install from the ISO as a DVD, as a USB stick, from a stick with its files (Rufus) and as a file on a Ventoy stick, then boot the result. Usage: test_iso.py <iso> <version>"""
+"""Install from the ISO as a DVD, as a USB stick, from a stick with its files (Rufus) and as a file on a Ventoy stick, then boot the result. Usage: test_iso.py <iso> <version> [medium...]
+On arm64 the VM has no IDE, so the DVD drive is on SCSI. Emulated, one medium takes long enough."""
 import os, shutil, subprocess, sys
-from vm import VM, step
+from vm import ARCH, SLOW, VM, step
 
 iso, version = sys.argv[1:3]
-media = {"dvd": ["-device", "ide-cd,drive=m,bootindex=0"], "usb": ["-device", "qemu-xhci", "-device", "usb-storage,drive=m,bootindex=0"]}
+X86 = ARCH == "x86_64"
+media = {"dvd": ["-device", ("ide-cd" if X86 else "scsi-cd") + ",drive=m,bootindex=0"], "usb": ["-device", "qemu-xhci", "-device", "usb-storage,drive=m,bootindex=0"]}
+ADAPTER = ["-netdev", "user,id=a", "-device", "usb-net,netdev=a,mac=52:54:00:00:00:09"]  # a network adapter on USB
 media["rufus"] = media["ventoy"] = media["usb"]
 # A real stick can take many seconds to appear, and the installer is faster than that.
 media["usb"] = media["usb"] + ["-smbios", "type=11,value=io.systemd.stub.kernel-cmdline-extra=usb-storage.delay_use=8"]
@@ -53,11 +56,11 @@ def make(kind, disk, more=(), **kw):
 
 def offered(vm):
     """The disks that the installer lists, once it asks for a number."""
-    vm.p.expect(rb"Type its number", timeout=120)
+    vm.p.expect(rb"Type its number", timeout=120 * SLOW)
     return [l.strip() for l in vm.p.before.decode(errors="replace").splitlines() if " GB " in l]
 
 
-for kind in media:
+for kind in sys.argv[3:] or media:
     medium = {"ventoy": ventoy, "rufus": rufus}.get(kind, lambda: iso)()
     disk = f"/work/vm/iso-{kind}.qcow2"
     for f in (disk, disk + ".vars"):
@@ -65,9 +68,10 @@ for kind in media:
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", disk, "16G"], check=True)
     if kind == "dvd":
         step("one network port is refused")
-        vm = make(kind, disk, nics=1).start(); vm.p.expect(rb"at least two network ports", timeout=120); vm.kill()
-        step("a CPU below x86-64-v3 is refused")
-        vm = make(kind, disk, cpu="qemu64,+svm").start(); vm.p.expect(rb"x86-64-v3 is required", timeout=120); vm.kill()
+        vm = make(kind, disk, nics=1).start(); vm.p.expect(rb"at least two network ports", timeout=120 * SLOW); vm.kill()
+        if X86:
+            step("a CPU below x86-64-v3 is refused")
+            vm = make(kind, disk, cpu="qemu64,+svm").start(); vm.p.expect(rb"x86-64-v3 is required", timeout=120); vm.kill()
         step("a disk that is too small is listed as such, and refused")
         small = "/work/vm/iso-small.qcow2"
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", small, "8G"], check=True)
@@ -81,14 +85,19 @@ for kind in media:
             vm.p.expect(rb"Nothing was changed", timeout=30); assert len(offered(vm)) == 2
         finally:
             vm.kill()
+    if kind == "usb":
+        step("one network port and an adapter on USB are enough")
+        vm = make(kind, disk, nics=1, more=ADAPTER).start()
+        try: offered(vm)
+        finally: vm.kill()
     step(f"install from {kind}")
     vm = make(kind, disk).start()
     try:
-        vm.p.expect(rb"EARLY ACCESS: this version is for testing", timeout=120)
+        vm.p.expect(rb"EARLY ACCESS: this version is for testing", timeout=120 * SLOW)
         lines = offered(vm); print("\n".join(lines)); assert [l.split()[0] for l in lines] == ["1"], "only the disk, never the medium"
         vm.p.sendline(b"1"); vm.p.expect(rb"Type ERASE to install")
         vm.p.sendline(b"ERASE")
-        vm.p.expect(rb"Installed\. Remove the medium", timeout=300)
+        vm.p.expect(rb"Installed\. Remove the medium", timeout=300 * SLOW)
     finally:
         vm.kill()
     step("boot the installed disk")

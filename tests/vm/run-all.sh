@@ -15,6 +15,7 @@ VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
 vm boot "$o/thermopylae-os_0.1.0.raw" 0.1.0
 vm net "$o/thermopylae-os_0.1.0.raw"
 vm router "$o/thermopylae-os_0.1.0.raw"
+vm wanflap "$o/thermopylae-os_0.1.0.raw"
 vm vpn "$o/thermopylae-os_0.1.0.raw"
 vm pppoe "$o/thermopylae-os_0.1.0.raw"
 vm queues "$o/thermopylae-os_0.1.0.raw"
@@ -29,6 +30,7 @@ vm capture "$o/thermopylae-os_0.1.0.raw"
 vm tools "$o/thermopylae-os_0.1.0.raw"
 vm report "$o/thermopylae-os_0.1.0.raw"
 vm etc "$o/thermopylae-os_0.1.0.raw"
+vm cloudinit "$o/thermopylae-os_0.1.0.raw"
 vm alerts "$o/thermopylae-os_0.1.0.raw"
 vm assistant "$o/thermopylae-os_0.1.0.raw"
 vm ping "$o/thermopylae-os_0.1.0.raw"
@@ -43,6 +45,8 @@ vm containers "$o/thermopylae-os_0.1.0.raw"
 vm dns_blocking "$o/thermopylae-os_0.1.0.raw"
 vm dns_limits "$o/thermopylae-os_0.1.0.raw"
 vm container_walls "$o/thermopylae-os_0.1.0.raw"
+vm attack "$o/thermopylae-os_0.1.0.raw"
+vm failure "$o/thermopylae-os_0.1.0.raw"
 vm iso "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
 vm update /work/out
 vm keys /work/out

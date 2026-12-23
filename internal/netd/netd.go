@@ -814,6 +814,32 @@ func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
 	d.serviceRoutes(w, table)
 }
 
+// restore puts back what the kernel removed with the link of a WAN's card. When
+// the link returns, the kernel only restores the card's own network. Without the
+// path's default route no check can pass again, and the WAN would stay down for
+// good. The caller holds the lock.
+func (d *Daemon) restore(name string) {
+	w := d.cfg.WAN(name)
+	if w == nil || !d.gateway(*w).IsValid() {
+		return
+	}
+	out, err := run("", "ip", "-4", "route", "show", "table", fmt.Sprint(1000+w.Path))
+	if err != nil || hasDefault(string(out)) {
+		return
+	}
+	var s script
+	if d.routes(&s, d.cfg, *w); s.err != nil {
+		return // the link is still down
+	}
+	log.Printf("%s: its route was gone, and is back", name)
+	d.mainRoute() // it went the same way, if this WAN is the router's own way out
+}
+
+// hasDefault tells whether a table has a way out, besides its unreachable entry.
+func hasDefault(table string) bool {
+	return strings.HasPrefix(table, "default ") || strings.Contains(table, "\ndefault ")
+}
+
 // nextHop is how a route names the way through a WAN.
 func nextHop(w config.WAN, gw netip.Addr) []string {
 	if w.Addressing == "pppoe" { // only one can be at the other end

@@ -668,7 +668,14 @@ func unbound(c *config.Config) string {
 	unboundBlocking(c, p)
 	p("  trust-anchor-file: \"/usr/share/dns-root-data/root.key\"\n  harden-glue: yes\n  harden-dnssec-stripped: yes\n  qname-minimisation: yes\n  hide-identity: yes\n  hide-version: yes")
 	p("  # Public names must not point into your networks (DNS rebinding).")
-	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
+	for _, x := range []string{
+		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+		// Other forms that lead into your networks: carrier-grade NAT, which mesh
+		// VPNs use, and in IPv6 loopback, link-local, unique-local, IPv4-mapped and NAT64.
+		"100.64.0.0/10", "::1/128", "fe80::/10", "fc00::/7", "::ffff:0:0/96", "64:ff9b::/96",
+		// Not 0.0.0.0 and ::, with which a Pi-hole answers for a blocked name, and not
+		// 127.0.0.0/8, with which blocklists for mail answer.
+	} {
 		p("  private-address: %s", x)
 	}
 	if len(c.DNS.Servers) > 0 {

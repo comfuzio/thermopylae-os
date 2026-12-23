@@ -20,6 +20,10 @@ def apply(name, c): vm.run(f"thermo apply {write(name, c)} && thermo confirm", t
 def address(ns): return vm.run(f"ip -n {ns} -4 -br addr show eth0 | cat").split()[-1].split("/")[0]
 def frames(): return int(vm.run("/root/lab frames").splitlines()[-1])
 def cable(state): vm.run(f"ip -n sw link set q8 {state}")
+def misplaced():
+    """Devices that the router looks for behind lan3, where only pc3 is."""
+    macs = {ns: vm.run(f"ip netns exec {ns} cat /sys/class/net/eth0/address") for ns in ("pc", "pc2")}
+    behind = vm.run("bridge fdb show brport lan3 dynamic"); return [ns for ns, mac in macs.items() if mac in behind]
 def quiet():
     n = frames(); print("frames in 3 seconds:", n); assert n < 300, "the broadcasts still circle"
 
@@ -53,6 +57,7 @@ try:
     vm.run("systemctl stop thermo-netd; bridge vlan set vid 10 dev lan4 state forwarding; ip netns exec pc3 ping -c1 -W1 10.0.10.250", check=False)
     n = frames(); print("frames in 3 seconds without protection:", n); assert n > 3000, "this test has no loop"
     vm.run("systemctl start thermo-netd", timeout=60); wait("noticed again", lambda: loop("lan4"), 15); quiet()
+    assert not misplaced(), "the router must forget what it learned while frames circled"
     reach("pc3", pc)
 
     step("the cable is gone")

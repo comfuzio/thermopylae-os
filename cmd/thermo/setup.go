@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -274,24 +275,55 @@ func hidden(question string) (string, error) {
 	return strings.TrimRight(s, "\r\n"), err
 }
 
-// account creates the administrator, unless cloud-init or an earlier run did.
-func account() error {
-	users, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return err
-	}
-	for line := range strings.Lines(string(users)) {
-		if f := strings.Split(line, ":"); len(f) > 2 {
-			if id, _ := strconv.Atoi(f[2]); id >= 1000 && id < 60000 {
-				return nil
+// hasAdministrator tells from passwd, shadow and group whether somebody can log
+// in to the web interface: a person in the group wheel, with a password. A
+// cloud's data often makes an account with only an SSH key.
+func hasAdministrator(passwd, shadow, group string) bool {
+	field := func(file, name string, n int) string {
+		for line := range strings.Lines(file) {
+			if f := strings.Split(strings.TrimSpace(line), ":"); f[0] == name && len(f) > n {
+				return f[n]
 			}
 		}
+		return ""
+	}
+	for line := range strings.Lines(passwd) {
+		f := strings.Split(line, ":")
+		if len(f) < 3 {
+			continue
+		}
+		id, _ := strconv.Atoi(f[2])
+		hash := field(shadow, f[0], 1)
+		if id >= 1000 && id < 60000 && slices.Contains(strings.Split(field(group, "wheel", 3), ","), f[0]) &&
+			hash != "" && hash[0] != '!' && hash[0] != '*' {
+			return true
+		}
+	}
+	return false
+}
+
+// account creates the administrator, unless cloud-init or an earlier run did.
+func account() error {
+	var files [3]string
+	for i, name := range []string{"passwd", "shadow", "group"} {
+		b, err := os.ReadFile("/etc/" + name)
+		if err != nil {
+			return err
+		}
+		files[i] = string(b)
+	}
+	if hasAdministrator(files[0], files[1], files[2]) {
+		return nil
 	}
 	fmt.Println("\nCreate the administrator account.")
 	var name, pass string
+	var err error
 	if err := ask("User name", "admin", func(a string) error {
 		if !userName.MatchString(a) {
 			return errors.New("use lower-case letters and digits")
+		}
+		if strings.HasPrefix(files[0], a+":") || strings.Contains(files[0], "\n"+a+":") {
+			return errors.New("this name is already in use")
 		}
 		name = a
 		return nil

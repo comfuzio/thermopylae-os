@@ -105,6 +105,9 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 			d.mu.Unlock()
 			return
 		}
+		if !ok { // the failure counts all the same: the next check shows whether this helped
+			d.restore(w.Name)
+		}
 		if ok != d.down[w.Name] { // agrees with what we believe
 			count = 0
 		} else if count++; (ok && count >= riseAfter) || (!ok && count >= failAfter) {

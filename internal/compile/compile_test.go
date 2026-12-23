@@ -391,3 +391,31 @@ func TestFastPathOffWithSuricata(t *testing.T) {
 		}
 	}
 }
+
+// A public name must not lead into your networks, in whichever form the address is written.
+func TestResolverRefusesPrivateAnswers(t *testing.T) {
+	var refused []netip.Prefix
+	for _, l := range strings.Split(unbound(load(t)), "\n") {
+		if x, ok := strings.CutPrefix(l, "  private-address: "); ok {
+			refused = append(refused, netip.MustParsePrefix(x))
+		}
+	}
+	refuses := func(s string) bool {
+		a := netip.MustParseAddr(s)
+		return slices.ContainsFunc(refused, func(p netip.Prefix) bool { return p.Contains(a) })
+	}
+	for _, a := range []string{"10.0.10.1", "192.168.1.1", "100.64.0.1", "::1", "fe80::1", "fd00::1", "64:ff9b::a00:a01"} {
+		if !refuses(a) {
+			t.Errorf("%s is handed out", a)
+		}
+	}
+	if !slices.Contains(refused, netip.MustParsePrefix("::ffff:0:0/96")) { // netip never matches these
+		t.Error("IPv4 addresses written as IPv6 are handed out")
+	}
+	// A Pi-hole answers 0.0.0.0 and :: for blocked names, and blocklists for mail 127.0.0.x.
+	for _, a := range []string{"0.0.0.0", "::", "127.0.0.2", "192.0.2.80", "2001:db8::1"} {
+		if refuses(a) {
+			t.Errorf("%s is refused", a)
+		}
+	}
+}

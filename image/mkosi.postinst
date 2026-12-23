@@ -45,6 +45,11 @@ for f in home.conf:'^Q /home ' provision.conf:'^d- /root '; do
   grep -v "$line" "$r/usr/lib/tmpfiles.d/$name" > "$r/etc/tmpfiles.d/$name"
 done
 
+# /home is a link to /var/home. cloud-init follows no links to a user's SSH keys,
+# and would leave the file to root, where its owner cannot change it.
+grep -q '^HOME=' "$r/etc/default/useradd"
+sed -i 's|^HOME=.*|HOME=/var/home|' "$r/etc/default/useradd"
+
 # Our own name. Fedora's trademark rules require derived systems to drop theirs.
 v=$(. "$r/usr/lib/os-release"; echo "$VERSION_ID")
 cat > "$r/usr/lib/os-release" <<EOF2

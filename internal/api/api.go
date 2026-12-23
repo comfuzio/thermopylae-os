@@ -64,7 +64,8 @@ type Status struct {
 
 func New(web fs.FS) *Server {
 	return &Server{Web: web, Call: rpc.Call, streams: make(chan struct{}, 20),
-		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, checking: make(chan struct{}, 2)}}
+		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, busy: map[string]bool{}, known: map[string]time.Time{},
+			checking: make(chan struct{}, 2), reserved: make(chan struct{}, 1)}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -385,7 +386,20 @@ func (s *Server) Handler() http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		// Whoever has not logged in cannot make us read more than a name and a password.
+		limit := int64(1 << 20)
+		switch login := r.Method == http.MethodPost && r.URL.Path == "/api/login"; {
+		case login:
+			limit = 4 << 10
+		case r.ContentLength != 0 && !s.sessions.valid(r):
+			// The server reads what is left of a body before and after it answers.
+			// Not here: answer at once, and hang up on a slow one.
+			h.Set("Connection", "close")
+			http.NewResponseController(w).SetReadDeadline(time.Now().Add(time.Second))
+			fail(w, http.StatusUnauthorized, "please log in")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		inner.ServeHTTP(w, r)
 	})
 }
