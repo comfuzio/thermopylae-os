@@ -91,6 +91,37 @@ func (c *Counter) Know(h Home) {
 		}
 	}
 	c.home = h
+	// What a new device used before its hardware address was known is its own.
+	for a, mac := range h.MACs {
+		who := a.String()
+		if len(c.names[who]) == 0 {
+			continue
+		}
+		for _, b := range c.ring {
+			s := b[who]
+			if s == nil {
+				continue
+			}
+			delete(b, who)
+			if b[mac] == nil {
+				b[mac] = &sum{}
+			}
+			b[mac].down += s.down
+			b[mac].up += s.up
+		}
+		delete(c.names, who)
+		c.name(mac, a)
+	}
+}
+
+// name remembers the address a device used last.
+func (c *Counter) name(who string, a netip.Addr) {
+	l := c.names[who]
+	if len(l) > 0 && l[len(l)-1] == a {
+		return
+	}
+	l = append(slices.DeleteFunc(l, func(x netip.Addr) bool { return x == a }), a)
+	c.names[who] = l[max(0, len(l)-8):]
 }
 
 func (c *Counter) local(a netip.Addr) bool {
@@ -145,9 +176,8 @@ func (c *Counter) count(a netip.Addr, down, up uint64) {
 	}
 	b[who].down += down
 	b[who].up += up
-	if l := c.names[who]; who != "" && (len(l) == 0 || l[len(l)-1] != a) {
-		l = append(slices.DeleteFunc(l, func(x netip.Addr) bool { return x == a }), a)
-		c.names[who] = l[max(0, len(l)-8):]
+	if who != "" {
+		c.name(who, a)
 	}
 }
 

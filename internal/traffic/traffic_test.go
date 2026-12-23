@@ -93,6 +93,23 @@ func TestOnlyWhatIsNew(t *testing.T) {
 	}
 }
 
+// A new device's first connections come before its hardware address is known.
+func TestNewDevice(t *testing.T) {
+	c, now := start()
+	d, web := a("10.0.20.9"), a("192.0.2.80")
+	c.Add(Conn{1, d, web, 1, 100}, true)
+	*now = now.Add(step)
+	c.Add(Conn{2, d, web, 1, 100}, true)
+	h := c.home
+	h.MACs = map[netip.Addr]string{d: "02:00:00:00:00:09"}
+	c.Know(h)
+	c.Know(h)
+	c.Add(Conn{3, d, web, 1, 100}, true)
+	if got := fmt.Sprint(c.Top(time.Hour, 10).Devices); got != "[{02:00:00:00:00:09 [10.0.20.9] 300 3}]" {
+		t.Error(got)
+	}
+}
+
 func TestTimeAndLimits(t *testing.T) {
 	c, now := start()
 	c.Add(Conn{1, a("10.0.10.5"), a("192.0.2.80"), 0, 100}, true)
