@@ -1706,6 +1706,8 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
     test('one click copies any IP or MAC address', async ({ page: p }) => {
       await open(p, '/devices')
       const press = (name: string) => (touch ? button(p, name).tap() : button(p, name).click())
+      // The label beside the button that was pressed: that of the one before may still be there.
+      const said = (name: string) => p.locator('.copy').filter({ has: button(p, name) }).getByRole('status')
       const has = () => p.evaluate(() => navigator.clipboard.readText())
       await press('The router: 10.0.10.1, Copy') // shown with its /24
       await expect.poll(has).toBe('10.0.10.1')
@@ -1715,7 +1717,7 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
       expect(mac).toMatch(/^02(:[0-9a-f]{2}){5}$/)
       for (const x of [ip!, mac!]) {
         await press(`${x}, Copy`)
-        await expect(row.getByRole('status')).toHaveText('Copied')
+        await expect(said(`${x}, Copy`)).toHaveText('Copied')
         expect(await has()).toBe(x)
         await expect(p.getByRole('dialog')).toBeHidden() // it does not open the device
       }
@@ -1725,7 +1727,7 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
       const box = p.getByRole('dialog')
       await expect(box.getByText('2001:db8:a00::10')).toBeVisible()
       await box.getByRole('button', { name: '2001:db8:a00::10, Copy' }).click()
-      await expect(box.getByRole('status')).toHaveText('Copied')
+      await expect(said('2001:db8:a00::10, Copy')).toHaveText('Copied')
       await p.evaluate(() => { delete (navigator as { clipboard?: unknown }).clipboard })
       expect(await has()).toBe('2001:db8:a00::10')
     })
