@@ -61,13 +61,17 @@ func kernelCounts(file string) bool {
 	return err == nil && strings.TrimSpace(string(b)) == "1"
 }
 
-// secondAddresses leads from the IPv6 address of each device in the WireGuard
-// VPN to its IPv4 address.
+// secondAddresses leads from the IPv6 address of each device of a WireGuard
+// server to its IPv4 address.
 func secondAddresses(c *config.Config) map[netip.Addr]netip.Addr {
 	out := map[netip.Addr]netip.Addr{}
-	if c != nil && c.WireGuard != nil {
-		for _, p := range c.WireGuard.Peers {
-			out[c.WireGuard.Address6(p.Address)] = p.Address
+	if c == nil {
+		return out
+	}
+	for i := range c.WireGuard {
+		w := &c.WireGuard[i]
+		for _, p := range w.Peers {
+			out[w.Address6(p.Address)] = p.Address
 		}
 	}
 	return out

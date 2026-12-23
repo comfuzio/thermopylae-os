@@ -73,9 +73,10 @@ func TestKernelCounts(t *testing.T) {
 }
 
 func TestSecondAddresses(t *testing.T) {
-	c := &config.Config{WireGuard: &config.WireGuard{Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6, Peers: []config.Peer{
-		{Name: "phone", Address: netip.MustParseAddr("10.100.0.2")}, {Name: "old", Address: netip.MustParseAddr("10.100.0.4"), Off: true}}}}
-	if got := fmt.Sprint(secondAddresses(c)); got != "map[fd3c:9e4b:1a07::2:10.100.0.2 fd3c:9e4b:1a07::4:10.100.0.4]" {
+	c := &config.Config{WireGuard: config.WireGuards{{Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6, Peers: []config.Peer{
+		{Name: "phone", Address: netip.MustParseAddr("10.100.0.2")}, {Name: "old", Address: netip.MustParseAddr("10.100.0.4"), Off: true}}},
+		{Range: netip.MustParsePrefix("10.101.0.0/24"), Range6: netip.MustParsePrefix("fd3c:9e4b:1a08::/64"), Peers: []config.Peer{{Name: "phone", Address: netip.MustParseAddr("10.101.0.2")}}}}}
+	if got := fmt.Sprint(secondAddresses(c)); got != "map[fd3c:9e4b:1a07::2:10.100.0.2 fd3c:9e4b:1a07::4:10.100.0.4 fd3c:9e4b:1a08::2:10.101.0.2]" {
 		t.Error(got)
 	}
 	if len(secondAddresses(nil))+len(secondAddresses(&config.Config{})) != 0 {

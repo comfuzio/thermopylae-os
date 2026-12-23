@@ -98,7 +98,7 @@ try:
     c["networks"][0]["ipv6"] = {"subnet": 1}
     vm.run(f"thermo apply {lab.write('w', c)} && thermo confirm", timeout=90); lab.wans("wan1", "wan2", "wan3")
     wait("a prefix", lambda: any(w.get("prefix6") for w in lab.status()["wans"]), 90)
-    vm.run(f"""thermo vpn peer phone > /root/phone.conf; (set -e
+    vm.run(f"""thermo vpn peer home phone > /root/phone.conf; (set -e
 ip netns add phone; ip -n phone link set lo up; ip link add d9 type veth peer name e9; ip link set d9 netns isp name o9; ip -n isp addr add 100.64.10.1/30 dev o9; ip -n isp link set o9 up
 ip link set e9 netns phone name eth0; ip -n phone addr add 100.64.10.2/30 dev eth0; ip -n phone link set eth0 up; ip -n phone route add {W1} via 100.64.10.1
 ip -n phone link add wg0 type wireguard; grep -v -e '^Address' -e '^DNS' /root/phone.conf > /root/phone.wg; ip netns exec phone wg setconf wg0 /root/phone.wg
