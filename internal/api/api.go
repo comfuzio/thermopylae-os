@@ -27,6 +27,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/terminal"
 )
 
 const (
@@ -39,8 +40,12 @@ type Server struct {
 	// Call reaches the other daemons. Tests replace it.
 	Call func(socket, op string, args, out any, timeout time.Duration) error
 
-	sessions sessions
-	streams  chan struct{} // limits open event streams
+	// Shell opens a terminal. Tests replace it.
+	Shell func(terminal.Open) (*terminal.Client, error)
+
+	sessions  sessions
+	streams   chan struct{} // limits open event streams
+	terminals terminals
 
 	mu       sync.Mutex
 	cached   *Status
@@ -61,7 +66,7 @@ type Status struct {
 }
 
 func New(web fs.FS) *Server {
-	return &Server{Web: web, Call: rpc.Call, streams: make(chan struct{}, 20),
+	return &Server{Web: web, Call: rpc.Call, Shell: terminal.Dial, terminals: terminals{alone: time.Minute, open: map[string]*shell{}}, streams: make(chan struct{}, 20),
 		sessions: sessions{open: map[string]*session{}, failed: map[string]*failures{}, busy: map[string]bool{}, known: map[string]time.Time{},
 			checking: make(chan struct{}, 2), reserved: make(chan struct{}, 1)}}
 }
@@ -283,6 +288,10 @@ func (s *Server) Handler() http.Handler {
 	s.cloudRoutes(private)
 	s.captureRoutes(private)
 	s.toolRoutes(private)
+	private.HandleFunc("POST /api/terminal", s.openTerminal)
+	private.HandleFunc("GET /api/terminal/{id}", s.readTerminal)
+	private.HandleFunc("POST /api/terminal/{id}", s.writeTerminal)
+	private.HandleFunc("DELETE /api/terminal/{id}", s.closeTerminal)
 	private.HandleFunc("GET /api/events", s.events)
 	private.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "there is no such request")

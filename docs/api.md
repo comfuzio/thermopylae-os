@@ -77,6 +77,10 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/tools/stop` | | 204: it ends, and what it found stays |
 | `POST /api/report` | `{hide}`: also hide names and addresses, true if left out | `{made, version, hardware, hidden, sections}`, see below. Takes a few seconds |
 | `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
+| `POST /api/terminal` | `{password, cols, rows}` | `{id}`. 409 if the terminal is turned off or too many are open, 422 if the password is wrong, see below |
+| `GET /api/terminal/{id}` | | Server-sent events: `data` (output, base64) and `end` (`exit`, `idle`, `off` or empty) |
+| `POST /api/terminal/{id}` | `{data, cols, rows}`: keys in base64, a new size, or both | 204. 404 if it is closed |
+| `DELETE /api/terminal/{id}` | | 204: it is closed |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
@@ -187,6 +191,21 @@ Rules worth checking in the browser (the router checks all of them again):
 A recording is `{id, on, dev, filter, full, seconds, mb, state, started, updated, packets, bytes, dropped, end, problem, lines}`. `state` is `starting`, `running`, `done` or `failed`, and then `problem` says why. `end` is `time`, `size`, `stopped`, or `gone` if the network or connection went away. `lines` are the last packets as text, at most 20 of each second. A filter that tcpdump does not understand is accepted, and the recording then fails with tcpdump's words.
 
 One recording runs at a time. The router keeps 5, each for a day. Every start is noted among the events. The program that records has a user of its own, whose only right is to listen on the network; the one that turns packets into text has no rights at all.
+
+### `/api/terminal`
+
+A shell on the router, for an administrator who wants the command line without SSH. It is off until `terminal` is `on` in the configuration.
+
+- **Who starts it:** not the web server, which has no rights. systemd starts `thermo terminal-run` for each terminal. It checks the setting and the password itself, so whoever takes over the web server cannot open a shell without the password. But a password that is entered passes through the web server.
+- **What it is:** a login of the administrator who is logged in, as over SSH. More rights need `sudo`.
+- **Guessing:** wrong passwords count together with those of the login.
+- **Traces:** every opening is an alert (`terminal.opened`), and the journal has the name and the address. What is typed is never logged.
+- **The end:** 15 minutes without a key press, logging out, turning it off, or a minute without the browser. What still runs in the foreground is stopped.
+- **Whose it is:** only the session that opened it can read it or write to it. At most four are open at a time.
+
+The output comes as events, so a browser whose connection broke goes on where it was, with `Last-Event-ID`.
+
+The 60 second undo covers only `thermo apply`. Other commands take effect at once and stay.
 
 ### `/api/tools`
 
