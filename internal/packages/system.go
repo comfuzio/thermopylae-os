@@ -38,7 +38,7 @@ const (
 // Available is the version on the update server, as last seen.
 type Available struct {
 	Version string `json:"version"`
-	Notes   string `json:"notes"` // what is new, plain text; may be empty
+	Notes   string `json:"notes"` // what is new, see Changelog; may be empty
 }
 
 // LastAvailable returns what the last check found, and when that was.
