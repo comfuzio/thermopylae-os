@@ -589,12 +589,11 @@ func unbound(c *config.Config) string {
 	p("  # Public names must not point into your networks (DNS rebinding).")
 	for _, x := range []string{
 		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
-		// Also loopback, "this host", carrier-grade NAT, and the IPv6 forms that
-		// reach the same places: loopback, link-local, unique-local, IPv4-mapped,
-		// IPv4-compatible and NAT64. Without these a public name could still point
-		// a device at the router or the LAN (DNS rebinding) through one of them.
-		"127.0.0.0/8", "0.0.0.0/8", "100.64.0.0/10",
-		"::1/128", "::/128", "fe80::/10", "fc00::/7", "::ffff:0:0/96", "::/96", "64:ff9b::/96",
+		// Other forms that lead into your networks: carrier-grade NAT, which mesh
+		// VPNs use, and in IPv6 loopback, link-local, unique-local, IPv4-mapped and NAT64.
+		"100.64.0.0/10", "::1/128", "fe80::/10", "fc00::/7", "::ffff:0:0/96", "64:ff9b::/96",
+		// Not 0.0.0.0 and ::, with which a Pi-hole answers for a blocked name, and not
+		// 127.0.0.0/8, with which blocklists for mail answer.
 	} {
 		p("  private-address: %s", x)
 	}
