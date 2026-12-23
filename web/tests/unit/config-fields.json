@@ -38,6 +38,7 @@
   "dns.blocking.networks[].network",
   "dns.servers[]",
   "dns.tls_upstreams[]",
+  "fast_path",
   "firewall[].action",
   "firewall[].from",
   "firewall[].ports[]",

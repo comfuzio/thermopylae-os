@@ -97,6 +97,7 @@ export interface Config {
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
   containers?: Container[]
+  fast_path?: 'on' | 'off'
 }
 
 export interface Status {

@@ -229,6 +229,10 @@ export const t = {
     blockList: 'Always blocked', blockHint: 'One name per line, with every name below it, on every network that blocks.', badName: (x: string) => `${x} is not a name such as ads.example.com`,
     card: 'DNS blocking', more: 'Details',
   },
+  fast: {
+    title: 'Fast path', on: 'Let known connections skip the firewall rules',
+    hint: 'The router needs less processor time for the same speed. The first packets of every connection are still checked against all rules. VPNs, port forwards and internet connections with a speed limit never use it.',
+  },
   system: {
     source: 'Licences', sourceHint: 'thermopylae-os is free software. The source code of everything in it is on our server, for every version.', sourceLink: 'Source code', licences: 'Licences of the web interface',
     title: 'System', hostname: 'Name of the router', hostnameHint: 'Lower case letters, digits and -',
