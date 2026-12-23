@@ -1330,6 +1330,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await expect(screen).toHaveCount(0)
   await menu(p, 'Terminal')
   await expect(screen).toContainText('ran: echo two')
+
+  // The router says that it is closed, but the end did not arrive yet.
+  await p.route('**/api/terminal/*', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 404, json: { error: 'this terminal is closed' } }) : r.fallback())
+  await screen.click()
+  await Promise.all([p.waitForResponse((a) => a.status() === 404), p.keyboard.press('x')])
+  await expect(p.getByText('The connection is interrupted.', { exact: false })).toBeVisible()
   await steer(p, { endTerminal: 'idle' })
   await expect(p.getByText('closed after 15 minutes', { exact: false })).toBeVisible()
   await expect(screen).toContainText('ran: echo two') // still readable
