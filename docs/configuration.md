@@ -42,6 +42,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
+| `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies to new connections, with or without it. |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
@@ -64,6 +65,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `network` | For `lan`: the one network on this port, untagged. For `trunk`: *optional*, its untagged network. |
 | `tagged` | For `trunk`: the networks it carries with their VLAN tag, at least one. Not the untagged one again. |
 | `mtu` | *Optional*, default 1500 (1508 for PPPoE if the card allows it). 1280 to 9216. |
+| `speed` | *Optional.* The only speed this port offers to the other side, in Mbit/s: 10, 100, 1000, 2500 and so on, as far as the card has it. Without it, both sides agree on the fastest one they share. |
 
 - `wan` ports carry no networks of yours, and each needs an entry in `wans` or `through`.
 - `network` and `tagged` may also name an entry in [`through`](#several-vlans-from-one-provider).
@@ -289,7 +291,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.

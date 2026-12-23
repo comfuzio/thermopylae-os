@@ -1078,6 +1078,26 @@ test('a filter that tcpdump does not understand', async ({ page: p }) => {
   await expect(button(p, 'Start recording')).toBeEnabled()
 })
 
+test('the speed of a port', async ({ page: p }) => {
+  await open(p, '/ports')
+  const port = (n: string) => p.getByRole('button', { name: new RegExp(`^Port ${n},`) })
+  await expect(port('wan1')).toContainText('2.5 Gbit/s')
+  await expect(port('lan1')).toContainText('100 Mbit/s')
+  await port('wan1').click()
+  await expect(p.getByText('Connected with 2.5 Gbit/s')).toBeVisible()
+  await expect(p.getByText('one with only 4 wires')).toBeHidden()
+  await p.keyboard.press('Escape')
+  await port('lan1').click()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/port-speed.png` })
+  await expect(p.getByText('one with only 4 wires')).toBeVisible()
+  await p.getByLabel('Speed').selectOption('Only 1 Gbit/s')
+  await p.getByLabel('Name', { exact: true }).fill('desk')
+  await button(p, 'Done').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Port desk: speed automatic → 1 Gbit/s')).toBeVisible()
+  await expect(p.getByText('Port lan1: name lan1 → desk')).toBeVisible()
+})
+
 test('a DNS server of your own instead of an encrypted one, and back', async ({ page: p }) => {
   await open(p, '/settings/system')
   // A name that is not finished must not be applied.
@@ -1106,6 +1126,16 @@ test('a DNS server of your own instead of an encrypted one, and back', async ({ 
   await p.getByRole('radio', { name: 'DNS4EU, encrypted' }).check()
   await button(p, 'Review and apply').click()
   await expect(p.getByText(/192\.168\.50\.2 → 86\.54\.11\.100@/)).toBeVisible()
+})
+
+test('the fast path can be turned off', async ({ page: p }) => {
+  await open(p, '/settings/system')
+  const fast = p.getByRole('switch', { name: 'Let known connections skip the firewall rules' })
+  await expect(fast).toBeChecked()
+  await fast.uncheck()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/Fast path.*on → off/i)).toBeVisible()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/fast.png` })
 })
 
 test('find a fault: every tool gives its answer', async ({ page: p }) => {

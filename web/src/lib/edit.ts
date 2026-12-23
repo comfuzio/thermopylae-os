@@ -165,3 +165,5 @@ export function sendNetwork(c: Draft, network: string, via: string | null) {
   c.rules = c.rules.filter((r) => !(isWhole(r) && r.network === network))
   if (via && via !== 'default') c.rules.unshift({ network, via })
 }
+/** Whether a link runs far below what the port can do, as with a cable that has only 4 wires. */
+export const slow = (p?: { speed?: number; speeds?: number[] }) => !!p?.speed && p.speed <= 100 && Math.max(0, ...(p.speeds ?? [])) >= 1000

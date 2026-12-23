@@ -41,6 +41,8 @@ type Config struct {
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
+	// FastPath lets known connections skip the rules: on (default), off.
+	FastPath string `json:"fast_path,omitempty"`
 }
 
 // Updates of the router itself. Installing one, and restarting, is always up to
@@ -57,7 +59,12 @@ type Port struct {
 	Network string   `json:"network,omitempty"` // untagged network of a lan or trunk port
 	Tagged  []string `json:"tagged,omitempty"`  // tagged networks of a trunk port
 	MTU     int      `json:"mtu,omitempty"`
+	Speed   int      `json:"speed,omitempty"` // Mbit/s, the only one it offers; 0 lets both sides agree
 }
+
+// Speeds are what a port can be told to use, in Mbit/s. What a card can really
+// do is in the status.
+var Speeds = []int{10, 100, 1000, 2500, 5000, 10000, 25000, 40000, 50000, 100000}
 
 // Network is one VLAN with its gateway on the router.
 type Network struct {
@@ -398,6 +405,9 @@ func (c *Config) Validate() error {
 		if p.MTU != 0 && (p.MTU < 1280 || p.MTU > 9216) {
 			bad("port %s: MTU must be between 1280 and 9216", p.Name)
 		}
+		if p.Speed != 0 && !slices.Contains(Speeds, p.Speed) {
+			bad("port %s: the speed must be one of %v", p.Name, Speeds)
+		}
 		if p.Network != "" && !carries[p.Network] {
 			bad("port %s: network %q does not exist", p.Name, p.Network)
 		}
@@ -515,6 +525,9 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
+	if !slices.Contains([]string{"", "on", "off"}, c.FastPath) {
+		bad("fast_path must be on or off, not %q", c.FastPath)
+	}
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
 	}
