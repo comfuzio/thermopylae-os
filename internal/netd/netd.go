@@ -779,6 +779,25 @@ func (d *Daemon) routes(s *script, _ *config.Config, w config.WAN) {
 	d.serviceRoutes(w, table)
 }
 
+// reroute puts a path's default route back into its table. The kernel drops a
+// route when the card's link goes down and does not restore it when the link
+// returns, which would leave a WAN that only flapped stuck looking "down"
+// (its marked health probe has no way out). Safe to call when nothing is wrong.
+func (d *Daemon) reroute(name string) {
+	d.mu.Lock()
+	w := d.cfg.WAN(name)
+	var gw netip.Addr
+	if w != nil {
+		gw = d.gateway(*w)
+	}
+	d.mu.Unlock()
+	if w == nil || !gw.IsValid() {
+		return
+	}
+	args := append([]string{"route", "replace", "default"}, append(nextHop(*w, gw), "table", fmt.Sprint(1000+w.Path))...)
+	run("", "ip", args...)
+}
+
 // nextHop is how a route names the way through a WAN.
 func nextHop(w config.WAN, gw netip.Addr) []string {
 	if w.Addressing == "pppoe" { // only one can be at the other end
