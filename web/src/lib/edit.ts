@@ -2,7 +2,7 @@
 import { t } from '../texts.ts'
 import { formatIP, isGateway, overlap, parseIP, parsePrefix } from './ip.ts'
 import { against, describe, short, uses } from './ranges.ts'
-import type { Config, Network, Rule, WAN } from './types.ts'
+import type { Config, Network, Rule, WAN, WireGuard } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
 export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates' | 'containers'>>
@@ -13,7 +13,7 @@ export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
 /** An image with its registry. The same rule as imageRe in internal/config/containers.go; a Go test compares them. */
 export const imageName = /^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+)(:[0-9]{1,5})?(\/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$/
-const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default|any|internet)$/
+const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|wgs-.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
 /** What rules call a WAN: its own name, or its port's. */
@@ -48,6 +48,7 @@ export function usesOfExit(c: Draft, name: string): string[] {
     ...c.groups.filter((g) => g.members.some((m) => m.wan === name)).map((g) => t.uses.group(g.name)),
     ...c.rules.flatMap((r, i) => (r.via === name ? [t.uses.rule(i + 1)] : [])),
     ...c.forwards.flatMap((f) => (f.wan === name ? [t.uses.forward(f.port)] : [])),
+    ...(c.wireguard ?? []).filter((w) => w.wans?.includes(name)).map((w) => t.wg.titled(w.name)),
   ]
 }
 export function usesOfNetwork(c: Draft, name: string): string[] {
@@ -60,7 +61,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.zerotier ?? []).filter((z) => z.networks?.includes(name)).map((z) => `ZeroTier ${z.name}`),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
     ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
-    ...(c.wireguard?.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
+    ...(c.wireguard ?? []).flatMap((w) => w.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
     ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
   ]
 }
@@ -84,7 +85,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
     if (x.network === from) x.network = to
     if (x.from) x.from = x.from.map((n) => (n === from ? to : n))
   }
-  for (const p of c.wireguard?.peers ?? []) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
+  for (const p of (c.wireguard ?? []).flatMap((w) => w.peers ?? [])) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
   for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
@@ -106,6 +107,7 @@ export function renameExit(c: Draft, from: string, to: string) {
   }
   for (const r of c.rules) if (r.via === from) r.via = to
   for (const f of c.forwards) if (f.wan === from) f.wan = to
+  for (const w of c.wireguard ?? []) if (w.wans) w.wans = w.wans.map((x) => (x === from ? to : x))
 }
 export function renameList(c: Draft, from: string, to: string) {
   for (const l of c.lists) if (l.name === from) l.name = to
@@ -203,3 +205,9 @@ export function makeContainerNetwork(c: Draft) {
 }
 /** Whether a link runs far below what the port can do, as with a cable that has only 4 wires. */
 export const slow = (p?: { speed?: number; speeds?: number[] }) => !!p?.speed && p.speed <= 100 && Math.max(0, ...(p.speeds ?? [])) >= 1000
+
+/** The same WireGuard server in other settings, also when it has got another name or range: the router finds its keys in the same way. */
+export function serverIn(w: WireGuard, servers: WireGuard[] = []): WireGuard | undefined {
+  const keys = new Set((w.peers ?? []).flatMap((p) => p.public_key ?? []))
+  return servers.find((x) => x.peers?.some((p) => p.public_key && keys.has(p.public_key))) ?? servers.find((x) => x.name === w.name) ?? servers.find((x) => !!w.range && x.range === w.range)
+}

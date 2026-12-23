@@ -26,8 +26,8 @@ type Config struct {
 	WANs     []WAN     `json:"wans"`
 	Through  []Through `json:"through,omitempty"`
 	VPNs     []VPN     `json:"vpns,omitempty"`
-	// WireGuard is the server for your own devices, see wireguard.go.
-	WireGuard *WireGuard     `json:"wireguard,omitempty"`
+	// WireGuard are the servers for your own devices, see wireguard.go.
+	WireGuard WireGuards     `json:"wireguard,omitempty"`
 	Groups    []Group        `json:"groups,omitempty"`
 	Rules     []TrafficRule  `json:"rules,omitempty"`
 	Lists     []List         `json:"lists,omitempty"`
@@ -222,7 +222,7 @@ var (
 	hostRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	macRe    = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 	dnsName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
-	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|all|default)$`)
+	reserved = regexp.MustCompile(`^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|wgs-.*|all|default)$`)
 )
 
 // Parse reads, fills in defaults and validates a configuration.

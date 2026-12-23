@@ -68,7 +68,8 @@ func New(hide bool, all ...*config.Config) *Cleaner {
 				}
 			}
 		}
-		if w := x.WireGuard; w != nil {
+		for _, w := range x.WireGuard {
+			c.names = append(c.names, w.Name)
 			if _, err := netip.ParseAddr(w.Host); err != nil {
 				c.names = append(c.names, w.Host)
 			}

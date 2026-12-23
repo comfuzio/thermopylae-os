@@ -25,7 +25,7 @@ func TestWireGuardDevices(t *testing.T) {
 		{Name: "laptop", Address: netip.MustParseAddr("10.100.0.3"), PublicKey: "B"},
 		{Name: "old", Address: netip.MustParseAddr("10.100.0.4"), PublicKey: "C", Off: true},
 	}}
-	st := &WireGuardStatus{Peers: []PeerStatus{{Name: "phone", Seen: now.Unix() - 30, Rx: 5, Tx: 7}, {Name: "laptop"}, {Name: "old", Off: true}}}
+	st := []PeerStatus{{Name: "phone", Seen: now.Unix() - 30, Rx: 5, Tx: 7}, {Name: "laptop"}, {Name: "old", Off: true}}
 	got := wireguardDevices(w, st, "A\t192.0.2.9:4000\nB\t(none)\n", now)
 	want := []VPNDevice{
 		{Name: "phone", Addresses: []string{"10.100.0.2", "fd3c:9e4b:1a07::2"}, State: "online", Seen: time.Unix(now.Unix()-30, 0).UTC(), Way: "direct", From: "192.0.2.9:4000", RX: 5, TX: 7},

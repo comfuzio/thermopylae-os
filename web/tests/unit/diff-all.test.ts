@@ -28,10 +28,10 @@ const everything: Config = {
   }],
   through: [{ name: 'tv', port: 'wan1', vlan: 836, as: 36, pbit: 4 }],
   vpns: [{ name: 'sweden', path: 3, via: 'fiber', endpoint: 'vpn.example:51820', public_key: 'pub', private_key: 'hidden', preshared_key: 'hidden', address: '10.64.0.2', address6: 'fd00::2', dns: '10.64.0.1', mtu: 1400, check: ['10.64.0.1'] }],
-  wireguard: {
-    port: 51820, host: 'home.example', range: '10.6.0.0/24', range6: 'fd06::/64', private_key: 'hidden',
+  wireguard: [{
+    name: 'home', off: true, quiet: true, wans: ['fiber'], port: 51820, host: 'home.example', range: '10.6.0.0/24', range6: 'fd06::/64', private_key: 'hidden',
     peers: [{ name: 'phone', address: '10.6.0.2', reach: 'networks', networks: ['lan'], public_key: 'peerpub', off: true, private_key: 'hidden', preshared_key: 'hidden' }],
-  },
+  }],
   groups: [{ name: 'private', members: [{ wan: 'sweden', tier: 1, weight: 2 }], when_all_down: 'block' }],
   rules: [{ network: 'iot', source: '10.0.20.5/32', dest: '192.0.2.0/24', protocol: 'tcp', ports: ['443'], via: 'private' }],
   lists: [{ name: 'office', presets: ['cloudflare'], entries: ['192.0.2.1'] }],
@@ -77,7 +77,7 @@ function leaves(c: unknown, path = ''): Leaf[] {
 // Values that mean something else, where adding a letter would be no value at all.
 const other: Record<string, unknown> = {
   'ports[].role': 'lan', 'networks[].kind': undefined, 'wans[].addressing': 'dhcp', 'wans[].ipv6': undefined, 'wans[].queues.link': 'docsis',
-  'wireguard.peers[].reach': 'all', 'groups[].when_all_down': 'default', 'rules[].protocol': 'udp', 'forwards[].protocol': 'udp', 'firewall[].protocol': 'udp',
+  'wireguard[].peers[].reach': 'all', 'groups[].when_all_down': 'default', 'rules[].protocol': 'udp', 'forwards[].protocol': 'udp', 'firewall[].protocol': 'udp',
   'firewall[].action': 'drop', 'alerts.channels[].type': 'discord', 'alerts.channels[].security': 'tls', 'alerts.channels[].events[]': 'wan.up',
   'crowdsec.community': 'share', 'suricata.mode': 'ips', 'updates.check': 'never',
 }

@@ -67,6 +67,8 @@ export const t = {
       refused: (n: string, x: number) => (x ? `${n} ${x === 1 ? 'packet' : 'packets'} refused since the last change of the settings.` : ''), shared: (n: string) => `${n} addresses that others noticed are blocked too.`,
       noticed: (n: string, x: number) => (x ? `Noticed ${n} ${x === 1 ? 'thing' : 'things'} in your traffic in the last 24 hours.` : 'Noticed nothing in your traffic in the last 24 hours.'),
       stopped: (n: string, x: number) => (x ? `Stopped ${n} ${x === 1 ? 'packet' : 'packets'}.` : 'It had to stop nothing.'), only: 'It only tells, and stops nothing.',
+      knocked: (n: string, x: number) => (x ? `${n} unknown ${x === 1 ? 'address' : 'addresses'} tried your server in the last 24 hours, and got no answer.` : 'Nobody unknown tried your server in the last 24 hours.'),
+      flooded: (servers: string) => `Somebody floods the port of ${servers}. The router cuts it down, and your devices stay connected.`,
       noCrowdSec: 'Notices who looks for a way in, and blocks them.', noSuricata: 'Looks into your traffic for attacks and malware.', install: 'Install',
     },
     services: {
@@ -195,8 +197,12 @@ export const t = {
   },
 
   wg: {
-    title: 'WireGuard server', intro: 'Reach home from anywhere with your phone or laptop. Each device gets its own file, as a QR code for the WireGuard app or as a download.',
-    off: 'The server is off. Nothing listens on the internet.', turnOn: 'Turn on', turnOff: 'Turn off', turnOffAsk: 'Turn off the WireGuard server? All its devices lose the connection, and their files stop working.',
+    title: 'WireGuard server', titled: (name: string) => `WireGuard server ${name}`, intro: 'Reach home from anywhere with your phone or laptop. Each device gets its own file, as a QR code for the WireGuard app or as a download.',
+    off: 'The server is off. Nothing listens on the internet.', turnOn: 'Turn on', turnOff: 'Turn off', server: 'New WireGuard server', several: 'Several servers keep groups of devices apart, such as family and work: each has its own port, addresses and devices.',
+    remove: 'Delete server', removeAsk: (name: string) => `Delete WireGuard server ${name}? Its devices lose the connection, and their files stop working for good.`,
+    wans: 'Open on', wansHint: 'Choose none to open it on every internet connection.', everyWan: 'all', serverOn: 'Turned on', serverOnHint: 'Turned off, its port is closed. It keeps its keys and devices.', serverName: 'Server name', badServer: 'Up to 11 lower case letters, digits and -.',
+    newPlace: 'Tell when a device connects from a new network', newPlaceHint: 'Somebody else may have its key then. A phone that travels does this, too.', silent: 'Turned off',
+    knocks: (n: number) => `${n.toLocaleString('en')} unknown ${n === 1 ? 'address' : 'addresses'} tried this port in the last 24 hours, and got no answer.`, quietPort: 'Nobody unknown tried this port in the last 24 hours.', flood: 'Somebody floods this port. The router cuts it down, and your devices stay connected.',
     add: 'Add a device', empty: 'No devices yet.', name: 'Name', nameHint: 'For example phone or laptop. Lower case letters, digits, - and _.', address: 'Address', reach: 'May reach', status: 'Status',
     reachChoice: {
       router: ['Only the router', 'Its web interface and SSH. Nothing else.'],
@@ -210,11 +216,11 @@ export const t = {
     file: 'File for the device', scan: 'Scan this in the WireGuard app: add a tunnel, then scan from QR code.', download: 'Download the file', loading: 'Getting the file…',
     secret: 'The file contains the key of this device. Whoever has it can connect as this device. If it gets lost, delete the device and add it again.',
     first: 'Apply the change first. Then its file is here.', noQR: 'This file is too long for a QR code. Download it instead.', ownKey: 'This device made its own key, so the file has none. Add the key on the device.',
-    port: 'Port', portHint: 'UDP, open on every internet connection. Behind another router, forward it there to this router.', host: 'Address for devices', hostHint: 'A name like home.example.eu that always points to your home. Leave this empty to use the router\'s internet address at the moment, which most providers change now and then.',
+    port: 'Port', portHint: 'UDP. The router opens it by itself. Behind another router, forward it there to this router.', host: 'Address for devices', hostHint: 'A name like home.example.eu that always points to your home. Leave this empty to use the router\'s internet address at the moment, which most providers change now and then.',
     hostAuto: 'the internet address of the moment', badHost: 'Enter a name like home.example.eu, or an address.',
     range: 'Address range', rangeHint: 'The router has the first address, the devices the rest.', badRange: 'This must be a private range from /16 to /29, like 10.100.0.0/24.',
     range6: 'IPv6 range', range6Hint: 'Private, a /64. The devices reach the internet over IPv6 with the router\'s address.', badRange6: 'This must be a private /64, like fd3c:9e4b:1a07::/64.',
-    netbird: 'NetBird uses port 51820. Choose another one, like 51821.',
+    netbird: 'NetBird uses port 51820. Choose another one, like 51821.', portTaken: (name: string) => `Server ${name} uses this port, too.`,
   },
   groups: {
     title: 'Groups', intro: 'A group combines internet connections and VPNs. Rules can send traffic to it.', add: 'New group', empty: 'No groups yet.', name: 'Name', members: 'Members',
@@ -459,10 +465,10 @@ export const t = {
     empty: 'Nothing has happened yet.', when: 'When', what: 'What',
     // What a channel can be sent, in the words of the settings.
     kinds: {
-      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'port.unstable': 'A port goes up and down',
+      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'wireguard.flood': 'Somebody floods a WireGuard server', 'wireguard.place': 'A WireGuard device connects from a network it never used before', 'port.unstable': 'A port goes up and down',
       'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
@@ -581,7 +587,7 @@ export const t = {
   },
 
   fields: {
-    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', mayReach: 'may reach', lists: 'lists', force: 'every device uses the router', bypass: 'blocks encrypted DNS', source: 'from', allowed: 'always allowed', blocked: 'always blocked', path: 'routing table', kind: 'kind', clientId: 'client ID', format: 'format', wgState: 'state' },
+    port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', newPlace: 'tells about new networks', wans: 'internet connections', mayReach: 'may reach', lists: 'lists', force: 'every device uses the router', bypass: 'blocks encrypted DNS', source: 'from', allowed: 'always allowed', blocked: 'always blocked', path: 'routing table', kind: 'kind', clientId: 'client ID', format: 'format', wgState: 'state' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',
     package: (n: string) => `Package ${n}`, container: (n: string) => `Container ${n}`,

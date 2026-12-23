@@ -1,7 +1,7 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { clone, complete, nameOf, renameExit, type Draft } from './edit.ts'
+import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edit.ts'
 import { link } from './format.ts'
 import { host } from './ip.ts'
 import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
@@ -55,6 +55,7 @@ export const sayExit = (via: string) => (via === 'default' ? t.rules.automatic :
 export const sayRule = (r: Rule) => t.diff.rule(r.network ?? r.source ?? t.rules.anyone, [r.network && r.source ? r.source : '', traffic(r.protocol, r.ports), r.dest ? t.rules.to(r.dest) : ''].filter(Boolean).join(' '), sayExit(r.via))
 export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === 'internet' ? t.rules.internet : p)
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
+const peersOf = (c: { wireguard?: WireGuard[] }) => (c.wireguard ?? []).flatMap((w) => (w.peers ?? []).map((p) => ({ ...p, server: w.name })))
 export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
 export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
 
@@ -97,13 +98,14 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.mtu, (v) => String(v.mtu ?? 1420)], [f.check, (v) => checks(v.check)], [f.key, (v) => (v.private_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
       [f.server, (v) => v.public_key], [f.psk, (v) => (!v.preshared_key ? t.diff.none : v.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.path, (v) => String(v.path)],
     ], b.vpns, a.vpns),
-    ...named(() => t.wg.title, () => 'x', () => 'x', [
-      [f.port, (x) => String(x.port ?? 51820)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
-      [f.key, (x) => secret(x.private_key)],
-    ], b.wireguard ? [b.wireguard] : [], a.wireguard ? [a.wireguard] : [] as WireGuard[]),
-    ...named(t.diff.peer, (p) => p.public_key || `new ${p.name}`, (p) => p.name, [
+    ...named(t.wg.titled, (x) => serverIn(x, b.wireguard)?.name ?? x.name, (x) => x.name, [
+      [f.name, (x) => x.name], [f.wgState, (x) => (x.off ? t.wg.deviceOff : t.wg.on)],
+      [f.port, (x) => String(x.port ?? 51820)], [f.wans, (x) => (x.wans?.length ? list(x.wans) : t.wg.everyWan)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
+      [f.key, (x) => secret(x.private_key)], [f.newPlace, (x) => (x.quiet ? t.wg.silent : t.wg.on)],
+    ], b.wireguard ?? [], a.wireguard ?? []),
+    ...named(t.diff.peer, (p) => p.public_key || `new ${p.server}/${p.name}`, (p) => ((b.wireguard?.length ?? 0) > 1 || (a.wireguard?.length ?? 0) > 1 ? `${p.name} (${p.server})` : p.name), [
       [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.wgState, (p) => (p.off ? t.wg.deviceOff : t.wg.on)], [f.key, (p) => secret(p.private_key)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
-    ], b.wireguard?.peers ?? [], a.wireguard?.peers ?? []),
+    ], peersOf(b), peersOf(a)),
     ...named(t.diff.group, (g) => g.name, (g) => g.name, [
       [f.members, (g) => g.members.map((m) => `${m.wan} (${t.groups.share(m.tier ?? 1, m.weight ?? 1)})`).join(', ')],
       [f.allDown, (g) => (g.when_all_down === 'default' ? t.groups.fallback : t.groups.block)],

@@ -91,8 +91,8 @@ func homeDevs(c *config.Config) (out []string) {
 	for i := range c.Networks {
 		out = append(out, c.Networks[i].Dev())
 	}
-	if c.WireGuard != nil {
-		out = append(out, config.WireGuardDev)
+	for _, w := range c.Servers() {
+		out = append(out, w.Dev())
 	}
 	return out
 }
@@ -140,10 +140,12 @@ func (d *Daemon) Services() []ServiceState {
 		units = append(units, w.unit)
 	}
 	out := serviceStates(want, unitProperties(units))
-	if c.WireGuard != nil {
-		w := ServiceState{Name: "wireguard", State: "stopped"}
-		if index(config.WireGuardDev) != "" {
-			w.State = "on"
+	if on := c.Servers(); len(on) > 0 {
+		w := ServiceState{Name: "wireguard", State: "on"}
+		for _, x := range on {
+			if index(x.Dev()) == "" {
+				w.State = "stopped"
+			}
 		}
 		out = append(out, w)
 	}

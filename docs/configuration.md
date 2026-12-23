@@ -34,7 +34,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `wans` | Internet connections, see [WANs](#wans). At least one. |
 | `through` | *Optional.* VLANs of the provider that go to your own ports, see [Several VLANs from one provider](#several-vlans-from-one-provider). |
 | `vpns` | *Optional.* WireGuard tunnels to a provider, see [VPNs](#vpns). |
-| `wireguard` | *Optional.* A WireGuard server for your own phone or laptop, see [WireGuard server](#wireguard-server). |
+| `wireguard` | *Optional.* WireGuard servers for your own phone or laptop, see [WireGuard servers](#wireguard-servers). |
 | `groups` | *Optional.* Choices of WANs and VPNs, see [Groups](#groups). |
 | `rules` | *Optional.* Which way traffic takes, see [Routing rules](#routing-rules). |
 | `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
@@ -213,16 +213,22 @@ WireGuard tunnels to a provider. A VPN is a way out like a WAN, but only [rules]
 | `mtu` | *Optional*, default 1420, from 1280 to 9000. |
 | `check` | *Optional*, as for WANs, pinged through the tunnel. |
 
-## WireGuard server
+## WireGuard servers
 
-Your own phone or laptop connects to the router from anywhere, and reaches home. Each device is a peer. The web interface shows each one's file as a QR code and as a download; `thermo vpn peer NAME` prints it.
+Your own phone or laptop connects to the router from anywhere, and reaches home. Each device is a peer. The web interface shows each one's file as a QR code and as a download; `thermo vpn peer SERVER NAME` prints it.
+
+There can be up to 16 servers, for groups of devices that have nothing to do with each other, such as family and work. Devices of one server do not reach those of another. The router opens each server's port by itself: there is nothing to forward.
 
 | Field | What it is |
 |---|---|
-| `port` | *Optional.* The UDP port on every WAN. Left out: 51820, or 51821 with the package `netbird`, whose own WireGuard uses 51820. |
+| `name` | Lower-case letters, digits or `-`, at most 11, starting with a letter or digit. Unique. The interface is `wgs-` and this name. |
+| `off` | *Optional.* `true`: the server keeps its keys and devices, but its port is closed. |
+| `port` | *Optional.* The UDP port. Left out: the first from 51820 on that no other server has. With the package `netbird`, whose own WireGuard uses 51820, from 51821 on. |
+| `wans` | *Optional.* The names of the WANs on which the port is open. Left out: all of them. |
+| `quiet` | *Optional.* `true`: no message when a device connects from a network it never used before. |
 | `host` | *Optional.* The name or address that devices connect to, `home.example.eu`. Left out: the router's internet address at the moment the file is made. If that address changes, as most home connections' do now and then, use a name that follows it (dynamic DNS). |
 | `range` | *Optional.* Private IPv4 addresses for the devices, from /16 to /29. The router has the first. Left out: the first free /24 from `10.100.0.0/24` on, chosen once and then stored. Like every range, it must not overlap anything else, see [Addresses used twice](#addresses-used-twice). |
-| `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
+| `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`, or the next one that is free, `fd3c:9e4b:1a07:1::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
 | `private_key` | The router's key. Left out: the router makes one. Shown as `"hidden"`; send `"hidden"` back to keep it. |
 | `peers` | The devices, below. |
 
@@ -238,6 +244,12 @@ A peer:
 | `public_key` | *Optional.* The device's key. Left out: the router makes a key pair, and the file contains the private key. Given without `private_key`: the device keeps its own private key, and the file has none. |
 | `private_key` | Made by the router. Shown as `"hidden"`, like the other keys. |
 | `preshared_key` | *Optional.* A second key, as WireGuard allows. Shown as `"hidden"`. |
+
+Up to version 0.1.6 there was one server, and `wireguard` was that one object. The router still reads this, as a server with the name `home`. After the next change of the settings, versions before this one cannot read them any more.
+
+**Who tries to get in.** WireGuard gives no answer to anyone without a key. The router counts the addresses that tried in the last 24 hours, and lists nobody as an attacker: the sender of such a packet is easy to forge, and blocking it could lock out one of your own devices. When more than 1,000 unknown senders a second try one server, the router drops the rest and tells you (`wireguard.flood`). Devices that are connected are not affected. New connections of your own can take longer until it ends.
+
+The router remembers for each device the networks from which it connected: the first two numbers of an IPv4 address, or a /32 of IPv6. When it connects from another one, the router tells you (`wireguard.place`), since somebody else may have its key. This list stays on the router.
 
 Devices that reach `networks` or `all` ask the router for names. Traffic from a device to the internet takes the [routing rules](#routing-rules) without `network`, or the default group.
 
@@ -334,7 +346,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.

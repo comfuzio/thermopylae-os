@@ -33,7 +33,7 @@
   const c = $derived(chosen && 'client' in chosen ? app.clients.find((x) => x.ip === (chosen as { client: string }).client) : undefined)
   const inside = $derived(chosen && 'vpn' in chosen ? vpns.find((g) => vpnKey(g) === (chosen as { vpn: string }).vpn) : undefined)
   const v = $derived(inside?.devices.find((x) => x.addresses[0] === (chosen as { address: string }).address))
-  const peer = $derived(inside?.kind === 'wireguard' ? app.base?.wireguard?.peers?.find((p) => p.name === v?.name) : undefined)
+  const peer = $derived(inside?.kind === 'wireguard' ? app.base?.wireguard?.find((w) => w.name === inside!.name)?.peers?.find((p) => p.name === v?.name) : undefined)
   const label = (name: string) => name || t.devices.unknown
 </script>
 <Page title={t.devices.title}>

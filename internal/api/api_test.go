@@ -116,7 +116,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
 	}
 	if op == "peer-file" {
-		if args.(string) != "phone" {
+		if args.(netd.PeerName) != (netd.PeerName{Server: "home", Peer: "phone"}) {
 			return &rpc.Error{Text: "there is no device", Code: 404}
 		}
 		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
@@ -442,12 +442,12 @@ func TestSettingsFile(t *testing.T) {
 
 func TestPeerFile(t *testing.T) {
 	_, _, b := start(t)
-	b.want(401, "GET", "/api/wireguard/phone", "")
+	b.want(401, "GET", "/api/wireguard/home/phone", "")
 	b.want(204, "POST", "/api/login", right)
-	if got := b.want(200, "GET", "/api/wireguard/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
+	if got := b.want(200, "GET", "/api/wireguard/home/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
 		t.Error(got)
 	}
-	b.want(404, "GET", "/api/wireguard/nope", "")
+	b.want(404, "GET", "/api/wireguard/home/nope", "")
 }
 
 func TestClientsIPv6(t *testing.T) {

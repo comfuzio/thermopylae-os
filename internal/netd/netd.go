@@ -79,7 +79,8 @@ type Daemon struct {
 	retry6    bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
-	wgAddrs   string // of the WireGuard server, as last set
+	wgAddrs   map[string]string  // of each WireGuard interface, as last set
+	knocks    map[string]*knocks // who tries the WireGuard servers, by name
 
 	down  map[string]bool // WANs and VPNs whose health check fails
 	news  news
@@ -1159,6 +1160,7 @@ func (d *Daemon) factory() error {
 	if ls, err := links(); err == nil {
 		var s script
 		bridges(&s, new(config.Config), ls)
+		d.wireguard(&s, new(config.Config), ls)
 	}
 	d.ips(new(config.Config))
 	d.tailnet, d.mesh, d.zt, d.netbirdLink, d.guards, d.ids = nil, nil, nil, "", nil, nil

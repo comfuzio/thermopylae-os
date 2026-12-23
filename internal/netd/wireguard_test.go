@@ -32,21 +32,25 @@ func TestPublicHost(t *testing.T) {
 	c := &config.Config{WANs: []config.WAN{
 		{Port: "voice", Addressing: "dhcp", Only: []netip.Prefix{netip.MustParsePrefix("10.200.0.0/16")}},
 		{Port: "wan1", Addressing: "dhcp"},
-	}, WireGuard: &config.WireGuard{Port: 51820}}
+	}, WireGuard: config.WireGuards{{Name: "home", Port: 51820}}}
 	d := &Daemon{leases: map[string]Lease{"voice": {Address: netip.MustParsePrefix("10.200.1.5/16")}}}
-	if h, note := d.publicHost(c); h != "" || !strings.Contains(note, "no internet address") {
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "" || !strings.Contains(note, "no internet address") {
 		t.Error(h, note)
 	}
 	d.leases["wan1"] = Lease{Address: netip.MustParsePrefix("192.168.1.20/24")}
-	if h, note := d.publicHost(c); h != "192.168.1.20" || !strings.Contains(note, "Forward UDP port 51820") {
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "192.168.1.20" || !strings.Contains(note, "Forward UDP port 51820") {
 		t.Error(h, note)
 	}
 	d.leases["wan1"] = Lease{Address: netip.MustParsePrefix("203.0.113.9/24")}
-	if h, note := d.publicHost(c); h != "203.0.113.9" || !strings.Contains(note, "dynamic DNS") {
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "203.0.113.9" || !strings.Contains(note, "dynamic DNS") {
 		t.Error(h, note)
 	}
-	c.WireGuard.Host = "home.example.eu"
-	if h, note := d.publicHost(c); h != "home.example.eu" || note != "" {
+	c.WireGuard[0].WANs = []string{"voice"}
+	if h, _ := d.publicHost(c, &c.WireGuard[0]); h != "" {
+		t.Error("the address of a connection on which the port is closed:", h)
+	}
+	c.WireGuard[0].Host = "home.example.eu"
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "home.example.eu" || note != "" {
 		t.Error(h, note)
 	}
 }
@@ -54,7 +58,7 @@ func TestPublicHost(t *testing.T) {
 func TestCutOff(t *testing.T) {
 	a := netip.MustParseAddr
 	server := func(peers ...config.Peer) *config.Config {
-		return &config.Config{WireGuard: &config.WireGuard{Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6, Peers: peers}}
+		return &config.Config{WireGuard: config.WireGuards{{Name: "home", Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6, Peers: peers}}}
 	}
 	phone := config.Peer{Name: "phone", Address: a("10.100.0.2"), Reach: config.ReachAll, PublicKey: "P"}
 	tab := config.Peer{Name: "tab", Address: a("10.100.0.3"), Reach: config.ReachNetworks, Networks: []string{"lan", "iot"}, PublicKey: "T"}

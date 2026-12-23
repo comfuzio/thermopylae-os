@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -38,6 +38,8 @@ export interface Control {
   published?: boolean
   /** A service that does not run. */
   broken?: string
+  /** This WireGuard server is flooded. */
+  flood?: string
   /** No sensor tells a temperature. */
   cool?: boolean
 }
@@ -281,7 +283,7 @@ class Router {
       ...(this.installed('suricata') ? { suricata: this.suricata() } : {}),
       ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
         ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
-      ...(c.wireguard ? { wireguard: { peers: (c.wireguard.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off ? {} : i === 0 ? { rx: 820 * 2 ** 20, tx: 5.4 * 2 ** 30 } : {}) })) } } : {}),
+      ...(c.wireguard ? { wireguard: c.wireguard.map((w, n) => ({ name: w.name, ...(w.off ? { off: true } : {}), strangers: w.off ? 0 : n ? 0 : 23, ...(this.control.flood === w.name ? { flood: true } : {}), peers: (w.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off || w.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off || w.off ? {} : i === 0 ? { rx: 820 * 2 ** 20, tx: 5.4 * 2 ** 30 } : {}) })) })) } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -408,7 +410,7 @@ class Router {
   }
   services(): ServiceState[] {
     const since = new Date(Date.now() - 93 * 3600_000).toISOString()
-    return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard ? ['wireguard'] : [])]
+    return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard?.some((w) => !w.off) ? ['wireguard'] : [])]
       .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : { name, state: 'on', since }))
   }
   usage(hours: number): Usage {
@@ -419,8 +421,8 @@ class Router {
   }
   everyVPN() {
     const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='
-    c.wireguard = { port: 51820, range: '10.100.0.0/24', range6: 'fd3c:9e4b:1a07::/64', private_key: 'hidden', peers: (['phone', 'laptop', 'old-tablet'] as const).map((name, i) => ({
-      name, address: `10.100.0.${i + 2}`, reach: i ? 'networks' as const : 'all' as const, ...(i ? { networks: ['home'] } : {}), public_key: `${i}${key.slice(1)}`, private_key: 'hidden', ...(i === 2 ? { off: true } : {}) })) }
+    c.wireguard = [{ name: 'home', port: 51820, range: '10.100.0.0/24', range6: 'fd3c:9e4b:1a07::/64', private_key: 'hidden', peers: (['phone', 'laptop', 'old-tablet'] as const).map((name, i) => ({
+      name, address: `10.100.0.${i + 2}`, reach: i ? 'networks' as const : 'all' as const, ...(i ? { networks: ['home'] } : {}), public_key: `${i}${key.slice(1)}`, private_key: 'hidden', ...(i === 2 ? { off: true } : {}) })) }]
     c.packages = ['tailscale', 'netbird', 'zerotier'].map((name) => ({ name, version: '1.0' }))
     c.zerotier = [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24' }, { name: 'club', id: '8056c2e21c000002', range: '10.147.18.0/24' }]
     for (const n of ['tailscale', 'netbird']) Object.assign(this.pk[n]!, { state: 'up', data: true })
@@ -429,13 +431,12 @@ class Router {
   vpnDevices(): VPNDevices[] {
     const at = (s: number) => new Date(Date.now() - s * 1000).toISOString(), st = this.status(), c = this.config
     const up = (name: string) => this.pk[name]!.state === 'up'
-    const range6 = c.wireguard?.range6?.replace(/::\/\d+$/, '') ?? 'fd3c:9e4b:1a07'
     return [
-      ...(c.wireguard ? [{ kind: 'wireguard' as const, up: true, devices: (c.wireguard.peers ?? []).map((p, i) => {
-        const x = st.wireguard!.peers[i]!
+      ...(c.wireguard ?? []).map((w, n) => ({ kind: 'wireguard' as const, name: w.name, up: !w.off, devices: w.off ? [] : (w.peers ?? []).map((p, i) => {
+        const x = st.wireguard![n]!.peers[i]!, range6 = w.range6?.replace(/::\/\d+$/, '') ?? 'fd3c:9e4b:1a07'
         return { name: p.name, addresses: [p.address!, `${range6}::${p.address!.split('.').at(-1)}`], state: p.off ? 'off' as const : i === 0 ? 'online' as const : 'offline' as const,
           ...(x.seen ? { seen: new Date(x.seen * 1000).toISOString(), way: 'direct' as const, from: `192.0.2.${60 + i}:51820` } : {}), rx: x.rx, tx: x.tx }
-      }) }] : []),
+      }) })),
       ...(this.installed('tailscale') ? [{ kind: 'tailscale' as const, up: up('tailscale'), devices: up('tailscale') ? [
         { name: 'office-pc', addresses: ['100.64.0.21', 'fd7a:115c:a1e0::21'], state: 'online' as const, seen: at(20), way: 'direct' as const, from: '192.0.2.80:41641', rx: 48_000_000, tx: 310_000_000, os: 'windows', owner: 'anna@example.org', added: '2026-03-02T09:00:00Z', expires: '2027-03-02T09:00:00Z' },
         { name: 'tablet', addresses: ['100.64.0.22', 'fd7a:115c:a1e0::22'], state: 'online' as const, seen: at(50), way: 'relay' as const, relay: 'fra', rx: 900_000, tx: 5_100_000, os: 'android', owner: 'anna@example.org', added: '2026-05-11T09:00:00Z' },
@@ -481,10 +482,14 @@ class Router {
       if (a.type === 'email' && !a.to?.length) out.push(`alert channel ${a.name}: send to one address, and at most 10`)
       if (!a.events.length) out.push(`alert channel ${a.name}: choose at least one kind of alert`)
     }
-    if (c.wireguard) {
-      const names = (c.wireguard.peers ?? []).map((p) => p.name)
-      if (new Set(names).size !== names.length) out.push('WireGuard server: a device name is used twice')
-      if (c.packages?.some((p) => p.name === 'netbird') && (c.wireguard.port ?? 51821) === 51820) out.push('WireGuard server: NetBird uses port 51820, please choose another one, like 51821')
+    for (const [i, w] of (c.wireguard ?? []).entries()) {
+      const names = (w.peers ?? []).map((p) => p.name)
+      if (new Set(names).size !== names.length) out.push(`WireGuard server ${w.name}: a device name is used twice`)
+      for (const o of c.wireguard!.slice(0, i)) {
+        if (o.name === w.name) out.push(`WireGuard server ${w.name}: the name is used twice`)
+        if ((o.port ?? 51820) === (w.port ?? 51820)) out.push(`WireGuard server ${w.name}: server ${o.name} uses port ${w.port ?? 51820}, too`)
+      }
+      if (c.packages?.some((p) => p.name === 'netbird') && (w.port ?? 51821) === 51820) out.push(`WireGuard server ${w.name}: NetBird uses port 51820, please choose another one, like 51821`)
     }
     out.push(...conflicts(uses(c)).map(message)) // as the router says it
     const used = new Set<string>()
@@ -534,10 +539,13 @@ class Router {
   }
   /** What the router does when it stores a WireGuard server: its defaults, and keys made once. */
   wireguard(c: Config) {
-    const w = c.wireguard!
-    w.port ??= c.packages?.some((p) => p.name === 'netbird') ? 51821 : 51820
+    for (const w of c.wireguard!) this.server(c, w)
+  }
+  server(c: Config, w: WireGuard) {
+    const others = c.wireguard!.filter((x) => x !== w)
+    if (!w.port) for (w.port = c.packages?.some((p) => p.name === 'netbird') ? 51821 : 51820; others.some((x) => x.port === w.port);) w.port++
     w.range ??= freeRange(uses(c), 'wgserver', 24)
-    w.range6 ??= 'fd3c:9e4b:1a07::/64'
+    for (let n = 0; !w.range6; n++) { const r = `fd3c:9e4b:1a07:${n ? `${n}:` : ''}:/64`; if (!others.some((x) => x.range6 === r)) w.range6 = r }
     if (!this.keys.has('')) this.keys.set('', fakeKey())
     w.private_key = 'hidden'
     const base = w.range.split('/')[0]!.split('.').slice(0, 3).join('.')
@@ -547,15 +555,15 @@ class Router {
       if (this.keys.has(p.public_key)) p.private_key = 'hidden'
     }
   }
-  peerFile(name: string): [number, unknown] {
-    const c = this.config, w = c.wireguard, p = w?.peers?.find((x) => x.name === name)
+  peerFile(server: string, name: string): [number, unknown] {
+    const c = this.config, w = c.wireguard?.find((x) => x.name === server), p = w?.peers?.find((x) => x.name === name)
     if (!w || !p) return [404, { error: `there is no device "${name}", or it is not applied yet` }]
-    const server = w.range!.split('/')[0]!.replace(/\d+$/, '1'), six = (n: string) => w.range6!.replace('::/64', `::${n}`)
+    const own = w.range!.split('/')[0]!.replace(/\d+$/, '1'), six = (n: string) => w.range6!.replace('::/64', `::${n}`)
     const host = w.host || '203.0.113.40'
-    const allowed = p.reach === 'all' ? '0.0.0.0/0, ::/0' : [`${server}/32`, `${six('1')}/128`, ...(p.reach === 'networks' ? (p.networks ?? []).map((n) => c.networks.find((x) => x.name === n)!.address.replace(/\.\d+\//, '.0/')) : [])].join(', ')
+    const allowed = p.reach === 'all' ? '0.0.0.0/0, ::/0' : [`${own}/32`, `${six('1')}/128`, ...(p.reach === 'networks' ? (p.networks ?? []).map((n) => c.networks.find((x) => x.name === n)!.address.replace(/\.\d+\//, '.0/')) : [])].join(', ')
     const text = [`# ${p.name}, to reach ${c.hostname} from anywhere. Made by thermopylae-os.`, '[Interface]', this.keys.has(p.public_key!) ? `PrivateKey = ${this.keys.get(p.public_key!)}` : '# PrivateKey = the key this device made itself',
-      `Address = ${p.address}/32, ${six(p.address!.split('.')[3]!)}/128`, ...(p.reach === 'router' ? [] : [`DNS = ${server}`]), '', '[Peer]', `PublicKey = ${fakeKey()}`, `AllowedIPs = ${allowed}`, `Endpoint = ${host.includes(':') ? `[${host}]` : host}:${w.port}`, 'PersistentKeepalive = 25', ''].join('\n')
-    return [200, { name: `${c.hostname.slice(0, 15)}.conf`, text, ...(w.host ? {} : { note: 'The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS) is better.' }) }]
+      `Address = ${p.address}/32, ${six(p.address!.split('.')[3]!)}/128`, ...(p.reach === 'router' ? [] : [`DNS = ${own}`]), '', '[Peer]', `PublicKey = ${fakeKey()}`, `AllowedIPs = ${allowed}`, `Endpoint = ${host.includes(':') ? `[${host}]` : host}:${w.port}`, 'PersistentKeepalive = 25', ''].join('\n')
+    return [200, { name: `${(c.wireguard!.length > 1 ? w.name : c.hostname).slice(0, 15)}.conf`, text, ...(w.host ? {} : { note: 'The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS) is better.' }) }]
   }
   confirm() {
     clearTimeout(this.timer)
@@ -874,8 +882,8 @@ export function mock(): Plugin {
         return
       }
     }
-    const peer = /^GET \/api\/wireguard\/([^/]+)$/.exec(key)
-    if (peer) { const [status, v] = r.peerFile(decodeURIComponent(peer[1]!)); return send(status, v) }
+    const peer = /^GET \/api\/wireguard\/([^/]+)\/([^/]+)$/.exec(key)
+    if (peer) { const [status, v] = r.peerFile(decodeURIComponent(peer[1]!), decodeURIComponent(peer[2]!)); return send(status, v) }
     const old = /^GET \/api\/config\/(\d+)$/.exec(key)
     if (old) {
       const config = r.stored.get(Number(old[1]))

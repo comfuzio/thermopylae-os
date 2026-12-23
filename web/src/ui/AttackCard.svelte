@@ -25,6 +25,7 @@
     {:else}<dt>CrowdSec</dt><dd class="soft">{T.noCrowdSec} <a href="/settings/packages">{T.install}</a></dd>{/if}
     {#if a.suricata}<dt>Suricata</dt><dd>{T.noticed(n(a.suricata.noticed), a.suricata.noticed)} {a.suricata.stops ? T.stopped(n(a.suricata.stopped), a.suricata.stopped) : T.only}</dd>
     {:else}<dt>Suricata</dt><dd class="soft">{T.noSuricata} <a href="/settings/packages">{T.install}</a></dd>{/if}
+    {#if a.wireguard}<dt>WireGuard</dt><dd>{a.wireguard.flooded.length ? T.flooded(a.wireguard.flooded.join(', ')) : T.knocked(n(a.wireguard.strangers), a.wireguard.strangers)}</dd>{/if}
   </dl>
 </section>
 <style>

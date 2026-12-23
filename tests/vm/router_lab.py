@@ -65,6 +65,10 @@ class Lab:
         assert v["up"] and not v.get("problem"), v
         return {x.get("name") or x["addresses"][0]: x for x in v["devices"]}
 
+    def told(self, kind):
+        """What the router told about events of this kind, the oldest first."""
+        return [e.get("subject", "") for e in self.api("events", 0) if e.get("kind") == kind]
+
     def wait(self, what, test, seconds=30):
         end = time.time() + seconds
         def ok():

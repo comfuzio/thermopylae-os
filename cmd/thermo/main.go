@@ -69,7 +69,7 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
-  thermo vpn peer NAME          the WireGuard file of a device of the server
+  thermo vpn peer SERVER NAME   the WireGuard file of a device of a server
   thermo package                optional programs, installed or not
   thermo package install [-t SECONDS] NAME [FILE]
                                 install or update one, from our server or a file;
@@ -241,11 +241,11 @@ func runNetd([]string) error {
 			events <- func() error { return d.DHCP6(e) }
 			return nil, nil
 		case "peer-file":
-			var name string
-			if err := decode(&name); err != nil {
+			var q netd.PeerName
+			if err := decode(&q); err != nil {
 				return nil, err
 			}
-			return d.PeerFile(name)
+			return d.PeerFile(q.Server, q.Peer)
 		case "dns":
 			return d.DNS(), nil
 		case "dns-pause":
@@ -783,9 +783,9 @@ func vpn(args []string) error {
 	seconds := f.Int("t", 60, "seconds to confirm, 30 to 600")
 	network := f.String("for", "", "network that uses nothing but this VPN")
 	via := f.String("via", "", "WAN that carries the tunnel")
-	if len(args) == 2 && args[0] == "peer" {
+	if len(args) == 3 && args[0] == "peer" {
 		var p netd.PeerFile
-		if err := rpc.Call(rpc.Netd, "peer-file", args[1], &p, 30*time.Second); err != nil {
+		if err := rpc.Call(rpc.Netd, "peer-file", netd.PeerName{Server: args[1], Peer: args[2]}, &p, 30*time.Second); err != nil {
 			return rootHint(err)
 		}
 		if p.Note != "" {
@@ -795,7 +795,7 @@ func vpn(args []string) error {
 		return nil
 	}
 	if len(args) == 0 || args[0] != "import" {
-		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE, or thermo vpn peer NAME")
+		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE, or thermo vpn peer SERVER NAME")
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err

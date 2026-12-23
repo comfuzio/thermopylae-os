@@ -94,6 +94,9 @@ func exact(d *json.Decoder, t reflect.Type, at string) error {
 	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	if t == reflect.TypeFor[WireGuards]() && tok == json.Delim('{') {
+		t = reflect.TypeFor[WireGuard]() // the one server of earlier versions
+	}
 	switch tok {
 	case json.Delim('{'):
 		var fields map[string]reflect.Type

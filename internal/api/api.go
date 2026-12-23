@@ -279,9 +279,9 @@ func (s *Server) Handler() http.Handler {
 		err := s.Call(rpc.NetdAPI, "container-logs", r.URL.Query().Get("name"), &text, quick)
 		answer(w, map[string]string{"text": text}, err)
 	})
-	private.HandleFunc("GET /api/wireguard/{peer}", func(w http.ResponseWriter, r *http.Request) {
+	private.HandleFunc("GET /api/wireguard/{server}/{peer}", func(w http.ResponseWriter, r *http.Request) {
 		var f netd.PeerFile
-		err := s.Call(rpc.NetdAPI, "peer-file", r.PathValue("peer"), &f, quick)
+		err := s.Call(rpc.NetdAPI, "peer-file", netd.PeerName{Server: r.PathValue("server"), Peer: r.PathValue("peer")}, &f, quick)
 		answer(w, &f, err)
 	})
 	private.HandleFunc("GET /api/packages", func(w http.ResponseWriter, r *http.Request) {

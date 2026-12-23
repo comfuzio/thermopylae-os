@@ -423,14 +423,42 @@ func TestResolverRefusesPrivateAnswers(t *testing.T) {
 // A device that is turned off has no way anywhere, whatever it could reach before.
 func TestPeerTurnedOff(t *testing.T) {
 	c := load(t)
-	c.WireGuard = &config.WireGuard{Port: 51820, Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6,
-		Peers: []config.Peer{{Name: "phone", Address: netip.MustParseAddr("10.100.0.2"), Reach: config.ReachAll}}}
+	c.WireGuard = config.WireGuards{{Name: "home", Port: 51820, Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6,
+		Peers: []config.Peer{{Name: "phone", Address: netip.MustParseAddr("10.100.0.2"), Reach: config.ReachAll}}}}
 	has := func() bool { return strings.Contains(strings.Join(peerForward(c), "\n"), "10.100.0.2") }
 	if !has() {
 		t.Fatal("a device that may reach everything has no rule")
 	}
-	c.WireGuard.Peers[0].Off = true
+	c.WireGuard[0].Peers[0].Off = true
 	if has() {
 		t.Error("a device that is turned off still has a rule")
+	}
+}
+
+// Each server has its own port, rules and count; one that is off has none.
+func TestWireGuardServers(t *testing.T) {
+	c := load(t)
+	server := func(name string, port int, net, net6, dev string) config.WireGuard {
+		return config.WireGuard{Name: name, Port: port, Range: netip.MustParsePrefix(net), Range6: netip.MustParsePrefix(net6),
+			Peers: []config.Peer{{Name: "x", Address: netip.MustParseAddr(dev), Reach: config.ReachAll}}}
+	}
+	c.WireGuard = config.WireGuards{server("family", 51820, "10.100.0.0/24", "fd3c:9e4b:1a07::/64", "10.100.0.2"), server("work", 51821, "10.101.0.0/24", "fd3c:9e4b:1a07:1::/64", "10.101.0.2"), server("old", 51822, "10.102.0.0/24", "fd3c:9e4b:1a07:2::/64", "10.102.0.2")}
+	c.WireGuard[2].Off = true
+	c.WireGuard[1].WANs = []string{c.WANs[0].ID()}
+	r := Ruleset(c)
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+	for _, want := range []string{
+		"udp dport 51820 accept", `iifname { "` + c.WANs[0].Dev() + `" } udp dport 51821 accept`,
+		"udp dport 51821 limit rate over 1000/second burst 1000 packets counter name wg_flood_work drop",
+		"udp dport 51821 update @wg_from4_work { ip saddr }", "counter wg_flood_family { }",
+		`iifname "wgs-work" ip saddr 10.101.0.2 `, `iifname { "wgs-family", "wgs-work" } oifname @egress_ifs counter drop`,
+		`iifname "wgs-work" ip saddr 10.101.0.0/24 tcp dport { 22, 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "51822") || strings.Contains(r, "10.102.0") || strings.Contains(r, "wgs-old") {
+		t.Error("a server that is off has rules")
 	}
 }

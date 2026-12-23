@@ -17,14 +17,14 @@ export function describe(u: Use): string {
     case 'tailscale': return 'Tailscale'
     case 'netbird': return 'NetBird'
     case 'zerotier': return `ZeroTier network ${u.name}`
-    case 'wgserver': return 'the WireGuard server'
+    case 'wgserver': return `WireGuard server ${u.name}`
   }
 }
 /** How to change a range, and how easily: the higher one is to change. */
 function fix(u: Use): [number, string] {
   switch (u.kind) {
     case 'network': return [4, `change the address of network ${u.name}`]
-    case 'wgserver': return [4, 'change the range of the WireGuard server']
+    case 'wgserver': return [4, `change the range of WireGuard server ${u.name}`]
     case 'netbird': return [3, 'give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird']
     case 'zerotier': return [3, `give ZeroTier network ${u.name} another range in its controller`]
     case 'vpn': return [2, 'ask your VPN provider for a configuration with other addresses']
@@ -65,7 +65,7 @@ export function uses(c: Config): Use[] {
   if (has('tailscale')) add('tailscale', undefined, TAILNET)
   if (has('netbird')) add('netbird', undefined, c.netbird?.range || TAILNET)
   for (const z of c.zerotier ?? []) add('zerotier', z.name, z.range)
-  if (c.wireguard?.range) add('wgserver', undefined, c.wireguard.range)
+  for (const w of c.wireguard ?? []) if (w.range) add('wgserver', w.name, w.range)
   return out
 }
 

@@ -44,8 +44,8 @@ export interface VPN {
 }
 /** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
 export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; off?: boolean; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
-/** The WireGuard server, for your own phone or laptop. */
-export interface WireGuard { port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
+/** A WireGuard server, for your own phone or laptop. quiet: no alert when a device connects from a new network. */
+export interface WireGuard { name: string; off?: boolean; quiet?: boolean; wans?: string[]; port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
 export interface Group { name: string; members: Member[]; when_all_down?: 'block' | 'default' }
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
@@ -53,8 +53,8 @@ export interface List { name: string; presets?: string[]; entries?: string[] }
 export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
-export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'config.failed' | 'change.undone'
-export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'config.failed', 'change.undone']
+export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone'
+export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone']
 export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
 export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
 /**
@@ -91,7 +91,7 @@ export interface Blocking { lists?: BlockList[]; allow?: string[]; block?: strin
 export interface Config {
   version: number; hostname: string
   ports: Port[]; networks: Network[]; wans: WAN[]; through?: Through[]
-  vpns?: VPN[]; wireguard?: WireGuard; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
+  vpns?: VPN[]; wireguard?: WireGuard[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[]; servers?: string[]; blocking?: Blocking }
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
@@ -111,7 +111,8 @@ export interface Status {
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
   /** seen: when each device last connected, in Unix seconds; 0: not since the router started. */
-  wireguard?: { peers: { name: string; seen: number; off?: boolean; rx?: number; tx?: number }[] }
+  /** strangers: addresses that tried its port in the last day and belong to none of its devices. flood: so many lately that some were cut off. */
+  wireguard?: { name: string; off?: boolean; strangers: number; flood?: boolean; peers: { name: string; seen: number; off?: boolean; rx?: number; tx?: number }[] }[]
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   suricata?: SuricataStatus
   containers?: { list: ContainerState[]; storage_limit: number }

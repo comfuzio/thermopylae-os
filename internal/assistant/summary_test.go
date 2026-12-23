@@ -56,7 +56,7 @@ func TestRedactLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := Marshal(r)
-	for _, never := range []string{"123456789:", "-1001234", "anna", "-secret", "8056c2e21c000001", "192.0.2.153", c.WireGuard.PrivateKey, c.WireGuard.Peers[0].PublicKey} {
+	for _, never := range []string{"123456789:", "-1001234", "anna", "-secret", "8056c2e21c000001", "192.0.2.153", c.WireGuard[0].PrivateKey, c.WireGuard[0].Peers[0].PublicKey} {
 		if never == "" || strings.Contains(string(out), never) {
 			t.Errorf("%q would leave the router", never)
 		}
@@ -178,6 +178,7 @@ func TestSecrets(t *testing.T) {
 		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"https://evil.example/x"}]}}`: "url",
 		`{"alerts":{"channels":[{"name":"x","type":"discord","url":"hidden"}]}}`:                 "",
 		`{"dns":{"blocking":{"lists":[{"name":"x","url":"https://lists.example/x"}]}}}`:          "",
+		`{"wireguard":[{"name":"a","peers":[{"name":"x","reach":"all","public_key":"other"}]}]}`: "public_key",
 		`{"wireguard":{"peers":[{"name":"x","reach":"all","public_key":"theirs"}]}}`:             "public_key",
 		`{"wireguard":{"peers":[{"name":"x","public_key":"<hidden:peer-x-public-key>"}]}}`:       "",
 	} {

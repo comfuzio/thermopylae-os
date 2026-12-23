@@ -20,13 +20,13 @@ const (
 	UseTailscale = "tailscale" // the range of every tailnet
 	UseNetBird   = "netbird"   // the range of the NetBird network
 	UseZeroTier  = "zerotier"  // the range of a ZeroTier network
-	UseWGServer  = "wgserver"  // the range of the router's own WireGuard server
+	UseWGServer  = "wgserver"  // the range of one of the router's own WireGuard servers
 )
 
 // Use is one range that something on the router needs for itself.
 type Use struct {
 	Kind  string       `json:"kind"`
-	Name  string       `json:"name,omitempty"` // of the network, WAN or VPN
+	Name  string       `json:"name,omitempty"` // of the network, WAN, VPN or server
 	Range netip.Prefix `json:"range"`
 }
 
@@ -47,7 +47,7 @@ func (u Use) String() string {
 	case UseZeroTier:
 		return "ZeroTier network " + u.Name
 	case UseWGServer:
-		return "the WireGuard server"
+		return "WireGuard server " + u.Name
 	}
 	return u.Kind
 }
@@ -59,7 +59,7 @@ func (u Use) fix() (int, string) {
 	case UseNetwork:
 		return 4, "change the address of network " + u.Name
 	case UseWGServer:
-		return 4, "change the range of the WireGuard server"
+		return 4, "change the range of WireGuard server " + u.Name
 	case UseNetBird:
 		return 3, "give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird"
 	case UseZeroTier:
@@ -150,8 +150,8 @@ func (c *Config) Uses() (out []Use) {
 	for _, z := range c.ZeroTier {
 		add(UseZeroTier, z.Name, z.Range)
 	}
-	if c.WireGuard != nil {
-		add(UseWGServer, "", c.WireGuard.Range)
+	for _, w := range c.WireGuard {
+		add(UseWGServer, w.Name, w.Range)
 	}
 	return out
 }

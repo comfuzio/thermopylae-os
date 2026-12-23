@@ -9,12 +9,13 @@ lab = Lab(sys.argv[1], "wireguard"); vm = lab.vm
 SERVER, SERVER6 = "10.100.0.1", "fd3c:9e4b:1a07::1"
 ping = lambda ns, a: vm.run(f"ip netns exec {ns} ping -c 2 -W 2 {a} >/dev/null && echo yes || echo no", timeout=30).splitlines()[-1] == "yes"
 opens = lambda ns, a, port: vm.run(f"/root/lab open {ns} {a} {port}").splitlines()[-1] == "yes"
-seen = lambda: {p["name"]: p["seen"] for p in (lab.status().get("wireguard") or {}).get("peers") or []}
+server = lambda name="home": next((s for s in lab.status().get("wireguard") or [] if s["name"] == name), {"peers": []})
+seen = lambda: {p["name"]: p["seen"] for p in server()["peers"]}
 
 
-def device(ns, i, name):
+def device(ns, i, name, of="home"):
     """A device on the internet, behind the provider, set up from the file `thermo vpn peer` gives."""
-    vm.run(f"thermo vpn peer {name} > /root/{ns}.conf")
+    vm.run(f"thermo vpn peer {of} {name} > /root/{ns}.conf")
     gw, me = f"100.64.10.{4 * i + 1}", f"100.64.10.{4 * i + 2}"
     vm.run(f"""(set -e   # in a shell of its own: the console's would end at the next command that fails
 ip netns add {ns}; ip -n {ns} link set lo up
@@ -60,6 +61,7 @@ while True:
 try:
     step("a router with a WireGuard server and three devices")
     conf = copy.deepcopy(CONF)
+    # Written as version 0.1.6 stored it, when there was one server without a name.
     conf["wireguard"] = {"peers": [
         {"name": "phone", "reach": "networks", "networks": ["lan"]},
         {"name": "tablet", "reach": "router"},
@@ -71,15 +73,15 @@ try:
     names()
     pc = vm.run("ip -n pc -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'").splitlines()[-1]
     iot = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'").splitlines()[-1]
-    print(vm.run("wg show thm-wg | sed 's/key: .*/key: .../'"))
+    print(vm.run("wg show wgs-home | sed 's/key: .*/key: .../'"))
     shown = vm.run("thermo show")
     assert '"range": "10.100.0.0/24"' in shown and '"private_key": "hidden"' in shown
 
     step("the file of a device")
-    text = vm.run("thermo vpn peer phone | sed 's/Key = .*/Key = .../'"); print(text)
+    text = vm.run("thermo vpn peer home phone | sed 's/Key = .*/Key = .../'"); print(text)
     assert f"Endpoint = {W1}:51820" in text and "Address = 10.100.0.2/32" in text and f"DNS = {SERVER}" in text
     assert "AllowedIPs = 10.100.0.1/32, fd3c:9e4b:1a07::1/128, 10.0.10.0/24" in text
-    assert "there is no device" in vm.run("thermo vpn peer nobody 2>&1", check=False)[1]
+    assert "there is no device" in vm.run("thermo vpn peer home nobody 2>&1", check=False)[1]
 
     step("the phone reaches the LAN, and nothing else")
     device("roam1", 0, "phone")
@@ -113,30 +115,30 @@ try:
     key = vm.run("sed -n 's/^PrivateKey = //p' /root/roam1.conf").splitlines()[-1]
     assert key not in vm.run("thermo show")
     assert vm.run(f"grep -rlF '{key}' /run/thermopylae; journalctl -b | grep -cF '{key}'", check=False)[1].splitlines()[-1] == "0"
-    public = vm.run("wg show thm-wg public-key").splitlines()[-1]
+    public = vm.run("wg show wgs-home public-key").splitlines()[-1]
     vm.run("thermo show > /root/edit.json; thermo apply /root/edit.json && thermo confirm")
-    assert vm.run("wg show thm-wg public-key").splitlines()[-1] == public, "the server got a new key"
+    assert vm.run("wg show wgs-home public-key").splitlines()[-1] == public, "the server got a new key"
     assert ping("roam1", pc) and ping("roam3", pc), "a shown and reapplied configuration lost a key"
 
     step("a device turned off keeps its keys but cannot connect, and its traffic is counted")
-    laptop = next(x for x in (lab.status()["wireguard"] or {"peers": []})["peers"] if x["name"] == "laptop")
+    laptop = next(x for x in server()["peers"] if x["name"] == "laptop")
     print("laptop traffic rx/tx:", laptop.get("rx"), laptop.get("tx"))
     assert laptop.get("rx", 0) > 0 and laptop.get("tx", 0) > 0, "no traffic counted for the laptop"
-    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "laptop")) |= (.off = true)' > /root/off.json""")
-    d = lab.vpn_devices("wireguard")
+    vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "laptop")) |= (.off = true)' > /root/off.json""")
+    d = lab.vpn_devices("wireguard", "home")
     assert set(d) == {"phone", "tablet", "laptop"} and d["laptop"]["addresses"] == ["10.100.0.4", "fd3c:9e4b:1a07::4"], d
     assert d["laptop"]["state"] == "online" and d["laptop"]["way"] == "direct" and d["laptop"]["from"].startswith("100.64.10.") and d["laptop"]["rx"] > 0, d
     vm.run("thermo apply /root/off.json && thermo confirm")
-    assert lab.vpn_devices("wireguard")["laptop"]["state"] == "off"
+    assert lab.vpn_devices("wireguard", "home")["laptop"]["state"] == "off"
     lab.wait("the laptop can no longer reach home", lambda: not ping("roam3", pc), 15)
-    assert next(x for x in (lab.status()["wireguard"] or {"peers": []})["peers"] if x["name"] == "laptop").get("off"), "the status does not show it off"
+    assert next(x for x in server()["peers"] if x["name"] == "laptop").get("off"), "the status does not show it off"
     assert '"private_key": "hidden"' in vm.run("thermo show"), "a turned-off device must keep its key"
-    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "laptop")) |= (.off = false)' > /root/on.json""")
+    vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "laptop")) |= (.off = false)' > /root/on.json""")
     vm.run("thermo apply /root/on.json && thermo confirm")
     lab.wait("the laptop is back after it is turned on", lambda: ping("roam3", pc), 20)
 
     step("a device taken away is out at once")
-    vm.run("""thermo show | jq '.wireguard.peers |= map(select(.name != "tablet"))' > /root/less.json""")
+    vm.run("""thermo show | jq '.wireguard[0].peers |= map(select(.name != "tablet"))' > /root/less.json""")
     vm.run("thermo apply /root/less.json && thermo confirm")
     assert not ping("roam2", SERVER), "the removed tablet still gets in"
     assert ping("roam1", pc)
@@ -152,16 +154,16 @@ with open(sys.argv[2], "a", buffering=1) as f:
     for ns in ("pc", "iot"):
         vm.run(f"systemd-run -q --unit echo-{ns} ip netns exec {ns} ncat -lk 7000 -e /bin/cat")
     hold("roam1", pc); hold("roam3", pc)
-    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "router" | del(.networks))' > /root/narrow.json""")
+    vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "phone")) |= (.reach = "router" | del(.networks))' > /root/narrow.json""")
     vm.run("thermo apply /root/narrow.json && thermo confirm")
     lab.wait("the phone's connection ends", lambda: last("roam1", pc) == "dead", 15)
     assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
 
     step("the undo after 60 seconds ends them, too")
-    vm.run("""thermo show | jq '(.wireguard.peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
+    vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
     vm.run("thermo apply /root/wide.json")   # and no confirm
     hold("roam1", iot)
-    lab.wait("the undo", lambda: vm.run("thermo show | jq -r '.wireguard.peers[] | select(.name == \"phone\").reach'").splitlines()[-1] == "router", 120)
+    lab.wait("the undo", lambda: vm.run("thermo show | jq -r '.wireguard[0].peers[] | select(.name == \"phone\").reach'").splitlines()[-1] == "router", 120)
     lab.wait("the phone's connection ends", lambda: last("roam1", iot) == "dead", 15)
     assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
 
@@ -180,10 +182,74 @@ with open(sys.argv[2], "a", buffering=1) as f:
     vm.run("""thermo show | jq 'del(.vpns) | .rules |= map(select(.via != "sweden"))' > /root/novpn.json""")
     vm.run("thermo apply /root/novpn.json && thermo confirm")
 
+    step("a second server: its own port, addresses, key and devices, kept apart from the first")
+    vm.run("""thermo show | jq '.wireguard += [{"name": "work", "wans": ["wan1"], "peers": [{"name": "phone", "reach": "all"}]}]' > /root/two.json""")
+    vm.run("thermo apply /root/two.json && thermo confirm")
+    text = vm.run("thermo vpn peer work phone | sed 's/Key = .*/Key = .../'"); print(text)
+    assert f"Endpoint = {W1}:51821" in text and "Address = 10.100.1.2/32, fd3c:9e4b:1a07:1::2/128" in text, text
+    assert vm.run("wg show wgs-work public-key").splitlines()[-1] != public, "both servers have one key"
+    assert vm.run("wg show wgs-home public-key").splitlines()[-1] == public, "the first server got a new key"
+    device("roam4", 3, "phone", "work")
+    lab.wait("the phone of the second server", lambda: ping("roam4", "10.100.1.1"))
+    assert ping("roam4", pc) and ping("roam3", pc)
+    assert not ping("roam4", "10.100.0.4") and not ping("roam3", "10.100.1.2"), "devices of two servers reach each other"
+    # The first server's device cannot come in through the second one's port, nor on a WAN it is not for.
+    assert vm.run("nft list chain inet thermopylae input | grep 'dport 51821 accept'").count('"') == 2, "the port is open on more than one WAN"
+
+    step("strangers are counted, and nobody who belongs here is one of them")
+    lab.put("/root/knock.py", """import socket, sys, time
+to, port, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("192.0.2.53", 0))
+for i in range(n): s.sendto(b"\\1" + bytes(147), (to, port))""")
+    vm.run(f"ip netns exec isp python3 /root/knock.py {W1} 51821 3")
+    lab.wait("the stranger is noticed", lambda: server("work").get("strangers") == 1, 90)
+    assert server("home").get("strangers") == 0, server("home")
+    assert not server("work").get("flood")
+
+    step("a flood is cut down and told, and connected devices stay connected")
+    vm.run(f"ip netns exec isp python3 /root/knock.py {W1} 51821 60000")
+    assert ping("roam4", pc) and ping("roam3", pc), "a flood cut off a device"
+    cut = int(vm.run("nft -j list counter inet thermopylae wg_flood_work | jq '.nftables[] | .counter // empty | .packets'").splitlines()[-1]); print("packets cut:", cut)
+    assert cut > 1000, cut
+    lab.wait("the flood is told", lambda: server("work").get("flood"), 90)
+    assert not server("home").get("flood")
+    assert lab.told("wireguard.flood") == ["work"], "it was not told once"
+
+    step("a device that comes from a new network is told, once, and not when it is quiet")
+    def move(ns, i, net):
+        vm.run(f"""ip -n isp addr add {net}.1/30 dev o{i}; ip -n {ns} addr add {net}.2/30 dev eth0
+ip -n {ns} route replace {W1} via {net}.1 src {net}.2""")
+        inner = "10.100.1.1" if ns == "roam4" else SERVER
+        lab.wait(f"{ns} from its new network", lambda: ping(ns, inner) and net in vm.run("wg show all endpoints"))
+    move("roam4", 3, "198.51.77")
+    lab.wait("the new network is told", lambda: lab.told("wireguard.place") == ["work/phone"], 90)
+    vm.run("""thermo show | jq '(.wireguard[] | select(.name == "home")).quiet = true' > /root/quiet.json""")
+    vm.run("thermo apply /root/quiet.json && thermo confirm")
+    move("roam3", 2, "198.52.77")
+    lab.wait("the router remembers the network", lambda: "198.52.0.0/16" in vm.run("cat /var/lib/thermopylae/wireguard-places.json 2>/dev/null; true"), 90)
+    assert lab.told("wireguard.place") == ["work/phone"], "a quiet server told"
+
+    step("one server off: its port closes, the other one goes on")
+    vm.run("""thermo show | jq '(.wireguard[] | select(.name == "work")).off = true' > /root/one.json""")
+    vm.run("thermo apply /root/one.json && thermo confirm")
+    assert vm.run("ip link show wgs-work 2>/dev/null || echo gone").splitlines()[-1] == "gone"
+    assert not ping("roam4", "10.100.1.1") and ping("roam3", pc)
+    vm.run("""thermo show | jq '(.wireguard[] | select(.name == "work")).off = false' > /root/one.json""")
+    vm.run("thermo apply /root/one.json && thermo confirm")
+    lab.wait("the second server is back, with its keys", lambda: ping("roam4", "10.100.1.1"), 30)
+
+    step("two servers swap their ports")
+    vm.run("""thermo show | jq '.wireguard[0].port = 51821 | .wireguard[1].port = 51820' > /root/swap.json""")
+    vm.run("thermo apply /root/swap.json && thermo confirm")
+    assert vm.run("wg show wgs-home listen-port").splitlines()[-1] == "51821" and vm.run("wg show wgs-work listen-port").splitlines()[-1] == "51820"
+    vm.run("""thermo show | jq '.wireguard[0].port = 51820 | .wireguard[1].port = 51821' > /root/swap.json""")
+    vm.run("thermo apply /root/swap.json && thermo confirm")
+    lab.wait("the laptop, on the old port again", lambda: ping("roam3", pc), 30)
+
     step("a network on the addresses of the server: refused, with both named")
     vm.run("""thermo show | jq '(.networks[] | select(.name=="iot")) |= (.address="10.100.0.1/24" | del(.dhcp))' > /root/clash.json""")
     said = vm.run("thermo check /root/clash.json 2>&1", check=False)[1]; print(said)
-    assert "network iot (10.100.0.0/24) and the WireGuard server (10.100.0.0/24) overlap" in said
+    assert "network iot (10.100.0.0/24) and WireGuard server home (10.100.0.0/24) overlap" in said
 
     step("the daemon crashes")
     vm.run("systemctl kill -s KILL thermo-netd")
@@ -192,9 +258,9 @@ with open(sys.argv[2], "a", buffering=1) as f:
 
     step("the server is turned off: its port closes")
     vm.run("thermo show | jq 'del(.wireguard)' > /root/off.json; thermo apply /root/off.json && thermo confirm")
-    assert vm.run("ip link show thm-wg 2>/dev/null || echo gone").splitlines()[-1] == "gone"
+    assert vm.run("ip link show wgs-home 2>/dev/null || ip link show wgs-work 2>/dev/null || echo gone").splitlines()[-1] == "gone"
     assert not ping("roam1", SERVER) and not ping("roam3", pc)
-    assert vm.run("nft list ruleset | grep -c 51820 || true").splitlines()[-1] == "0"
+    assert vm.run("nft list ruleset | grep -cE '51820|51821' || true").splitlines()[-1] == "0"
     print("WIREGUARD SERVER OK")
 finally:
     vm.kill()

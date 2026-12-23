@@ -1,9 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -11,10 +13,36 @@ import (
 	"strings"
 )
 
+// WireGuards are the servers. Up to version 0.1.6 there was one, without a name:
+// it is still read, and becomes the server "home".
+type WireGuards []WireGuard
+
+func (l *WireGuards) UnmarshalJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if t := bytes.TrimSpace(b); len(t) == 0 || t[0] != '{' {
+		return d.Decode((*[]WireGuard)(l))
+	}
+	one := WireGuard{}
+	if err := d.Decode(&one); err != nil {
+		return err
+	}
+	if one.Name == "" {
+		one.Name = WireGuardFirst
+	}
+	*l = WireGuards{one}
+	return nil
+}
+
 // WireGuard is a server on the router: your own phone or laptop connects to it
-// from anywhere and reaches home. Each device is a peer.
+// from anywhere and reaches home. Each device is a peer. There can be several,
+// such as one for the family and one for work: their devices do not reach each
+// other.
 type WireGuard struct {
-	Port int `json:"port,omitempty"` // UDP, on every WAN
+	Name string `json:"name"`
+	// Off keeps the server, its keys and devices, but closes its port.
+	Off  bool `json:"off,omitempty"`
+	Port int  `json:"port,omitempty"` // UDP, on every WAN
 	// Host is the name or address that devices connect to. Empty: the router's
 	// internet address when the file is made, which may change.
 	Host   string       `json:"host,omitempty"`
@@ -23,6 +51,10 @@ type WireGuard struct {
 	// PrivateKey is the router's own. The router makes it.
 	PrivateKey string `json:"private_key,omitempty"`
 	Peers      []Peer `json:"peers,omitempty"`
+	// WANs are the only connections on which its port is open. Empty: all of them.
+	WANs []string `json:"wans,omitempty"`
+	// Quiet: no message when a device connects from a network it never used before.
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 // Peer is one device. The router makes its keys unless the device brings its
@@ -43,8 +75,10 @@ type Peer struct {
 }
 
 const (
-	WireGuardDev  = "thm-wg"
-	WireGuardPort = 51820
+	WireGuardFirst  = "home" // the name of the server that had none
+	WireGuardPrefix = "wgs-" // of the interfaces
+	WireGuardMost   = 16     // servers
+	WireGuardPort   = 51820
 	// NetBird's own WireGuard listens here unless told otherwise.
 	netbirdPort = 51820
 )
@@ -52,6 +86,34 @@ const (
 // WireGuardRange6 is the IPv6 range a new server takes. Its IPv4 range is a
 // free one, see FreeRange.
 var WireGuardRange6 = netip.MustParsePrefix("fd3c:9e4b:1a07::/64")
+
+var serverName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,10}$`) // an interface has 15 characters
+
+// Dev is the server's interface.
+func (w *WireGuard) Dev() string { return WireGuardPrefix + w.Name }
+
+// On tells whether the server's port is open on this WAN.
+func (w *WireGuard) On(wan string) bool { return len(w.WANs) == 0 || slices.Contains(w.WANs, wan) }
+
+// Servers are the WireGuard servers that are not turned off.
+func (c *Config) Servers() (out []*WireGuard) {
+	for i := range c.WireGuard {
+		if !c.WireGuard[i].Off {
+			out = append(out, &c.WireGuard[i])
+		}
+	}
+	return out
+}
+
+// WGServer is the server of that name, or nil.
+func (c *Config) WGServer(name string) *WireGuard {
+	for i := range c.WireGuard {
+		if c.WireGuard[i].Name == name {
+			return &c.WireGuard[i]
+		}
+	}
+	return nil
+}
 
 var peerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,23}$`)
 
@@ -100,22 +162,37 @@ func (w *WireGuard) freeAddress() netip.Addr {
 }
 
 func (c *Config) wireGuardDefaults() {
-	w := c.WireGuard
-	if w == nil {
-		return
+	ports, taken6 := map[int]bool{}, map[netip.Prefix]bool{}
+	if c.Package("netbird") != "" {
+		ports[netbirdPort] = true
 	}
-	if w.Port == 0 {
-		w.Port = WireGuardPort
-		if c.Package("netbird") != "" {
-			w.Port++
+	for i := range c.WireGuard {
+		ports[c.WireGuard[i].Port], taken6[c.WireGuard[i].Range6] = true, true
+	}
+	for i := range c.WireGuard {
+		w := &c.WireGuard[i]
+		// The next free port and ranges. Stored as parsed, so they stay.
+		if w.Port == 0 {
+			for w.Port = WireGuardPort; ports[w.Port]; w.Port++ {
+			}
+			ports[w.Port] = true
 		}
+		if !w.Range.IsValid() {
+			w.Range, _ = c.FreeRange(UseWGServer, 24)
+		}
+		if !w.Range6.IsValid() {
+			a := WireGuardRange6.Addr().As16()
+			for w.Range6 = WireGuardRange6; taken6[w.Range6]; w.Range6 = netip.PrefixFrom(netip.AddrFrom16(a), 64) {
+				a[7]++ // at most 16 servers
+			}
+			taken6[w.Range6] = true
+		}
+		w.addresses()
 	}
-	if !w.Range.IsValid() {
-		w.Range, _ = c.FreeRange(UseWGServer, 24) // stored as parsed, so it stays
-	}
-	if !w.Range6.IsValid() {
-		w.Range6 = WireGuardRange6
-	}
+}
+
+// addresses gives each device without an address the next free one.
+func (w *WireGuard) addresses() {
 	if !w.Range.Addr().Is4() || w.Range.Bits() < 16 || w.Range.Bits() > 29 {
 		return // reported by the validation
 	}
@@ -152,10 +229,12 @@ func PublicKey(private string) string {
 // makeKeys gives the server and each new peer their keys. A configuration is
 // stored as parsed, so they are made once.
 func (c *Config) makeKeys() {
-	w := c.WireGuard
-	if w == nil {
-		return
+	for i := range c.WireGuard {
+		c.WireGuard[i].makeKeys()
 	}
+}
+
+func (w *WireGuard) makeKeys() {
 	if w.PrivateKey == "" {
 		w.PrivateKey, _ = NewKeys()
 	}
@@ -170,7 +249,7 @@ func (c *Config) makeKeys() {
 	}
 }
 
-func (w *WireGuard) withoutSecrets() *WireGuard {
+func (w *WireGuard) withoutSecrets() WireGuard {
 	out := *w
 	out.PrivateKey = Hidden
 	out.Peers = slices.Clone(w.Peers)
@@ -183,30 +262,56 @@ func (w *WireGuard) withoutSecrets() *WireGuard {
 			p.PresharedKey = Hidden
 		}
 	}
-	return &out
+	return out
 }
 
-// takeSecrets restores hidden keys: the server's from any earlier
-// configuration, a peer's from the peer with the same public key.
+// before finds this server in an earlier configuration, also when it has got
+// another name or range: the one with the same devices, or else the same name,
+// or else the same range. The web interface has the same rule in edit.ts.
+func (w *WireGuard) before(c *Config) *WireGuard {
+	for i := range c.WireGuard {
+		for _, p := range c.WireGuard[i].Peers {
+			if p.PublicKey != "" && slices.ContainsFunc(w.Peers, func(q Peer) bool { return q.PublicKey == p.PublicKey }) {
+				return &c.WireGuard[i]
+			}
+		}
+	}
+	if o := c.WGServer(w.Name); o != nil {
+		return o
+	}
+	for i := range c.WireGuard {
+		if w.Range.IsValid() && c.WireGuard[i].Range == w.Range {
+			return &c.WireGuard[i]
+		}
+	}
+	return nil
+}
+
+// takeSecrets restores hidden keys: the server's from the same server in any
+// earlier configuration, a peer's from the peer with the same public key.
 func (w *WireGuard) takeSecrets(old []*Config) {
 	for _, o := range old {
-		if o == nil || o.WireGuard == nil {
+		if o == nil {
+			continue
+		}
+		was := w.before(o)
+		if was == nil {
 			continue
 		}
 		if w.PrivateKey == Hidden {
-			w.PrivateKey = o.WireGuard.PrivateKey
+			w.PrivateKey = was.PrivateKey
 		}
 		for i := range w.Peers {
 			p := &w.Peers[i]
-			j := slices.IndexFunc(o.WireGuard.Peers, func(x Peer) bool { return x.PublicKey == p.PublicKey })
+			j := slices.IndexFunc(was.Peers, func(x Peer) bool { return x.PublicKey == p.PublicKey })
 			if j < 0 {
 				continue
 			}
 			if p.PrivateKey == Hidden {
-				p.PrivateKey = o.WireGuard.Peers[j].PrivateKey
+				p.PrivateKey = was.Peers[j].PrivateKey
 			}
 			if p.PresharedKey == Hidden {
-				p.PresharedKey = o.WireGuard.Peers[j].PresharedKey
+				p.PresharedKey = was.Peers[j].PresharedKey
 			}
 		}
 	}
@@ -223,11 +328,34 @@ func private4(p netip.Prefix) bool {
 }
 
 func (c *Config) validateWireGuard() (errs []error) {
-	w := c.WireGuard
-	if w == nil {
-		return nil
+	if len(c.WireGuard) > WireGuardMost {
+		errs = append(errs, fmt.Errorf("at most %d WireGuard servers", WireGuardMost))
 	}
-	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WireGuard server: "+f, a...)) }
+	for i := range c.WireGuard {
+		errs = append(errs, c.validateServer(i)...)
+	}
+	return errs
+}
+
+func (c *Config) validateServer(at int) (errs []error) {
+	w := &c.WireGuard[at]
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf("WireGuard server "+w.Name+": "+f, a...)) }
+	if !serverName.MatchString(w.Name) {
+		// Not repeated: anything can be in it.
+		return []error{fmt.Errorf("WireGuard server %d: the name must have up to 11 lower-case letters, digits or -, and not start with -", at+1)}
+	}
+	for i := range c.WireGuard[:at] {
+		o := &c.WireGuard[i]
+		if o.Name == w.Name {
+			bad("the name is used twice")
+		}
+		if o.Port == w.Port {
+			bad("server %s uses port %d, too", o.Name, w.Port)
+		}
+		if o.Range6.IsValid() && w.Range6.IsValid() && o.Range6.Overlaps(w.Range6) {
+			bad("the IPv6 range %s is that of server %s, too", w.Range6, o.Name)
+		}
+	}
 	if !port(w.Port) || slices.Contains([]int{53, 67, 68, 123, 546, 547, 41641}, w.Port) {
 		bad("port %d is not valid or used by the router", w.Port)
 	}
@@ -235,8 +363,15 @@ func (c *Config) validateWireGuard() (errs []error) {
 		bad("NetBird uses port %d, please choose another one, like %d", netbirdPort, netbirdPort+1)
 	}
 	for i, f := range c.Forwards {
-		if f.Protocol == "udp" && f.Port == w.Port {
+		if f.Protocol == "udp" && f.Port == w.Port && w.On(f.WAN) {
 			bad("port forward %d uses its port %d", i+1, w.Port)
+		}
+	}
+	for i, n := range w.WANs {
+		if c.WAN(n) == nil {
+			bad("WAN %q does not exist", n)
+		} else if slices.Contains(w.WANs[:i], n) {
+			bad("WAN %s is there twice", n)
 		}
 	}
 	if h := w.Host; h != "" {
@@ -315,8 +450,7 @@ func Endpoint(host string, port int) string {
 }
 
 // PeerAllowed is what a peer's device sends through the tunnel.
-func (c *Config) PeerAllowed(p *Peer) []string {
-	w := c.WireGuard
+func (c *Config) PeerAllowed(w *WireGuard, p *Peer) []string {
 	server, server6 := w.Server()
 	switch p.Reach {
 	case ReachAll:
@@ -333,16 +467,16 @@ func (c *Config) PeerAllowed(p *Peer) []string {
 
 // PeerFile is the WireGuard file for a peer's device. host is the name or
 // address it connects to.
-func (c *Config) PeerFile(name, host string) (string, error) {
-	w := c.WireGuard
+func (c *Config) PeerFile(server, name, host string) (string, error) {
+	w := c.WGServer(server)
 	if w == nil {
-		return "", fmt.Errorf("the WireGuard server is off")
+		return "", fmt.Errorf("there is no WireGuard server %q", server)
 	}
 	p := w.Peer(name)
 	if p == nil {
 		return "", fmt.Errorf("there is no device %q", name)
 	}
-	server, _ := w.Server()
+	own, _ := w.Server()
 	var b strings.Builder
 	f := func(s string, a ...any) { fmt.Fprintf(&b, s+"\n", a...) }
 	f("# %s, to reach %s from anywhere. Made by thermopylae-os.", p.Name, c.Hostname)
@@ -354,14 +488,14 @@ func (c *Config) PeerFile(name, host string) (string, error) {
 	}
 	f("Address = %s/32, %s/128", p.Address, w.Address6(p.Address))
 	if p.Reach != ReachRouter {
-		f("DNS = %s", server) // the router answers for the names at home, too
+		f("DNS = %s", own) // the router answers for the names at home, too
 	}
 	f("\n[Peer]")
 	f("PublicKey = %s", PublicKey(w.PrivateKey))
 	if p.PresharedKey != "" {
 		f("PresharedKey = %s", p.PresharedKey)
 	}
-	f("AllowedIPs = %s", strings.Join(c.PeerAllowed(p), ", "))
+	f("AllowedIPs = %s", strings.Join(c.PeerAllowed(w, p), ", "))
 	f("Endpoint = %s", Endpoint(host, w.Port))
 	// Keeps the way open through the firewalls in between, so home can answer.
 	f("PersistentKeepalive = 25")

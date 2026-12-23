@@ -28,6 +28,9 @@ func (d *Daemon) monitor() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.stop = cancel
 	d.startLoops(ctx)
+	if len(d.cfg.Servers()) > 0 {
+		go d.watchServers(ctx, d.cfg)
+	}
 	for _, e := range d.cfg.Egress() {
 		go d.watch(ctx, e)
 	}
@@ -219,21 +222,21 @@ type VPNStatus struct {
 }
 
 type Status struct {
-	Gen       int              `json:"gen"`
-	Confirmed int              `json:"confirmed"`
-	Mode      string           `json:"mode"`
-	Ports     []PortStatus     `json:"ports"`
-	WANs      []WANStatus      `json:"wans"`
-	Lines     []Line           `json:"lines"` // every VLAN of every provider, see service.go
-	VPNs      []VPNStatus      `json:"vpns"`
-	Networks  []NetworkStatus  `json:"networks"`
-	Tailscale *TailscaleStatus `json:"tailscale,omitempty"`
-	NetBird   *NetBirdStatus   `json:"netbird,omitempty"`
-	ZeroTier  *ZeroTierStatus  `json:"zerotier,omitempty"`
-	CrowdSec  *CrowdSecStatus  `json:"crowdsec,omitempty"`
-	Suricata  *SuricataStatus  `json:"suricata,omitempty"`
-	WireGuard *WireGuardStatus `json:"wireguard,omitempty"` // the server, if it is on
-	System    *SystemStatus    `json:"system,omitempty"`    // missing where the system is not updated from here
+	Gen       int               `json:"gen"`
+	Confirmed int               `json:"confirmed"`
+	Mode      string            `json:"mode"`
+	Ports     []PortStatus      `json:"ports"`
+	WANs      []WANStatus       `json:"wans"`
+	Lines     []Line            `json:"lines"` // every VLAN of every provider, see service.go
+	VPNs      []VPNStatus       `json:"vpns"`
+	Networks  []NetworkStatus   `json:"networks"`
+	Tailscale *TailscaleStatus  `json:"tailscale,omitempty"`
+	NetBird   *NetBirdStatus    `json:"netbird,omitempty"`
+	ZeroTier  *ZeroTierStatus   `json:"zerotier,omitempty"`
+	CrowdSec  *CrowdSecStatus   `json:"crowdsec,omitempty"`
+	Suricata  *SuricataStatus   `json:"suricata,omitempty"`
+	WireGuard []WireGuardStatus `json:"wireguard,omitempty"` // the servers
+	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
 }
@@ -261,7 +264,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: wireguardStatus(d.cfg)}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg)}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State, Speeds: d.speeds(l.Name)}

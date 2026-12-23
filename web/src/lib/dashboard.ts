@@ -25,11 +25,13 @@ export interface Attack {
   look: (SuricataAlert & { inside: boolean })[]
   crowdsec?: { blocked: number; shared: number; refused: number }
   suricata?: { noticed: number; stopped: number; stops: boolean }
+  /** Who tried the ports of the WireGuard servers, and which of them are flooded. Only if one is on. */
+  wireguard?: { strangers: number; flooded: string[] }
   problems: string[]
 }
 
 /** Is the router under attack? From what CrowdSec and Suricata noticed and blocked. */
-export function attack(s: Pick<Status, 'crowdsec' | 'suricata'>, clients: Client[], now = Date.now()): Attack {
+export function attack(s: Pick<Status, 'crowdsec' | 'suricata' | 'wireguard'>, clients: Client[], now = Date.now()): Attack {
   const { crowdsec: c, suricata: i } = s
   const lately = (i?.alerts ?? []).filter((a) => now - Date.parse(a.time) < DAY)
   const out: Attack = {
@@ -38,11 +40,13 @@ export function attack(s: Pick<Status, 'crowdsec' | 'suricata'>, clients: Client
     ...(c ? { crowdsec: { blocked: c.noticed.filter((x) => x.reason !== 'thermopylae/manual').length, shared: c.community, refused: c.refused } } : {}),
     ...(i ? { suricata: { noticed: lately.length, stopped: i.blocked, stops: i.mode === 'ips' } } : {}),
   }
+  const open = (s.wireguard ?? []).filter((w) => !w.off)
+  if (open.length) out.wireguard = { strangers: open.reduce((n, w) => n + w.strangers, 0), flooded: open.filter((w) => w.flood).map((w) => w.name) }
   const working = c?.state === 'on' || i?.state === 'on'
   if (!c && !i) out.level = 'nobody'
   else if (out.look.length) out.level = 'look'
   else if (!working || out.problems.length) out.level = 'blind'
-  else if (out.crowdsec?.blocked || out.crowdsec?.refused || out.suricata?.stopped || lately.length) out.level = 'tried'
+  else if (out.crowdsec?.blocked || out.crowdsec?.refused || out.suricata?.stopped || lately.length || out.wireguard?.strangers) out.level = 'tried'
   return out
 }
 
@@ -58,7 +62,7 @@ export function reachable(c: Pick<Config, 'containers' | 'forwards'>): { contain
 export function user(d: UsageDevice, clients: Client[], c: Pick<Config, 'containers' | 'wireguard'>): { name: string; address: string } {
   const known = clients.find((x) => d.mac && x.mac === d.mac) ?? clients.find((x) => !d.mac && d.addresses?.includes(x.ip))
   const address = known?.ip ?? d.addresses?.findLast((a) => !a.includes(':')) ?? d.addresses?.at(-1) ?? d.mac ?? ''
-  return { address, name: (known && nameOf(known, c.containers)) || c.containers?.find((x) => x.address === address)?.name || c.wireguard?.peers?.find((p) => p.address === address)?.name || '' }
+  return { address, name: (known && nameOf(known, c.containers)) || c.containers?.find((x) => x.address === address)?.name || c.wireguard?.flatMap((w) => w.peers ?? []).find((p) => p.address === address)?.name || '' }
 }
 
 /** The part of a history that a chart shows: the last hours, with their times. */

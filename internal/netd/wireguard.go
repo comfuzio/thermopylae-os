@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
@@ -35,21 +36,39 @@ func serverMTU(c *config.Config) int {
 	return 1420
 }
 
-// wireguard creates, changes or removes the WireGuard server. Devices that
+// wireguard creates, changes and removes the WireGuard servers. Devices that
 // stay keep their connection.
 func (d *Daemon) wireguard(s *script, c *config.Config, ls []link) {
-	dev, w := config.WireGuardDev, c.WireGuard
-	l := find(ls, dev)
-	if w == nil {
-		if l != nil {
-			s.do("ip", "link del dev", dev)
-		}
-		d.wgAddrs = ""
-		return
+	on := c.Servers()
+	if d.wgAddrs == nil {
+		d.wgAddrs = map[string]string{}
 	}
-	if l == nil {
+	for _, l := range ls {
+		if l.Info.Kind == "wireguard" && strings.HasPrefix(l.Name, config.WireGuardPrefix) &&
+			!slices.ContainsFunc(on, func(w *config.WireGuard) bool { return w.Dev() == l.Name }) {
+			s.do("ip", "link del dev", l.Name)
+			delete(d.wgAddrs, l.Name)
+		}
+	}
+	// Two servers may swap their ports, and a port can only be taken when it is free.
+	for _, w := range on {
+		if find(ls, w.Dev()) == nil {
+			continue
+		}
+		if out, err := run("", "wg", "show", w.Dev(), "listen-port"); err == nil && strings.TrimSpace(string(out)) != fmt.Sprint(w.Port) {
+			s.do("wg", "set", w.Dev(), "listen-port 0")
+		}
+	}
+	for _, w := range on {
+		d.server(s, c, w, find(ls, w.Dev()) != nil)
+	}
+}
+
+func (d *Daemon) server(s *script, c *config.Config, w *config.WireGuard, there bool) {
+	dev := w.Dev()
+	if !there {
 		s.do("ip", "link add dev", dev, "type", "wireguard")
-		d.wgAddrs = ""
+		delete(d.wgAddrs, dev)
 	}
 	if s.err == nil {
 		// Through stdin: arguments are visible to every user.
@@ -57,15 +76,21 @@ func (d *Daemon) wireguard(s *script, c *config.Config, ls []link) {
 	}
 	server, server6 := w.Server()
 	addrs := fmt.Sprintf("%s/%d %s/64", server, w.Range.Bits(), server6)
-	if d.wgAddrs != addrs {
+	if d.wgAddrs[dev] != addrs {
 		s.do("ip", "addr flush dev", dev)
 		s.do("ip", "addr add", fmt.Sprintf("%s/%d", server, w.Range.Bits()), "dev", dev)
 		s.do("ip", "-6 addr add", server6.String()+"/64", "dev", dev, "nodad")
 	}
 	s.do("ip", "link set up mtu", fmt.Sprint(serverMTU(c)), "dev", dev)
 	if s.err == nil {
-		d.wgAddrs = addrs
+		d.wgAddrs[dev] = addrs
 	}
+}
+
+// PeerName is a device of one server.
+type PeerName struct {
+	Server string `json:"server"`
+	Peer   string `json:"peer"`
 }
 
 // PeerFile is a device's file, for the web interface.
@@ -77,25 +102,31 @@ type PeerFile struct {
 }
 
 // PeerFile makes the file of a device from the running configuration.
-func (d *Daemon) PeerFile(name string) (*PeerFile, error) {
+func (d *Daemon) PeerFile(server, name string) (*PeerFile, error) {
 	d.mu.Lock()
 	c := d.cfg
+	var w *config.WireGuard
 	var host, note string
-	if c != nil && c.WireGuard != nil {
-		host, note = d.publicHost(c)
+	if c != nil {
+		if w = c.WGServer(server); w != nil {
+			host, note = d.publicHost(c, w)
+		}
 	}
 	d.mu.Unlock()
-	if c == nil || c.WireGuard == nil || c.WireGuard.Peer(name) == nil {
+	if w == nil || w.Peer(name) == nil {
 		return nil, &rpc.Error{Text: fmt.Sprintf("there is no device %q, or it is not applied yet", name), Code: 404}
 	}
 	if host == "" {
 		return nil, &rpc.Error{Text: note, Code: 409}
 	}
-	text, err := c.PeerFile(name, host)
+	text, err := c.PeerFile(server, name, host)
 	if err != nil {
 		return nil, err
 	}
 	file := c.Hostname
+	if len(c.WireGuard) > 1 {
+		file = w.Name // a device may have a file of each
+	}
 	if len(file) > 15 { // the longest name of an interface
 		file = file[:15]
 	}
@@ -104,8 +135,8 @@ func (d *Daemon) PeerFile(name string) (*PeerFile, error) {
 
 // publicHost is where devices find the router: its name, or its internet
 // address now. The caller holds the lock.
-func (d *Daemon) publicHost(c *config.Config) (host, note string) {
-	if h := c.WireGuard.Host; h != "" {
+func (d *Daemon) publicHost(c *config.Config, server *config.WireGuard) (host, note string) {
+	if h := server.Host; h != "" {
 		return h, ""
 	}
 	for _, w := range c.WANs {
@@ -113,12 +144,12 @@ func (d *Daemon) publicHost(c *config.Config) (host, note string) {
 		if w.Addressing != "static" {
 			a = d.leases[w.ID()].Address
 		}
-		if w.Service() || !a.IsValid() {
+		if w.Service() || !a.IsValid() || !server.On(w.ID()) {
 			continue
 		}
 		ip := a.Addr()
 		if ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
-			return ip.String(), fmt.Sprintf("The file uses %s, an address behind another router. Forward UDP port %d there to this router, and enter its internet address or name as the address of the server.", ip, c.WireGuard.Port)
+			return ip.String(), fmt.Sprintf("The file uses %s, an address behind another router. Forward UDP port %d there to this router, and enter its internet address or name as the address of the server.", ip, server.Port)
 		}
 		note := ""
 		if w.Addressing != "static" {
@@ -140,17 +171,45 @@ type PeerStatus struct {
 	Tx int64 `json:"tx,omitempty"`
 }
 
+// WireGuardStatus is one server.
 type WireGuardStatus struct {
+	Name  string       `json:"name"`
+	Off   bool         `json:"off,omitempty"`
 	Peers []PeerStatus `json:"peers"`
+	// Strangers are addresses that sent something to its port in the last 24
+	// hours, from networks that none of its devices ever used. WireGuard answers none of them.
+	Strangers int `json:"strangers"`
+	// Flood: in the last ten minutes, so many of them that some were cut off.
+	Flood bool `json:"flood,omitempty"`
 }
 
-// wireguardStatus reads when each device last connected.
-func wireguardStatus(c *config.Config) *WireGuardStatus {
-	if c == nil || c.WireGuard == nil {
+// wireguardStatus tells about every server. The caller holds the lock.
+func (d *Daemon) wireguardStatus(c *config.Config) (out []WireGuardStatus) {
+	if c == nil {
 		return nil
 	}
+	for i := range c.WireGuard {
+		w := &c.WireGuard[i]
+		s := WireGuardStatus{Name: w.Name, Off: w.Off, Peers: peerStatus(w)}
+		if k := d.knocks[w.Name]; k != nil && !w.Off {
+			s.Strangers, s.Flood = k.strangers(w), time.Since(k.flood) < 10*time.Minute
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// peerStatus reads when each device of a server last connected.
+func peerStatus(w *config.WireGuard) []PeerStatus {
+	if w.Off {
+		out := []PeerStatus{}
+		for _, p := range w.Peers {
+			out = append(out, PeerStatus{Name: p.Name, Off: p.Off})
+		}
+		return out
+	}
 	seen := map[string]int64{}
-	out, _ := run("", "wg", "show", config.WireGuardDev, "latest-handshakes")
+	out, _ := run("", "wg", "show", w.Dev(), "latest-handshakes")
 	for line := range strings.Lines(string(out)) {
 		if f := strings.Fields(line); len(f) == 2 {
 			seen[f[0]], _ = strconv.ParseInt(f[1], 10, 64)
@@ -158,7 +217,7 @@ func wireguardStatus(c *config.Config) *WireGuardStatus {
 	}
 	type flow struct{ rx, tx int64 }
 	moved := map[string]flow{}
-	out, _ = run("", "wg", "show", config.WireGuardDev, "transfer")
+	out, _ = run("", "wg", "show", w.Dev(), "transfer")
 	for line := range strings.Lines(string(out)) {
 		if f := strings.Fields(line); len(f) == 3 {
 			rx, _ := strconv.ParseInt(f[1], 10, 64)
@@ -166,10 +225,10 @@ func wireguardStatus(c *config.Config) *WireGuardStatus {
 			moved[f[0]] = flow{rx, tx}
 		}
 	}
-	s := &WireGuardStatus{Peers: []PeerStatus{}}
-	for _, p := range c.WireGuard.Peers {
+	s := []PeerStatus{}
+	for _, p := range w.Peers {
 		m := moved[p.PublicKey]
-		s.Peers = append(s.Peers, PeerStatus{Name: p.Name, Seen: seen[p.PublicKey], Off: p.Off, Rx: m.rx, Tx: m.tx})
+		s = append(s, PeerStatus{Name: p.Name, Seen: seen[p.PublicKey], Off: p.Off, Rx: m.rx, Tx: m.tx})
 	}
 	return s
 }
@@ -179,21 +238,27 @@ func wireguardStatus(c *config.Config) *WireGuardStatus {
 // The firewall lets open connections pass, so theirs must end. Devices that
 // keep what they had keep their connections.
 func cutOff(prev, c *config.Config) (out []netip.Addr) {
-	if prev == nil || prev.WireGuard == nil {
+	if prev == nil {
 		return nil
 	}
-	for _, p := range prev.WireGuard.Peers {
-		var q *config.Peer
-		if c.WireGuard != nil {
-			for i := range c.WireGuard.Peers {
-				if c.WireGuard.Peers[i].PublicKey == p.PublicKey {
-					q = &c.WireGuard.Peers[i]
+	for _, was := range prev.Servers() {
+		now := c.WGServer(was.Name)
+		if now != nil && now.Off {
+			now = nil
+		}
+		for _, p := range was.Peers {
+			var q *config.Peer
+			if now != nil {
+				for i := range now.Peers {
+					if now.Peers[i].PublicKey == p.PublicKey {
+						q = &now.Peers[i]
+					}
 				}
 			}
-		}
-		a6 := prev.WireGuard.Address6(p.Address)
-		if q == nil || q.Address != p.Address || c.WireGuard.Address6(q.Address) != a6 || narrower(p, *q) {
-			out = append(out, p.Address, a6)
+			a6 := was.Address6(p.Address)
+			if q == nil || q.Address != p.Address || now.Address6(q.Address) != a6 || narrower(p, *q) {
+				out = append(out, p.Address, a6)
+			}
 		}
 	}
 	return out

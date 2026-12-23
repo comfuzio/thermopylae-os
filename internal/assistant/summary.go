@@ -80,10 +80,10 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 	for _, x := range objects(m["zerotier"]) {
 		hide(x, "id", fmt.Sprint("zerotier-", x["name"]))
 	}
-	if x, ok := m["wireguard"].(map[string]any); ok {
-		hide(x, "host", "wireguard-host")
+	for _, x := range objects(m["wireguard"]) {
+		hide(x, "host", fmt.Sprint("wireguard-", x["name"], "-host"))
 		for _, p := range objects(x["peers"]) {
-			hide(p, "public_key", fmt.Sprint("peer-", p["name"], "-public-key"))
+			hide(p, "public_key", fmt.Sprint("peer-", x["name"], "-", p["name"], "-public-key"))
 		}
 	}
 	if x, ok := m["alerts"].(map[string]any); ok {
@@ -245,7 +245,7 @@ func Restore(proposal json.RawMessage, ph Placeholders) (json.RawMessage, error)
 
 // Secrets lists the fields in which a proposal sets a password or key of its
 // own. So is a webhook: it would send alerts, with whatever they say, to whoever
-// owns that address. And the public key of a device of the WireGuard server:
+// owns that address. And the public key of a device of a WireGuard server:
 // whoever has the other half could come in. Only a person enters those, on the
 // router's own pages.
 func Secrets(proposal json.RawMessage) []string {
@@ -256,7 +256,7 @@ func Secrets(proposal json.RawMessage) []string {
 	var out []string
 	walkAt(tree, "", "", func(at, key string, v any) any {
 		webhook := strings.HasPrefix(at, "alerts.channels[") && key == "url"
-		device := strings.HasPrefix(at, "wireguard.peers[") && key == "public_key"
+		device := strings.HasPrefix(at, "wireguard") && strings.Contains(at, "peers[") && key == "public_key"
 		if s, ok := v.(string); ok && s != "" && s != config.Hidden && !strings.HasPrefix(s, "<hidden:") && (webhook || device || secretField.MatchString(key)) {
 			out = append(out, key)
 		}

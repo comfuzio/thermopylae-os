@@ -18,7 +18,7 @@ func TestServicesOf(t *testing.T) {
 	if got := fmt.Sprint(servicesOf(c, true)); got != "[{dns thermo-dns.service} {dhcp thermo-dhcp.service} {ipv6 thermo-ra.service} {tv thermo-tv.service} {undo thermo-guard.service} {alerts thermo-alerts.service} {tailscale thermo-tailscale.service}]" {
 		t.Error(got)
 	}
-	if got := fmt.Sprint(homeDevs(&config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}, {Name: "apps", Kind: "containers"}}, WireGuard: &config.WireGuard{}})); got != "[br0.10 ct-apps thm-wg]" {
+	if got := fmt.Sprint(homeDevs(&config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}, {Name: "apps", Kind: "containers"}}, WireGuard: config.WireGuards{{Name: "home"}, {Name: "old", Off: true}}})); got != "[br0.10 ct-apps wgs-home]" {
 		t.Error(got)
 	}
 }

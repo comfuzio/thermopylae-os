@@ -78,6 +78,12 @@ func Ruleset(c *config.Config) string {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
 	}
+	for _, w := range c.Servers() {
+		p("  # Who lately sent something new to WireGuard server %s. thermo-netd reads it every minute.", w.Name)
+		p("  set %s { type ipv4_addr; size 4096; flags dynamic,timeout; timeout 3m; }", KnockSet(w.Name, 4))
+		p("  set %s { type ipv6_addr; size 4096; flags dynamic,timeout; timeout 3m; }", KnockSet(w.Name, 6))
+		p("  counter %s { }", FloodCounter(w.Name))
+	}
 	p("  # The router's own address on each way out. DHCP and PPPoE fill theirs as they get one.")
 	for _, e := range c.Egress() {
 		if a := ownAddress(c, e.Name); a.IsValid() {
@@ -112,10 +118,10 @@ func Ruleset(c *config.Config) string {
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
 	p("    ct state new iifname @lan_ifs ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path")
-	if c.WireGuard != nil {
-		p("    # Devices of the WireGuard server that use the internet through home.")
-		p("    ct state new iifname %q ip daddr != @lan_nets fib daddr type unicast jump choose_path", config.WireGuardDev)
-		p("    ct state new iifname %q ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path", config.WireGuardDev)
+	if devs := serverDevs(c); len(devs) > 0 {
+		p("    # Devices of the WireGuard servers that use the internet through home.")
+		p("    ct state new iifname { %s } ip daddr != @lan_nets fib daddr type unicast jump choose_path", quote(devs))
+		p("    ct state new iifname { %s } ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path", quote(devs))
 	}
 	if len(dns) > 0 {
 		p("    # Where a network uses a VPN, its DNS questions do, too.")
@@ -179,9 +185,9 @@ func Ruleset(c *config.Config) string {
 	p("  chain egress_guard {\n    type filter hook forward priority mangle; policy accept;")
 	p("    iifname @lan_ifs oifname @egress_ifs meta mark . oifname @path_egress accept")
 	p("    iifname @lan_ifs oifname @egress_ifs counter drop")
-	if c.WireGuard != nil {
-		p("    iifname %q oifname @egress_ifs meta mark . oifname @path_egress accept", config.WireGuardDev)
-		p("    iifname %q oifname @egress_ifs counter drop", config.WireGuardDev)
+	if devs := serverDevs(c); len(devs) > 0 {
+		p("    iifname { %s } oifname @egress_ifs meta mark . oifname @path_egress accept", quote(devs))
+		p("    iifname { %s } oifname @egress_ifs counter drop", quote(devs))
 	}
 	p("    iifname @egress_ifs oifname @egress_ifs counter drop\n  }")
 
@@ -269,10 +275,15 @@ func Ruleset(c *config.Config) string {
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
-	if w := c.WireGuard; w != nil {
-		dev := config.WireGuardDev
-		p("    # The WireGuard server, on every WAN. Its devices may use the router itself.")
-		p("    iifname { %s } udp dport %d accept", quote(wanDevs(c)), w.Port)
+	for _, w := range c.Servers() {
+		dev, knock := w.Dev(), fmt.Sprintf("iifname { %s } udp dport %d", quote(wanDevs(c, w)), w.Port)
+		p("    # WireGuard server %s. Its devices may use the router itself.", w.Name)
+		p("    # Who sends something new is noted, never blocked: senders can be forged. A flood")
+		p("    # is cut down, so that it cannot fill the table of connections.")
+		p("    %s limit rate over %d/second burst %d packets counter name %s drop", knock, FloodRate, FloodRate, FloodCounter(w.Name))
+		p("    %s update @%s { ip saddr }", knock, KnockSet(w.Name, 4))
+		p("    %s update @%s { ip6 saddr }", knock, KnockSet(w.Name, 6))
+		p("    %s accept", knock)
 		p("    iifname %q ip saddr %s meta l4proto { tcp, udp } th dport 53 accept", dev, w.Range)
 		p("    iifname %q ip saddr %s tcp dport { 22, 443 } accept", dev, w.Range)
 		p("    iifname %q ip6 saddr %s tcp dport { 22, 443 } accept", dev, w.Range6)
@@ -661,7 +672,7 @@ func unbound(c *config.Config) string {
 	for _, n := range c.Networks {
 		p("  interface: %s\n  access-control: %s allow", n.Address.Addr(), n.Address.Masked())
 	}
-	if w := c.WireGuard; w != nil {
+	for _, w := range c.Servers() {
 		server, _ := w.Server()
 		p("  interface: %s\n  access-control: %s allow", server, w.Range)
 	}
@@ -732,41 +743,64 @@ func overlays(c *config.Config) []overlay {
 }
 
 // wanDevs are the interfaces of every WAN.
-func wanDevs(c *config.Config) (out []string) {
+func wanDevs(c *config.Config, server *config.WireGuard) (out []string) {
 	for _, w := range c.WANs {
-		out = append(out, w.Dev())
+		if server.On(w.ID()) {
+			out = append(out, w.Dev())
+		}
 	}
 	return out
 }
 
 // dnsIfs are where DNS questions come from that a VPN rule may take: the
-// networks, and the devices of the WireGuard server.
+// networks, and the devices of the WireGuard servers.
 func dnsIfs(c *config.Config) []string {
-	if c.WireGuard == nil {
-		return []string{"@lan_ifs"}
+	if devs := serverDevs(c); len(devs) > 0 {
+		return []string{"@lan_ifs", "{ " + quote(devs) + " }"}
 	}
-	return []string{"@lan_ifs", fmt.Sprintf("%q", config.WireGuardDev)}
+	return []string{"@lan_ifs"}
 }
 
-// peerForward lets each device of the WireGuard server reach what it may.
+// serverDevs are the interfaces of the WireGuard servers that are on.
+func serverDevs(c *config.Config) (out []string) {
+	for _, w := range c.Servers() {
+		out = append(out, w.Dev())
+	}
+	return out
+}
+
+// FloodRate is how many senders a second that the router does not know yet may
+// begin to talk to one WireGuard server. Each takes a place in the table of
+// connections for 30 seconds, so this many take less than a quarter of it.
+const FloodRate = 1000
+
+// KnockSet names the set of addresses that lately sent something new to a
+// WireGuard server, and FloodCounter the counter of what was cut off.
+func KnockSet(server string, family int) string { return fmt.Sprintf("wg_from%d_%s", family, server) }
+func FloodCounter(server string) string         { return "wg_flood_" + server }
+
+// peerForward lets each device of a WireGuard server reach what it may.
 // WireGuard itself makes sure that a device sends only from its own addresses.
 func peerForward(c *config.Config) (out []string) {
-	w := c.WireGuard
-	if w == nil {
-		return nil
+	for _, w := range c.Servers() {
+		out = append(out, serverForward(c, w)...)
 	}
+	return out
+}
+
+func serverForward(c *config.Config, w *config.WireGuard) (out []string) {
 	for _, p := range w.Peers {
 		if p.Off {
 			continue
 		}
-		from := fmt.Sprintf("iifname %q ip saddr %s ", config.WireGuardDev, p.Address)
+		from := fmt.Sprintf("iifname %q ip saddr %s ", w.Dev(), p.Address)
 		switch p.Reach {
 		case config.ReachNetworks:
 			for _, n := range p.Networks {
 				out = append(out, fmt.Sprintf("%soifname %q accept", from, c.Network(n).Dev()))
 			}
 		case config.ReachAll:
-			from6 := fmt.Sprintf("iifname %q ip6 saddr %s ", config.WireGuardDev, w.Address6(p.Address))
+			from6 := fmt.Sprintf("iifname %q ip6 saddr %s ", w.Dev(), w.Address6(p.Address))
 			for _, to := range []string{"@lan_ifs", "@egress_ifs"} {
 				out = append(out, from+"oifname "+to+" accept", from6+"oifname "+to+" accept")
 			}

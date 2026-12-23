@@ -129,11 +129,11 @@ func TestOwnNetBirdServer(t *testing.T) {
 func TestBlockingAndPeers(t *testing.T) {
 	c := full(t)
 	_, own := config.NewKeys()
-	c.WireGuard = &config.WireGuard{Host: "home.example.net", PrivateKey: "server-private-key-0001", Peers: []config.Peer{{Name: "annas-phone", Reach: config.ReachAll, PublicKey: own, PresharedKey: "peer-preshared-key-0001"}}}
+	c.WireGuard = config.WireGuards{{Name: "annas-work", Host: "home.example.net", PrivateKey: "server-private-key-0001", Peers: []config.Peer{{Name: "annas-phone", Reach: config.ReachAll, PublicKey: own, PresharedKey: "peer-preshared-key-0001"}}}}
 	c.DNS.Blocking = &config.Blocking{Lists: []config.BlockList{{Name: "mine", URL: "https://lists.example.org/get/0123456789abcdef"}}, Block: []string{"dating.example"}, Allow: []string{"clinic.example"}}
-	text := string(Config(c).JSON()) + "\nresolve dating.example, clinic.example for annas-phone at home.example.net with server-private-key-0001 peer-preshared-key-0001"
+	text := string(Config(c).JSON()) + "\nresolve dating.example, clinic.example for annas-phone on annas-work at home.example.net with server-private-key-0001 peer-preshared-key-0001"
 	out := New(true, c).Clean(text)
-	for _, bad := range []string{"dating", "clinic", "annas-phone", "home.example.net", "0123456789abcdef", "server-private", "peer-preshared"} {
+	for _, bad := range []string{"dating", "clinic", "annas-phone", "annas-work", "home.example.net", "0123456789abcdef", "server-private", "peer-preshared"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("%s is still there:\n%s", bad, out)
 		}

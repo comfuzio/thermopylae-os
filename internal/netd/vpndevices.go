@@ -81,10 +81,11 @@ func (d *Daemon) VPNDevices() []VPNDevices {
 		})
 		out = append(out, g)
 	}
-	if c.WireGuard != nil {
-		add("wireguard", "", true, func() ([]VPNDevice, error) {
-			ends, err := run("", "wg", "show", config.WireGuardDev, "endpoints")
-			return wireguardDevices(c.WireGuard, wireguardStatus(c), string(ends), time.Now()), err
+	for i := range c.WireGuard {
+		w := &c.WireGuard[i]
+		add("wireguard", w.Name, !w.Off, func() ([]VPNDevice, error) {
+			ends, err := run("", "wg", "show", w.Dev(), "endpoints")
+			return wireguardDevices(w, peerStatus(w), string(ends), time.Now()), err
 		})
 	}
 	if c.Package("tailscale") != "" {
@@ -133,7 +134,7 @@ func first(l []string) string {
 }
 
 // wireguardDevices joins the configured devices with what the kernel saw of them.
-func wireguardDevices(w *config.WireGuard, st *WireGuardStatus, endpoints string, now time.Time) []VPNDevice {
+func wireguardDevices(w *config.WireGuard, st []PeerStatus, endpoints string, now time.Time) []VPNDevice {
 	from := map[string]string{}
 	for line := range strings.Lines(endpoints) {
 		if f := strings.Fields(line); len(f) == 2 && f[1] != "(none)" {
@@ -143,8 +144,8 @@ func wireguardDevices(w *config.WireGuard, st *WireGuardStatus, endpoints string
 	var out []VPNDevice
 	for i, p := range w.Peers {
 		x := VPNDevice{Name: p.Name, Addresses: []string{p.Address.String(), w.Address6(p.Address).String()}, State: "offline"}
-		if st != nil && i < len(st.Peers) {
-			s := st.Peers[i]
+		if i < len(st) {
+			s := st[i]
 			x.RX, x.TX = s.Rx, s.Tx
 			if s.Seen > 0 {
 				x.Seen = time.Unix(s.Seen, 0).UTC()
