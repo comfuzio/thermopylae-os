@@ -56,7 +56,7 @@ func (d *Daemon) wireguard(s *script, c *config.Config, ls []link) {
 			continue
 		}
 		if out, err := run("", "wg", "show", w.Dev(), "listen-port"); err == nil && strings.TrimSpace(string(out)) != fmt.Sprint(w.Port) {
-			s.do("wg", "set", w.Dev(), "listen-port 0")
+			s.do("wg", "set", w.Dev(), "listen-port", "0")
 		}
 	}
 	for _, w := range on {

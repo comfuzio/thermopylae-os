@@ -209,7 +209,7 @@ for i in range(n): s.sendto(b"\\1" + bytes(147), (to, port))""")
     step("a flood is cut down and told, and connected devices stay connected")
     vm.run(f"ip netns exec isp python3 /root/knock.py {W1} 51821 60000")
     assert ping("roam4", pc) and ping("roam3", pc), "a flood cut off a device"
-    cut = int(vm.run("nft -j list counter inet thermopylae wg_flood_work | jq '.nftables[] | .counter // empty | .packets'").splitlines()[-1]); print("packets cut:", cut)
+    cut = int(vm.run("nft -j list counter inet thermopylae wg_flood_work | jq -M '.nftables[] | .counter // empty | .packets'").splitlines()[-1]); print("packets cut:", cut)
     assert cut > 1000, cut
     lab.wait("the flood is told", lambda: server("work").get("flood"), 90)
     assert not server("home").get("flood")
@@ -218,7 +218,8 @@ for i in range(n): s.sendto(b"\\1" + bytes(147), (to, port))""")
     step("a device that comes from a new network is told, once, and not when it is quiet")
     def move(ns, i, net):
         vm.run(f"""ip -n isp addr add {net}.1/30 dev o{i}; ip -n {ns} addr add {net}.2/30 dev eth0
-ip -n {ns} route replace {W1} via {net}.1 src {net}.2""")
+ip -n {ns} route replace {W1} via {net}.1 src {net}.2
+ip -n {ns} addr del 100.64.10.{4 * i + 2}/30 dev eth0""")   # WireGuard keeps the old address as long as it is there
         inner = "10.100.1.1" if ns == "roam4" else SERVER
         lab.wait(f"{ns} from its new network", lambda: ping(ns, inner) and net in vm.run("wg show all endpoints"))
     move("roam4", 3, "198.51.77")
