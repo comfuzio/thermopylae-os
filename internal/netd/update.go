@@ -49,11 +49,14 @@ func support(end string, now time.Time) string {
 type UpdateStatus struct {
 	Supported bool `json:"supported"`
 	SystemStatus
-	Latest  string            `json:"latest"`  // on the update server, when last asked
-	Notes   string            `json:"notes"`   // what is new in it, plain text
-	Checked *time.Time        `json:"checked"` // when last asked
-	Check   packages.Progress `json:"check"`
-	Install packages.Progress `json:"install"` // done is in percent
+	Latest string `json:"latest"` // on the update server, when last asked
+	// What is new in it, and in the versions between it and the one that runs.
+	News []packages.Release `json:"news"`
+	// What was new in the version that runs, and in those before it.
+	History []packages.Release `json:"history"`
+	Checked *time.Time         `json:"checked"` // when last asked
+	Check   packages.Progress  `json:"check"`
+	Install packages.Progress  `json:"install"` // done is in percent
 }
 
 func systemStatus(running, latest, ready, failed string) SystemStatus {
@@ -67,7 +70,8 @@ func systemStatus(running, latest, ready, failed string) SystemStatus {
 
 func (d *Daemon) Update() *UpdateStatus {
 	running := osVersion()
-	u := &UpdateStatus{Supported: packages.Supported(), SystemStatus: SystemStatus{Version: running, Early: early(running)}}
+	u := &UpdateStatus{Supported: packages.Supported(), SystemStatus: SystemStatus{Version: running, Early: early(running)},
+		News: []packages.Release{}, History: packages.History()}
 	if !u.Supported {
 		return u
 	}
@@ -77,7 +81,7 @@ func (d *Daemon) Update() *UpdateStatus {
 	u.SupportEnd = osRelease("SUPPORT_END")
 	u.Support = support(u.SupportEnd, time.Now())
 	u.Keys = keys.Warnings()
-	u.Latest, u.Notes = a.Version, a.Notes
+	u.Latest, u.News = a.Version, packages.NewerThan(packages.Changelog(a.Notes, a.Version), running)
 	if !checked.IsZero() {
 		checked = checked.UTC().Truncate(time.Second)
 		u.Checked = &checked
