@@ -1300,6 +1300,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await p.keyboard.type('stty size\n')
   await expect(screen).toContainText(/\d+ 1\d\d/)
 
+  // Much output: the router waits until the browser says that it has the rest.
+  await p.keyboard.type('seq 100000\n')
+  await expect(screen).toContainText('100000')
+  await p.keyboard.type('thermo status\n')
+  await expect(screen).toContainText('Configuration 1 (normal)')
+
   // Copy: Ctrl+C with a selection copies, without one it interrupts.
   const line = (await p.locator('.xterm-rows > div').filter({ hasText: 'Configuration 1' }).boundingBox())!
   await p.mouse.dblclick(line.x + 40, line.y + 8)
