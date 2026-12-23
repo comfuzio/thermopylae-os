@@ -145,6 +145,26 @@ def test_nocloud():
     finally: vm.kill()
 
 
+def test_no_retrigger():
+    step("a router that never saw cloud data ignores a cidata disk plugged in later")
+    # First boot with no cidata disk at all: cloud-init must still be switched off,
+    # so it does not act on data that turns up after the router is in service.
+    vm = start("retrigger", [])
+    try:
+        finished(vm)
+        assert vm.run("test -e /etc/cloud/cloud-init.disabled && echo yes || echo no").splitlines()[-1] == "yes", \
+            "cloud-init was left on after a first boot without data"
+        assert not user(vm, "fedora")
+        off(vm)
+        # Now a cidata disk appears and the router restarts: it must be ignored.
+        vm = start("retrigger", nocloud("late", "late-1", "taken-over", cloud_config("mallory")), fresh=False)
+        finished(vm)
+        assert not user(vm, "mallory"), "a cidata disk plugged in later made a user"
+        assert vm.run("hostname") != "taken-over", "a cidata disk plugged in later set the host name"
+    finally:
+        vm.kill()
+
+
 def test_configdrive():
     step("ConfigDrive: as OpenStack makes it")
     meta = {"uuid": "11111111-2222-3333-4444-555555555555", "hostname": "drive", "name": "drive", "public_keys": {"mine": KEY}}
@@ -243,7 +263,7 @@ def test_home():
     finally: vm.kill()
 
 
-for t in sys.argv[2:] or ["nocloud", "configdrive", "broken", "hetzner", "home"]:
+for t in sys.argv[2:] or ["nocloud", "no_retrigger", "configdrive", "broken", "hetzner", "home"]:
     globals()["test_" + t]()
     for f in glob.glob("/work/vm/cloudinit-*.qcow2*"): os.remove(f)
 print("CLOUD-INIT TEST PASSED")
