@@ -62,6 +62,7 @@ try:
     lab.wait("no chip", lambda: ct("cam").get("state") == "failed" and "no graphics chip that the router supports" in ct("cam").get("problem", ""), 60); print(ct("cam"))
     assert runs("plain") and routes() and "no graphics chip" in vm.run("thermo container")
     assert not loaded("i915"), "the driver stays without a chip"
+    assert lab.status()["graphics_chip"] is False, "the web interface would offer the switch"
     assert "graphics chip" not in vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=180), "the warning is for a new permission"
 
     step("with a chip: its driver is loaded when the container starts, not before")
@@ -76,6 +77,7 @@ cd /run/drm/card1/gt/gt0; for x in RPn:100 min:300 max:750 boost:750 RP0:750; do
 mount --bind /run/drm /sys/class/drm""")
     lab.wait("cam", lambda: runs("cam"), 60); assert "problem" not in ct("cam") and speeds() == ["100", "450", "450"], speeds()
     lab.wait("the guard", lambda: guard().get("state") == "normal" and guard()["mhz"] == 450 and guard()["temperature"] == 50, 20); print(guard())
+    assert lab.status()["graphics_chip"] is True
 
     step("it has the render node and nothing else, and the other container has nothing")
     out = vm.run("ls -l --color=never /dev/dri"); print(out); assert "card0" in out
