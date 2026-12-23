@@ -1,0 +1,217 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/terminal"
+)
+
+type guest struct {
+	t      *testing.T
+	server *httptest.Server
+	cookie string
+}
+
+func (b *guest) do(ctx context.Context, method, path, body, last string) *http.Response {
+	b.t.Helper()
+	r, _ := http.NewRequestWithContext(ctx, method, b.server.URL+path, strings.NewReader(body))
+	r.Header.Set("Cookie", b.cookie)
+	r.Header.Set("Last-Event-ID", last)
+	a, err := b.server.Client().Do(r)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return a
+}
+
+func (b *guest) status(method, path, body string) int {
+	b.t.Helper()
+	a := b.do(b.t.Context(), method, path, body, "")
+	a.Body.Close()
+	return a.StatusCode
+}
+
+func (b *guest) open() string {
+	b.t.Helper()
+	a := b.do(b.t.Context(), "POST", "/api/terminal", `{"password":"correct","cols":80,"rows":24}`, "")
+	defer a.Body.Close()
+	var x struct{ ID string }
+	if json.NewDecoder(a.Body).Decode(&x); a.StatusCode != 200 || x.ID == "" {
+		b.t.Fatalf("not opened: %s", a.Status)
+	}
+	return x.ID
+}
+
+// until reads the stream until text or the end comes. It returns the output,
+// the number of the last event, and the reason at the end.
+func (b *guest) until(id, last, text string) (out, number, why string) {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(b.t.Context(), 10*time.Second)
+	defer cancel()
+	a := b.do(ctx, "GET", "/api/terminal/"+id, "", last)
+	defer a.Body.Close()
+	event := ""
+	for in := bufio.NewScanner(a.Body); in.Scan(); {
+		name, v, _ := strings.Cut(in.Text(), ": ")
+		switch {
+		case name == "id":
+			number = v
+		case name == "event":
+			event = v
+		case name == "data" && event == "end":
+			return out, number, v
+		case name == "data":
+			d, _ := base64.StdEncoding.DecodeString(v)
+			if out += string(d); strings.Contains(out, text) && text != "" {
+				return out, number, ""
+			}
+		}
+	}
+	b.t.Fatalf("the stream ended after %q", out)
+	return
+}
+
+func keys(s string) string { b, _ := json.Marshal(terminal.Input{Data: []byte(s)}); return string(b) }
+
+func withTerminal(t *testing.T) (*Server, func() *guest) {
+	f := &router{}
+	s := New(nil)
+	s.Call = f.call
+	g := terminal.Guard{
+		Allowed: func() error { return nil },
+		Check: func(user, password string) error {
+			if user != "admin" || password != "correct" {
+				return errors.New("no")
+			}
+			return nil
+		},
+		Opened: func(string, string) error { return nil },
+		Shell:  func(string) *exec.Cmd { return exec.Command("sh") },
+		Idle:   time.Minute, Every: time.Second,
+	}
+	s.Shell = func(q terminal.Open) (*terminal.Client, error) {
+		a, b := net.Pipe()
+		go g.Serve(a)
+		return terminal.Start(b, q)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return s, func() *guest {
+		b := &guest{t: t, server: srv}
+		a := b.do(t.Context(), "POST", "/api/login", `{"user":"admin","password":"correct"}`, "")
+		a.Body.Close()
+		if a.StatusCode != 204 {
+			t.Fatal(a.Status)
+		}
+		b.cookie = strings.Split(a.Header.Get("Set-Cookie"), ";")[0]
+		return b
+	}
+}
+
+func TestTerminal(t *testing.T) {
+	s, login := withTerminal(t)
+	me, other := login(), login()
+	stranger := &guest{t: t, server: me.server}
+
+	if got := stranger.status("POST", "/api/terminal", `{"password":"correct"}`); got != 401 {
+		t.Errorf("without a login: %d", got)
+	}
+	// Not 401: the page would think that the session has ended.
+	if got := me.status("POST", "/api/terminal", `{"password":"wrong"}`); got != 422 {
+		t.Errorf("a wrong password: %d", got)
+	}
+	id := me.open()
+	if got := me.status("POST", "/api/terminal/"+id, keys("echo =$((40+2))=\n")); got != 204 {
+		t.Fatalf("keys: %d", got)
+	}
+	_, last, _ := me.until(id, "", "=42=")
+
+	// The connection breaks. What came meanwhile is there afterwards, once.
+	me.status("POST", "/api/terminal/"+id, keys("echo =$((50+2))=\n"))
+	if out, _, _ := me.until(id, last, "=52="); strings.Contains(out, "=42=") {
+		t.Errorf("sent twice: %q", out)
+	}
+
+	// Another session cannot use it, not even that of the same person.
+	for _, b := range []*guest{other, stranger} {
+		for _, m := range []string{"GET", "POST"} {
+			if got := b.status(m, "/api/terminal/"+id, keys("x")); got != 404 && got != 401 {
+				t.Errorf("%s by someone else: %d", m, got)
+			}
+		}
+		b.status("DELETE", "/api/terminal/"+id, "")
+	}
+	if got := me.status("POST", "/api/terminal/"+id, keys("exit\n")); got != 204 {
+		t.Fatalf("someone else closed it: %d", got)
+	}
+	if _, _, why := me.until(id, "", ""); why != `"exit"` {
+		t.Errorf("the end: %q", why)
+	}
+	if got := me.status("GET", "/api/terminal/"+id, ""); got != 404 {
+		t.Errorf("after the end: %d", got)
+	}
+
+	// Logging out closes it, and there are never too many.
+	for range mostTerminals {
+		id = me.open()
+	}
+	if got := me.status("POST", "/api/terminal", `{"password":"correct"}`); got != 409 {
+		t.Errorf("too many: %d", got)
+	}
+	sh := s.terminals.get(id, strings.TrimPrefix(me.cookie, cookie+"="))
+	me.status("POST", "/api/logout", "")
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if !sh.ended {
+		t.Error("open after logging out")
+	}
+}
+
+func TestTerminalMuchOutput(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	id := me.open()
+	me.status("POST", "/api/terminal/"+id, keys("seq 300000; echo do''ne\n"))
+	time.Sleep(300 * time.Millisecond)
+	out, _, _ := me.until(id, "", "done")
+	if len(out) < 2_000_000 || !strings.Contains(out, "\r\n150000\r\n150001\r\n") {
+		t.Errorf("lost some of it: %d bytes", len(out))
+	}
+}
+
+func TestTerminalAlone(t *testing.T) {
+	s, login := withTerminal(t)
+	s.terminals.alone = 200 * time.Millisecond
+	me := login()
+	id := me.open()
+	for range 50 {
+		if me.status("POST", "/api/terminal/"+id, `{"cols":80,"rows":24}`) == 404 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("still open without a browser")
+}
+
+func TestTerminalGuessing(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	last := 0
+	for range tries + 1 {
+		last = me.status("POST", "/api/terminal", `{"password":"wrong"}`)
+	}
+	if last != 429 {
+		t.Errorf("after %d wrong passwords: %d", tries+1, last)
+	}
+}

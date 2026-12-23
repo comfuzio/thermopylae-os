@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clean, decode, encode } from '../../src/lib/paste.ts'
 import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { bytes, clock } from '../../src/lib/format.ts'
@@ -374,4 +375,18 @@ describe('packages', () => {
 it('sizes of files and time left', () => {
   expect([24, 2048, 1536 * 1024, 50 * 1024 * 1024].map(bytes)).toEqual(['24 bytes', '2.0 KB', '1.5 MB', '50 MB'])
   expect([-1, 9, 75, 3600].map(clock)).toEqual(['0:00', '0:09', '1:15', '60:00'])
+})
+
+describe('pasting into the terminal', () => {
+  it('one command waits for Enter, several lines are counted', () => {
+    expect(clean('ls -l\r\n')).toEqual({ text: 'ls -l', lines: 1 })
+    expect(clean('a\rb\r\nc\n\n')).toEqual({ text: 'a\nb\nc', lines: 3 })
+    expect(clean('\n\n')).toEqual({ text: '', lines: 0 })
+  })
+  it('hidden control characters are left out', () => {
+    expect(clean('ls\x1b[201~\x03;\x00 id\x7f\x9b\t€')).toEqual({ text: 'ls[201~; id\t€', lines: 1 })
+  })
+  it('bytes there and back', () => {
+    expect(new TextDecoder().decode(decode(encode('ä€😀\x1b')))).toBe('ä€😀\x1b')
+  })
 })
