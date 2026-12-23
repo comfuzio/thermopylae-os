@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -72,6 +72,14 @@ const this6 = (address?: string, allowed?: string) => {
 /** Where a mail password goes: as the router, it is kept only for the same server, port, security and user. */
 const mailTarget = (a: { server?: string; port?: number; security?: string; user?: string }) =>
   [a.server?.toLowerCase(), a.port || (a.security === 'tls' ? 465 : 587), a.security || 'starttls', a.user].join(' ')
+
+const releases: Release[] = [
+  { version: '0.2.0', intro: 'More to install, and easier updates.', groups: [{ kind: 'new', items: ['The router shows new versions and installs them.', 'Tailscale can be installed.'] }, { kind: 'removed', items: ['The old <b>button</b>.'] }] },
+  { version: '0.1.1', groups: [{ kind: 'fixed', items: ['A line that was down is shown as down.'] }] },
+  { version: '0.1.0', groups: [{ kind: '', items: ['The first version.'] }] },
+]
+/** What is new for a router that runs a version, and what it has already. */
+const changes = (running: string) => ({ news: releases.filter((r) => r.version > running), history: releases.filter((r) => r.version <= running) })
 
 class Router {
   stored = new Map<number, Config>()
@@ -321,7 +329,7 @@ class Router {
       if (done < 100) install = { busy: true, done, size: 100 }
       else { this.installing = 0; this.ready = '0.2.0' }
     }
-    return { supported: true, ...this.system(), latest: '0.2.0', notes: '- The router shows new versions and installs them.\n- Tailscale can be installed.', checked: new Date().toISOString(), check: { busy: false }, install }
+    return { supported: true, ...this.system(), latest: '0.2.0', ...changes(this.version), checked: new Date().toISOString(), check: { busy: false }, install }
   }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000

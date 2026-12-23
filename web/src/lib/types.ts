@@ -110,7 +110,9 @@ export interface Status {
 }
 /** Versions of the router itself: what runs, could be installed, starts at the next restart, and did not start. */
 export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended'; keys?: string[] }
-export interface Update extends System { supported: boolean; latest: string; notes: string; checked: string | null; check: Progress; install: Progress }
+/** What is new in one version. Plain text: never show it as HTML. */
+export interface Release { version: string; intro?: string; groups: { kind: '' | 'security' | 'new' | 'changed' | 'fixed' | 'removed'; items: string[] }[] }
+export interface Update extends System { supported: boolean; latest: string; news: Release[]; history: Release[]; checked: string | null; check: Progress; install: Progress }
 export interface Cloud {
   supported: boolean; updates: boolean; report: Record<string, unknown>
   linked: boolean; account?: string; since?: string; contact?: string; problem?: string; sent?: unknown; ended?: string
