@@ -439,6 +439,12 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await p.getByLabel('Image', { exact: true }).fill('docker.io/library/nginx:1.27')
   await expect(p.getByLabel('Address', { exact: true })).toHaveValue('10.89.0.2')
   await expect(p.getByRole('checkbox', { name: 'home' })).toBeChecked()
+  // Shared memory counts towards the memory, so it cannot be more.
+  await expect(p.getByLabel('Shared memory, in MB', { exact: true })).toHaveValue('64')
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('300')
+  await button(p, 'Done').click()
+  await expect(p.getByText('Enter a number from 1 to 256.')).toBeVisible()
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('128')
   await button(p, 'Done').click()
   // A compose file adds more; what is unsafe on a router is refused.
   await button(p, 'From a compose file').click()
@@ -450,7 +456,7 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await expect(p.getByRole('row').filter({ hasText: 'cache' })).toContainText('docker.io/library/redis:7')
   await button(p, 'Review and apply').click()
   await expect(p.getByText('Network apps: new')).toBeVisible()
-  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home/)).toBeVisible()
+  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home, memory 256 MB, shared memory 128 MB/)).toBeVisible()
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await p.getByRole('dialog').getByText('Close', { exact: true }).click()

@@ -31,8 +31,11 @@ type Container struct {
 	// Their folders are under /var/lib/containers/thermo/NAME.
 	Volumes  []string `json:"volumes,omitempty"`
 	MemoryMB int      `json:"memory_mb,omitempty"` // 256 if not set
-	CPUs     float64  `json:"cpus,omitempty"`      // cores it may use, 1 if not set
-	Stopped  bool     `json:"stopped,omitempty"`
+	// ShmMB is the size of /dev/shm, the memory that its programs share with each
+	// other. It counts towards MemoryMB. 64 if not set.
+	ShmMB   int     `json:"shm_mb,omitempty"`
+	CPUs    float64 `json:"cpus,omitempty"` // cores it may use, 1 if not set
+	Stopped bool    `json:"stopped,omitempty"`
 }
 
 const (
@@ -210,6 +213,9 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 		if x.MemoryMB < 16 || x.MemoryMB > 262144 {
 			bad("%s: the memory must be between 16 and 262144 MB", what)
 		}
+		if x.ShmMB < 0 || x.ShmMB > x.MemoryMB {
+			bad("%s: the shared memory must be between 1 MB and its memory, %d MB", what, x.MemoryMB)
+		}
 		if x.CPUs < 0.05 || x.CPUs > 256 {
 			bad("%s: cpus must be between 0.05 and 256", what)
 		}
@@ -262,6 +268,9 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 			k, _, _ := strings.Cut(kv, "=")
 			a = append(a, "--env="+k) // Podman takes the value from its own variables
 		}
+	}
+	if x.ShmMB > 0 {
+		a = append(a, "--shm-size="+strconv.Itoa(x.ShmMB)+"m")
 	}
 	for _, s := range x.Volumes {
 		v, _ := ParseVolume(s) // validated

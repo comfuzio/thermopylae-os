@@ -27,7 +27,7 @@ func TestContainers(t *testing.T) {
 		t.Errorf("%s %+v", n.Dev(), c.Containers[1])
 	}
 	args := c.PodmanArgs(&c.Containers[0], "/run/x.cid")
-	for _, want := range []string{"--network=thermo-apps:ip=10.89.0.10", "--dns=10.89.0.1", "--userns=auto", "--memory=128m", "--memory-swap=128m", "--cpus=0.5",
+	for _, want := range []string{"--network=thermo-apps:ip=10.89.0.10", "--dns=10.89.0.1", "--userns=auto", "--memory=128m", "--memory-swap=128m", "--shm-size=96m", "--cpus=0.5",
 		"--security-opt=seccomp=/run/thermopylae/container-calls.json",
 		"--env-file=/run/thermopylae/containers/web.env", "--volume=/var/lib/containers/thermo/web/html:/usr/share/nginx/html:U,ro", "--volume=/var/lib/containers/thermo/web/logs:/var/log/nginx:U"} {
 		if !slices.Contains(args, want) {
@@ -76,32 +76,34 @@ func TestVariables(t *testing.T) {
 
 func TestContainersRefused(t *testing.T) {
 	for name, change := range map[string]func(*Config){
-		"short image":         func(c *Config) { c.Containers[0].Image = "nginx" },
-		"image as an option":  func(c *Config) { c.Containers[0].Image = "-ea.b/c" },
-		"part with a dash":    func(c *Config) { c.Containers[0].Image = "a.-b/c" },
-		"image with spaces":   func(c *Config) { c.Containers[0].Image = "docker.io/library/nginx latest" },
-		"gateway address":     func(c *Config) { c.Containers[0].Address = c.Network("apps").Gateway() },
-		"outside":             func(c *Config) { c.Containers[0].Address = c.Network("lan").Gateway().Next() },
-		"same address":        func(c *Config) { c.Containers[1].Address = c.Containers[0].Address },
-		"same name":           func(c *Config) { c.Containers[1].Name = "web" },
-		"not a container net": func(c *Config) { c.Containers[0].Network = "lan" },
-		"from itself":         func(c *Config) { c.Containers[0].From = []string{"apps"} },
-		"from nowhere":        func(c *Config) { c.Containers[0].From = []string{"guest"} },
-		"from, no ports":      func(c *Config) { c.Containers[0].Ports = nil },
-		"bad port":            func(c *Config) { c.Containers[0].Ports = []string{"80/sctp"} },
-		"host folder":         func(c *Config) { c.Containers[0].Volumes = []string{"/etc:/etc"} },
-		"relative path":       func(c *Config) { c.Containers[0].Volumes = []string{"data:data"} },
-		"escape":              func(c *Config) { c.Containers[0].Volumes = []string{"data:/a/../b"} },
-		"same path":           func(c *Config) { c.Containers[0].Volumes = []string{"a:/x", "b:/x"} },
-		"bad variable":        func(c *Config) { c.Containers[0].Env = map[string]string{"A-B": "x"} },
-		"little memory":       func(c *Config) { c.Containers[0].MemoryMB = 8 },
-		"too many cpus":       func(c *Config) { c.Containers[0].CPUs = 1000 },
-		"vlan":                func(c *Config) { c.Network("apps").VLAN = 30 },
-		"dhcp":                func(c *Config) { c.Network("apps").DHCP = &DHCP{} },
-		"management":          func(c *Config) { c.Network("apps").Management = true },
-		"long name":           func(c *Config) { c.Network("apps").Name = "applications_x"; c.Containers = nil },
-		"on a port":           func(c *Config) { c.Ports[3].Tagged = append(c.Ports[3].Tagged, "apps") },
-		"unknown kind":        func(c *Config) { c.Network("apps").Kind = "vm" },
+		"short image":             func(c *Config) { c.Containers[0].Image = "nginx" },
+		"image as an option":      func(c *Config) { c.Containers[0].Image = "-ea.b/c" },
+		"part with a dash":        func(c *Config) { c.Containers[0].Image = "a.-b/c" },
+		"image with spaces":       func(c *Config) { c.Containers[0].Image = "docker.io/library/nginx latest" },
+		"gateway address":         func(c *Config) { c.Containers[0].Address = c.Network("apps").Gateway() },
+		"outside":                 func(c *Config) { c.Containers[0].Address = c.Network("lan").Gateway().Next() },
+		"same address":            func(c *Config) { c.Containers[1].Address = c.Containers[0].Address },
+		"same name":               func(c *Config) { c.Containers[1].Name = "web" },
+		"not a container net":     func(c *Config) { c.Containers[0].Network = "lan" },
+		"from itself":             func(c *Config) { c.Containers[0].From = []string{"apps"} },
+		"from nowhere":            func(c *Config) { c.Containers[0].From = []string{"guest"} },
+		"from, no ports":          func(c *Config) { c.Containers[0].Ports = nil },
+		"bad port":                func(c *Config) { c.Containers[0].Ports = []string{"80/sctp"} },
+		"host folder":             func(c *Config) { c.Containers[0].Volumes = []string{"/etc:/etc"} },
+		"relative path":           func(c *Config) { c.Containers[0].Volumes = []string{"data:data"} },
+		"escape":                  func(c *Config) { c.Containers[0].Volumes = []string{"data:/a/../b"} },
+		"same path":               func(c *Config) { c.Containers[0].Volumes = []string{"a:/x", "b:/x"} },
+		"bad variable":            func(c *Config) { c.Containers[0].Env = map[string]string{"A-B": "x"} },
+		"little memory":           func(c *Config) { c.Containers[0].MemoryMB = 8 },
+		"negative shared memory":  func(c *Config) { c.Containers[0].ShmMB = -1 },
+		"more shared than memory": func(c *Config) { c.Containers[0].ShmMB = 129 },
+		"too many cpus":           func(c *Config) { c.Containers[0].CPUs = 1000 },
+		"vlan":                    func(c *Config) { c.Network("apps").VLAN = 30 },
+		"dhcp":                    func(c *Config) { c.Network("apps").DHCP = &DHCP{} },
+		"management":              func(c *Config) { c.Network("apps").Management = true },
+		"long name":               func(c *Config) { c.Network("apps").Name = "applications_x"; c.Containers = nil },
+		"on a port":               func(c *Config) { c.Ports[3].Tagged = append(c.Ports[3].Tagged, "apps") },
+		"unknown kind":            func(c *Config) { c.Network("apps").Kind = "vm" },
 	} {
 		c := full(t)
 		change(c)
@@ -124,5 +126,12 @@ func TestImageRuleInTheWebInterface(t *testing.T) {
 	}
 	if want := "export const imageName = /" + strings.ReplaceAll(imageRe.String(), "/", `\/`) + "/\n"; !strings.Contains(strings.ReplaceAll(string(src), "\r\n", "\n"), want) {
 		t.Errorf("web/src/lib/edit.ts lacks\n%s", want)
+	}
+}
+
+func TestSharedMemoryIsLeftToPodmanUnlessSet(t *testing.T) {
+	c := full(t)
+	if a := strings.Join(c.PodmanArgs(&c.Containers[1], "/x"), " "); strings.Contains(a, "shm") {
+		t.Error(a)
 	}
 }

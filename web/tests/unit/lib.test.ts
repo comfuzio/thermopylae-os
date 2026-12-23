@@ -400,7 +400,7 @@ describe('packages', () => {
     renameNetwork(c, 'lan', 'home')
     expect(c.containers[0]!.from).toEqual(['home'])
     expect(texts(base(), (x) => { x.networks.push(clone(net)); x.containers = clone(c.containers) })).toContain(
-      'Container web: new, image docker.io/library/nginx:1.27, address apps1, 10.89.1.2, ports 80, reachable from home, memory 128 MB, processors 1, runs on')
+      'Container web: new, image docker.io/library/nginx:1.27, address apps1, 10.89.1.2, ports 80, reachable from home, memory 128 MB, shared memory 64 MB, processors 1, runs on')
   })
 })
 

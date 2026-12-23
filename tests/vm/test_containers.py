@@ -88,6 +88,21 @@ try:
     print(vm.run("thermo container update web", timeout=300))
     assert ct("web")["update"]["result"] == "newest", ct("web")
 
+    step("shared memory: 64 MB, or the size that is set, and it counts towards the container's memory")
+    fill = lambda name: vm.run(f"podman exec {name} /app fill /dev/shm/x 200")
+    shared = copy.deepcopy(conf); shared["containers"][0]["memory_mb"] = 192
+    apply(shared); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
+    # "fill" writes 1 MB at a time, and also counts the one that did not fit.
+    # Podman's usual size is 65,000,000 bytes, a little under 62 MB.
+    out = fill("web"); print("usual size:", out); assert out.startswith(("62 MB, ", "63 MB, ")) and "no space left" in out, out
+    shared["containers"][0]["shm_mb"] = 96
+    shared["containers"].append({"name": "full", "image": REF, "network": "apps", "address": "10.89.0.13", "command": ["fill", "/dev/shm/x", "200"], "memory_mb": 64, "shm_mb": 64})
+    apply(shared); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
+    out = fill("web"); print("set to 96 MB:", out); assert out.startswith("97 MB, ") and "no space left" in out, out
+    # 64 MB of shared memory and the program itself are more than 64 MB together.
+    lab.wait("the kernel stops the other one", lambda: "/thermo-container@full.service" in vm.run("journalctl -k -o cat | grep 'oom-kill:' || true"), 60)
+    apply(conf); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
+
     step("a container that eats all memory: it is stopped, routing goes on")
     netd, api = pid("thermo-netd"), pid("thermo-api")
     hungry = copy.deepcopy(conf); hungry["containers"].append(hog)

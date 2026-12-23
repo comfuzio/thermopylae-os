@@ -51,7 +51,7 @@
   ]},
   "containers": [
     {"name": "web", "image": "docker.io/library/nginx:1.27", "network": "apps", "address": "10.89.0.10", "ports": ["80", "8000-8100/tcp", "53/udp"], "from": ["lan", "iot"],
-     "env": {"TZ": "Europe/Athens"}, "volumes": ["html:/usr/share/nginx/html:ro", "logs:/var/log/nginx"], "memory_mb": 128, "cpus": 0.5},
+     "env": {"TZ": "Europe/Athens"}, "volumes": ["html:/usr/share/nginx/html:ro", "logs:/var/log/nginx"], "memory_mb": 128, "shm_mb": 96, "cpus": 0.5},
     {"name": "backup", "image": "ghcr.io/example/backup:2", "network": "apps", "address": "10.89.0.11", "command": ["run", "--every", "1h"], "stopped": true}
   ]
 }
