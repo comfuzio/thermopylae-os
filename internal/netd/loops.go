@@ -50,6 +50,15 @@ func setVLAN(b loop.Block, block bool) string {
 	return fmt.Sprintf("vlan set vid %d dev %s state %s\n", b.VLAN, b.Port, map[bool]string{true: "blocking", false: "forwarding"}[block])
 }
 
+// relearn makes the bridge learn anew behind which port each device of a VLAN is.
+// While frames circle, it learns them behind the wrong one, and it would send
+// their traffic there until they speak again.
+func relearn(vlan int) {
+	if _, err := run("", "bridge", "fdb", "flush", "dev", "br0", "vlan", fmt.Sprint(vlan), "dynamic"); err != nil {
+		log.Print(err)
+	}
+}
+
 // networkOf names what a VLAN carries.
 func networkOf(c *config.Config, vlan int) string {
 	for _, n := range c.Networks {
@@ -175,6 +184,9 @@ func (d *Daemon) listen(ctx context.Context, c *config.Config, t *tap) {
 				if _, err := run(setVLAN(b, true), "bridge", "-batch", "-"); err != nil {
 					log.Print(err)
 				}
+				// Once more when the last circling frames are gone too.
+				relearn(b.VLAN)
+				time.AfterFunc(time.Second/4, func() { relearn(b.VLAN) })
 				_, with := d.guard.Blocked(b.Port)
 				d.news.add("warning", "Ports %s and %s are connected to each other, which makes a loop. The network %s is blocked on %s until one cable is removed", with, b.Port, networkOf(c, b.VLAN), b.Port)
 			}
