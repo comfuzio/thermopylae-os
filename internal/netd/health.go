@@ -239,6 +239,8 @@ type Status struct {
 	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
+	// GraphicsChip: the router has a graphics chip that containers may use.
+	GraphicsChip bool `json:"graphics_chip"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -287,6 +289,7 @@ func (d *Daemon) Status() (*Status, error) {
 			s.Ports = append(s.Ports, p)
 		}
 	}
+	s.GraphicsChip = hasChip()
 	if d.cfg != nil && slices.ContainsFunc(d.cfg.Networks, func(n config.Network) bool { return n.Containers() }) {
 		s.Containers = containerStatus(d.cfg)
 		s.Containers.Graphics = d.heat.status()

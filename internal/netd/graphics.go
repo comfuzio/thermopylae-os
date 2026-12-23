@@ -20,6 +20,14 @@ import (
 // It is a file, so that a restart of thermo-netd does not forget it.
 const HotFile = ContainerRun + "/graphics-hot"
 
+// chipSeen looks for the chip once: it is soldered in, or in a slot.
+var chipSeen = sync.OnceValue(func() bool {
+	release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	return graphics.Chip("", strings.TrimSpace(string(release)), graphics.Supported(""))
+})
+
+func hasChip() bool { return chipSeen() || graphics.Node("", graphics.Supported("")) != "" }
+
 func tooHot() string {
 	b, _ := os.ReadFile(HotFile)
 	return strings.TrimSpace(string(b))
