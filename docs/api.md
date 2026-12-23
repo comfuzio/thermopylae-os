@@ -203,7 +203,7 @@ A shell on the router, for an administrator who wants the command line without S
 - **The end:** 15 minutes without a key press, logging out, turning it off, or a minute without the browser. What still runs in the foreground is stopped.
 - **Whose it is:** only the session that opened it can read it or write to it. At most four are open at a time.
 
-The output comes as events, so a browser whose connection broke goes on where it was, with `Last-Event-ID`.
+The output comes as events, so a browser whose connection broke goes on where it was, with `Last-Event-ID`. This also works for a minute after the end, if the browser did not get `end`. For a browser that has it, the terminal is closed: 404.
 
 The 60 second undo covers only `thermo apply`. Other commands take effect at once and stay.
 
