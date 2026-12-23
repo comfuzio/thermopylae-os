@@ -62,6 +62,7 @@ export interface Config {
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec
   updates?: { check?: 'daily' | 'never' }
+  fast_path?: 'on' | 'off'
 }
 
 export interface Status {
