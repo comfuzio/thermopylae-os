@@ -192,6 +192,7 @@ func runNetd([]string) error {
 		}
 	}()
 	go netd.TidyCaptures()
+	go d.WatchMoves()
 	go netd.TidyTools()
 	ready()
 	serve := func(op string, decode func(any) error) (any, error) {
