@@ -1762,6 +1762,34 @@ test('devices by network and by VPN, with what each VPN tells', async ({ page: p
   await expect(p.getByText('No devices found.')).toBeVisible()
 })
 
+test('VPN devices without an address, and a router that is slow to answer', async ({ page: p }) => {
+  const errors: string[] = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  let asked = 0, answer = () => {}
+  await p.route('**/api/vpn-devices', async (r) => {
+    asked++
+    await new Promise<void>((done) => { answer = done })
+    await r.fulfill({ json: [
+      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }] },
+      { kind: 'tailscale', up: true, problem: 'no answer within 5s', devices: [] }] })
+  })
+  await p.clock.install()
+  await open(p, '/devices')
+  await expect.poll(() => asked).toBe(1)
+  await p.clock.runFor(15_000)
+  expect(asked).toBe(1) // not again while the answer is awaited
+  answer()
+  const group = (name: string) => p.getByRole('region', { name, exact: true })
+  await expect(group('NetBird').getByRole('row')).toHaveCount(4) // with the heading
+  await expect(group('Tailscale').getByText('no answer within 5s')).toBeVisible()
+  await p.clock.runFor(11_000)
+  await expect.poll(() => asked).toBe(2)
+  answer()
+  await group('NetBird').getByRole('button', { name: 'nas' }).nth(1).click()
+  await expect(p.getByRole('dialog').getByText('192.0.2.83:51820')).toBeVisible() // the right one of the two
+  expect(errors).toEqual([])
+})
+
 for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 }, false], ['a phone', { width: 375, height: 812 }, true]] as const)
   test.describe(`copying on ${size}`, () => {
     test.use({ viewport, hasTouch: touch, permissions: ['clipboard-read', 'clipboard-write'] })

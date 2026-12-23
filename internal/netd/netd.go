@@ -61,6 +61,7 @@ type Daemon struct {
 	load    load.Recorder
 	traffic *traffic.Counter // nil: not counted
 
+	vpnAsks   vpnQuestions
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 
