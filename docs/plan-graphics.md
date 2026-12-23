@@ -1,6 +1,6 @@
 # Plan: the graphics chip in containers
 
-Status: **decided by the owner on 2026-12-23, nothing is built yet.** It is planned for v0.2.1, and depends on a trial on the N100. The answers are [at the end](#decisions-of-the-owner). Written for kernel 7.3.9 and Podman 6.2.1. The example is [Frigate](https://docs.frigate.video/), a recorder for cameras that recognizes people and cars. The test machine is an Intel N100 with 8 GB, without a fan (graphics chip `8086:46d1`, no NPU).
+Status: **decided by the owner on 2026-12-23, nothing is built yet.** It is planned for v0.2.0, and a trial on the N100 decides whether it is released. The answers are [at the end](#decisions-of-the-owner). Written for kernel 7.3.9 and Podman 6.2.1. The example is [Frigate](https://docs.frigate.video/), a recorder for cameras that recognizes people and cars. The test machine is an Intel N100 with 8 GB, without a fan (graphics chip `8086:46d1`, no NPU).
 
 Each fact here is marked by where it comes from: a link, **measured** (tried for this plan), **source** (read in the source of kernel 7.3.9), or **estimate**.
 
@@ -8,7 +8,7 @@ Each fact here is marked by where it comes from: a link, **measured** (tried for
 
 - **It is possible, and small.** The driver and its firmware make an update about 2.5 MB larger, out of 540 MB.
 - **The price is security, not space.** A container with the graphics chip talks directly to a large driver inside the router's kernel. A bug there can stop the router or give it away. Limits of the container do not help against that.
-- **Recommendation:** build it as one switch per container, off by default, for Intel chips only, with the driver not loaded until a container needs it. Do it in v0.2.1, and only after a trial on the N100. If security matters most to you, run Frigate on another machine.
+- **Recommendation:** build it as one switch per container, off by default, for Intel chips only, with the driver not loaded until a container needs it. It goes into v0.2.0, but is only released after a good trial on the N100. If security matters most to you, run Frigate on another machine.
 - **Not tested:** decoding video and OpenVINO. The PC used for this plan runs Windows and has no `/dev/dri` ([section g](#g-what-was-tested)).
 
 ## a) Kernel and firmware
@@ -145,7 +145,7 @@ What we would add:
 
 For orientation: a similar box without a fan took [10.5 to 12 W when idle and 22 to 23 W under load](https://www.servethehome.com/fanless-intel-n100-firewall-and-virtualization-appliance-review/4/). That page of the review gives no temperatures. A box that is fine as a router may be too hot as a router with cameras, above all in a closed cabinet in summer.
 
-**The rule for the release:** with Frigate running, routing must keep at least 95 % of its speed, and the ping under load must not grow by more than 2 ms. If the trial on the N100 does not reach that, we do not ship it.
+**The rule for the release:** with Frigate running, routing must keep at least 95 % of its speed, and the ping under load must not grow by more than 2 ms. If the trial on the N100, of at least three days, does not reach that, we do not ship it.
 
 ## e) What else Frigate needs
 
@@ -196,7 +196,7 @@ Note that the router does not use rootless Podman: Podman runs as root there, an
 
 ## Recommendation
 
-1. **Build it in v0.2.1**, and only with a good result from the N100. Nothing of it goes into v0.2.0.
+1. **Build it for v0.2.0**, and release it only with a good result from the N100.
 2. **`i915` only**, four firmware files, not loaded until needed.
 3. **One switch per container**, off, with the warning.
 4. **Start from the newest small update of the kernel**, 7.3.10 or later, and follow the fixes for `i915` from then on.
@@ -206,15 +206,17 @@ Note that the router does not use rootless Podman: Podman runs as root there, an
 
 Each one is a pull request of its own.
 
-1. **Trial on the N100**, without a release: a test image with the driver, Frigate started by hand, two then four cameras, for at least three days. Recorded video may stand in for the cameras. Measure routing speed, ping, temperature, power, pictures per second, and what the screen shows. *Stop here if the rule in [section d](#d-speed-and-heat) is not met.*
-2. **A second disk for volumes:** its own plan first, then the code.
-3. **Shared memory:** `shm_mb`, and `shm_size` in `thermo compose`. Useful without graphics too.
-4. **Kernel and image:** `i915`, four firmware files, the `blacklist` line, `0660` for the render node.
-5. **The field `graphics`:** checks, loading the driver, starting the container, `thermo compose`, documentation.
-6. **Speed limit and temperature guard**, with their alerts.
-7. **Web interface:** the switch with its warning, and the state of the graphics chip.
+1. **Shared memory:** `shm_mb`, and `shm_size` in `thermo compose`. Useful without graphics too.
+2. **Kernel and image:** `i915`, four firmware files, the `blacklist` line, `0660` for the render node.
+3. **The field `graphics`:** checks, loading the driver, starting the container, `thermo compose`, documentation.
+4. **Speed limit and temperature guard**, with their alerts.
+5. **Web interface:** the switch with its warning, and the state of the graphics chip.
 
-Steps 4 to 7 are released together, never the switch without the guard.
+Steps 2 to 5 are released together, never the switch without the guard.
+
+**The gate before the release: the trial on the N100**, with a test version (0.1.6.x). Frigate runs for at least three days, with two and then four cameras; recorded video may stand in for them. Measured are routing speed, ping, temperature, power, pictures per second, and what the screen shows. The rule in [section d](#d-speed-and-heat) must be met. A short guide for the trial comes with the last step.
+
+**In v0.2.1:** a second disk for volumes, with its own plan first. Until then, Frigate can only keep a few days of events.
 
 ### The tests
 
@@ -244,8 +246,8 @@ On the N100, by hand before each release that changes the kernel:
 Answered on 2026-12-23:
 
 1. **The risk is accepted:** one switch per container, off by default, with the warning.
-2. **Graphics comes in v0.2.1**, and so does shared memory. Nothing of it goes into v0.2.0.
-3. **The trial on the N100 happens in v0.2.1.** Recorded video may stand in for cameras.
+2. **It goes into v0.2.0**, and so does shared memory.
+3. **The trial on the N100 is the gate before the release:** at least three days, at least 95 % of the routing speed, and at most 2 ms more ping. Recorded video may stand in for cameras.
 4. **The router may stop a container at 95 °C**, with an alert.
-5. **The order:** the trial first. If it passes, the second disk comes next, then graphics.
+5. **Graphics first.** The second disk for volumes comes in v0.2.1.
 6. **No `xe` at first**, so no Core Ultra 200V and newer, and no Arc B cards.
