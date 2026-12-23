@@ -52,15 +52,15 @@ func (c *Counter) Watch(ctx context.Context, home func() Home) error {
 	buf := make([]byte, 1<<18)
 	for ctx.Err() == nil {
 		// First what ended, in the order it happened, then what is still there.
-		began := time.Now()
 		c.Know(home())
+		began := time.Now()
 		if err := c.list(buf); err != nil {
 			return err
 		}
 		c.Listed()
 		// On a router with very many connections this takes longer: at most a
-		// hundredth of one processor.
-		next := time.Now().Add(max(every, 100*time.Since(began)))
+		// hundredth of one processor, but once a minute in any case.
+		next := time.Now().Add(min(max(every, 100*time.Since(began)), time.Minute))
 		for ctx.Err() == nil && time.Now().Before(next) {
 			if err := c.ends(events, buf, min(time.Until(next), time.Second)); err != nil {
 				return err

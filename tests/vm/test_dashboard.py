@@ -33,7 +33,7 @@ def moves(who, way, what, move):
     most the headers more, about 4 percent. The other direction has only the answers of TCP."""
     time.sleep(11); before = usage(who); mb = move()
     grew = lambda: [now - old for now, old in zip(usage(who), before)]
-    try: wait(what, lambda: mb * 0.995 <= grew()[way] <= mb * 1.06 + 2 and grew()[1 - way] < mb * 0.05 + 2, 25)
+    try: wait(what, lambda: mb * 0.995 <= grew()[way] <= mb * 1.06 + 2 and grew()[1 - way] < mb * 0.05 + 2, 90)  # a busy router looks once a minute
     finally: print(f"{what}: {mb:.1f} MB arrived, counted {grew()}")
 
 

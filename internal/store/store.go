@@ -102,7 +102,9 @@ func (s Store) Write(c *config.Config) (int, error) {
 	return n, nil
 }
 
-// Load reads a generation and refuses one that was damaged.
+// Load reads a generation and refuses one that was damaged. What the services get
+// is compiled anew: after an update of the system, the stored files are those of
+// the version before, which may name things differently than this one does.
 func (s Store) Load(n int) (*config.Config, map[string][]byte, error) {
 	dir := s.path("gen", strconv.Itoa(n))
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
@@ -125,7 +127,15 @@ func (s Store) Load(n int) (*config.Config, map[string][]byte, error) {
 		files[name] = data
 	}
 	c, err := config.ParseStored(files["config.json"])
-	return c, files, err
+	if err != nil {
+		return c, files, err
+	}
+	for name, data := range compile.Files(c) {
+		if name != "config.json" {
+			files[name] = data
+		}
+	}
+	return c, files, nil
 }
 
 // Confirmed returns the generation that boots, or 0 on a new router.

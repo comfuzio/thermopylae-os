@@ -11,7 +11,7 @@ import fields from './config-fields.json'
 // Every field the router knows has a value here: config-fields.json lists them,
 // from internal/config.
 const everything: Config = {
-  version: 1, hostname: 'gate', fast_path: 'off',
+  version: 1, hostname: 'gate', fast_path: 'off', terminal: 'on',
   ports: [
     { name: 'wan1', mac: '02:00:00:00:00:01', role: 'wan', mtu: 1500, speed: 1000 },
     { name: 'lan1', mac: '02:00:00:00:00:03', role: 'trunk', network: 'lan', tagged: ['iot'] },
