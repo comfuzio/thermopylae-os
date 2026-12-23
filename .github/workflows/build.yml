@@ -48,8 +48,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      # Restored here and saved right after the build, not at the end of the job,
+      # so that a failed test does not throw away an hour of building. A pull
+      # request finds the kernels of its own runs and those of main.
       - id: kernel
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: rpms
           key: kernel-${{ matrix.arch }}-${{ hashFiles('kernel/**') }}
@@ -57,7 +60,16 @@ jobs:
         if: steps.kernel.outputs.cache-hit != 'true'
         run: |
           build/in-container.sh bash kernel/build.sh /work/rpms
+          # Exactly one package, and whole: what is saved below is used for weeks.
+          build/in-container.sh bash -c 'set -- /work/rpms/kernel-*.rpm; [ $# = 1 ] && rpm -K --nosignature "$1"'
           docker cp thermopylae-build:/work/rpms ./rpms
+      # Only reached if the step above succeeded: a failed or cancelled build saves nothing.
+      - name: Save the kernel
+        if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: rpms
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
       - name: Use the cached kernel
         if: steps.kernel.outputs.cache-hit == 'true'
         run: |
