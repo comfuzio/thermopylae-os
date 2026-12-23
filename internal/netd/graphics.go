@@ -82,22 +82,24 @@ func (d *Daemon) guardGraphics() {
 	said := ""
 	for ; ; time.Sleep(graphics.Every) {
 		names := d.graphicsContainers()
-		// Without such a container there is nothing to guard. After a stop for
-		// heat it goes on, so that a changed configuration is no way around it.
-		if len(names) == 0 && g.State != graphics.Stopped {
+		drv := graphics.Supported("")
+		chip := graphics.Node("", drv) != ""
+		// Without such a container, or before the driver found a chip, there is
+		// nothing to guard: `thermo container-run` then says why it does not
+		// start. After a stop for heat it goes on, so that a changed
+		// configuration is no way around it.
+		if (len(names) == 0 || !chip) && g.State != graphics.Stopped {
 			g = graphics.Guard{}
 			d.heat.set(nil)
 			continue
 		}
-		drv := graphics.Supported("")
 		g.Limits = drv.Limits
 		temp := load.Temperature("")
 		if g.Look(time.Now(), temp) {
 			d.heatChanged(&g, temp, names)
 		}
-		// Nothing to limit yet if the driver is not loaded.
 		s := &GraphicsStatus{State: g.State, Temp: temp, Slow: g.Limits.Slow, Stop: g.Limits.Stop, Problem: tooHot()}
-		if graphics.Node("", drv) != "" {
+		if chip {
 			mhz := g.Limits.MHz
 			if g.State != graphics.Normal {
 				mhz = 0
