@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -299,5 +300,43 @@ func TestTV(t *testing.T) {
 	c.WANs = c.WANs[:len(c.WANs)-1]
 	if r := Ruleset(c); strings.Contains(r, "igmp") || strings.Contains(r, "224.0.0.0/4") {
 		t.Error("without TV, nothing of it")
+	}
+}
+
+func TestFastPath(t *testing.T) {
+	c := load(t)
+	only := []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}
+	c.WANs = []config.WAN{{Port: "wan1", Path: 1}, {Port: "wan2", Path: 2, DownKbit: 1000, UpKbit: 1000},
+		{Port: "wan3", Path: 3, VLAN: 835, Addressing: "pppoe"}, {Port: "wan3", Name: "voice", Path: 4, VLAN: 837, Only: only},
+		{Port: "wan4", Path: 5}, {Port: "wan4", Name: "two", Path: 6, VLAN: 9}, {Port: "wan5", Path: 7}}
+	c.Through = []config.Through{{Name: "tv", Port: "wan5", VLAN: 836}}
+	ports, devs := FastPorts(c)
+	for _, x := range []string{"wan1", "wan3"} {
+		if !slices.Contains(ports, x) {
+			t.Errorf("%s is missing: %v", x, ports)
+		}
+	}
+	for _, x := range []string{"wan2", "wan4", "wan5"} { // shaped, two ways to the internet, TV
+		if slices.Contains(ports, x) {
+			t.Errorf("%s must stay on the normal way: %v", x, ports)
+		}
+	}
+	if len(devs) != len(c.Networks)+2 || !slices.Contains(devs, "ppp.3") || !slices.Contains(devs, c.Networks[0].Dev()) {
+		t.Errorf("networks and plain WANs, and no VPNs: %v", devs)
+	}
+	c = load(t)
+	r := Ruleset(c)
+	if jump, est := strings.Index(r, "jump fast_path"), strings.Index(r, "ct state established,related accept"); jump < 0 || jump > est || strings.Index(r, "ip6 saddr . iifname != @lan_src6") > jump {
+		t.Error("after the source check, before everything known is accepted")
+	}
+	if strings.Contains(r, "flow add") || strings.Contains(r, "flowtable") {
+		t.Error("the ruleset must load on kernels without a fast path")
+	}
+	if f := FastPath([]string{"lan1", "wan1"}, []string{"br0.10", "wan1"}); !strings.Contains(f, `devices = { "lan1", "wan1" }`) || !strings.Contains(f, `iifname { "br0.10", "wan1" } oifname { "br0.10", "wan1" } flow add @fast`) || strings.Contains(FastPath(nil, nil), "flow add") {
+		t.Error(f)
+	}
+	c.FastPath = "off"
+	if ports, _ := FastPorts(c); len(ports) > 0 {
+		t.Error("it is off")
 	}
 }

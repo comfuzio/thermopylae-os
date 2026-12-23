@@ -170,6 +170,10 @@ export const t = {
     name: 'Name', presets: 'Premade lists', presetsHint: 'The router updates these by itself.', ranges: (n: number) => (n ? s(n, 'range', 'ranges') : 'not loaded yet'), entries: 'Your own addresses', entriesHint: 'One per line, for example 192.0.2.7 or 203.0.113.0/24',
     needs: 'Choose a premade list or enter an address.', bad: (x: string) => `${x} is not an IPv4 address or range.`, contains: 'Contains', used: 'Used by', unused: 'Not used', own: (n: number) => s(n, 'own address', 'own addresses'),
   },
+  fast: {
+    title: 'Fast path', on: 'Let known connections skip the firewall rules',
+    hint: 'The router needs less processor time for the same speed. The first packets of every connection are still checked against all rules. VPNs, port forwards and internet connections with a speed limit never use it.',
+  },
   system: {
     source: 'Licences', sourceHint: 'thermopylae-os is free software. The source code of everything in it is on our server, for every version.', sourceLink: 'Source code', licences: 'Licences of the web interface',
     title: 'System', hostname: 'Name of the router', hostnameHint: 'Lower case letters, digits and -',
