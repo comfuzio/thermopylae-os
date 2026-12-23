@@ -70,7 +70,7 @@ A remote router that cannot boot is the worst failure this product can have, so 
 ### Virtualization
 
 - `qemu-guest-agent`, with filesystem freeze hooks so Proxmox snapshots are consistent.
-- `cloud-init` runs on first boot only (NoCloud, ConfigDrive, Hetzner). Its network rendering is off; its data becomes the initial thermopylae-os config.
+- `cloud-init` runs on first boot only (NoCloud, ConfigDrive, Hetzner). It brings the user, the SSH key and the host name. Its network rendering is off, and it does not make a thermopylae-os configuration yet: the router stays closed until `thermo setup` ran on its console.
 - Serial console on `ttyS0` and `ttyAMA0`, with recovery commands available there.
 - Template defaults: `q35`, OVMF, `virtio-scsi-single`, VirtIO NICs with `queues` equal to vCPU count, ballooning off.
 - The EFI disk must use `pre-enrolled-keys=0` until our boot chain is signed by a key the firmware trusts.

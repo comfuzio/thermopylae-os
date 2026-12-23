@@ -279,7 +279,7 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - `thermo etc reset` does not exist yet.
 - arm64 is only booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only.
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
-- Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner, or with cloud-init data.
+- Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner; cloud-init is tested with an imitation of its metadata service.
 - `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
 - Suricata, Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier and CrowdSec are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
