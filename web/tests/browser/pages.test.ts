@@ -1117,6 +1117,16 @@ test('a DNS server of your own instead of an encrypted one, and back', async ({ 
   await expect(p.getByText(/192\.168\.50\.2 → 86\.54\.11\.100@/)).toBeVisible()
 })
 
+test('the fast path can be turned off', async ({ page: p }) => {
+  await open(p, '/settings/system')
+  const fast = p.getByRole('switch', { name: 'Let known connections skip the firewall rules' })
+  await expect(fast).toBeChecked()
+  await fast.uncheck()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/Fast path.*on → off/i)).toBeVisible()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/fast.png` })
+})
+
 test('find a fault: every tool gives its answer', async ({ page: p }) => {
   await open(p, '/settings/tools')
   const f = p.getByRole('region', { name: 'Find a fault' }), what = f.getByLabel('What do you want to know?'), start = f.getByRole('button', { name: 'Start' })
