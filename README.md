@@ -92,6 +92,8 @@ sudo thermo confirm                # ...unless you confirm
 
 SSH accepts keys only, never a password. The setup offers to fetch yours from GitHub or Codeberg. Later: `sudo thermo ssh-key add github:NAME`. It shows the keys and asks before it lets them in.
 
+The web interface has a terminal, too. It is off until you allow it under Settings, System, asks for your password each time, and tells you with an alert whenever someone opens it.
+
 To let someone look without changing anything, add them to the group `thermo-view` (`sudo usermod -aG thermo-view NAME`): they can run `thermo status` without root, and nothing else.
 
 To keep the settings for a reinstall or another router, save them in a file under System in the web interface, or with `sudo thermo export settings.json`. The file holds the passwords of your internet connections and the keys of your VPNs, encrypted with a password you choose (AES-256-GCM). `sudo thermo import settings.json` puts them back, undone after 60 seconds like any change unless you confirm. Packages and their logins are not in the file.

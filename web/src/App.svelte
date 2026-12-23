@@ -29,13 +29,15 @@
   import AlertChannels from './pages/AlertChannels.svelte'
   import Updates from './pages/Updates.svelte'
   import Security from './pages/Security.svelte'
+  import Terminal from './pages/Terminal.svelte'
+  import { shell } from './lib/shell.svelte.ts'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history'], ['/terminal', t.nav.terminal, 'terminal']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/routing', t.nav.routing, Routing],
     ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/blocking', t.nav.blocking, Blocking], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency, '/terminal': Terminal }
   /** A phone has room for the first four. The others open above the bar. */
   const extra = main.slice(4)
   let more = $state(false)
@@ -57,6 +59,9 @@
     if (version && version !== now && !app.dirty) location.reload()
     version ||= now
   })
+
+  // Whoever logs in next must not see it.
+  $effect(() => { if (app.session === 'out') shell.close() })
 
   // Links inside the page do not load it again. Downloads are no pages.
   function follow(e: MouseEvent) {

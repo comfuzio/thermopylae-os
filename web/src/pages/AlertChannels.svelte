@@ -117,7 +117,7 @@
       <tr class="open" onclick={() => open(c)}>
         <td><button class="link">{c.name}</button></td>
         <td data-label={t.channels.service}>{t.channels.types[c.type]}</td>
-        <td data-label={t.channels.sends}>{t.channels.kinds(c.events.length)}{#if c.details}, <span class="soft">{t.fields.details}</span>{/if}</td>
+        <td data-label={t.channels.sends}>{t.channels.kinds(c.events.length, alertKinds.length)}{#if c.details}, <span class="soft">{t.fields.details}</span>{/if}</td>
         <td data-label={t.channels.state}>{#if ready && st}<span class="state"><span class="dot" class:up={st.state === 'ok'} class:down={st.state === 'refused'}></span>{t.alerts.state[st.state]}</span>{#if st.browsers !== undefined}<span class="soft small">, {t.channels.push.browsers(st.browsers)}</span>{/if}{:else}<span class="soft small">{t.channels.applyFirst}</span>{/if}</td>
         <td class="end">
           {#if ready && c.type === 'push'}

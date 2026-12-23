@@ -1,0 +1,14 @@
+[Unit]
+Description=Terminal in the web interface
+CollectMode=inactive-or-failed
+
+[Service]
+# It checks the switch and the password itself, then becomes the administrator.
+# That account may use sudo, as over SSH, so nothing here can be locked down.
+ExecStart=/usr/bin/thermo terminal-run
+StandardInput=socket
+StandardOutput=journal
+TimeoutStopSec=10
+# If memory runs out, what was started here goes before routing does.
+OOMScoreAdjust=500
+CPUWeight=50

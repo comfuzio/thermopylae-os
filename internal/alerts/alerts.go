@@ -25,11 +25,12 @@ const (
 	ChangeUndone Kind = "change.undone"   // a change nobody confirmed was undone
 	WGFlood      Kind = "wireguard.flood" // somebody floods the port of a WireGuard server
 	WGPlace      Kind = "wireguard.place" // a device connected from a network it never used before
+	TerminalOpen Kind = "terminal.opened" // someone opened the terminal in the web interface
 	Test         Kind = "test"            // "send test" in the web interface; never combined or held back
 )
 
 // Kinds are the ones a channel can choose, in the order the web interface shows them.
-var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, WGFlood, WGPlace, ConfigFailed, ChangeUndone}
+var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, WGFlood, WGPlace, ConfigFailed, ChangeUndone, TerminalOpen}
 
 // Known reports whether k is a kind a channel can choose.
 func Known(k Kind) bool {

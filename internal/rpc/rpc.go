@@ -25,6 +25,7 @@ const (
 	GuardAPI  = "/run/thermopylae/api/guard.sock"
 	Auth      = "/run/thermopylae/api/auth.sock" // opened by systemd
 	AlertsAPI = "/run/thermopylae/api/alerts.sock"
+	Terminal  = "/run/thermopylae/api/terminal.sock" // opened by systemd
 
 	// To thermo-cloud, which systemd starts when someone asks; and from it, for
 	// the little that the cloud may know and ask.

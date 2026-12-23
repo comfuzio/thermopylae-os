@@ -136,7 +136,7 @@ func main() {
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
 		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
-		"api": runAPI, "auth": auth,
+		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"export": exportSettings, "import": importSettings, "report": makeReport,
@@ -263,6 +263,12 @@ func runNetd([]string) error {
 			}
 			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
+		case "terminal":
+			var user string
+			if err := decode(&user); err != nil {
+				return nil, err
+			}
+			return nil, d.Terminal(user)
 		}
 		return servePackages(d, op, decode)
 	}
