@@ -63,9 +63,7 @@ func updateCheck() error {
 	switch {
 	case u.Update != "":
 		fmt.Printf("Version %s is available. To install it: thermo update install\n", u.Update)
-		if u.Notes != "" {
-			fmt.Printf("\nWhat is new:\n\n%s\n\n", printable(u.Notes))
-		}
+		fmt.Print(printable(news(u.News)))
 	case u.Failed != "" && u.Failed == u.Latest:
 		fmt.Println("There is nothing newer than that yet.")
 	case u.Ready == "":
@@ -81,6 +79,32 @@ func printSupport(u netd.SystemStatus, always bool) {
 	case u.Support == "soon" || always && u.SupportEnd != "":
 		fmt.Printf("This early version is supported until %s.\n", u.SupportEnd)
 	}
+}
+
+var kinds = map[string]string{"security": "Security", "new": "New", "changed": "Changed", "fixed": "Fixed", "removed": "Removed"}
+
+// news writes what is new for the console.
+func news(all []packages.Release) string {
+	var b strings.Builder
+	for _, r := range all {
+		fmt.Fprintf(&b, "\nWhat is new in %s:\n", r.Version)
+		if r.Intro != "" {
+			fmt.Fprintf(&b, "\n%s\n", r.Intro)
+		}
+		for _, g := range r.Groups {
+			b.WriteString("\n")
+			if k := kinds[g.Kind]; k != "" {
+				b.WriteString(k + ":\n")
+			}
+			for _, i := range g.Items {
+				b.WriteString("- " + i + "\n")
+			}
+		}
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // printable keeps control characters away from the terminal.
