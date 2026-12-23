@@ -6,6 +6,7 @@ import type { Status } from '../../src/lib/types.ts'
 const steer = (p: Page, c: Control) => p.request.post('/mock', { data: c })
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' })
 
+const menu = (p: Page, name: string) => p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name, exact: true }).click()
 const tab = (p: Page, name: string) => p.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click()
 
 async function login(p: Page) {
@@ -206,7 +207,7 @@ test('addresses used twice are pointed out where they can be changed', async ({ 
   await button(p, 'Done').click()
   await expect(p.getByText('This overlaps with VPN sweden (10.64.0.2).')).toBeVisible()
   await p.keyboard.press('Escape')
-  await p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'VPN' }).click()
+  await menu(p, 'VPN')
   await button(p, 'Add a VPN').click()
   await p.getByLabel('Name', { exact: true }).fill('lab')
   await p.getByLabel('Text of the file').fill('[Interface]\nPrivateKey = YNXtAzepDqRv9H52osJVDQnznT5AM11eCC3ESpwSt04=\nAddress = 10.0.20.9/32\n[Peer]\nPublicKey = Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=\nEndpoint = 192.0.2.9:51820\n')
@@ -686,6 +687,7 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await button(p, 'Use the key').click()
   await expect(settings.getByText('100.64.0.7', { exact: false })).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/vpn-tailscale.png`, fullPage: true })
+  await menu(p, 'Settings')
   await tab(p, 'Packages')
   await expect(card.getByText('Installed, 1.106.6')).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/packages.png`, fullPage: true })
@@ -738,12 +740,13 @@ test('install NetBird: what its server can still do, log in, and next to Tailsca
   await expect(p.getByLabel('Or use a setup key')).toBeHidden()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird.png`, fullPage: true })
   // Both at once need different addresses, which the page and the router say.
+  await menu(p, 'Settings')
   await tab(p, 'Packages')
   await expect(card.getByText('Installed, 0.85.2')).toBeVisible()
   const ts = p.getByRole('region', { name: 'Tailscale', exact: true })
   await ts.getByRole('button', { name: 'Install' }).click()
   await expect(ts.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
-  await p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'VPN' }).click()
+  await menu(p, 'VPN')
   await expect(settings.getByText('Something else uses the addresses of NetBird:')).toBeVisible()
   await expect(settings.getByText('Tailscale (100.64.0.0/10) and NetBird (100.64.0.0/10) overlap', { exact: false })).toBeVisible()
   await expect(settings.getByText('Nothing on the router uses 10.100.0.0/16.', { exact: false })).toBeVisible()
