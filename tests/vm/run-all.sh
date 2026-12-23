@@ -1,17 +1,29 @@
 #!/bin/bash
 # Everything that needs a VM. Takes about 25 minutes on 16 cores, without the kernel build.
+#   run-all.sh          build the images, then run all tests
+#   run-all.sh build    only build the images
+#   run-all.sh PART     only the tests of one part of tests/vm/parts, with images that are there
 set -euo pipefail
 cd "$(dirname "$0")/../.."; mkdir -p /work/vm; o=/work/out/0.1.0-dev
+part=${1:-} mine="" ran=""
+case $part in ""|build) ;; *) mine=" $(python3 tests/vm/parts.py "$part") ";; esac
 # Runs one test, then removes the disks of its virtual machines: 1 to 6 GB each,
 # and all together more than a CI machine has. After a failure they stay, to be
 # looked at. What a later test needs from an earlier one is in folders.
 vm() {
+  local began=$SECONDS
+  [ -z "$mine" ] || [[ $mine == *" $1 "* ]] || return 0
   python3 "tests/vm/test_$1.py" "${@:2}"
   rm -f /work/vm/*.qcow2 /work/vm/*.qcow2.vars
+  ran="$ran $1"
+  echo "time: $((SECONDS - began)) s for $1"
   echo "disk: $(df -h --output=avail /work | tail -1 | tr -d ' ') free after $1"
 }
-bash tests/vm/build-fixtures.sh
-VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
+if [ -z "$mine" ]; then
+  bash tests/vm/build-fixtures.sh
+  VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
+  [ "$part" != build ] || exit 0
+fi
 vm boot "$o/thermopylae-os_0.1.0.raw" 0.1.0
 vm net "$o/thermopylae-os_0.1.0.raw"
 vm router "$o/thermopylae-os_0.1.0.raw"
@@ -55,4 +67,9 @@ vm keys /work/out
 vm cloud /work/out
 vm signing
 # test_upgrade.py needs an image of an older version, so it runs before a release, by hand.
-echo ALL VM TESTS PASSED
+if [ -n "$mine" ]; then
+  [ "$(wc -w <<<"$ran")" = "$(wc -w <<<"$mine")" ] || { echo "part $part is$mine, but only$ran ran" >&2; exit 1; }
+  echo "PART $part OF THE VM TESTS PASSED:$ran"
+else
+  echo ALL VM TESTS PASSED
+fi

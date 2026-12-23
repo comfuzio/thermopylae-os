@@ -31,6 +31,8 @@ bash build/in-container.sh go test ./...
 bash build/in-container.sh bash tests/vm/run-all.sh    # needs KVM, about 25 minutes
 ```
 
+CI runs the VM tests in parts, on several machines at the same time. A new test goes into `tests/vm/run-all.sh` and into one part in `tests/vm/parts`. If it is in no part, `tests/lint.sh` fails.
+
 For the web interface, see `web/` in the [README](README.md#test). All its texts are in `web/src/texts.ts`.
 
 For network changes, the router lab alone takes 5 minutes:
