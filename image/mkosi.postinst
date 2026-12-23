@@ -16,6 +16,7 @@ echo https://updates.thermopylae-os.eu/stable/packages > "$r/usr/share/thermopyl
 echo https://cloud.thermopylae-os.eu > "$r/usr/share/thermopylae/cloud-url"
 
 install -m 755 "$SRCDIR/staged/thermo" "$r/usr/bin/thermo"
+install -m 644 "$SRCDIR/staged/changelog.txt" "$r/usr/share/thermopylae/changelog.txt"
 if [ -d "$SRCDIR/staged/web" ]; then cp -r "$SRCDIR/staged/web" "$r/usr/share/thermopylae/web"; fi
 
 # Extra initrd files: see image/initrd.

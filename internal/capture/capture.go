@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/foreign"
 )
 
 const (
@@ -199,10 +201,11 @@ func Delete(dir, name string) error {
 	return errors.Join(errs...)
 }
 
-// Read reads a file with JSON in it, and tells whether that worked.
+// Read reads a file with JSON in it, and tells whether that worked. The files
+// come from thermo-capture, a less trusted user: foreign.ReadJSON never follows
+// a link, waits on a pipe, or reads a huge file into memory.
 func Read(file string, v any) bool {
-	b, err := os.ReadFile(file)
-	return err == nil && json.Unmarshal(b, v) == nil
+	return foreign.ReadJSON(file, v)
 }
 
 func write(file string, v any) error {

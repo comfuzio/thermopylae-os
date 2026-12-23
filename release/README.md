@@ -47,7 +47,26 @@ From then on, CI builds every image with these public keys, so the image's keyri
 
 ## Each release
 
-**0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, at most 64 KiB, for people and not for developers: routers show it before they install the version. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
+**0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, for people and not for developers. Routers show it before they install the version, together with the notes of every version they skipped, and afterwards under "What changed in this version, and before". An introduction may come first, then lists under these headings, each only if it has something to say:
+
+```
+Security:
+- What was unsafe, and what the owner should do.
+
+New:
+- What the router can do now.
+
+Changed:
+- What works in another way than before.
+
+Fixed:
+- What went wrong, as people noticed it.
+
+Removed:
+- What is gone, and what to use instead.
+```
+
+`build/changelog <version>` puts the notes of all versions together, at most 64 KiB. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
 
 **1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It uploads the result as `thermopylae-os-<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
 
