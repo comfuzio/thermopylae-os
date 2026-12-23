@@ -42,7 +42,7 @@ func runAPI([]string) error {
 		return err
 	}
 	ready()
-	return s.ServeTLS(l, "", "")
+	return s.ServeTLS(api.PerAddress(l, 64), "", "")
 }
 
 // auth checks one password. systemd starts it for each login, with the
