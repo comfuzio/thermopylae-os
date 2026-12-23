@@ -162,6 +162,11 @@ def online(vm):
     wait_wan(vm)
 
 
+def install_log(vm):
+    """Why an installation of a new version failed: only the journal says it."""
+    return "the router's clock: " + vm.run("date -u; journalctl -u thermo-system-install -o short-precise --no-pager | tail -40", check=False)[1]
+
+
 def clone(raw, dst, size="16G"):
     for f in (dst, f"{dst}.vars"):
         if os.path.exists(f):

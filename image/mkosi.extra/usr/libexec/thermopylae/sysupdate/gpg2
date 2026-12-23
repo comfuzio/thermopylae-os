@@ -1,0 +1,7 @@
+#!/bin/sh
+# systemd-sysupdate checks signatures with the first "gpg2" in its PATH. When the
+# router installs a new version, it is this one: the same gpg, but the router's
+# clock does not matter. A signature is judged by its own date, as everywhere
+# else (internal/keys). Without this, a router whose clock is behind refuses a
+# version signed with a key that looks as if it came from the future.
+exec /usr/bin/gpg --ignore-time-conflict "$@"

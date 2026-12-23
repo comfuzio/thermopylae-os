@@ -4,7 +4,7 @@ before there could be several. Nothing may be lost.
 Usage: test_upgrade.py <raw dev image of the old version> <update directory of the new one>"""
 import copy, json, os, shutil, subprocess, sys
 from router_lab import CONF, W1, Lab
-from vm import ARCH, step
+from vm import ARCH, install_log, step
 
 old, new = sys.argv[1:]; root = "/work/vm/upgrade"
 arch = {"x86_64": "x86-64", "aarch64": "arm64"}[ARCH]
@@ -35,7 +35,8 @@ try:
     shown, gen, files = vm.run("thermo show"), status()["gen"], stored(); print(files)
 
     step("the update")
-    print(vm.run("thermo update install", timeout=300)[-300:]); vm.run("sync"); was = version()
+    rc, txt = vm.run("thermo update install", timeout=300, check=False); print(txt[-300:]); assert rc == 0, txt + "\n" + install_log(vm)
+    vm.run("sync"); was = version()
     vm.p.sendline(b"thermo restart"); vm.login(180); assert vm.wait_booted() == "running", vm.run("systemctl --failed")
     print("now", version()); assert version() != was; works()
     s = status(); print({k: s[k] for k in ("gen", "confirmed", "mode")}, s["lines"])
