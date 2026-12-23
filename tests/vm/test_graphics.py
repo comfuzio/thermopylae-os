@@ -39,7 +39,7 @@ def sensor(celsius):
     vm.run(f"echo {celsius * 1000} > /run/hwmon/hwmon0/temp1_input")
 
 
-speeds = lambda: vm.run("cat /run/drm/card1/gt/gt0/rps_{min,boost,max}_freq_mhz").split()
+speeds = lambda: vm.run("cd /run/drm/card1/gt/gt0; for x in min boost max; do echo $(cat rps_${x}_freq_mhz); done").split()
 guard = lambda: (lab.status().get("containers") or {}).get("graphics") or {}
 
 
