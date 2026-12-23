@@ -290,7 +290,11 @@ func Ruleset(c *config.Config) string {
 // every packet. Nor a WAN whose speed is shaped, since shaped downloads would
 // miss it, one for telephone or TV, or one on a port with something else.
 func FastPorts(c *config.Config) (ports, devs []string) {
-	if c.FastPath == "off" {
+	// Suricata must see the traffic. The fast path sends a connection straight
+	// from one card to the other, past the forward chain where Suricata's IPS
+	// queue sits, and in IDS mode past what it reads off the cards. So there is
+	// no fast path while Suricata is on, whichever mode it is in.
+	if c.FastPath == "off" || c.Package("suricata") != "" {
 		return nil, nil
 	}
 	for _, p := range c.Ports {
