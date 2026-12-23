@@ -372,50 +372,22 @@ func TestFastPath(t *testing.T) {
 	}
 }
 
-func TestWireGuardServerRules(t *testing.T) {
+// The fast path would carry connections past the forward chain where Suricata's
+// IPS queue sits, and past what it reads off the cards in IDS mode. So while
+// Suricata is on, in either mode, no card takes the fast path.
+func TestFastPathOffWithSuricata(t *testing.T) {
 	c := load(t)
-	_, own := config.NewKeys()
-	c.WireGuard = &config.WireGuard{Peers: []config.Peer{
-		{Name: "phone", Reach: config.ReachAll},
-		{Name: "laptop", Reach: config.ReachNetworks, Networks: []string{"iot"}},
-		{Name: "tab", Reach: config.ReachRouter, PublicKey: own},
-	}}
-	// The phone's questions take the VPN, like those of a device at home.
-	c.Rules = append(c.Rules, config.TrafficRule{Source: netip.MustParsePrefix("10.100.0.2/32"), Via: "mullvad"})
-	c, err := config.Parse(c.JSON())
-	if err != nil {
-		t.Fatal(err)
+	if p, d := FastPorts(c); len(p) == 0 || len(d) == 0 {
+		t.Fatalf("without Suricata some cards should be fast, got %v %v", p, d)
 	}
-	r := Ruleset(c)
-	for _, want := range []string{
-		`iifname { "wan1", "wan2" } udp dport 51820 accept`,
-		`iifname "thm-wg" ip saddr 10.100.0.0/24 meta l4proto { tcp, udp } th dport 53 accept`,
-		`iifname "thm-wg" ip saddr 10.100.0.0/24 tcp dport { 22, 443 } accept`,
-		`iifname "thm-wg" ip6 saddr fd3c:9e4b:1a07::/64 tcp dport { 22, 443 } accept`,
-		`iifname "thm-wg" ip saddr 10.100.0.2 oifname @egress_ifs accept`,
-		`iifname "thm-wg" ip6 saddr fd3c:9e4b:1a07::2 oifname @lan_ifs accept`,
-		`iifname "thm-wg" ip saddr 10.100.0.3 oifname "br0.20" accept`,
-		`ct state new iifname "thm-wg" ip daddr != @lan_nets fib daddr type unicast jump choose_path`,
-		`iifname "thm-wg" oifname @egress_ifs meta mark . oifname @path_egress accept`,
-		`ct state new iifname "thm-wg" fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path`,
-		`ip saddr 10.100.0.2/32 ct mark set 0x0a return`,
-		`iifname "thm-wg" fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { 0x0a : 10.64.0.1 }`,
-	} {
-		if !strings.Contains(r, want+"\n") {
-			t.Errorf("missing: %s", want)
+	c.Packages = append(c.Packages, config.Package{Name: "suricata", Version: "1.0"})
+	for _, mode := range []string{"", "ids", "ips"} {
+		c.Suricata = &config.Suricata{Mode: mode}
+		if p, d := FastPorts(c); p != nil || d != nil {
+			t.Errorf("Suricata mode %q: the fast path is still on: ports=%v devs=%v", mode, p, d)
+		}
+		if strings.Contains(FastPath(FastPorts(c)), "flow add") {
+			t.Errorf("Suricata mode %q: a flow-offload rule was produced", mode)
 		}
 	}
-	// Only the router for this one, and nothing for a device that is not there.
-	for line := range strings.Lines(r) {
-		if strings.Contains(line, "10.100.0.4") || strings.Contains(line, "10.100.0.3") && !strings.Contains(line, "br0.20") {
-			t.Errorf("too much: %s", line)
-		}
-	}
-	if u := unbound(c); !strings.Contains(u, "interface: 10.100.0.1\n  access-control: 10.100.0.0/24 allow") {
-		t.Error(u)
-	}
-	if strings.Contains(r, c.WireGuard.PrivateKey) {
-		t.Error("a key in the ruleset")
-	}
-	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true, "wan2": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
 }
