@@ -10,7 +10,7 @@ export const t = {
   loading: 'Loading…',
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
-    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History',
+    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History', more: 'More',
     unread: (n: number) => `${n} new`,
     internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', channels: 'Alerts', blocking: 'DNS blocking', packages: 'Packages', containers: 'Containers', updates: 'Updates', cloud: 'Cloud', assistant: 'Assistant', tools: 'Tools', system: 'System', security: 'Security',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },

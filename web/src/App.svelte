@@ -30,12 +30,16 @@
   import Updates from './pages/Updates.svelte'
   import Security from './pages/Security.svelte'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
-    ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/vpn', t.nav.vpn, Vpn], ['/settings/routing', t.nav.routing, Routing],
+    ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/routing', t.nav.routing, Routing],
     ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/blocking', t.nav.blocking, Blocking], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency }
+  /** A phone has room for the first four. The others open above the bar. */
+  const extra = main.slice(4)
+  let more = $state(false)
+  const inExtra = $derived(extra.some(([p]) => here(p)))
   const inSettings = $derived(place.path.startsWith('/settings'))
   const setting = $derived(settings.find((s) => s[0] === place.path) ?? settings[0])
   const Page = $derived(inSettings ? setting[2] : (pages[place.path] ?? Dashboard))
@@ -63,8 +67,12 @@
   }
   function leave(e: BeforeUnloadEvent) { if (app.dirty) e.preventDefault() }
 </script>
-<svelte:window onclick={follow} onbeforeunload={leave} />
+<svelte:window onclick={(e) => { if (!(e.target as Element).closest('.more')) more = false; follow(e) }} onkeydown={(e) => { if (e.key === 'Escape') more = false }} onbeforeunload={leave} />
 
+{#snippet badge()}<span class="badge" aria-label={t.nav.unread(app.unread)}>{app.unread > 99 ? '99+' : app.unread}</span>{/snippet}
+{#snippet item(path: string, name: string, icon: IconName)}
+  <a href={path} aria-current={here(path) ? 'page' : undefined}><span class="icon"><Icon name={icon} size={22} />{#if path === '/alerts' && app.unread}{@render badge()}{/if}</span><span>{name}</span></a>
+{/snippet}
 {#if app.session === 'out'}
   <Login />
 {:else if app.session === 'unknown'}
@@ -74,9 +82,9 @@
   <div class="shell">
     <nav class="rail" aria-label={t.nav.main}>
       <img src="/icon.svg" alt="" width="32" height="32" />
-      {#each main as [path, name, icon] (path)}
-        <a href={path} aria-current={here(path) ? 'page' : undefined}><span class="icon"><Icon name={icon} size={22} />{#if path === '/alerts' && app.unread}<span class="badge" aria-label={t.nav.unread(app.unread)}>{app.unread > 99 ? '99+' : app.unread}</span>{/if}</span><span>{name}</span></a>
-      {/each}
+      {#each main.slice(0, 4) as [path, name, icon] (path)}{@render item(path, name, icon)}{/each}
+      <button class="more" type="button" class:current={inExtra} aria-expanded={more} aria-controls="extra" onclick={() => (more = !more)}><span class="icon"><Icon name="more" size={22} />{#if app.unread}{@render badge()}{/if}</span><span>{t.nav.more}</span></button>
+      <div id="extra" class="extra" class:open={more}>{#each extra as [path, name, icon] (path)}{@render item(path, name, icon)}{/each}</div>
     </nav>
     <div class="right">
       <header>
@@ -113,9 +121,11 @@
   .shell { display: flex; min-height: 100dvh; }
   .rail { position: sticky; top: 0; height: 100dvh; width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--line); }
   .rail img { margin-bottom: 12px; }
-  .rail a { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
+  .extra { display: contents; }
+  .rail a, .more { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
+  .more { display: none; border: 0; background: none; }
   .rail a:hover { background: var(--hover); }
-  .rail a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+  .rail a[aria-current], .more.current { color: var(--accent); background: var(--accent-soft); }
   .icon { position: relative; display: flex; }
   .badge { position: absolute; top: -6px; left: 14px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad-fill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
   .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -132,6 +142,10 @@
     .shell { flex-direction: column-reverse; }
     .rail { position: fixed; inset: auto 0 0; top: auto; width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); z-index: 3; }
     .rail img { display: none; }
+    .more { display: grid; }
+    .rail a, .more { flex: 1; width: auto; min-width: 0; }
+    .extra { display: none; }
+    .extra.open { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; position: absolute; inset: auto 0 100%; padding: 8px; background: var(--raised); border-top: 1px solid var(--line); box-shadow: 0 -8px 20px rgb(20 30 45 / 0.12); }
     main { padding: 16px 12px 90px; }
     .padded { padding-bottom: 170px; }
     header { padding-left: 14px; }

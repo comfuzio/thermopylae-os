@@ -6,6 +6,7 @@ import type { Status } from '../../src/lib/types.ts'
 const steer = (p: Page, c: Control) => p.request.post('/mock', { data: c })
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' })
 
+const menu = (p: Page, name: string) => p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name, exact: true }).click()
 const tab = (p: Page, name: string) => p.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click()
 
 async function login(p: Page) {
@@ -50,7 +51,7 @@ test('log in, look around, log out', async ({ page: p }) => {
   await expect(p.getByText('Online, but a connection is down')).toBeVisible()
   await expect(p.getByText('The VPN is down, so guest is offline.', { exact: false })).toBeVisible()
   await expect(p.getByText('Internet connection wan2 is down')).toBeVisible()
-  for (const name of ['Ports', 'Devices', 'History', 'Settings']) {
+  for (const name of ['Ports', 'Devices', 'VPN', 'History', 'Settings']) {
     await p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name }).click()
     await expect(p.locator('main h1')).toBeVisible()
   }
@@ -206,7 +207,7 @@ test('addresses used twice are pointed out where they can be changed', async ({ 
   await button(p, 'Done').click()
   await expect(p.getByText('This overlaps with VPN sweden (10.64.0.2).')).toBeVisible()
   await p.keyboard.press('Escape')
-  await tab(p, 'VPN')
+  await menu(p, 'VPN')
   await button(p, 'Add a VPN').click()
   await p.getByLabel('Name', { exact: true }).fill('lab')
   await p.getByLabel('Text of the file').fill('[Interface]\nPrivateKey = YNXtAzepDqRv9H52osJVDQnznT5AM11eCC3ESpwSt04=\nAddress = 10.0.20.9/32\n[Peer]\nPublicKey = Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=\nEndpoint = 192.0.2.9:51820\n')
@@ -228,7 +229,7 @@ test('someone else changed the configuration meanwhile', async ({ page: p }) => 
 })
 
 test('send a network through a new VPN, without storing its key', async ({ page: p }) => {
-  await open(p, '/settings/vpn')
+  await open(p, '/vpn')
   await button(p, 'Add a VPN').click()
   await p.locator('input[type=file]').setInputFiles({ name: 'CH Zürich.conf', mimeType: 'text/plain', buffer: Buffer.from('[Interface]\nPrivateKey = SECRETSECRET\nAddress = 10.66.0.2/32\nDNS = 10.64.0.1\nPostUp = rm -rf /\n[Peer]\nPublicKey = abc\nEndpoint = 192.0.2.9:51820\n') })
   await expect(p.getByLabel('Name', { exact: true })).toHaveValue('ch-z-rich')
@@ -499,7 +500,7 @@ test('ports that work as a switch, and a loop', async ({ page: p }) => {
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
-  for (const path of ['/', '/ports', '/devices', '/history', ...['networks', 'internet', 'vpn', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'containers', 'updates', 'cloud', 'assistant', 'system'].map((x) => `/settings/${x}`)]) {
+  for (const path of ['/', '/ports', '/devices', '/vpn', '/history', ...['networks', 'internet', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'containers', 'updates', 'cloud', 'assistant', 'system'].map((x) => `/settings/${x}`)]) {
     await p.goto(path)
     await expect(p.locator('main h1')).toBeVisible()
     await p.waitForTimeout(200)
@@ -511,6 +512,39 @@ test('a phone', async ({ page: p }) => {
   await expect(p.getByText('Changes saved')).toBeVisible()
   const s: Status = await (await p.request.get('/api/status')).json()
   expect(s.pending).toBeNull()
+})
+
+test('VPN is in the main menu, and its old address still works', async ({ page: p }) => {
+  await open(p, '/settings/vpn')
+  await expect(p).toHaveURL(/\/vpn$/)
+  expect(new URL(p.url()).pathname).toBe('/vpn')
+  await expect(p.getByRole('heading', { name: 'VPN', level: 1 })).toBeVisible()
+  const menu = p.getByRole('navigation', { name: 'Main menu' })
+  await expect(menu.getByRole('link', { name: 'VPN' })).toHaveAttribute('aria-current', 'page')
+  await expect(menu.getByRole('button', { name: 'More' })).toBeHidden() // only on a phone
+  await menu.getByRole('link', { name: 'Settings' }).click()
+  await expect(p.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'VPN' })).toHaveCount(0)
+})
+
+test('the menu of a phone: four pages, and the others under More', async ({ page: p }) => {
+  await p.setViewportSize({ width: 360, height: 700 })
+  await open(p, '/')
+  await steer(p, { down: ['wan2'] })
+  const menu = p.getByRole('navigation', { name: 'Main menu' }), more = menu.getByRole('button', { name: /More/ })
+  await expect(menu.getByRole('link')).toHaveCount(4)
+  await expect(more.getByLabel('1 new')).toBeVisible({ timeout: 15_000 }) // the page asks every 10 seconds
+  await more.click()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await p.keyboard.press('Escape')
+  await expect(menu.getByRole('link', { name: 'Settings' })).toBeHidden()
+  await more.click()
+  await p.locator('main h1').click()
+  await expect(menu.getByRole('link', { name: 'Settings' })).toBeHidden()
+  await more.click()
+  await menu.getByRole('link', { name: 'Settings' }).click()
+  await expect(p.getByRole('navigation', { name: 'Settings' })).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Settings' })).toBeHidden()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
 
 test('alerts are listed, counted until seen', async ({ page: p }) => {
@@ -692,6 +726,7 @@ test('install Tailscale, log in, and remove it again', async ({ page: p }) => {
   await button(p, 'Use the key').click()
   await expect(settings.getByText('100.64.0.7', { exact: false })).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/vpn-tailscale.png`, fullPage: true })
+  await menu(p, 'Settings')
   await tab(p, 'Packages')
   await expect(card.getByText('Installed, 1.106.6')).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/packages.png`, fullPage: true })
@@ -744,12 +779,13 @@ test('install NetBird: what its server can still do, log in, and next to Tailsca
   await expect(p.getByLabel('Or use a setup key')).toBeHidden()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/netbird.png`, fullPage: true })
   // Both at once need different addresses, which the page and the router say.
+  await menu(p, 'Settings')
   await tab(p, 'Packages')
   await expect(card.getByText('Installed, 0.85.2')).toBeVisible()
   const ts = p.getByRole('region', { name: 'Tailscale', exact: true })
   await ts.getByRole('button', { name: 'Install' }).click()
   await expect(ts.getByText('It starts when you apply the change below.', { exact: false })).toBeVisible()
-  await tab(p, 'VPN')
+  await menu(p, 'VPN')
   await expect(settings.getByText('Something else uses the addresses of NetBird:')).toBeVisible()
   await expect(settings.getByText('Tailscale (100.64.0.0/10) and NetBird (100.64.0.0/10) overlap', { exact: false })).toBeVisible()
   await expect(settings.getByText('Nothing on the router uses 10.100.0.0/16.', { exact: false })).toBeVisible()
@@ -1203,7 +1239,7 @@ test('smart queues, and the delay under load before and after', async ({ page: p
 })
 
 test('a WireGuard server: a phone reaches home, with a QR code and a file', async ({ page: p }) => {
-  await open(p, '/settings/vpn')
+  await open(p, '/vpn')
   const card = p.getByRole('region', { name: 'WireGuard server' })
   await expect(card.getByText('The server is off.', { exact: false })).toBeVisible()
   await card.getByRole('button', { name: 'Turn on' }).click()
@@ -1588,7 +1624,7 @@ test('a problem report: read first, then saved or an issue without it', async ({
 
 test('several WireGuard servers, each with its own port and devices', async ({ page: p }) => {
   await steer(p, { vpns: true })
-  await open(p, '/settings/vpn')
+  await open(p, '/vpn')
   const server = (name: string) => p.getByRole('region', { name: `WireGuard server ${name}`, exact: true })
   await expect(server('home').getByText('23 unknown addresses tried this port in the last 24 hours', { exact: false })).toBeVisible()
   await button(p, 'New WireGuard server').click()
@@ -1604,7 +1640,7 @@ test('several WireGuard servers, each with its own port and devices', async ({ p
 })
 
 test('a second WireGuard server, turned off and on', async ({ page: p }) => {
-  await open(p, '/settings/vpn')
+  await open(p, '/vpn')
   const server = (name: string) => p.getByRole('region', { name: `WireGuard server ${name}`, exact: true }), dialog = p.getByRole('dialog')
   const apply = async () => { await button(p, 'Review and apply').click(); await button(p, 'Apply changes').click(); await button(p, 'Keep changes').click(); await button(p, 'Close').last().click() }
   await button(p, 'Turn on').click()
@@ -1630,7 +1666,7 @@ test('a second WireGuard server, turned off and on', async ({ page: p }) => {
   await looks(p, 'wireguard-servers')
   await p.goto('/')
   await expect(p.getByText('Somebody floods the port of work.', { exact: false })).toBeVisible()
-  await p.goto('/settings/vpn')
+  await p.goto('/vpn')
   await server('work').getByRole('switch', { name: 'Turned on' }).uncheck()
   await button(p, 'Review and apply').click()
   await expect(p.getByText('WireGuard server work: state Turned on → Turned off')).toBeVisible()
@@ -1642,7 +1678,7 @@ test('a second WireGuard server, turned off and on', async ({ page: p }) => {
 })
 
 test('a WireGuard device shows its traffic and can be turned off', async ({ page: p }) => {
-  await open(p, '/settings/vpn')
+  await open(p, '/vpn')
   const card = p.getByRole('region', { name: 'WireGuard server' })
   await card.getByRole('button', { name: 'Turn on' }).click()
   await card.getByRole('button', { name: 'Add a device' }).click()
