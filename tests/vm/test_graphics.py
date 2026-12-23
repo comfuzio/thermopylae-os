@@ -74,7 +74,7 @@ try:
     step("the undo takes the permission back")
     more = copy.deepcopy(conf); more["containers"][0]["graphics"] = True
     vm.run(f"thermo apply {lab.write('m', more)}", timeout=180); lab.wait("plain", lambda: runs("plain") and dri("plain") == ["renderD128"], 60)
-    vm.run("thermo rollback", timeout=90); lab.wait("plain without it", lambda: runs("plain") and dri("plain") == [], 60)
+    vm.run("thermo rollback", timeout=90); lab.wait("plain without it", lambda: runs("plain") and dri("plain") == [], 120)  # four containers stop and start at once
     assert dri("cam") == ["renderD128"] and routes()
 
     step("a compose file as Frigate has it")
