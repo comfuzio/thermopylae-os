@@ -45,7 +45,7 @@
   </div>
   {#each networks as n (n.name)}
     <section class="card" aria-label={n.name}>
-      <div class="spread head"><div class="row"><h2>{n.name}</h2><span class="tag">{n.kind === 'containers' ? t.devices.containers : t.devices.vlan(n.vlan)}</span><span class="soft small"><Copy text={n.address.split('/')[0]!} what={t.devices.router} />/{n.address.split('/')[1]}</span></div><span class="soft small numbers">{t.devices.count(n.total.length, n.total.filter((x) => x.port).length)}</span></div>
+      <div class="spread head"><div class="row"><h2>{n.name}</h2><span class="tag">{n.kind === 'containers' ? t.devices.containers : t.devices.vlan(n.vlan)}</span><span class="soft small"><Copy text={n.address.split('/')[0]!} more="/{n.address.split('/')[1]}" what={t.devices.router} /></span></div><span class="soft small numbers">{t.devices.count(n.total.length, n.total.filter((x) => x.port).length)}</span></div>
       {#if n.shown.length}
         <table class="table">
           <thead><tr><th class="name">{t.devices.name}</th><th>{t.devices.ip}</th><th>{t.devices.macShort}</th><th class="port">{t.devices.port}</th><th class="seen">{t.devices.seen}</th></tr></thead>

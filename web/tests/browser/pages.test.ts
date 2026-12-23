@@ -1620,8 +1620,9 @@ async function looks(p: Page, name: string) {
   for (const [size, width, height] of [['desktop', 1280, 900], ['phone', 375, 812]] as const)
     for (const dark of [false, true]) {
       await p.setViewportSize({ width, height })
-      await p.evaluate((d) => { document.documentElement.dataset.theme = d ? 'dark' : 'light' }, dark)
-      expect(await p.evaluate(() => document.documentElement.scrollWidth), `${name}, ${size}`).toBeLessThanOrEqual(width)
+      await p.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+      // The charts take their new size in the next frame.
+      await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth), { message: `${name}, ${size}`, timeout: 2000 }).toBeLessThanOrEqual(width)
       if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/${name}-${size}-${dark ? 'dark' : 'light'}.png`, fullPage: true })
     }
   await p.setViewportSize({ width: 1280, height: 720 })
@@ -1678,6 +1679,8 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
       await open(p, '/devices')
       const press = (name: string) => (touch ? button(p, name).tap() : button(p, name).click())
       const has = () => p.evaluate(() => navigator.clipboard.readText())
+      await press('The router: 10.0.10.1, Copy') // shown with its /24
+      await expect.poll(has).toBe('10.0.10.1')
       const row = p.getByRole('region', { name: 'home', exact: true }).getByRole('row', { name: /laptop/ })
       const [ip, mac] = await row.locator('.copy .text').allTextContents()
       expect(ip).toMatch(/^10\.0\.10\.\d+$/)
