@@ -587,7 +587,15 @@ func unbound(c *config.Config) string {
 	}
 	p("  trust-anchor-file: \"/usr/share/dns-root-data/root.key\"\n  harden-glue: yes\n  harden-dnssec-stripped: yes\n  qname-minimisation: yes\n  hide-identity: yes\n  hide-version: yes")
 	p("  # Public names must not point into your networks (DNS rebinding).")
-	for _, x := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
+	for _, x := range []string{
+		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+		// Also loopback, "this host", carrier-grade NAT, and the IPv6 forms that
+		// reach the same places: loopback, link-local, unique-local, IPv4-mapped,
+		// IPv4-compatible and NAT64. Without these a public name could still point
+		// a device at the router or the LAN (DNS rebinding) through one of them.
+		"127.0.0.0/8", "0.0.0.0/8", "100.64.0.0/10",
+		"::1/128", "::/128", "fe80::/10", "fc00::/7", "::ffff:0:0/96", "::/96", "64:ff9b::/96",
+	} {
 		p("  private-address: %s", x)
 	}
 	if len(c.DNS.Servers) > 0 {

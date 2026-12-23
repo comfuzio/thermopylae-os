@@ -340,3 +340,19 @@ func TestFastPath(t *testing.T) {
 		t.Error("it is off")
 	}
 }
+
+// A name from the internet must never answer with an address inside your own
+// network, the router itself, or an address that reaches them another way. This
+// covers the forms beyond plain IPv4 private ranges (DNS rebinding).
+func TestResolverRefusesPrivateAnswers(t *testing.T) {
+	conf := unbound(load(t))
+	for _, must := range []string{
+		"private-address: 127.0.0.0/8", "private-address: 0.0.0.0/8", "private-address: 100.64.0.0/10",
+		"private-address: ::1/128", "private-address: fe80::/10", "private-address: fc00::/7",
+		"private-address: ::ffff:0:0/96", "private-address: ::/96", "private-address: 64:ff9b::/96",
+	} {
+		if !strings.Contains(conf, must) {
+			t.Errorf("the resolver may hand out a private address: missing %q", must)
+		}
+	}
+}
