@@ -942,7 +942,14 @@ test('install a new version, and restart into it', async ({ page: p }) => {
   await open(p, '/')
   await expect(p.getByText('Version 0.2.0 is available.')).toBeVisible()
   await p.getByRole('link', { name: 'Show what is new' }).click()
-  await expect(p.getByText('Tailscale can be installed.', { exact: false })).toBeVisible()
+  // Also what was new in the version between them, and nothing is taken as HTML.
+  const next = p.getByRole('region', { name: 'What is new in 0.2.0' }), past = p.getByText('What changed in this version, and before')
+  await expect(next.getByRole('heading')).toHaveText(['What is new in 0.2.0', 'New', 'Removed'])
+  await expect(next.getByRole('listitem')).toHaveText(['The router shows new versions and installs them.', 'Tailscale can be installed.', 'The old <b>button</b>.'])
+  await expect(p.getByRole('region', { name: 'What is new in 0.1.1' }).getByRole('listitem')).toHaveText(['A line that was down is shown as down.'])
+  await expect(p.getByText('The first version.')).toBeHidden()
+  await past.click()
+  await expect(p.getByText('The first version.')).toBeVisible()
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/updates.png`, fullPage: true })
   await button(p, 'Install 0.2.0').click()
   await expect(p.getByText(/Installing… \d+ %/)).toBeVisible()
@@ -954,6 +961,10 @@ test('install a new version, and restart into it', async ({ page: p }) => {
   expect(questions).toEqual([expect.stringContaining('Restart now and start version 0.2.0?')])
   await expect(p.getByText('thermopylae-os 0.2.0')).toBeVisible()
   await expect(p.getByText('This is the newest version.')).toBeVisible()
+  // What came with it can still be read.
+  await expect(p.getByText('Tailscale can be installed.')).toBeHidden()
+  await past.click()
+  await expect(p.getByText('Tailscale can be installed.')).toBeVisible()
   await expect(button(p, 'Restart the router')).toBeVisible()
 })
 
