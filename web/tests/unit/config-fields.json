@@ -95,6 +95,7 @@
   "tailscale.hostname",
   "tailscale.manage",
   "tailscale.networks[]",
+  "terminal",
   "through[].as",
   "through[].name",
   "through[].pbit",
