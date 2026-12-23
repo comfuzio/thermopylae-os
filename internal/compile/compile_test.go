@@ -371,3 +371,23 @@ func TestFastPath(t *testing.T) {
 		t.Error("it is off")
 	}
 }
+
+// The fast path would carry connections past the forward chain where Suricata's
+// IPS queue sits, and past what it reads off the cards in IDS mode. So while
+// Suricata is on, in either mode, no card takes the fast path.
+func TestFastPathOffWithSuricata(t *testing.T) {
+	c := load(t)
+	if p, d := FastPorts(c); len(p) == 0 || len(d) == 0 {
+		t.Fatalf("without Suricata some cards should be fast, got %v %v", p, d)
+	}
+	c.Packages = append(c.Packages, config.Package{Name: "suricata", Version: "1.0"})
+	for _, mode := range []string{"", "ids", "ips"} {
+		c.Suricata = &config.Suricata{Mode: mode}
+		if p, d := FastPorts(c); p != nil || d != nil {
+			t.Errorf("Suricata mode %q: the fast path is still on: ports=%v devs=%v", mode, p, d)
+		}
+		if strings.Contains(FastPath(FastPorts(c)), "flow add") {
+			t.Errorf("Suricata mode %q: a flow-offload rule was produced", mode)
+		}
+	}
+}
