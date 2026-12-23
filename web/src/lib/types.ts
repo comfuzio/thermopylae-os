@@ -7,10 +7,10 @@ export interface Network { name: string; vlan: number; address: string; dhcp?: D
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
-  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; graphics?: boolean; stopped?: boolean
 }
 export interface ContainerState {
-  name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
+  name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean; problem?: string
   update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }
 }
 export interface WAN {

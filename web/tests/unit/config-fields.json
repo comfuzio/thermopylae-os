@@ -18,6 +18,7 @@
   "containers[].cpus",
   "containers[].env{}",
   "containers[].from[]",
+  "containers[].graphics",
   "containers[].image",
   "containers[].memory_mb",
   "containers[].name",

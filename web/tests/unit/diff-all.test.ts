@@ -55,7 +55,7 @@ const everything: Config = {
   updates: { check: 'daily' },
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
-    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true,
+    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, graphics: true, cpus: 0.5, stopped: true,
   }],
 }
 

@@ -6,11 +6,13 @@ import (
 	"math"
 	"net/netip"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/graphics"
 )
 
 // Result is what a compose file becomes, and what the administrator should know.
@@ -23,7 +25,6 @@ type Result struct {
 var refused = map[string]string{
 	"privileged":   "it would give the container full power over the router",
 	"cap_add":      "it would give the container more rights on the router",
-	"devices":      "it would give the container the router's devices",
 	"pid":          "it would share the router's processes",
 	"ipc":          "it would share the router's memory",
 	"userns_mode":  "it would run the container as root of the router",
@@ -42,7 +43,7 @@ var refused = map[string]string{
 // Left out, because it does not matter here or the router does it its own way.
 var ignored = map[string]bool{
 	"container_name": false, "image": false, "command": false, "environment": false, "ports": false, "volumes": false,
-	"mem_limit": false, "shm_size": false, "cpus": false, "deploy": false, "restart": false,
+	"mem_limit": false, "shm_size": false, "cpus": false, "deploy": false, "restart": false, "devices": false, "group_add": false,
 	"depends_on": true, "networks": true, "healthcheck": true, "labels": true, "logging": true, "hostname": true,
 	"stop_grace_period": true, "stop_signal": true, "tty": true, "stdin_open": true, "expose": true, "init": true,
 	"working_dir": true, "user": true, "ulimits": true, "dns": true, "extra_hosts": true, "domainname": true,
@@ -189,6 +190,16 @@ func service(key string, s *Map) (*config.Container, []string, error) {
 	if v, ok := s.Get("container_name"); ok {
 		x.Name = label(str(v))
 	}
+	graphicsChip, err := devices(get(s, "devices"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if x.Graphics = graphicsChip; graphicsChip {
+		notes = append(notes, "it asks for the graphics chip. "+graphics.Warning)
+	}
+	if _, ok := s.Get("group_add"); ok {
+		notes = append(notes, "left out: group_add. The router adds the group of the graphics chip itself")
+	}
 	x.Image = qualify(str(get(s, "image")))
 	if x.Image == "" {
 		return nil, nil, errors.New("it has no image")
@@ -287,6 +298,48 @@ func service(key string, s *Map) (*config.Container, []string, error) {
 	}
 	return x, notes, nil
 }
+
+// devices accepts the render node of a graphics chip, alone or with the rest of
+// its folder: the router finds the right one itself, and gives nothing else.
+func devices(v any) (graphics bool, err error) {
+	l, ok := v.([]any)
+	if !ok {
+		if str(v) == "" { // none, or an empty list
+			return false, nil
+		}
+		return false, errors.New("devices: expected a list")
+	}
+	for _, d := range l {
+		src, dst, mode := "", "", ""
+		if m, ok := d.(*Map); ok {
+			src, dst, mode = str(get(m, "source")), str(get(m, "target")), str(get(m, "permissions"))
+		} else {
+			f := strings.SplitN(str(d), ":", 3)
+			src = f[0]
+			if len(f) > 1 {
+				dst = f[1]
+			}
+			if len(f) > 2 {
+				mode = f[2]
+			}
+		}
+		src, dst = strings.TrimSuffix(src, "/"), strings.TrimSuffix(cmp(dst, src), "/")
+		switch {
+		case src != "/dev/dri" && !renderNode.MatchString(src):
+			why := "it would give the container one of the router's devices"
+			if strings.HasPrefix(src, "/dev/dri/card") {
+				why = "it controls the screen. For the graphics chip, name /dev/dri/renderD128"
+			}
+			return false, fmt.Errorf("the device %s is refused: %s", src, why)
+		case dst != src || strings.Trim(mode, "rwm") != "":
+			return false, fmt.Errorf("the device %s is refused: it must have the same path in the container", src)
+		}
+		graphics = true
+	}
+	return graphics, nil
+}
+
+var renderNode = regexp.MustCompile(`^/dev/dri/renderD[0-9]{1,3}$`)
 
 func cmp(a, b string) string {
 	if a != "" {

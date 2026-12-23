@@ -63,7 +63,7 @@
       ...(ports.length ? { ports, from: [...x.from] } : {}),
       ...(x.command.trim() ? { command: x.command.trim().split(/\s+/) } : {}),
       ...(Object.keys(env).length ? { env } : {}), ...(volumes.length ? { volumes } : {}),
-      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.stopped ? { stopped: true } : {}),
+      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(d.containers[x.at]?.graphics ? { graphics: true } : {}), ...(x.stopped ? { stopped: true } : {}),
     }
     if (x.at < 0) d.containers.push(next)
     else d.containers[x.at] = next
@@ -107,7 +107,8 @@
         <td data-label={c.address} class="numbers">{x.address}{#if x.ports?.length} · {x.ports.join(', ')}{/if}</td>
         <td data-label={c.state}><span class="state"><span class="dot" class:up={s?.state === 'running'} class:down={s?.state === 'failed'}></span>{s ? c.states[s.state] : c.states.planned}</span>
           {#if s?.restarts}<span class="soft small"> · {c.restarts(s.restarts)}</span>{/if}
-          {#if s?.update && !s.updating}<span class="soft small"> · {c.results[s.update.result]}</span>{/if}</td>
+          {#if s?.update && !s.updating}<span class="soft small"> · {c.results[s.update.result]}</span>{/if}
+          {#if s?.problem}<br /><span class="soft small">{s.problem}</span>{/if}</td>
         <td data-label={c.memory} class="numbers">{s?.state === 'running' ? c.used(mb(s.memory), x.memory_mb ?? 256) : ''}</td>
         <td><div class="row">
           {#if s && s.state !== 'off'}

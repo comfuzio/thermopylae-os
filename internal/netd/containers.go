@@ -34,6 +34,7 @@ type ContainerStatus struct {
 	Restarts int    `json:"restarts"`
 	Since    string `json:"since,omitempty"`
 	Updating bool   `json:"updating,omitempty"`
+	Problem  string `json:"problem,omitempty"` // why it cannot start on this machine
 	// Update says how the last look for a newer image ended.
 	Update *ContainerUpdate `json:"update,omitempty"`
 }
@@ -59,7 +60,13 @@ type ContainerSpec struct {
 	// The variables, see config.Container.Variables.
 	File string   `json:"file,omitempty"`
 	Own  []string `json:"own,omitempty"`
+	// Graphics adds the render node when it starts: before that, the driver may
+	// not be loaded, and the number of the node not known.
+	Graphics bool `json:"graphics,omitempty"`
 }
+
+// ProblemFile says why a container cannot start on this machine.
+func ProblemFile(name string) string { return ContainerRun + "/" + name + ".problem" }
 
 func unitOf(name string) string { return "thermo-container@" + name + ".service" }
 
@@ -127,7 +134,7 @@ func containers(c *config.Config) {
 		}
 		running[x.Name] = true
 		file, own := x.Variables()
-		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own})
+		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own, Graphics: x.Graphics})
 		// Its variables may hold passwords.
 		changed, err := writeFileMode(ContainerRun+"/"+x.Name+".json", spec, 0o600)
 		if err != nil {
@@ -149,6 +156,7 @@ func containers(c *config.Config) {
 			}
 			os.Remove(f)
 			os.Remove(config.EnvFile(name))
+			os.Remove(ProblemFile(name))
 		}
 	}
 }
@@ -208,8 +216,11 @@ func containerStatus(c *config.Config) *ContainersStatus {
 				st.State = "failed"
 			}
 		}
+		if b, err := os.ReadFile(ProblemFile(x.Name)); err == nil && st.State != "running" {
+			st.State, st.Problem = "failed", strings.TrimSpace(string(b))
+		}
 		if x.Stopped {
-			st.State = "off"
+			st.State, st.Problem = "off", ""
 		}
 		if b, err := os.ReadFile("/sys/fs/cgroup/containers.slice/" + unitOf(x.Name) + "/memory.current"); err == nil {
 			st.Memory, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)

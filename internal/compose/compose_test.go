@@ -165,3 +165,47 @@ func TestSharedMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestGraphics(t *testing.T) {
+	for in, want := range map[string]bool{
+		"    devices:\n      - /dev/dri\n":                                    true,
+		"    devices:\n      - /dev/dri:/dev/dri\n":                           true,
+		"    devices:\n      - /dev/dri/:/dev/dri/\n":                         true,
+		"    devices:\n      - /dev/dri/renderD128\n":                         true,
+		"    devices:\n      - /dev/dri/renderD129:/dev/dri/renderD129:rwm\n": true,
+		"    devices:\n      - source: /dev/dri\n        target: /dev/dri\n":  true,
+		"    devices: []\n": false,
+		"":                  false,
+	} {
+		r, err := Convert([]byte("services:\n  a:\n    image: x\n"+in), router(), "")
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if r.Containers[0].Graphics != want || strings.Contains(strings.Join(r.Notes, "\n"), "give away the whole router") != want {
+			t.Errorf("%q: %+v %q", in, r.Containers[0], r.Notes)
+		}
+	}
+	for in, want := range map[string]string{
+		"- /dev/dri/card0":                              "/dev/dri/card0",
+		"- /dev/dri/card0:/dev/dri/renderD128":          "/dev/dri/card0",
+		"- /dev/dri\n      - /dev/ttyUSB0:/dev/ttyUSB0": "/dev/ttyUSB0",
+		"- /dev/apex_0:/dev/apex_0":                     "/dev/apex_0",
+		"- /dev/dri/../sda":                             "/dev/dri/../sda",
+		"- /dev/dri:/dev/other":                         "same path",
+		"- /dev/driver":                                 "/dev/driver",
+		"- source: /dev/sda\n        target: /dev/dri":  "/dev/sda",
+	} {
+		if r, err := Convert([]byte("services:\n  a:\n    image: x\n    devices:\n      "+in+"\n"), router(), ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %+v %v", in, r, err)
+		}
+	}
+	// Frigate says that it may need this. It never gets it.
+	if _, err := Convert([]byte("services:\n  a:\n    image: x\n    privileged: true\n    devices:\n      - /dev/dri\n"), router(), ""); err == nil || !strings.Contains(err.Error(), "privileged") {
+		t.Error(err)
+	}
+	r, err := Convert([]byte("services:\n  a:\n    image: x\n    group_add:\n      - render\n"), router(), "")
+	if err != nil || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "group_add") || r.Containers[0].Graphics {
+		t.Error(r, err)
+	}
+}
