@@ -1679,6 +1679,8 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
       await open(p, '/devices')
       const press = (name: string) => (touch ? button(p, name).tap() : button(p, name).click())
       const has = () => p.evaluate(() => navigator.clipboard.readText())
+      await press('The router: 10.0.10.1, Copy') // shown with its /24
+      await expect.poll(has).toBe('10.0.10.1')
       const row = p.getByRole('region', { name: 'home', exact: true }).getByRole('row', { name: /laptop/ })
       const [ip, mac] = await row.locator('.copy .text').allTextContents()
       expect(ip).toMatch(/^10\.0\.10\.\d+$/)
