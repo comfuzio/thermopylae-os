@@ -15,7 +15,7 @@ For daily use, yes. For a try, no: Fedora 45 starts on a Pi 5 since autumn 2026,
 | Start from a USB stick or USB disk | Does not work, says Fedora. So our installer cannot be used, and this page writes the disk directly. |
 | Built-in network port | Works with Fedora 45. Our kernel has the same drivers, but it is the plain Linux kernel, and we don't know whether Fedora adds something that is missing here. |
 | Network adapters on USB | The drivers and their firmware are in the image: Realtek RTL8153 (1 Gbit/s) and RTL8156 (2.5 Gbit/s), ASIX AX88179. |
-| Our image with U-Boot | A test in our build starts it with U-Boot from NVMe, in an emulated machine. That machine has none of the Pi's own chips. |
+| Our image with U-Boot | Not confirmed yet. In an emulated machine, U-Boot does not yet find the boot loader on our disk; this is being worked out. On the Pi itself, U-Boot comes from the Fedora card (step 2), which is a different, tested build. |
 
 ## What to buy
 
