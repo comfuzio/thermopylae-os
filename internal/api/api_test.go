@@ -76,7 +76,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 	case "netd.sock services":
 		return give([]netd.ServiceState{{Name: "dns", State: "on"}})
 	case "netd.sock usage":
-		return give(traffic.Usage{Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
+		return give(traffic.Usage{Counting: true, Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
 	case "netd.sock vpn-devices":
 		return give([]netd.VPNDevices{{Kind: "wireguard", Up: true, Devices: []netd.VPNDevice{{Name: "phone", Addresses: []string{"10.100.0.2"}, State: "online"}}}})
 	case "netd.sock ping":

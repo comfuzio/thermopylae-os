@@ -1743,13 +1743,17 @@ test('the dashboard: load, attacks, services, containers and who uses the traffi
 })
 
 test('the dashboard when something is wrong or missing', async ({ page: p }) => {
-  await steer(p, { broken: 'dhcp', cool: true, packages: [] })
+  await steer(p, { broken: 'dhcp', cool: true, uncounted: true, packages: [] })
   await open(p, '/')
   const card = (name: string) => p.getByRole('region', { name, exact: true })
   await expect(card('Services').getByRole('status')).toHaveText('1 does not run')
   await expect(card('Services').getByRole('listitem').filter({ hasText: 'DHCP' })).toContainText('Failed, trying again')
   await expect(card('Services')).toContainText('You have no containers.')
   await expect(card('Router')).toContainText('This machine does not tell its temperature.')
+  // Without counting it does not say that nobody used the internet.
+  await expect(card('Most traffic').getByRole('status')).toContainText('The router does not count traffic at the moment')
+  await expect(card('Most traffic')).toContainText('net.netfilter.nf_conntrack_acct')
+  await expect(card('Most traffic')).not.toContainText('No device has used the internet yet')
   await expect(card('Attacks').getByRole('status')).toContainText('The firewall keeps everybody out')
   await expect(card('Attacks').getByRole('link', { name: 'Install' })).toHaveCount(2)
   await looks(p, 'dashboard-wrong')

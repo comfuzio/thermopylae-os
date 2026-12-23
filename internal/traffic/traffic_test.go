@@ -110,6 +110,26 @@ func TestNewDevice(t *testing.T) {
 	}
 }
 
+// A device in the WireGuard VPN has two addresses and no hardware address.
+func TestTwoAddresses(t *testing.T) {
+	c, _ := start()
+	v4, v6, web, web6 := a("10.100.0.2"), a("fd3c:9e4b:1a07::2"), a("192.0.2.80"), a("2001:db8:ffff::80")
+	h := c.home
+	h.Networks = append(h.Networks, netip.MustParsePrefix("fd3c:9e4b:1a07::/64"))
+	c.Know(h)
+	c.Add(Conn{1, v6, web6, 1, 100}, true) // before the router knows the device
+	h.Second = map[netip.Addr]netip.Addr{v6: v4}
+	c.Know(h)
+	c.Add(Conn{2, v6, web6, 1, 100}, true)
+	if got := fmt.Sprint(c.Top(time.Hour, 10).Devices); got != "[{ [10.100.0.2 fd3c:9e4b:1a07::2] 200 2}]" {
+		t.Error("only IPv6:", got)
+	}
+	c.Add(Conn{3, v4, web, 1, 100}, true)
+	if got := fmt.Sprint(c.Top(time.Hour, 10).Devices); got != "[{ [fd3c:9e4b:1a07::2 10.100.0.2] 300 3}]" {
+		t.Error("both:", got)
+	}
+}
+
 func TestTimeAndLimits(t *testing.T) {
 	c, now := start()
 	c.Add(Conn{1, a("10.0.10.5"), a("192.0.2.80"), 0, 100}, true)

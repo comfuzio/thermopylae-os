@@ -2,6 +2,9 @@ package netd
 
 import (
 	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -51,5 +54,31 @@ ActiveState=inactive
 	}
 	if got := fmt.Sprint(serviceStates(want, props)); got != "[{a on 2026-12-23T15:55:31Z 2} {b failed  9} {c starting  0} {d failed  0} {e stopped  0} {f stopped  0}]" {
 		t.Error(got)
+	}
+}
+
+func TestKernelCounts(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "acct")
+	if kernelCounts(f) {
+		t.Error("without the kernel's list of connections nothing is counted")
+	}
+	for text, want := range map[string]bool{"0\n": false, "1\n": true} {
+		if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if kernelCounts(f) != want {
+			t.Errorf("%q: %v", text, !want)
+		}
+	}
+}
+
+func TestSecondAddresses(t *testing.T) {
+	c := &config.Config{WireGuard: &config.WireGuard{Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6, Peers: []config.Peer{
+		{Name: "phone", Address: netip.MustParseAddr("10.100.0.2")}, {Name: "old", Address: netip.MustParseAddr("10.100.0.4"), Off: true}}}}
+	if got := fmt.Sprint(secondAddresses(c)); got != "map[fd3c:9e4b:1a07::2:10.100.0.2 fd3c:9e4b:1a07::4:10.100.0.4]" {
+		t.Error(got)
+	}
+	if len(secondAddresses(nil))+len(secondAddresses(&config.Config{})) != 0 {
+		t.Error("without a VPN there are none")
 	}
 }

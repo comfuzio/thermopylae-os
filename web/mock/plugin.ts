@@ -40,6 +40,8 @@ export interface Control {
   broken?: string
   /** No sensor tells a temperature. */
   cool?: boolean
+  /** The kernel does not count traffic, as in a container without the setting. */
+  uncounted?: boolean
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -414,8 +416,9 @@ class Router {
   usage(hours: number): Usage {
     const part = hours === 1 ? 1 / 19 : 1, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
     const d = (name: string, down: number, up: number) => ({ mac: mac(name).mac, addresses: [mac(name).ip], down: Math.round(down * GB * part), up: Math.round(up * GB * part) })
-    return { since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
-      ...(this.config.wireguard ? [{ addresses: ['10.100.0.2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
+    if (this.control.uncounted) return { counting: false, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [], others: { down: 0, up: 0 } }
+    return { counting: true, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
+      ...(this.config.wireguard ? [{ addresses: ['10.100.0.2', 'fd3c:9e4b:1a07::2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
   }
   everyVPN() {
     const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='

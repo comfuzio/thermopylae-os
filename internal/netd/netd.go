@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
@@ -60,6 +61,8 @@ type Daemon struct {
 
 	load    load.Recorder
 	traffic *traffic.Counter // nil: not counted
+	// The counter of traffic is at work.
+	watching atomic.Bool
 
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState

@@ -536,6 +536,7 @@ describe('the dashboard', () => {
     const say = (d: Parameters<typeof user>[0]) => user(d, clients, c)
     expect(say({ mac: '02:00:00:00:00:0a', addresses: ['2001:db8::9'], down: 1, up: 1 })).toEqual({ name: 'laptop', address: '10.0.10.42' })
     expect(say({ addresses: ['10.100.0.2'], down: 1, up: 1 }).name).toBe('phone')
+    expect(say({ addresses: ['10.100.0.2', 'fd3c:9e4b:1a07::2'], down: 1, up: 1 })).toEqual({ name: 'phone', address: '10.100.0.2' })
     expect(say({ mac: '02:00:00:00:00:99', addresses: ['10.88.0.2'], down: 1, up: 1 }).name).toBe('photos')
     expect(say({ mac: '02:00:00:00:00:98', addresses: ['10.0.10.7', '2001:db8::7'], down: 1, up: 1 })).toEqual({ name: '', address: '10.0.10.7' }) // gone, unknown
   })

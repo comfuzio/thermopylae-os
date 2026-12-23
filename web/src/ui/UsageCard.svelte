@@ -22,8 +22,11 @@
 <section class="card pad stack" aria-label={t.dashboard.usage}>
   <div class="spread"><h2>{t.dashboard.usage}</h2><Spans options={[1, 24]} bind:value={hours} label={t.dashboard.span} /></div>
   {#if !u}<p class="soft" role="status">{data.failed ? t.dashboard.noAnswer : t.loading}</p>
-  {:else if !list.length}<p class="soft">{t.dashboard.noUsage}</p>
   {:else}
+    {#if !u.counting}<div role="status"><p class="warn">{t.dashboard.notCounting}</p><p class="soft small">{t.dashboard.notCountingHint}</p></div>
+    {:else if !list.length}<p class="soft">{t.dashboard.noUsage}</p>{/if}
+  {/if}
+  {#if u && list.length}
     <p class="row small soft"><span class="key"><span class="mark" style="background: var(--download)"></span>{t.dashboard.download}</span><span class="key"><span class="mark" style="background: var(--upload)"></span>{t.dashboard.upload}</span></p>
     <ol>
       {#each list as d (d.mac || d.address)}
@@ -35,7 +38,7 @@
     </ol>
     {#if rest}<p class="soft small">{t.dashboard.rest(bytes(rest))}</p>{/if}
   {/if}
-  {#if u}<p class="soft small">{t.dashboard.usageHint}{#if short}{' '}{t.dashboard.since(since)}{/if}</p>{/if}
+  {#if u && (u.counting || list.length)}<p class="soft small">{t.dashboard.usageHint}{#if short}{' '}{t.dashboard.since(since)}{/if}</p>{/if}
 </section>
 <style>
   .pad { padding: 16px 18px; min-width: 0; } ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }

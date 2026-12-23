@@ -51,7 +51,7 @@ export const t = {
     cpu: 'Processor', memory: 'Memory', temperature: 'Temperature', cores: (n: number) => `${n} ${n === 1 ? 'core' : 'cores'}`, of: (used: string, total: string) => `${used} of ${total}`, high: 'High',
     noSensor: 'This machine does not tell its temperature.', soon: 'The history begins a minute after the router started.', between: (a: string, b: string) => `between ${a} and ${b}`,
     span: 'Time range', hoursShort: (n: number) => `${n} h`, noAnswer: 'The router does not answer this at the moment.',
-    usage: 'Most traffic', noUsage: 'No device has used the internet yet.', rest: (n: string) => `All others together: ${n}`,
+    usage: 'Most traffic', noUsage: 'No device has used the internet yet.', notCounting: 'The router does not count traffic at the moment, so new traffic is missing here.', notCountingHint: 'If it runs in a container, set net.netfilter.nf_conntrack_acct to 1 in its sysctls, as our compose.yaml does, and create the container again.', rest: (n: string) => `All others together: ${n}`,
     usageHint: 'Traffic with the internet, also through VPNs. Traffic between your own networks is not counted.', since: (time: string) => `Counted since ${time}, when the router started counting.`,
     attack: {
       title: 'Attacks', more: 'Security',
