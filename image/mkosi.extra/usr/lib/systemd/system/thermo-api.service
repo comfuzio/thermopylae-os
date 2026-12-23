@@ -1,7 +1,7 @@
 [Unit]
 Description=thermopylae-os web interface
-After=thermo-netd.service thermo-guard.service thermo-auth.socket systemd-sysusers.service
-Wants=thermo-auth.socket
+After=thermo-netd.service thermo-guard.service thermo-auth.socket thermo-terminal.socket systemd-sysusers.service
+Wants=thermo-auth.socket thermo-terminal.socket
 StartLimitIntervalSec=0
 
 [Service]

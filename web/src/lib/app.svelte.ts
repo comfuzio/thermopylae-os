@@ -220,6 +220,8 @@ export const app = new App()
 class Place {
   path = $state(location.pathname)
   constructor() {
+    // VPN was one of the settings. Old bookmarks still work.
+    if (this.path === '/settings/vpn') { this.path = '/vpn'; history.replaceState(null, '', '/vpn') }
     addEventListener('popstate', () => { this.path = location.pathname })
   }
   go(path: string) {

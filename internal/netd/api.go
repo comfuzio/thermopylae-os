@@ -110,3 +110,18 @@ func (d *Daemon) Lists() []ListStatus {
 	}
 	return out
 }
+
+// Terminal says no if the running configuration does not allow a terminal in
+// the web interface. With a name, it tells that this user opened one.
+func (d *Daemon) Terminal(user string) error {
+	d.mu.Lock()
+	on := d.cfg != nil && d.cfg.Terminal == "on"
+	d.mu.Unlock()
+	if !on {
+		return &rpc.Error{Text: "the terminal is turned off under Settings, System", Code: 409}
+	}
+	if user != "" {
+		d.news.alert("warning", alerts.TerminalOpen, "", "%s opened the terminal in the web interface", user)
+	}
+	return nil
+}
