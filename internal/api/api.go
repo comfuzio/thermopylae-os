@@ -25,10 +25,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/traffic"
 )
 
 const (
@@ -175,6 +177,22 @@ func (s *Server) Handler() http.Handler {
 			l[i].You = l[i].IP == me.Unmap()
 		}
 		answer(w, l, err)
+	})
+	private.HandleFunc("GET /api/load", func(w http.ResponseWriter, r *http.Request) {
+		var h load.History
+		err := s.Call(rpc.NetdAPI, "load", nil, &h, quick)
+		answer(w, h, err)
+	})
+	private.HandleFunc("GET /api/services", func(w http.ResponseWriter, r *http.Request) {
+		l := []netd.ServiceState{}
+		err := s.Call(rpc.NetdAPI, "services", nil, &l, quick)
+		answer(w, l, err)
+	})
+	private.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
+		hours := map[string]int{"": 24, "1": 1, "24": 24}[r.URL.Query().Get("hours")] // 0 is refused
+		var u *traffic.Usage
+		err := s.Call(rpc.NetdAPI, "usage", hours, &u, quick)
+		answer(w, u, err)
 	})
 	private.HandleFunc("GET /api/vpn-devices", func(w http.ResponseWriter, r *http.Request) {
 		l := []netd.VPNDevices{}

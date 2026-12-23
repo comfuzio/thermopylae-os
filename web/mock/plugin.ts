@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices } from '../src/lib/types.ts'
+import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage } from '../src/lib/types.ts'
 
 export interface Control {
   reset?: boolean
@@ -32,6 +32,14 @@ export interface Control {
   loop?: boolean // a cable connects trunk1 to lan1
   /** Every VPN is set up and logged in, with devices in it. */
   vpns?: boolean
+  /** These packages, and no others. */
+  packages?: string[]
+  /** A container that the internet reaches, and one that it does not. */
+  published?: boolean
+  /** A service that does not run. */
+  broken?: string
+  /** No sensor tells a temperature. */
+  cool?: boolean
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -391,6 +399,24 @@ class Router {
     }))
   }
 
+  /** A day of measurements, with a busy hour and a gap. */
+  load(): Load {
+    const n = 1440, wave = (i: number, size: number, phase = 0) => Math.sin(i / 45 + phase) * size + Math.sin(i / 7) * size * 0.3
+    const each = (f: (i: number) => number) => Array.from({ length: n }, (_, i) => (i > 1180 && i < 1200 ? null : Math.round(f(i) * 10) / 10))
+    return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: 60, to: Math.floor(Date.now() / 1000),
+      cpu: each((i) => 14 + wave(i, 6) + (i > 1290 && i < 1340 ? 48 : 0)), memory: each((i) => 33 + wave(i, 1.5, 2) + i / 700), temperature: this.control.cool ? Array(n).fill(null) : each((i) => 50 + wave(i - 8, 3) + (i > 1295 && i < 1350 ? 13 : 0)) }
+  }
+  services(): ServiceState[] {
+    const since = new Date(Date.now() - 93 * 3600_000).toISOString()
+    return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard ? ['wireguard'] : [])]
+      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : { name, state: 'on', since }))
+  }
+  usage(hours: number): Usage {
+    const part = hours === 1 ? 1 / 19 : 1, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
+    const d = (name: string, down: number, up: number) => ({ mac: mac(name).mac, addresses: [mac(name).ip], down: Math.round(down * GB * part), up: Math.round(up * GB * part) })
+    return { since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
+      ...(this.config.wireguard ? [{ addresses: ['10.100.0.2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
+  }
   everyVPN() {
     const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='
     c.wireguard = { port: 51820, range: '10.100.0.0/24', range6: 'fd3c:9e4b:1a07::/64', private_key: 'hidden', peers: (['phone', 'laptop', 'old-tablet'] as const).map((name, i) => ({
@@ -557,6 +583,12 @@ export function mock(): Plugin {
     r.control = { ...r.control, ...c }
     for (const n of c.down ?? []) r.set(n, false)
     if (c.vpns) r.everyVPN()
+    if (c.packages) r.config.packages = c.packages.map((name) => ({ name, version: '1.0' }))
+    if (c.published) {
+      r.config.networks.push({ name: 'apps', vlan: 0, kind: 'containers', address: '10.88.0.1/24' })
+      r.config.containers = ['photos', 'database', 'wiki'].map((name, i) => ({ name, image: `docker.io/library/${name}:1`, network: 'apps', address: `10.88.0.${i + 2}` }))
+      r.config.forwards!.push({ wan: 'wan1', protocol: 'tcp', port: 8443, to: '10.88.0.2', to_port: 443 }, { wan: 'wan1', protocol: 'tcp', port: 8444, to: '10.88.0.4', to_port: 443, from: ['web'] })
+    }
     if (c.logout) r.sessions.clear()
     if (c.timeUp) r.revert('not confirmed in time')
     if (c.someoneElse) { r.commit({ ...copy(r.config), hostname: 'other' }, 'x', 60); r.confirm() }
@@ -614,6 +646,9 @@ export function mock(): Plugin {
         return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
       }
       case 'GET /api/clients': return send(200, r.clients())
+      case 'GET /api/load': return send(200, r.load())
+      case 'GET /api/services': return send(200, r.services())
+      case 'GET /api/usage': return send(200, r.usage(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
       case 'POST /api/alerts/test': {

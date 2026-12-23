@@ -17,10 +17,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/traffic"
 )
 
 // router is a pretend router: configuration 2 runs, the password is "correct".
@@ -68,6 +70,13 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
 		}
 		return nil
+	case "netd.sock load":
+		x := 12.5
+		return give(load.History{Step: 60, CPU: []*float64{&x, nil}})
+	case "netd.sock services":
+		return give([]netd.ServiceState{{Name: "dns", State: "on"}})
+	case "netd.sock usage":
+		return give(traffic.Usage{Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
 	case "netd.sock vpn-devices":
 		return give([]netd.VPNDevices{{Kind: "wireguard", Up: true, Devices: []netd.VPNDevice{{Name: "phone", Addresses: []string{"10.100.0.2"}, State: "online"}}}})
 	case "netd.sock ping":
@@ -464,5 +473,24 @@ func TestVPNDevices(t *testing.T) {
 	b.want(204, "POST", "/api/login", right)
 	if got := b.want(200, "GET", "/api/vpn-devices", ""); !strings.Contains(got, `"state":"online"`) || strings.Contains(got, "seen") {
 		t.Errorf("a time that is not known must be left out: %s", got)
+	}
+}
+
+func TestDashboard(t *testing.T) {
+	_, _, b := start(t)
+	for _, path := range []string{"/api/load", "/api/services", "/api/usage"} {
+		b.want(401, "GET", path, "")
+	}
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/load", ""); !strings.Contains(got, `"cpu":[12.5,null]`) {
+		t.Error(got)
+	}
+	if got := b.want(200, "GET", "/api/services", ""); !strings.Contains(got, `{"name":"dns","state":"on"}`) {
+		t.Error(got)
+	}
+	for q, hours := range map[string]string{"": "24", "?hours=1": "1", "?hours=999999": "0"} {
+		if got := b.want(200, "GET", "/api/usage"+q, ""); !strings.Contains(got, `"down":`+hours+",") {
+			t.Errorf("%q: %s", q, got)
+		}
 	}
 }

@@ -201,6 +201,7 @@ func runNetd([]string) error {
 			d.Console()
 		}
 	}()
+	d.Measure()
 	go netd.TidyCaptures()
 	go d.WatchMoves()
 	go netd.TidyTools()
@@ -287,6 +288,16 @@ func runNetd([]string) error {
 			return d.Configuration(gen)
 		case "lists":
 			return d.Lists(), nil
+		case "load":
+			return d.Load(), nil
+		case "services":
+			return d.Services(), nil
+		case "usage":
+			var hours int
+			if err := decode(&hours); err != nil {
+				return nil, err
+			}
+			return d.Usage(hours)
 		case "vpn-devices":
 			return d.VPNDevices(), nil
 		case "export", "open":

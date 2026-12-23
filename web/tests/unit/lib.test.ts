@@ -5,6 +5,7 @@ import { bytes, clock } from '../../src/lib/format.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { attack, inside, lastHours, path, reachable, user, who } from '../../src/lib/dashboard.ts'
 import { inNetwork, inVPN, matches, nameOf, vpnKey } from '../../src/lib/devices.ts'
 import { grade, overhead } from '../../src/lib/queues.ts'
 import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
@@ -499,5 +500,57 @@ describe('the devices', () => {
     expect(vpnKey({ kind: 'netbird' })).toBe('netbird')
     for (const s of ['anna', 'zerotier nas', '147.17']) expect(inVPN(g, 'ZeroTier: family', s), s).toHaveLength(1)
     expect(inVPN(g, 'ZeroTier: family', 'iot')).toHaveLength(0)
+  })
+})
+
+describe('the dashboard', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z'), at = (h: number) => new Date(now - h * 3600_000).toISOString()
+  const cs = (more = {}) => ({ state: 'on' as const, noticed: [], community: 0, refused: 0, ...more })
+  const alert = (more = {}) => ({ id: 1, time: at(1), first: at(1), count: 1, sid: 1, rule: 'r', category: 'c', severity: 2, proto: 'TCP', from: '10.0.10.42:5000', to: '192.0.2.9:80', blocked: false, ...more })
+  const ids = (alerts: ReturnType<typeof alert>[] = [], more = {}) => ({ state: 'on' as const, mode: 'ids' as const, checked: '', packets: 1, missed: 0, blocked: 0, alerts, ...more })
+  const level = (s: Parameters<typeof attack>[0]) => attack(s, [], now).level
+  it('says whether the router is under attack', () => {
+    expect(level({})).toBe('nobody')
+    expect(level({ crowdsec: cs() })).toBe('quiet')
+    expect(level({ crowdsec: cs({ refused: 3 }) })).toBe('tried')
+    expect(level({ crowdsec: cs({ noticed: [{ address: '192.0.2.1', reason: 'scan', until: '' }] }) })).toBe('tried')
+    expect(level({ crowdsec: cs({ noticed: [{ address: '192.0.2.1', reason: 'thermopylae/manual', until: '' }] }) })).toBe('quiet') // you did that
+    expect(level({ crowdsec: cs({ state: 'starting' }) })).toBe('blind')
+    expect(level({ crowdsec: cs({ problem: 'x' }), suricata: ids() })).toBe('blind')
+    expect(level({ suricata: ids([alert()]) })).toBe('tried')
+    expect(level({ suricata: ids([alert({ time: at(30), severity: 1 })]) })).toBe('quiet') // yesterday
+    expect(level({ suricata: ids([alert({ severity: 1, blocked: true })], { mode: 'ips', blocked: 4 }) })).toBe('tried')
+    // Something dangerous that was not stopped matters more than anything else.
+    const a = attack({ crowdsec: cs({ problem: 'x' }), suricata: ids([alert({ id: 1, severity: 1, time: at(5) }), alert({ id: 2, severity: 1, from: '192.0.2.9:80', to: '10.0.10.42:1' })]) }, [], now)
+    expect([a.level, a.look.map((x) => [x.id, x.inside])]).toEqual(['look', [[2, false], [1, true]]])
+  })
+  const clients: Client[] = [{ mac: '02:00:00:00:00:0a', ip: '10.0.10.42', ipv6: ['2001:db8::42'], hostname: 'laptop', network: 'lan', port: '', last_seen: '' }]
+  it('knows who is at home, with names', () => {
+    for (const x of ['10.0.10.42:80', '172.20.1.1', '192.168.1.1', '[fd00::1]:80', 'fd00::1', '2001:db8::42', '[2001:db8::42]:443']) expect(inside(x, clients), x).toBe(true)
+    for (const x of ['192.0.2.1:80', '172.32.0.1', '2001:db8::43', '[2001:db8::43]:443']) expect(inside(x, clients), x).toBe(false)
+    expect(who('[2001:db8::42]:443', clients)).toBe('laptop')
+    expect(who('192.0.2.1:80', clients)).toBe('192.0.2.1')
+  })
+  it('names who used traffic, also in a VPN and in a container', () => {
+    const c = { containers: [{ name: 'photos', image: 'x', network: 'apps', address: '10.88.0.2' }], wireguard: { peers: [{ name: 'phone', address: '10.100.0.2', reach: 'all' as const, public_key: '', private_key: '' }] } }
+    const say = (d: Parameters<typeof user>[0]) => user(d, clients, c)
+    expect(say({ mac: '02:00:00:00:00:0a', addresses: ['2001:db8::9'], down: 1, up: 1 })).toEqual({ name: 'laptop', address: '10.0.10.42' })
+    expect(say({ addresses: ['10.100.0.2'], down: 1, up: 1 }).name).toBe('phone')
+    expect(say({ mac: '02:00:00:00:00:99', addresses: ['10.88.0.2'], down: 1, up: 1 }).name).toBe('photos')
+    expect(say({ mac: '02:00:00:00:00:98', addresses: ['10.0.10.7', '2001:db8::7'], down: 1, up: 1 })).toEqual({ name: '', address: '10.0.10.7' }) // gone, unknown
+  })
+  it('finds the containers that the internet reaches', () => {
+    const box = (name: string, address: string, stopped = false) => ({ name, image: 'x', network: 'apps', address, ...(stopped ? { stopped } : {}) })
+    const f = (port: number, to: string) => ({ wan: 'wan1', protocol: 'tcp' as const, port, to, to_port: 1 })
+    const r = reachable({ containers: [box('a', '10.88.0.2'), box('b', '10.88.0.3'), box('c', '10.88.0.4', true)], forwards: [f(1, '10.88.0.2'), f(2, '10.88.0.2'), f(3, '10.88.0.4'), f(4, '10.0.10.5')] })
+    expect(r.containers.map((x) => [x.name, x.off, x.ways.map((w) => w.port)])).toEqual([['a', false, [1, 2]], ['c', true, [3]]])
+    expect([r.closed, r.others]).toEqual([1, 1])
+    expect(reachable({})).toEqual({ containers: [], closed: 0, others: 0 })
+  })
+  it('draws the last hours, with gaps', () => {
+    const l = lastHours({ step: 1800, to: 10_000 }, [9, 1, null, 3], 1.5)
+    expect(l).toEqual([{ t: 6400, v: 1 }, { t: 8200, v: null }, { t: 10_000, v: 3 }])
+    expect(path(l, (x) => x / 100, (y) => y)).toBe('M64.0,1.0h1M100.0,3.0h1')
+    expect(path([{ t: 0, v: 1 }, { t: 1, v: 2 }], (x) => x, (y) => y)).toBe('M0.0,1.0L1.0,2.0')
   })
 })

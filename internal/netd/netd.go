@@ -24,10 +24,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/loop"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
+	"github.com/comfuzio/thermopylae-os/internal/traffic"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
 
@@ -56,6 +58,9 @@ type Daemon struct {
 	Store store.Store
 	Pings *ping.Store // the health check's history; nil keeps none
 
+	load    load.Recorder
+	traffic *traffic.Counter // nil: not counted
+
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 
@@ -67,10 +72,11 @@ type Daemon struct {
 	cables cables
 	// IPv6, by WAN port: what each learned, which carry it now, and the /64s
 	// each network has.
-	leases6 map[string]Lease6
-	live6   map[string]bool
-	nets6   map[string][]netip.Prefix
-	retry6  bool // the last attempt failed
+	leases6   map[string]Lease6
+	live6     map[string]bool
+	nets6     map[string][]netip.Prefix
+	announces bool // the networks are told about their prefixes
+	retry6    bool // the last attempt failed
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 	wgAddrs   string // of the WireGuard server, as last set

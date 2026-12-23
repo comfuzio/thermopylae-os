@@ -153,6 +153,26 @@ func containers(c *config.Config) {
 	}
 }
 
+// unitProperties asks systemd about units, by name.
+func unitProperties(units []string) map[string]map[string]string {
+	out, _ := run("", "systemctl", append([]string{"show", "--property=Id,ActiveState,SubState,NRestarts,ActiveEnterTimestamp", "--timestamp=utc"}, units...)...)
+	return parseProperties(string(out))
+}
+
+func parseProperties(out string) map[string]map[string]string {
+	props := map[string]map[string]string{}
+	for _, block := range strings.Split(out, "\n\n") {
+		p := map[string]string{}
+		for _, line := range strings.Split(block, "\n") {
+			if k, v, ok := strings.Cut(line, "="); ok {
+				p[k] = v
+			}
+		}
+		props[p["Id"]] = p
+	}
+	return props
+}
+
 // containerStatus asks systemd about every container in the configuration.
 func containerStatus(c *config.Config) *ContainersStatus {
 	s := &ContainersStatus{List: []ContainerStatus{}}
@@ -166,17 +186,7 @@ func containerStatus(c *config.Config) *ContainersStatus {
 	for _, x := range c.Containers {
 		units = append(units, unitOf(x.Name), "thermo-container-update@"+x.Name+".service")
 	}
-	out, _ := run("", "systemctl", append([]string{"show", "--property=Id,ActiveState,SubState,NRestarts,ActiveEnterTimestamp", "--timestamp=utc"}, units...)...)
-	props := map[string]map[string]string{}
-	for _, block := range strings.Split(string(out), "\n\n") {
-		p := map[string]string{}
-		for _, line := range strings.Split(block, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				p[k] = v
-			}
-		}
-		props[p["Id"]] = p
-	}
+	props := unitProperties(units)
 	for _, x := range c.Containers {
 		p := props[unitOf(x.Name)]
 		st := ContainerStatus{Name: x.Name, State: "stopped"}

@@ -136,6 +136,17 @@ export interface Package {
 export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
+/** Processor, memory and temperature: now, and one value a minute, the newest last (null: not measured). */
+export interface Load {
+  now: { cpu: number; cores: number; memory_used: number; memory_total: number; temperature?: number; up: number; measured: boolean }
+  step: number; to: number; cpu: (number | null)[]; memory: (number | null)[]; temperature: (number | null)[]
+}
+/** A part of the router that must run: dns, dhcp, ipv6, tv, undo, alerts, wireguard, or a package. */
+export interface ServiceState { name: string; state: 'on' | 'starting' | 'failed' | 'stopped'; since?: string; restarts?: number }
+/** Bytes a device exchanged with the internet. Without a mac it is in a VPN. */
+export interface UsageDevice { mac?: string; addresses?: string[]; down: number; up: number }
+export interface Usage { since: string; devices: UsageDevice[]; others: UsageDevice }
+
 export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
 /** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */
 export interface VPNDevice {

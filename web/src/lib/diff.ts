@@ -9,7 +9,7 @@ import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec,
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const list = (v?: unknown[]) => (v?.length ? v.join(', ') : t.diff.none)
+export const list = (v?: unknown[]) => (v?.length ? v.join(', ') : t.diff.none)
 const onOff = (v: unknown) => (v ? t.on : t.off)
 const DEFAULT_CHECKS = '86.54.11.100, 9.9.9.9'
 const checks = (v?: string[]) => (!v?.length || list(v) === DEFAULT_CHECKS ? t.automatic : list(v))
