@@ -4,6 +4,7 @@
   import { day } from '../lib/format.ts'
   import type { Update } from '../lib/types.ts'
   import { t } from '../texts.ts'
+  import Changes from '../ui/Changes.svelte'
   import Check from '../ui/Check.svelte'
   import Page from '../ui/Page.svelte'
   const d = $derived(app.draft!)
@@ -52,10 +53,11 @@
       </div>
       {#if u.install.busy}<p class="soft" role="status">{t.updates.installing(u.install.done ?? 0)}</p><progress max="100" value={u.install.done ?? 0} aria-label={t.updates.progress}></progress>
       {:else if u.install.error}<p class="note bad" role="alert">{u.install.error}</p>{/if}
-      {#if u.notes && (u.update || u.ready === u.latest)}<div><h3>{t.updates.news(u.latest)}</h3><p class="notes">{u.notes}</p></div>{/if}
+      {#if u.update || u.ready === u.latest}<Changes releases={u.news} />{/if}
       <p class="soft small">{u.support_end && !u.support ? t.updates.supported(day(u.support_end)) + ' ' : ''}{u.checked ? t.updates.checked(new Date(u.checked).toLocaleString()) : t.updates.never}</p>
     </section>
+    {#if u.history.length}<details class="card pad"><summary>{t.updates.history}</summary><div class="stack past"><Changes releases={u.history} /></div></details>{/if}
     <div class="card pad"><Check toggle label={t.updates.daily} hint={t.updates.dailyHint} checked={d.updates.check !== 'never'} onchange={(on) => { d.updates = on ? {} : { check: 'never' } }} /></div>
   {/if}
 </Page>
-<style>.pad { padding: 18px; } progress { width: 100%; accent-color: var(--accent); } .notes { white-space: pre-line; max-width: 80ch; overflow-wrap: anywhere; }</style>
+<style>.pad { padding: 18px; } progress { width: 100%; accent-color: var(--accent); } summary { cursor: pointer; } .past { margin-top: 14px; }</style>
