@@ -44,6 +44,8 @@ type Config struct {
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 
 	Updates Updates `json:"updates,omitzero"`
+	// FastPath lets known connections skip the rules: on (default), off.
+	FastPath string `json:"fast_path,omitempty"`
 }
 
 // Updates of the router itself. Installing one, and restarting, is always up to
@@ -549,6 +551,9 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateIPv6()...)
 	errs = append(errs, c.validatePackages()...)
 	errs = append(errs, c.validateContainers(nets)...)
+	if !slices.Contains([]string{"", "on", "off"}, c.FastPath) {
+		bad("fast_path must be on or off, not %q", c.FastPath)
+	}
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
 	}
