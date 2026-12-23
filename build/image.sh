@@ -31,9 +31,10 @@ cp "$public/generation.json" image/staged/keys/; jq -s '.[0] // {statements: []}
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo
 (cd web && npm ci --ignore-scripts --no-audit --no-fund --cache /work/npm-cache && npm run build)
 cp -r web/dist image/staged/web
-# What is new, as routers show it before they install this version.
+# What is new, as routers show it before they install this version, and after.
 notes=release/notes/$version.txt
 [ -s "$notes" ] || [ "$sign" != no ] || [ -n "${PROFILE:-}" ] || { echo "write $notes first: what is new in $version" >&2; exit 1; }
+bash build/changelog "$version" > image/staged/changelog.txt
 # The last day this version is supported, as routers say it (see release/README.md).
 support=${SUPPORT_END:-$(cat release/support-end)}
 [ "$(date -u -d "$support" +%F 2>/dev/null)" = "$support" ] || { echo "release/support-end must be a date like 2027-07-31, not: $support" >&2; exit 1; }
@@ -50,8 +51,7 @@ mkosi -C image ${PROFILE:+--profile "$PROFILE"} --image-version "$version" --out
 kver=$(objcopy -O binary --only-section=.uname "$out/thermopylae-os_$version.efi" /dev/stdout | tr -d '\0')
 printf '7.3\n%s\n' "${kver%%-*}" | sort -VC || { echo "kernel $kver is below 7.3" >&2; exit 1; }
 
-if [ -s "$notes" ]; then cp "$notes" "$out/thermopylae-os_$version.txt"; else echo "- Test build $version" > "$out/thermopylae-os_$version.txt"; fi
-[ "$(stat -c %s "$out/thermopylae-os_$version.txt")" -le 65536 ] || { echo "$notes is longer than 64 KiB" >&2; exit 1; }
+cp image/staged/changelog.txt "$out/thermopylae-os_$version.txt"
 
 # The source packages it is made of. The initrd is an image of its own, whose
 # list of packages is only left in mkosi's cache.
