@@ -42,6 +42,8 @@ export interface Control {
   cool?: boolean
   /** The kernel does not count traffic, as in a container without the setting. */
   uncounted?: boolean
+  /** The terminal ends for this reason. */
+  endTerminal?: string
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -95,7 +97,11 @@ const releases: Release[] = [
 /** What is new for a router that runs a version, and what it has already. */
 const changes = (running: string) => ({ news: releases.filter((r) => r.version > running), history: releases.filter((r) => r.version <= running) })
 
+/** A pretend shell: it echoes, and knows a few commands. */
+interface PretendShell { owner: string; out: string; line: string; size: string; why: string | null }
+
 class Router {
+  shells = new Map<string, PretendShell>()
   stored = new Map<number, Config>()
   gen = 1
   confirmed = 1
@@ -593,6 +599,7 @@ export function mock(): Plugin {
       r.config.forwards!.push({ wan: 'wan1', protocol: 'tcp', port: 8443, to: '10.88.0.2', to_port: 443 }, { wan: 'wan1', protocol: 'tcp', port: 8444, to: '10.88.0.4', to_port: 443, from: ['web'] })
     }
     if (c.logout) r.sessions.clear()
+    if (c.endTerminal !== undefined) for (const s of r.shells.values()) s.why = c.endTerminal
     if (c.timeUp) r.revert('not confirmed in time')
     if (c.someoneElse) { r.commit({ ...copy(r.config), hostname: 'other' }, 'x', 60); r.confirm() }
   }
@@ -625,9 +632,52 @@ export function mock(): Plugin {
       return send(204)
     }
     const id = /mock=(\w+)/.exec(q.headers.cookie ?? '')?.[1] ?? ''
-    if (key === 'POST /api/logout') { r.sessions.delete(id); return send(204) }
+    if (key === 'POST /api/logout') { r.sessions.delete(id); for (const s of r.shells.values()) if (s.owner === id) s.why = ''; return send(204) }
     if (!r.sessions.has(id)) return fail(401, 'please log in')
 
+    if (key === 'POST /api/terminal') {
+      await new Promise((f) => setTimeout(f, 200))
+      if (r.config.terminal !== 'on') return fail(409, 'the terminal is turned off under Settings, System')
+      if (body.password === 'wrong') return fail(422, 'wrong password')
+      const n = Math.random().toString(36).slice(2)
+      r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null })
+      r.say('warning', 'admin opened the terminal in the web interface', 'terminal.opened')
+      return send(200, { id: n })
+    }
+    const at = /^(\w+) \/api\/terminal\/(\w+)$/.exec(key)
+    if (at) {
+      const s = r.shells.get(at[2]!)
+      if (!s || s.owner !== id) return fail(404, 'this terminal is closed')
+      if (at[1] === 'DELETE') { r.shells.delete(at[2]!); s.why = ''; return send(204) }
+      if (at[1] === 'POST') {
+        if (body.cols) s.size = `${body.rows} ${body.cols}`
+        for (const c of Buffer.from(body.data ?? '', 'base64').toString()) {
+          if (c === '\r') {
+            const line = s.line
+            s.line = ''
+            s.out += '\r\n'
+            if (line === 'exit') { s.why = 'exit'; break }
+            if (line === 'stty size') s.out += s.size + '\r\n'
+            else if (line === 'thermo status') s.out += 'Configuration 1 (normal)\r\n\r\n\x1b[1mPORT   ROLE  LINK\x1b[0m\r\nwan1   wan   \x1b[32m2.5 Gbit/s\x1b[0m\r\nlan1   lan   \x1b[32m1 Gbit/s\x1b[0m\r\n'
+            else if (line) s.out += `ran: ${line}\r\n`
+            s.out += '\x1b[32madmin@gate\x1b[0m:~$ '
+          } else if (c === '\x03') { s.line = ''; s.out += '^C\r\n$ ' } else { s.line += c; s.out += c }
+        }
+        return send(204)
+      }
+      a.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+      let sent = Number(q.headers['last-event-id'] ?? 0)
+      const more = () => {
+        if (r.cut) { clearInterval(timer); a.destroy(); return }
+        if (s.out.length > sent) { a.write(`id: ${s.out.length}\nevent: data\ndata: ${Buffer.from(s.out.slice(sent)).toString('base64')}\n\n`); sent = s.out.length }
+        if (s.why !== null) { clearInterval(timer); r.shells.delete(at[2]!); a.end(`event: end\ndata: ${JSON.stringify(s.why)}\n\n`) }
+      }
+      const timer = setInterval(more, 20)
+      a.write('retry: 1000\n\n')
+      more()
+      q.on('close', () => clearInterval(timer))
+      return
+    }
     const recording = /^(GET|DELETE) \/api\/captures\/(\d{8}-\d{6})/.exec(key)
     if (recording) {
       if (!r.recordings.some((x) => x.id === recording[2])) return fail(404, 'there is no such recording')

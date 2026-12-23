@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -55,61 +56,128 @@ type VPNDevices struct {
 	Devices []VPNDevice `json:"devices"`
 }
 
+// vpnLimit is how long a VPN has for its answer: less than the page waits.
+const vpnLimit = 5 * time.Second
+
+type vpnQuestion struct {
+	kind, name string
+	up         bool
+	ask        func() ([]VPNDevice, error)
+}
+
+type vpnAnswer struct {
+	done    chan struct{} // closed when the rest is there
+	devices []VPNDevice
+	err     error
+}
+
+// vpnQuestions asks the VPNs, each only once at a time: who comes while the last
+// question to one is still running waits for its answer, too.
+type vpnQuestions struct {
+	mu      sync.Mutex
+	running map[string]*vpnAnswer
+}
+
+func (q *vpnQuestions) start(x vpnQuestion) *vpnAnswer {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	key := x.kind + ":" + x.name
+	if a := q.running[key]; a != nil {
+		return a
+	}
+	a := &vpnAnswer{done: make(chan struct{})}
+	if q.running == nil {
+		q.running = map[string]*vpnAnswer{}
+	}
+	q.running[key] = a
+	go func() {
+		a.devices, a.err = x.ask()
+		slices.SortStableFunc(a.devices, func(a, b VPNDevice) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(first(a.Addresses), first(b.Addresses)))
+		})
+		q.mu.Lock()
+		delete(q.running, key)
+		q.mu.Unlock()
+		close(a.done)
+	}()
+	return a
+}
+
+// all asks all of them at the same time. One without an answer in time has only
+// its own problem.
+func (q *vpnQuestions) all(l []vpnQuestion, limit time.Duration) []VPNDevices {
+	answers := make([]*vpnAnswer, len(l))
+	for i, x := range l {
+		if x.up {
+			answers[i] = q.start(x)
+		}
+	}
+	late, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	out := []VPNDevices{}
+	for i, x := range l {
+		g := VPNDevices{Kind: x.kind, Name: x.name, Up: x.up}
+		if a := answers[i]; a != nil {
+			select {
+			case <-a.done:
+			case <-late.Done():
+			}
+			select { // an answer that is there counts, even if another one was late
+			case <-a.done:
+				g.Devices = a.devices
+				if a.err != nil {
+					g.Problem = a.err.Error()
+				}
+			default:
+				g.Problem = fmt.Sprintf("no answer within %v", limit)
+			}
+		}
+		if g.Devices == nil {
+			g.Devices = []VPNDevice{}
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
 // VPNDevices asks every VPN that is set up for its devices.
 func (d *Daemon) VPNDevices() []VPNDevices {
 	d.mu.Lock()
 	c, tailnet, mesh, zt := d.cfg, d.tailnet, d.mesh, d.zt
 	d.mu.Unlock()
-	out := []VPNDevices{}
 	if c == nil {
-		return out
+		return []VPNDevices{}
 	}
-	add := func(kind, name string, up bool, ask func() ([]VPNDevice, error)) {
-		g := VPNDevices{Kind: kind, Name: name, Up: up}
-		if up {
-			l, err := ask()
-			if err != nil {
-				g.Problem = err.Error()
-			}
-			g.Devices = l
-		}
-		if g.Devices == nil {
-			g.Devices = []VPNDevice{}
-		}
-		slices.SortStableFunc(g.Devices, func(a, b VPNDevice) int {
-			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(first(a.Addresses), first(b.Addresses)))
-		})
-		out = append(out, g)
-	}
+	var l []vpnQuestion
 	if c.WireGuard != nil {
-		add("wireguard", "", true, func() ([]VPNDevice, error) {
+		l = append(l, vpnQuestion{"wireguard", "", true, func() ([]VPNDevice, error) {
 			ends, err := run("", "wg", "show", config.WireGuardDev, "endpoints")
 			return wireguardDevices(c.WireGuard, wireguardStatus(c), string(ends), time.Now()), err
-		})
+		}})
 	}
 	if c.Package("tailscale") != "" {
-		add("tailscale", "", tailnet != nil && tailnet.State == "up", func() ([]VPNDevice, error) {
+		l = append(l, vpnQuestion{"tailscale", "", tailnet != nil && tailnet.State == "up", func() ([]VPNDevice, error) {
 			var raw json.RawMessage
 			if err := askTailscale("GET", "status", nil, &raw); err != nil {
 				return nil, err
 			}
 			return tailscaleDevices(raw)
-		})
+		}})
 	}
 	if c.Package("netbird") != "" {
-		add("netbird", "", mesh != nil && mesh.State == "up", func() ([]VPNDevice, error) {
+		l = append(l, vpnQuestion{"netbird", "", mesh != nil && mesh.State == "up", func() ([]VPNDevice, error) {
 			st, err := newGRPC(netbirdSocket, "daemon.DaemonService").call(context.Background(), "Status", (&pb{}).flag(1, true), 15*time.Second)
 			if err != nil {
 				return nil, err
 			}
 			return netbirdDevices(st.sub(2)), nil
-		})
+		}})
 	}
 	if c.Package("zerotier") != "" {
 		for i := range c.ZeroTier {
 			z := &c.ZeroTier[i]
 			up := zt != nil && slices.ContainsFunc(zt.Networks, func(n ZeroTierNetwork) bool { return n.ID == z.ID && n.State == "up" })
-			add("zerotier", z.Name, up, func() ([]VPNDevice, error) {
+			l = append(l, vpnQuestion{"zerotier", z.Name, up, func() ([]VPNDevice, error) {
 				var peers []ztPeer
 				if err := askZeroTier("GET", "/peer", nil, &peers); err != nil {
 					return nil, err
@@ -119,10 +187,10 @@ func (d *Daemon) VPNDevices() []VPNDevices {
 					return nil, err
 				}
 				return zerotierDevicesOf(z, near, peers, time.Now())
-			})
+			}})
 		}
 	}
-	return out
+	return d.vpnAsks.all(l, vpnLimit)
 }
 
 func first(l []string) string {

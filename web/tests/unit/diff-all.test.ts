@@ -37,6 +37,7 @@ const everything: Config = {
   lists: [{ name: 'office', presets: ['cloudflare'], entries: ['192.0.2.1'] }],
   forwards: [{ wan: 'fiber', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'] }],
   firewall: [{ from: 'lan', to: 'iot', protocol: 'tcp', ports: ['22'], action: 'accept', to_lists: ['office'] }],
+  terminal: 'on',
   dns: {
     // The router takes one of these two, not both.
     servers: ['10.0.10.53'], tls_upstreams: ['9.9.9.9@dns.quad9.net'],

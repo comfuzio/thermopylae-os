@@ -64,6 +64,7 @@ type Daemon struct {
 	// The counter of traffic is at work.
 	watching atomic.Bool
 
+	vpnAsks   vpnQuestions
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 

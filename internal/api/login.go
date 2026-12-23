@@ -20,7 +20,10 @@ const (
 	remember = 30 * 24 * time.Hour // for how long an address counts as known
 )
 
-type session struct{ opened, used time.Time }
+type session struct {
+	user         string
+	opened, used time.Time
+}
 
 type failures struct {
 	count int
@@ -100,7 +103,21 @@ func (s *sessions) valid(r *http.Request) bool {
 	return true
 }
 
-func (s *sessions) create() string {
+// who returns the session of a request, and its user.
+func (s *sessions) who(r *http.Request) (token, user string) {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		return "", ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if x := s.open[c.Value]; x != nil {
+		return c.Value, x.user
+	}
+	return "", ""
+}
+
+func (s *sessions) create(user string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -110,7 +127,7 @@ func (s *sessions) create() string {
 		}
 	}
 	t := rand.Text()
-	s.open[t] = &session{now, now}
+	s.open[t] = &session{user, now, now}
 	return t
 }
 
@@ -166,42 +183,58 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &q) {
 		return
 	}
+	var refused *rpc.Error
+	tried, err := s.attempt(w, r, func() error { return s.Call(rpc.Auth, "login", q, nil, quick) }, func(*rpc.Error) bool { return true })
+	switch {
+	case !tried:
+		return
+	case errors.As(err, &refused):
+		// Not the name: people type passwords into the wrong field.
+		log.Printf("login from %s failed", address(r))
+		fail(w, http.StatusUnauthorized, "wrong user name or password")
+		return
+	case err != nil:
+		answer(w, nil, err)
+		return
+	}
+	log.Printf("login from %s", address(r))
+	setCookie(w, s.sessions.create(q.User), int(longest.Seconds()))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// attempt checks one password with try, at a pace that makes guessing
+// pointless. If it is too early for that, it answers the request itself and
+// returns false. wrong tells which refusals are about the password.
+func (s *Server) attempt(w http.ResponseWriter, r *http.Request, try func() error, wrong func(*rpc.Error) bool) (tried bool, err error) {
 	from := address(r)
 	if s.sessions.wait(from) > 0 {
 		fail(w, http.StatusTooManyRequests, "too many wrong passwords, please wait a few minutes")
-		return
+		return false, nil
 	}
 	if !s.sessions.begin(from) {
 		fail(w, http.StatusTooManyRequests, "a login from your address is already being checked, please wait")
-		return
+		return false, nil
 	}
 	defer s.sessions.end(from)
 	place := s.sessions.place(from, 5*time.Second)
 	if place == nil {
 		fail(w, http.StatusServiceUnavailable, "too many logins at the same time, please try again")
-		return
+		return false, nil
 	}
 	defer func() { <-place }()
-	err := s.Call(rpc.Auth, "login", q, nil, quick)
+	err = try()
 	var refused *rpc.Error
-	if err != nil && !errors.As(err, &refused) {
-		answer(w, nil, err)
-		return
+	if err == nil {
+		s.sessions.result(from, true)
+	} else if errors.As(err, &refused) && wrong(refused) {
+		s.sessions.result(from, false)
 	}
-	s.sessions.result(from, err == nil)
-	if err != nil {
-		// Not the name: people type passwords into the wrong field.
-		log.Printf("login from %s failed", from)
-		fail(w, http.StatusUnauthorized, "wrong user name or password")
-		return
-	}
-	log.Printf("login from %s", from)
-	setCookie(w, s.sessions.create(), int(longest.Seconds()))
-	w.WriteHeader(http.StatusNoContent)
+	return true, err
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookie); err == nil {
+		s.terminals.closeOf(c.Value)
 		s.sessions.mu.Lock()
 		delete(s.sessions.open, c.Value)
 		s.sessions.mu.Unlock()

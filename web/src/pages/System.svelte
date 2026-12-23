@@ -49,6 +49,8 @@
   </fieldset></div>
   <div class="card pad stack"><h2>{t.fast.title}</h2>
     <Check toggle label={t.fast.on} hint={t.fast.hint} checked={d.fast_path !== 'off'} onchange={(on) => { if (on) delete d.fast_path; else d.fast_path = 'off' }} /></div>
+  {#if app.status?.system}<div class="card pad stack"><h2>{t.terminal.title}</h2>
+    <Check toggle label={t.terminal.allow} hint={t.terminal.allowHint} checked={d.terminal === 'on'} onchange={(on) => { if (on) d.terminal = 'on'; else delete d.terminal }} /></div>{/if}
   <Settings />
   <div class="card pad stack"><h2>{t.system.source}</h2><p class="soft">{t.system.sourceHint}</p>
     <p><a href="https://download.thermopylae-os.eu/source/" target="_blank" rel="noopener noreferrer">{t.system.sourceLink}</a> · <a href="/licenses.txt" target="_blank" rel="noopener">{t.system.licences}</a></p></div>
