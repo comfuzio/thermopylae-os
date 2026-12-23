@@ -18,7 +18,10 @@ const Most = 4 << 20
 // ReadFile reads a file like os.ReadFile, but only a regular one, never through
 // a link, and not more than Most bytes. A pipe in its place would otherwise make
 // the reader wait for good, and a huge file would take all its memory.
-func ReadFile(name string) ([]byte, error) {
+func ReadFile(name string) ([]byte, error) { return ReadLarge(name, Most) }
+
+// ReadLarge is ReadFile for files that may have more bytes than Most.
+func ReadLarge(name string, most int64) ([]byte, error) {
 	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -29,8 +32,8 @@ func ReadFile(name string) ([]byte, error) {
 	} else if !s.Mode().IsRegular() {
 		return nil, errors.New(name + " is no regular file")
 	}
-	b, err := io.ReadAll(io.LimitReader(f, Most+1))
-	if err == nil && len(b) > Most {
+	b, err := io.ReadAll(io.LimitReader(f, most+1))
+	if err == nil && int64(len(b)) > most {
 		err = errors.New(name + " is too large")
 	}
 	return b, err

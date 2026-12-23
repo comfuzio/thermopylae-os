@@ -66,6 +66,10 @@ func Ruleset(c *config.Config) string {
 		p("  set list_%s { type ipv4_addr; flags interval; auto-merge; elements = { %s } }", l.Name, elements(l, lists.Snapshot))
 	}
 	p("  set lan_nets { type ipv4_addr; flags interval; elements = { %s } }", strings.Join(nets, ", "))
+	if len(bypassDevs(c)) > 0 {
+		p("  # Servers for encrypted DNS. thermo-netd fills these sets from the list.")
+		p("  set bypass4 { type ipv4_addr; flags interval; auto-merge; }\n  set bypass6 { type ipv6_addr; flags interval; auto-merge; }")
+	}
 	p("  # IPv6 prefixes come from the providers. thermo-netd fills these sets as they arrive.")
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
@@ -73,6 +77,12 @@ func Ruleset(c *config.Config) string {
 		if w.IPv6 == config.IPv6Auto {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
+	}
+	for _, w := range c.Servers() {
+		p("  # Who lately sent something new to WireGuard server %s. thermo-netd reads it every minute.", w.Name)
+		p("  set %s { type ipv4_addr; size 4096; flags dynamic,timeout; timeout 3m; }", KnockSet(w.Name, 4))
+		p("  set %s { type ipv6_addr; size 4096; flags dynamic,timeout; timeout 3m; }", KnockSet(w.Name, 6))
+		p("  counter %s { }", FloodCounter(w.Name))
 	}
 	p("  # The router's own address on each way out. DHCP and PPPoE fill theirs as they get one.")
 	for _, e := range c.Egress() {
@@ -93,13 +103,31 @@ func Ruleset(c *config.Config) string {
 	p("\n  # 1. Choose a path for each new connection, and restore it for every later packet.")
 	p("  chain prerouting_mark {\n    type filter hook prerouting priority mangle; policy accept;")
 	p("    ct state new iifname @egress_ifs ct mark set iifname map @if_path")
+	dns := c.DNSRules()
+	force, gateways := forced(c)
+	if len(force) > 0 {
+		p("    # DNS questions to other servers go to the router (see dstnat), like those it gets itself.")
+		for _, from := range others(c) {
+			toOthers := fmt.Sprintf("ct state new iifname { %s } %smeta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force), from)
+			if len(dns) > 0 {
+				p("    %s jump choose_dns_path", toOthers)
+			}
+			p("    %s meta mark set ct mark & 0x000000ff accept", toOthers)
+		}
+	}
 	p("    # Only traffic that leaves: a blocked path must not cut off the router's own DNS.")
 	p("    ct state new iifname @lan_ifs ip daddr != @lan_nets fib daddr type unicast jump choose_path")
 	p("    ct state new iifname @lan_ifs ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path")
-	dns := c.DNSRules()
+	if devs := serverDevs(c); len(devs) > 0 {
+		p("    # Devices of the WireGuard servers that use the internet through home.")
+		p("    ct state new iifname { %s } ip daddr != @lan_nets fib daddr type unicast jump choose_path", quote(devs))
+		p("    ct state new iifname { %s } ip6 daddr != @lan_nets6 fib daddr type unicast jump choose_path", quote(devs))
+	}
 	if len(dns) > 0 {
 		p("    # Where a network uses a VPN, its DNS questions do, too.")
-		p("    ct state new iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path")
+		for _, in := range dnsIfs(c) {
+			p("    ct state new iifname %s fib daddr type local meta l4proto { tcp, udp } th dport 53 jump choose_dns_path", in)
+		}
 	}
 	p("    meta mark set ct mark & 0x000000ff\n  }")
 	if len(dns) > 0 {
@@ -157,6 +185,10 @@ func Ruleset(c *config.Config) string {
 	p("  chain egress_guard {\n    type filter hook forward priority mangle; policy accept;")
 	p("    iifname @lan_ifs oifname @egress_ifs meta mark . oifname @path_egress accept")
 	p("    iifname @lan_ifs oifname @egress_ifs counter drop")
+	if devs := serverDevs(c); len(devs) > 0 {
+		p("    iifname { %s } oifname @egress_ifs meta mark . oifname @path_egress accept", quote(devs))
+		p("    iifname { %s } oifname @egress_ifs counter drop", quote(devs))
+	}
 	p("    iifname @egress_ifs oifname @egress_ifs counter drop\n  }")
 
 	p("\n  # 3. Who may talk to whom.")
@@ -168,6 +200,20 @@ func Ruleset(c *config.Config) string {
 	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
+	if len(force) > 0 {
+		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
+		for _, from := range others(c) {
+			p("    iifname { %s } %stcp dport { 53, 853 } reject with tcp reset", quote(force), from)
+			p("    iifname { %s } %sudp dport { 53, 853 } reject", quote(force), from)
+		}
+	}
+	if devs := bypassDevs(c); len(devs) > 0 {
+		p("    # Encrypted DNS services, by address.")
+		for _, x := range []string{others(c)[0] + "ip daddr @bypass4", "ip6 daddr @bypass6"} {
+			p("    iifname { %s } %s tcp dport { 443, 853 } reject with tcp reset", quote(devs), x)
+			p("    iifname { %s } %s udp dport { 443, 853 } reject", quote(devs), x)
+		}
+	}
 	for i, r := range c.Firewall {
 		m, name := "iifname @lan_ifs ", fmt.Sprintf(`comment "rule %d"`, i+1) // see tools/blocked.go
 		if r.From != "any" {
@@ -195,6 +241,21 @@ func Ruleset(c *config.Config) string {
 			}
 		}
 	}
+	for _, x := range c.Containers {
+		if len(x.From) == 0 || x.Stopped {
+			continue
+		}
+		var devs []string
+		for _, n := range x.From {
+			devs = append(devs, c.Network(n).Dev())
+		}
+		for _, cp := range containerPorts(x.Ports) {
+			p("    iifname { %s } oifname %q ip daddr %s %s dport { %s } accept", quote(devs), c.Network(x.Network).Dev(), x.Address, cp.Protocol, cp.Ports)
+		}
+	}
+	for _, r := range peerForward(c) {
+		p("    %s", r)
+	}
 	if w := c.TVWAN(); w != nil {
 		p("    # TV streams the networks asked for; the router routes only those.")
 		p("    iifname %q ip daddr 224.0.0.0/4 oifname { %s } meta l4proto udp accept", w.Dev(), quote(tvDevs(c, w)))
@@ -214,6 +275,19 @@ func Ruleset(c *config.Config) string {
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
+	for _, w := range c.Servers() {
+		dev, knock := w.Dev(), fmt.Sprintf("iifname { %s } udp dport %d", quote(wanDevs(c, w)), w.Port)
+		p("    # WireGuard server %s. Its devices may use the router itself.", w.Name)
+		p("    # Who sends something new is noted, never blocked: senders can be forged. A flood")
+		p("    # is cut down, so that it cannot fill the table of connections.")
+		p("    %s limit rate over %d/second burst %d packets counter name %s drop", knock, FloodRate, FloodRate, FloodCounter(w.Name))
+		p("    %s update @%s { ip saddr }", knock, KnockSet(w.Name, 4))
+		p("    %s update @%s { ip6 saddr }", knock, KnockSet(w.Name, 6))
+		p("    %s accept", knock)
+		p("    iifname %q ip saddr %s meta l4proto { tcp, udp } th dport 53 accept", dev, w.Range)
+		p("    iifname %q ip saddr %s tcp dport { 22, 443 } accept", dev, w.Range)
+		p("    iifname %q ip6 saddr %s tcp dport { 22, 443 } accept", dev, w.Range6)
+	}
 	for _, o := range overlays(c) {
 		for _, from := range o.from {
 			if o.manage {
@@ -225,6 +299,21 @@ func Ruleset(c *config.Config) string {
 
 	p("\n  # 4. Address translation.")
 	p("  chain dstnat {\n    type nat hook prerouting priority dstnat; policy accept;")
+	var servers []string
+	for _, v := range c.VPNs {
+		server := v.DNS
+		if !server.IsValid() {
+			server = config.DefaultChecks[0] // a public one, but asked through the tunnel
+		}
+		servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
+	}
+	if len(force) > 0 {
+		toOthers := fmt.Sprintf("iifname { %s } %smeta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 fib daddr type != local", quote(force), others(c)[0])
+		if len(dns) > 0 {
+			p("    %s meta mark != 0 dnat ip to meta mark map { %s }", toOthers, strings.Join(servers, ", "))
+		}
+		p("    %s dnat ip to iifname map { %s }", toOthers, strings.Join(gateways, ", "))
+	}
 	for _, f := range c.Forwards {
 		dev := f.WAN
 		if w := c.WAN(f.WAN); w != nil {
@@ -254,15 +343,9 @@ func Ruleset(c *config.Config) string {
 		}
 	}
 	if len(dns) > 0 {
-		var servers []string
-		for _, v := range c.VPNs {
-			server := v.DNS
-			if !server.IsValid() {
-				server = config.DefaultChecks[0] // a public one, but asked through the tunnel
-			}
-			servers = append(servers, fmt.Sprintf("0x%02x : %s", v.Path, server))
+		for _, in := range dnsIfs(c) {
+			p("    iifname %s fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", in, strings.Join(servers, ", "))
 		}
-		p("    iifname @lan_ifs fib daddr type local meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map { %s }", strings.Join(servers, ", "))
 	}
 	p("  }\n  chain srcnat {\n    type nat hook postrouting priority srcnat; policy accept;")
 	if len(c.Forwards) > 0 {
@@ -280,7 +363,7 @@ func Ruleset(c *config.Config) string {
 		p("    oifname { %s } meta nfproto ipv6 masquerade", quote(tunnels6))
 	}
 	p("    meta nfproto ipv6 oifname @egress_ifs jump npt6\n  }")
-	p("  # Addresses of one provider leaving through another. Filled by thermo-netd.")
+	p("  # Addresses of one provider leaving through another, and private ones. Filled by thermo-netd.")
 	p("  chain npt6 {\n  }\n}")
 	return b.String()
 }
@@ -290,7 +373,11 @@ func Ruleset(c *config.Config) string {
 // every packet. Nor a WAN whose speed is shaped, since shaped downloads would
 // miss it, one for telephone or TV, or one on a port with something else.
 func FastPorts(c *config.Config) (ports, devs []string) {
-	if c.FastPath == "off" {
+	// Suricata must see the traffic. The fast path sends a connection straight
+	// from one card to the other, past the forward chain where Suricata's IPS
+	// queue sits, and in IDS mode past what it reads off the cards. So there is
+	// no fast path while Suricata is on, whichever mode it is in.
+	if c.FastPath == "off" || c.Package("suricata") != "" {
 		return nil, nil
 	}
 	for _, p := range c.Ports {
@@ -585,6 +672,11 @@ func unbound(c *config.Config) string {
 	for _, n := range c.Networks {
 		p("  interface: %s\n  access-control: %s allow", n.Address.Addr(), n.Address.Masked())
 	}
+	for _, w := range c.Servers() {
+		server, _ := w.Server()
+		p("  interface: %s\n  access-control: %s allow", server, w.Range)
+	}
+	unboundBlocking(c, p)
 	p("  trust-anchor-file: \"/usr/share/dns-root-data/root.key\"\n  harden-glue: yes\n  harden-dnssec-stripped: yes\n  qname-minimisation: yes\n  hide-identity: yes\n  hide-version: yes")
 	p("  # Public names must not point into your networks (DNS rebinding).")
 	for _, x := range []string{
@@ -598,7 +690,10 @@ func unbound(c *config.Config) string {
 		p("  private-address: %s", x)
 	}
 	if len(c.DNS.Servers) > 0 {
-		p("  # Your own server is trusted. It may block names, which no signature allows.\n  module-config: \"iterator\"")
+		p("  # Your own server is trusted. It may block names, which no signature allows.")
+		if len(Zones(c)) == 0 { // otherwise see unboundBlocking
+			p("  module-config: \"iterator\"")
+		}
 		p("  # Names that exist only at home may point there.\n  local-zone: \"home.arpa\" nodefault")
 		for _, d := range []string{"home.arpa", "internal", "lan", "home", "localdomain"} {
 			p("  private-domain: %q", d)
@@ -615,6 +710,7 @@ func unbound(c *config.Config) string {
 			p("  forward-addr: %s@853#%s", addr, name)
 		}
 	}
+	unboundZones(c, p)
 	p("remote-control:\n  control-enable: yes\n  control-interface: /run/thermopylae/unbound.sock\n  control-use-cert: no")
 	p("# The names of your provider's services. thermo-netd writes it as DHCP names the servers.")
 	p("include-toplevel: \"/run/thermopylae/services/unbound-wan.conf\"")
@@ -646,9 +742,93 @@ func overlays(c *config.Config) []overlay {
 	return out
 }
 
+// wanDevs are the interfaces of every WAN.
+func wanDevs(c *config.Config, server *config.WireGuard) (out []string) {
+	for _, w := range c.WANs {
+		if server.On(w.ID()) {
+			out = append(out, w.Dev())
+		}
+	}
+	return out
+}
+
+// dnsIfs are where DNS questions come from that a VPN rule may take: the
+// networks, and the devices of the WireGuard servers.
+func dnsIfs(c *config.Config) []string {
+	if devs := serverDevs(c); len(devs) > 0 {
+		return []string{"@lan_ifs", "{ " + quote(devs) + " }"}
+	}
+	return []string{"@lan_ifs"}
+}
+
+// serverDevs are the interfaces of the WireGuard servers that are on.
+func serverDevs(c *config.Config) (out []string) {
+	for _, w := range c.Servers() {
+		out = append(out, w.Dev())
+	}
+	return out
+}
+
+// FloodRate is how many senders a second that the router does not know yet may
+// begin to talk to one WireGuard server. Each takes a place in the table of
+// connections for 30 seconds, so this many take less than a quarter of it.
+const FloodRate = 1000
+
+// KnockSet names the set of addresses that lately sent something new to a
+// WireGuard server, and FloodCounter the counter of what was cut off.
+func KnockSet(server string, family int) string { return fmt.Sprintf("wg_from%d_%s", family, server) }
+func FloodCounter(server string) string         { return "wg_flood_" + server }
+
+// peerForward lets each device of a WireGuard server reach what it may.
+// WireGuard itself makes sure that a device sends only from its own addresses.
+func peerForward(c *config.Config) (out []string) {
+	for _, w := range c.Servers() {
+		out = append(out, serverForward(c, w)...)
+	}
+	return out
+}
+
+func serverForward(c *config.Config, w *config.WireGuard) (out []string) {
+	for _, p := range w.Peers {
+		if p.Off {
+			continue
+		}
+		from := fmt.Sprintf("iifname %q ip saddr %s ", w.Dev(), p.Address)
+		switch p.Reach {
+		case config.ReachNetworks:
+			for _, n := range p.Networks {
+				out = append(out, fmt.Sprintf("%soifname %q accept", from, c.Network(n).Dev()))
+			}
+		case config.ReachAll:
+			from6 := fmt.Sprintf("iifname %q ip6 saddr %s ", w.Dev(), w.Address6(p.Address))
+			for _, to := range []string{"@lan_ifs", "@egress_ifs"} {
+				out = append(out, from+"oifname "+to+" accept", from6+"oifname "+to+" accept")
+			}
+		}
+	}
+	return out
+}
+
 func tvDevs(c *config.Config, w *config.WAN) (out []string) {
 	for _, n := range w.TV {
 		out = append(out, c.Network(n).Dev())
+	}
+	return out
+}
+
+// containerPorts groups a container's ports by protocol, in a fixed order.
+func containerPorts(ports []string) []config.ContainerPort {
+	var out []config.ContainerPort
+	for _, proto := range []string{"tcp", "udp"} {
+		var all []string
+		for _, s := range ports {
+			if cp, err := config.ParseContainerPort(s); err == nil && cp.Protocol == proto {
+				all = append(all, cp.Ports)
+			}
+		}
+		if len(all) > 0 {
+			out = append(out, config.ContainerPort{Protocol: proto, Ports: strings.Join(all, ", ")})
+		}
 	}
 	return out
 }

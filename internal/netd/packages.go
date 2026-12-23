@@ -122,11 +122,13 @@ func (d *Daemon) Packages() *PackagesStatus {
 	return out
 }
 
-func availableMB() int {
+func availableMB() int { return memoryMB("MemAvailable") }
+
+func memoryMB(what string) int {
 	b, _ := os.ReadFile("/proc/meminfo")
 	for _, l := range strings.Split(string(b), "\n") {
 		var kb int
-		if _, err := fmt.Sscanf(l, "MemAvailable: %d kB", &kb); err == nil {
+		if _, err := fmt.Sscanf(l, what+": %d kB", &kb); err == nil {
 			return kb / 1024
 		}
 	}

@@ -4,7 +4,7 @@ The router's whole configuration is one JSON document. `thermo show` prints the 
 
 The definitions are in [`internal/config`](../internal/config). [`internal/config/testdata/full.json`](../internal/config/testdata/full.json) is a complete example that the tests use.
 
-Unknown fields are refused, so a typo cannot be silently ignored. Fields marked *optional* may be left out, and then take the default shown.
+Unknown fields are refused, so a typo cannot be silently ignored. Names are written exactly as here, in small letters (`Management` is refused), and no object may have a name twice. Fields marked *optional* may be left out, and then take the default shown.
 
 ```json
 {
@@ -34,6 +34,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `wans` | Internet connections, see [WANs](#wans). At least one. |
 | `through` | *Optional.* VLANs of the provider that go to your own ports, see [Several VLANs from one provider](#several-vlans-from-one-provider). |
 | `vpns` | *Optional.* WireGuard tunnels to a provider, see [VPNs](#vpns). |
+| `wireguard` | *Optional.* WireGuard servers for your own phone or laptop, see [WireGuard servers](#wireguard-servers). |
 | `groups` | *Optional.* Choices of WANs and VPNs, see [Groups](#groups). |
 | `rules` | *Optional.* Which way traffic takes, see [Routing rules](#routing-rules). |
 | `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
@@ -43,14 +44,17 @@ Unknown fields are refused, so a typo cannot be silently ignored. Fields marked 
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies to new connections, with or without it. |
+| `terminal` | *Optional.* `on` or `off` (the default). `on` allows a terminal in the web interface: a shell of the administrator who is logged in, for whoever can enter the password again. See [the API](api.md#apiterminal). |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
 | `zerotier` | *Optional*, with the package `zerotier` only, see [ZeroTier](#zerotier). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
+| `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
+| `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 
 Names are one of two kinds:
-- **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, which other software uses.
+- **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
 - **Network, group and list names:** lower-case letter first, then letters, digits or `_`; at most 24. Not allowed for networks: `any`, `internet`.
 
 ## Ports
@@ -78,10 +82,11 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | Field | What it is |
 |---|---|
 | `name` | See the name rules above. Unique. |
-| `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. |
+| `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
 | `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
+| `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
@@ -101,8 +106,9 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `vlan` | *Optional.* 1 to 4094, if the provider wants the internet tagged. Works with all three kinds of `addressing`. |
 | `tier` | *Optional*, default 1, up to 100. The working WANs with the lowest tier carry the traffic, the others wait as backup. |
 | `weight` | *Optional*, default 1, up to 100. The share of new connections among WANs of the same tier. |
-| `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. |
-| `down_kbit`, `up_kbit` | *Optional*, both or neither. Turn on smart queues (CAKE) at 95% of these rates. |
+| `check` | *Optional*, default `["86.54.11.100", "9.9.9.9"]`. IPv4 addresses pinged through this WAN only, every 2 s. Down after 3 failures, up after 5 successes. Their latency, jitter and loss, and the gateway's, are kept for a year: see [api.md](api.md). |
+| `down_kbit`, `up_kbit` | *Optional*, both or neither, up to 40000000. What the provider really delivers. They turn on smart queues (CAKE), which shape at 90% of the download and 95% of the upload, see [Smart queues](#smart-queues). |
+| `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
@@ -110,6 +116,16 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
 | `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
 | `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+
+### Smart queues
+
+When a download or upload fills the line, packets wait in a queue. Without smart queues that queue is in the provider's box, and every call, game and web page waits behind the download ("bufferbloat"). With them, the router sends a little slower than the line, so the queue is in the router. There CAKE gives every connection and every device its fair share, and short packets go first.
+
+- Enter the speeds the line really delivers, for example from a speed test without anything else running. Too high, and the queue moves back to the provider. Too low, and you lose speed.
+- Changing the speeds, the line or `off` does not interrupt the connection.
+- `link` adds the bytes the line itself puts around each packet: `ethernet` (default: fibre, Ethernet and most others, 38 bytes), `docsis` (cable, 18), `vdsl` (VDSL2, 22, PTM) and `adsl` (ADSL, 32, in ATM cells). PPPoE adds 8 bytes and a `vlan` 4 by themselves.
+- The web interface can measure the delay under load, before and after: **Internet**, the connection, **Test the delay**. It loads the line for about 20 seconds from speed.cloudflare.com.
+- On a fast line, shaping costs processor time: an older or small router may not reach the full speed with smart queues on.
 
 ### Several VLANs from one provider
 
@@ -197,6 +213,46 @@ WireGuard tunnels to a provider. A VPN is a way out like a WAN, but only [rules]
 | `dns` | *Optional.* The provider's DNS server, asked through the tunnel. IPv4, not inside one of your networks. Without it, DNS4EU is asked through the tunnel. |
 | `mtu` | *Optional*, default 1420, from 1280 to 9000. |
 | `check` | *Optional*, as for WANs, pinged through the tunnel. |
+
+## WireGuard servers
+
+Your own phone or laptop connects to the router from anywhere, and reaches home. Each device is a peer. The web interface shows each one's file as a QR code and as a download; `thermo vpn peer SERVER NAME` prints it.
+
+There can be up to 16 servers, for groups of devices that have nothing to do with each other, such as family and work. Devices of one server do not reach those of another. The router opens each server's port by itself: there is nothing to forward.
+
+| Field | What it is |
+|---|---|
+| `name` | Lower-case letters, digits or `-`, at most 11, starting with a letter or digit. Unique. The interface is `wgs-` and this name. |
+| `off` | *Optional.* `true`: the server keeps its keys and devices, but its port is closed. |
+| `port` | *Optional.* The UDP port. Left out: the first from 51820 on that no other server has. With the package `netbird`, whose own WireGuard uses 51820, from 51821 on. |
+| `wans` | *Optional.* The names of the WANs on which the port is open. Left out: all of them. |
+| `quiet` | *Optional.* `true`: no message when a device connects from a network it never used before. |
+| `host` | *Optional.* The name or address that devices connect to, `home.example.eu`. Left out: the router's internet address at the moment the file is made. If that address changes, as most home connections' do now and then, use a name that follows it (dynamic DNS). |
+| `range` | *Optional.* Private IPv4 addresses for the devices, from /16 to /29. The router has the first. Left out: the first free /24 from `10.100.0.0/24` on, chosen once and then stored. Like every range, it must not overlap anything else, see [Addresses used twice](#addresses-used-twice). |
+| `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`, or the next one that is free, `fd3c:9e4b:1a07:1::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
+| `private_key` | The router's key. Left out: the router makes one. Shown as `"hidden"`; send `"hidden"` back to keep it. |
+| `peers` | The devices, below. |
+
+A peer:
+
+| Field | What it is |
+|---|---|
+| `name` | Lower-case letters, digits, `-` or `_`, at most 24, starting with a letter or digit. Unique. |
+| `address` | *Optional.* Its IPv4 address in `range`. Left out: the next free one. |
+| `reach` | `router`: only the router itself (its web interface, SSH and DNS). `networks`: also the `networks` named. `all`: every network, and the internet through home. |
+| `networks` | Only with `reach` `networks`: the networks it may reach. |
+| `off` | *Optional.* `true`: the device keeps its name, address and keys, but the router does not let it connect. |
+| `public_key` | *Optional.* The device's key. Left out: the router makes a key pair, and the file contains the private key. Given without `private_key`: the device keeps its own private key, and the file has none. |
+| `private_key` | Made by the router. Shown as `"hidden"`, like the other keys. |
+| `preshared_key` | *Optional.* A second key, as WireGuard allows. Shown as `"hidden"`. |
+
+Up to version 0.1.6 there was one server, and `wireguard` was that one object. The router still reads this, as a server with the name `home`. After the next change of the settings, versions before this one cannot read them any more.
+
+**Who tries to get in.** WireGuard gives no answer to anyone without a key. The router counts the addresses that tried in the last 24 hours, and lists nobody as an attacker: the sender of such a packet is easy to forge, and blocking it could lock out one of your own devices. When more than 1,000 unknown senders a second try one server, the router drops the rest and tells you (`wireguard.flood`). Devices that are connected are not affected. New connections of your own can take longer until it ends.
+
+The router remembers for each device the networks from which it connected: the first two numbers of an IPv4 address, or a /32 of IPv6. When it connects from another one, the router tells you (`wireguard.place`), since somebody else may have its key. This list stays on the router.
+
+Devices that reach `networks` or `all` ask the router for names. Traffic from a device to the internet takes the [routing rules](#routing-rules) without `network`, or the default group.
 
 ## Groups
 
@@ -291,10 +347,42 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
+
+### Blocking
+
+`blocking` keeps devices from reaching advertisers, trackers and the like: the router's DNS server answers "no such name" for the names on chosen lists. It works for every device, without anything installed on it. It decides by name only, so it cannot remove an ad that comes from the same name as the page.
+
+```json
+"dns": {"blocking": {
+  "lists": [{"name": "ads", "preset": "hagezi_light"}, {"name": "school", "url": "https://example.org/blocked.txt"}],
+  "allow": ["shop.example.com"], "block": ["games.example"],
+  "networks": [{"network": "home", "lists": ["ads"], "force": true, "block_bypass": true}, {"network": "kids", "lists": ["ads", "school"]}]
+}}
+```
+
+| Field | What it is |
+|---|---|
+| `lists` | Lists of names. Each has a `name` (lower case, up to 24 characters) and either `preset`, a well-known list, or `url`, a list of your own on the web. |
+| `preset` | `hagezi_light` (ads, tracking and malware; breaks almost nothing), `hagezi_normal`, `hagezi_pro`, `hagezi_threats` (malware, scams and phishing only; very large), `stevenblack`, `adguard`. HaGeZi and AdGuard are GPL-3.0, Steven Black is MIT. |
+| `url` | A web address. The list may be a hosts file (`0.0.0.0 name`), one name per line, `*.name`, or `\|\|name^` lines. Other lines are skipped. |
+| `allow` | *Optional.* Names that always get their answer, with every name below them, whatever the lists say. |
+| `block` | *Optional.* Your own names to block, with every name below them, on every network in `networks`. |
+| `networks` | The networks that block. A network that is not here gets every answer. |
+| `lists` (in `networks`) | The lists this network uses. |
+| `force` | *Optional.* Devices that ask another DNS server get the router's answer anyway, and DNS over TLS (port 853) and IPv6 DNS are refused, so that they fall back to the router. |
+| `block_bypass` | *Optional.* Blocks the known services for encrypted DNS (DNS over HTTPS), by name and by address, from [HaGeZi's list](https://github.com/hagezi/dns-blocklists). Firefox is also told not to use its own. |
+
+The router downloads the lists it uses a few minutes after starting, then once a day, or now with `thermo dns update`. A list that fails to download, turns out to be a web page, or shrinks to less than half keeps its last good copy. Until the first download, a list blocks nothing. The DNS server keeps every name in memory, so a list that does not fit is left out, and the status says so: a router with 2 GB has room for about 350,000 names, one with 8 GB for four times as many. `hagezi_threats`, with almost a million names, needs 8 GB. If the DNS server runs out of memory all the same, it starts again without lists, until you choose others or restart the router. `thermo dns` shows the lists, how many questions each device asked in the last 24 hours, and the names that were blocked most; `thermo dns pause 5` turns blocking off for five minutes, `thermo dns pause off` on again.
+
+An exception that a list makes for itself (`@@\|\|name^`) counts for that list only: another list can still block the name. Use `allow` for what you want to open. Prefer `https://` for a list of your own: with `http://`, anyone on the way can change what it blocks.
+
+**With a DNS server of your own**, such as a Pi-hole in `servers`, both block. The router's lists come first and network by network, and the router asks your server for every other name. So a name in `allow` can still be blocked there. `force` and `block_bypass` do not apply to your server itself, which must be able to ask others on the internet; if it uses IPv6 for that, let it use IPv4. Names that your server blocks are not in the counters.
+
+Where a VPN rule sends a network's DNS questions to the VPN's server, that server answers them, so the router's lists do not apply there.
 
 ## Updates
 
@@ -320,7 +408,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -378,3 +466,52 @@ Only with the package `crowdsec`. Without this section, CrowdSec talks to nobody
 Your own networks, private addresses, the gateways of your providers and VPN servers given by address are never blocked either. Only connections that start on the internet are refused.
 
 Blocking an address by hand, lifting a block and joining the CrowdSec console are not part of the configuration: they work at once, in the web interface or with `thermo crowdsec`. Blocks by hand are never reported. The console works through the shared list, so `community` must not be `off`; once joined, the router also uses the blocklists you choose in the console. On a paid plan of the console, CrowdSec also takes orders from it to block and unblock addresses; the same limits apply, so your own networks are never blocked. To leave, remove the router in the console.
+
+## Suricata
+
+Only with the package `suricata`. Without this section, Suricata watches in IDS mode with every rule.
+
+| Field | What it is |
+|---|---|
+| `mode` | *Optional.* `ids` (default): Suricata reads a copy of the traffic of your networks and tells what it notices; it never slows the traffic down. `ips`: the traffic that the firewall lets through waits for Suricata, which also stops connections of malware, of its servers, and of attacks. Slower: see [the package](../packages/README.md#suricata). |
+| `ignore` | *Optional.* Up to 1,000 numbers (`sid`) of rules that are turned off, such as one that is wrong for your network. |
+
+Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
+
+The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
+
+## Containers
+
+Small services, such as a DNS filter or a home automation server, run on the router itself with Podman. Each container runs in a [network](#networks) with `"kind": "containers"`, which is like your other networks: it reaches the internet, it asks the router for names, and nothing reaches it unless a [firewall rule](#firewall), `from` below, or a [port forward](#port-forwards) to its address allows it. No container is ever reachable from the internet by itself, and none can reach the router's SSH or web interface.
+
+```json
+"networks": [{"name": "apps", "kind": "containers", "address": "10.89.0.1/24"}],
+"containers": [
+  {"name": "web", "image": "docker.io/library/nginx:1.27", "network": "apps", "address": "10.89.0.10",
+   "ports": ["80"], "from": ["lan"], "volumes": ["html:/usr/share/nginx/html"], "memory_mb": 128}
+]
+```
+
+| Field | What it is |
+|---|---|
+| `name` | Like a network name. Unique. Podman and the journal know the container by it, and its service is `thermo-container@<name>`. |
+| `image` | The image with its registry, such as `docker.io/library/nginx:1.27` or `ghcr.io/home-assistant/home-assistant:stable`, so that Podman never has to guess where it comes from. Each part starts with a letter or a digit. May end in `@sha256:...`. It is downloaded the first time the container starts. |
+| `network` | A network with `"kind": "containers"`. |
+| `address` | Its fixed IPv4 address there: not the router's, and not used by another container. |
+| `ports` | *Optional.* What the networks in `from` may reach: `"80"` (TCP), `"53/udp"`, `"8000-8100/tcp"`. |
+| `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
+| `command` | *Optional.* A list of words, instead of the image's own command. |
+| `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
+| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
+| `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
+| `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
+| `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
+
+How the router keeps routing:
+- All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
+- They get a small share of the processors whenever the router's own programs need them.
+- Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
+- Containers in one network reach each other, on every port, like devices of one network. Give a container that should be alone a network of its own.
+- Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
+
+`thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.

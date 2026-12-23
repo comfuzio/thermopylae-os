@@ -46,7 +46,8 @@ try:
     lab.wait("wan1 is the way out again", lambda: up("wan1") and "wan1" in default("main"), 40)
 
     step("a provider that stops answering: noticed as fast as before, with one check at a time")
-    vm.run("ip netns exec isp nft 'table ip deaf { chain c { type filter hook prerouting priority -300; iifname \"w1\" icmp type echo-request counter drop; }; }'")
+    # Each check also pings the gateway, for the history. Only the pings to the check's own address are counted: one a check.
+    vm.run("ip netns exec isp nft 'table ip deaf { chain c { type filter hook prerouting priority -300; iifname \"w1\" ip daddr 192.0.2.1 icmp type echo-request counter drop; iifname \"w1\" icmp type echo-request drop; }; }'")
     start = time.time(); lab.wait("wan1 is down", lambda: not up("wan1"), 20); took = time.time() - start
     checks = int(vm.run("ip netns exec isp nft -j list table ip deaf | jq -M '[.. | .counter? // empty | .packets] | add'").splitlines()[-1])
     print(f"down after {took:.1f} s and {checks} checks"); assert took < 11 and checks <= took / 2 + 2, "more than one check at a time"

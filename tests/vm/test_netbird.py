@@ -171,6 +171,9 @@ try:
     lab.wait("a connection", lambda: vm.run(f"ip netns exec far ping -c1 -W2 {me}", check=False)[0] == 0, 60)
     ROUTER = json.loads(api("GET", "/api/peers")); FAR = next(p for p in ROUTER if p["name"] == "far"); ROUTER = next(p for p in ROUTER if p["name"].startswith("gate"))
 
+    d = lab.vpn_devices("netbird")["far"]
+    assert d["addresses"][0] == laptop and d["state"] == "online" and d["way"] in ("direct", "relay") and d["rx"] > 0 and d["seen"], d
+
     step("nothing changed but wt0, and nothing is open to NetBird")
     same(before, snapshot())
     assert vm.run("ip -br link show wt0") and "netbird" not in vm.run("nft list tables")
@@ -318,7 +321,10 @@ policy: {mode: database}""")
         assert opens("far", me, 443) and opens("tfar", tme, 443) and not opens("far", me, 53) and not opens("tfar", tme, 53)
         dev = lambda to: vm.run(f"ip -j route get {to} | jq -r '.[0].dev'"); assert (dev(laptop), dev(tlaptop)) == ("wt0", "tailscale0")
         assert not opens("pc", laptop, 22) and not opens("pc", tlaptop, 22), "devices may not start connections towards either"
-    both(); rules = vm.run("nft list chain inet thermopylae input; nft list chain inet thermopylae forward").splitlines()
+    both(); d = lab.vpn_devices("tailscale")["laptop"]
+    assert d["addresses"][0] == tlaptop and d["state"] == "online" and d["os"] == "linux" and d["owner"] and d["added"] and d["rx"] > 0, d
+    assert laptop in lab.vpn_devices("netbird")["far"]["addresses"]
+    rules = vm.run("nft list chain inet thermopylae input; nft list chain inet thermopylae forward").splitlines()
     assert all("ip saddr 10.100.0.0/16" in l for l in rules if '"wt0"' in l) and sum('"wt0"' in l for l in rules) == 2, rules
     assert all("ip saddr 100.64.0.0/10" in l or "ip6 saddr" in l for l in rules if '"tailscale0"' in l) and sum('"tailscale0"' in l for l in rules) == 4, rules
 

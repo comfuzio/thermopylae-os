@@ -1,0 +1,24 @@
+[Unit]
+Description=Container %i (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/containers/%i.json
+Requires=thermo-container-setup.service
+After=thermo-container-setup.service thermo-netd.service
+StartLimitIntervalSec=0
+
+[Service]
+# Like a unit that Podman's quadlet makes, with our limits.
+Slice=containers.slice
+Type=notify
+NotifyAccess=all
+Delegate=yes
+KillMode=mixed
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStart=/usr/bin/thermo container-run %i
+ExecStop=/usr/bin/podman stop --ignore --time=10 --cidfile=/run/thermopylae/containers/%i.cid
+ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=/run/thermopylae/containers/%i.cid
+Restart=on-failure
+RestartSec=10
+# The first start downloads the image.
+TimeoutStartSec=30min
+TimeoutStopSec=30
+SyslogIdentifier=%i

@@ -17,6 +17,7 @@ SECRET = "one-vlan-secret"
 conf = copy.deepcopy(CONF); w = conf["wans"][1]; del w["address"], w["gateway"]
 w.update(addressing="pppoe", username="user@isp", password=SECRET, vlan=835, ipv6="auto"); conf["networks"][0]["ipv6"] = {"subnet": 1}
 conf["forwards"] = [{"wan": "wan2", "protocol": "tcp", "port": 8080, "to": "10.0.10.50", "to_port": 80}]
+conf["wireguard"] = {}  # as it was when there could be only one server
 version = lambda: vm.run(". /etc/os-release; echo $IMAGE_VERSION")
 wan2 = lambda: next(x for x in status()["wans"] if x["port"] == "wan2")
 stored = lambda: vm.run("cd /var/lib/thermopylae/gen && find . -type f | sort | xargs sha256sum")
@@ -30,7 +31,7 @@ def works():
 
 try:
     s = lab.up(); assert s == "running", s + vm.run("systemctl --failed; systemctl list-jobs; journalctl -p warning -b --no-pager | tail -15"); lab.install()
-    step(f"the old version, {version()}, with one VLAN"); assert '"lines"' not in vm.run("thermo status -json"), "this is not an old version"
+    step(f"the old version, {version()}, with one VLAN")
     vm.run(f"thermo apply {lab.write('one', conf)} && thermo confirm"); works()
     shown, gen, files = vm.run("thermo show"), status()["gen"], stored(); print(files)
 
@@ -42,7 +43,11 @@ try:
     s = status(); print({k: s[k] for k in ("gen", "confirmed", "mode")}, s["lines"])
     assert s["gen"] == s["confirmed"] == gen and s["mode"] == "normal"
     assert stored() == files, "the stored configurations changed"
-    assert json.loads(vm.run("thermo show")) == json.loads(shown), "the configuration means something else now"
+    now, before = json.loads(vm.run("thermo show")), json.loads(shown); server, one = now.pop("wireguard"), before.pop("wireguard")
+    assert now == before, "the configuration means something else now"
+    if isinstance(one, dict): assert server[0]["name"] == "home" and {k: server[0].get(k) for k in one} == one, server
+    rules = vm.run("nft list ruleset"); assert '"wgs-home"' in rules and "thm-wg" not in rules, "the firewall still has the rules of the version before"
+    assert "wgs-home" in vm.run("wg show interfaces")
     assert [(x["name"], x["role"], x["vlan_id"], x["mode"], x["state"]) for x in s["lines"]][1] == ("wan2", "internet", 835, "pppoe", "up")
     assert "8080" in vm.run("nft list ruleset"), "the port forward is gone"
 

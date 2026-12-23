@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clean, decode, encode } from '../../src/lib/paste.ts'
 import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
 import { bytes, clock } from '../../src/lib/format.ts'
 import { Commit, type Outside, type Saved, type State } from '../../src/lib/commit.ts'
 import { diff, impact } from '../../src/lib/diff.ts'
-import { address, carried, clone, complete, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
-import { badNetBirdRange, isGateway, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
-import type { Change, Client, Config, Status } from '../../src/lib/types.ts'
+import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
+import { attack, inside, lastHours, path, reachable, user, who } from '../../src/lib/dashboard.ts'
+import { inNetwork, inVPN, matches, nameOf, vpnKey } from '../../src/lib/devices.ts'
+import { grade, overhead } from '../../src/lib/queues.ts'
+import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
+import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
+import { blocked, readable, size } from '../../src/lib/assistant.ts'
+import type { AssistantPreview, Change, Client, Config, Status } from '../../src/lib/types.ts'
 
 const conf: Config = {
   version: 1, hostname: 'gate',
@@ -369,9 +375,219 @@ describe('packages', () => {
     removePackage(c, 'crowdsec')
     expect([c.packages, c.crowdsec]).toEqual([[], undefined])
   })
+  it('Suricata: its mode and the rules turned off, in the list of changes', () => {
+    const b = base(); setPackage(b, 'suricata', '8.0.9')
+    expect(texts(b, (c) => { c.suricata = { mode: 'ips', ignore: [2100498, 2018959] } })).toEqual(['Suricata: mode Tell me (IDS) → Also stop them (IPS)', 'Suricata: rules turned off none → 2100498, 2018959'])
+    const c = clone(b); c.suricata = { mode: 'ips' }
+    removePackage(c, 'suricata')
+    expect([c.packages, c.suricata]).toEqual([[], undefined])
+  })
+  it('containers: their own network, addresses, names and the change summary', () => {
+    const c = base()
+    expect(freeContainerAddress(c)).toBeNull()
+    c.networks.push({ name: 'apps', vlan: 0, address: '10.89.0.1/24' })
+    makeContainerNetwork(c)
+    const net = c.networks.find((n) => n.kind === 'containers')!
+    expect([net.name, net.address]).toEqual(['apps1', '10.89.1.1/24'])
+    // A network for containers is not a VLAN: ports cannot carry it.
+    expect(vlans(c).map((n) => n.name)).not.toContain('apps1')
+    expect(carried(c).map((n) => n.name)).not.toContain('apps1')
+    expect(freeContainerAddress(c)).toBe('10.89.1.2')
+    c.containers.push({ name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps1', address: '10.89.1.2', ports: ['80'], from: ['lan'], memory_mb: 128 })
+    expect(freeContainerAddress(c)).toBe('10.89.1.3')
+    expect(usesOfNetwork(c, 'apps1')).toEqual(['container web'])
+    expect(usesOfNetwork(c, 'lan')).toContain('container web')
+    renameNetwork(c, 'lan', 'home')
+    expect(c.containers[0]!.from).toEqual(['home'])
+    expect(texts(base(), (x) => { x.networks.push(clone(net)); x.containers = clone(c.containers) })).toContain(
+      'Container web: new, image docker.io/library/nginx:1.27, address apps1, 10.89.1.2, ports 80, reachable from home, memory 128 MB, processors 1, runs on')
+  })
+})
+
+describe('smart queues', () => {
+  it('counts the bytes of the line as the router does', () => {
+    expect(overhead('ethernet', false, false)).toBe(38)
+    expect(overhead('vdsl', true, true)).toBe(34)
+    expect(overhead('adsl', true, false)).toBe(40)
+    expect(overhead('docsis', false, true)).toBe(22)
+  })
+  it('grades the delay by the worse direction', () => {
+    const x = { wan: 'wan1', time: '', shaped: false, idle_ms: 10, down_ms: 25, up_ms: 12, down_kbit: 1, up_kbit: 1 }
+    expect(grade(x)).toBe('good')
+    expect(grade({ ...x, up_ms: 90 })).toBe('fair')
+    expect(grade({ ...x, down_ms: 400 })).toBe('bad')
+  })
+  it('says when they change', () => {
+    const b = base(), a = clone(b)
+    Object.assign(a.wans[0]!, { down_kbit: 100000, up_kbit: 20000, queues: { link: 'vdsl' } })
+    const text = diff(b, a).map((c) => c.text)
+    expect(text).toContain('Internet connection wan1: smart queues off → on')
+    expect(text).toContain('Internet connection wan1: kind of line Fibre, Ethernet or other → VDSL')
+    const c = clone(a); c.wans[0]!.queues = { off: true, link: 'vdsl' }
+    expect(diff(a, c).map((x) => x.text)).toEqual(['Internet connection wan1: smart queues on → off'])
+  })
+})
+
+describe('WireGuard server', () => {
+  it('takes a free range, and its range is one of all ranges', () => {
+    expect(freeRange(uses(base()), 'wgserver', 24)).toBe('10.100.0.0/24')
+    const b = base()
+    b.wireguard = [{ name: 'home', range: '10.0.20.0/24' }]
+    expect(uses(b)).toContainEqual({ kind: 'wgserver', name: 'home', range: '10.0.20.0/24' })
+    expect(conflictsOf(b, 'wgserver', 'home')).toEqual(['network iot (10.0.20.0/24) and WireGuard server home (10.0.20.0/24) overlap: change the range of WireGuard server home'])
+  })
+  it('checks ranges and hands out addresses', () => {
+    expect(['10.255.0.0/24', '10.255.0.1/24', '10.0.0.0/8', '10.9.9.0/30', '100.64.0.0/24', '172.16.4.0/22'].map(badWgRange)).toEqual([false, true, true, true, true, false])
+    expect(nextPeerAddress('10.255.0.0/24', [])).toBe('10.255.0.2')
+    expect(nextPeerAddress('10.255.0.0/24', ['10.255.0.2', '10.255.0.4'])).toBe('10.255.0.3')
+    expect(nextPeerAddress('10.255.0.0/30', ['10.255.0.2'])).toBe('')
+  })
+  it('says what changes, and keeps networks in step', () => {
+    const b = base()
+    b.wireguard = [{ name: 'home', peers: [{ name: 'phone', address: '10.255.0.2', reach: 'networks', networks: ['iot'], public_key: 'p1', private_key: 'hidden' }] }]
+    expect(texts(b, (a) => { a.wireguard![0]!.peers![0]!.reach = 'all'; delete a.wireguard![0]!.peers![0]!.networks; a.wireguard![0]!.host = 'home.example.eu' })).toEqual([
+      'WireGuard server home: address for devices the internet address of the moment → home.example.eu',
+      'WireGuard device phone: may reach the router and iot → everything, also the internet',
+    ])
+    expect(texts(b, (a) => { a.wireguard![0]!.peers!.push({ name: 'laptop', address: '10.255.0.3', reach: 'router' }) })).toEqual(['WireGuard device laptop: new, name laptop, address 10.255.0.3, may reach only the router'])
+    expect(texts(b, (a) => { delete a.wireguard })).toEqual(['WireGuard server home: deleted', 'WireGuard device phone: deleted'])
+    expect(usesOfNetwork(b, 'iot')).toContain('WireGuard device phone')
+    renameNetwork(b, 'iot', 'things')
+    expect(b.wireguard[0]!.peers![0]!.networks).toEqual(['things'])
+  })
+})
+
+describe('several WireGuard servers', () => {
+  const two = () => { const b = base(); b.wireguard = [{ name: 'home', range: '10.100.0.0/24', peers: [{ name: 'phone', reach: 'all', public_key: 'p1' }] }, { name: 'work', range: '10.100.1.0/24', wans: ['wan1'], peers: [{ name: 'phone', reach: 'all', public_key: 'p2' }] }]; return b }
+  it('names the server of a device, and follows a server to its new name', () => {
+    expect(texts(two(), (a) => { a.wireguard![1]!.peers![0]!.reach = 'router' })).toEqual(['WireGuard device phone (work): may reach everything, also the internet → only the router'])
+    expect(texts(two(), (a) => { a.wireguard![1]!.name = 'office' })).toEqual(['WireGuard server office: name work → office'])
+    expect(texts(two(), (a) => { a.wireguard!.reverse() })).not.toContain('WireGuard server home: deleted')
+    expect(texts(two(), (a) => { a.wireguard![0]!.off = true })).toEqual(['WireGuard server home: state Turned on → Turned off'])
+    expect(texts(two(), (a) => { a.wireguard!.push({ name: 'club', range: '10.100.2.0/24', port: 51822 }) })).toEqual(['WireGuard server club: new, name club, port 51822, internet connections all, address for devices the internet address of the moment, address range 10.100.2.0/24'])
+  })
+  it('follows a connection to its new name, and does not lose it', () => {
+    const b = two()
+    expect(usesOfExit(b, 'wan1')).toContain('WireGuard server work')
+    renameExit(b, 'wan1', 'fiber')
+    expect(b.wireguard![1]!.wans).toEqual(['fiber'])
+  })
+  it('counts who tried them for the dashboard', () => {
+    const s = (name: string, strangers: number, more = {}) => ({ name, strangers, peers: [], ...more })
+    expect(attack({ wireguard: [s('home', 3), s('work', 4, { flood: true }), s('old', 9, { off: true })] }, []).wireguard).toEqual({ strangers: 7, flooded: ['work'] })
+    expect(attack({ wireguard: [s('old', 9, { off: true })] }, []).wireguard).toBeUndefined()
+  })
+})
+
+describe('the assistant', () => {
+  const preview = (body: string): AssistantPreview => ({ id: 'x', provider: 'Mistral', eu: true, expires: '', request: { method: 'POST', url: 'https://api.mistral.ai/v1/chat/completions', header: {}, body } })
+  it('shows the body as it is, broken into lines if it is JSON', () => {
+    expect(readable('{"a":[1,"<hidden:wan1-address>"]}')).toBe('{\n  "a": [\n    1,\n    "<hidden:wan1-address>"\n  ]\n}')
+    expect(readable('not json')).toBe('not json')
+  })
+  it('says how much leaves the router', () => {
+    expect(size(preview('x'.repeat(10)))).toBe('10 bytes')
+    expect(size(preview('é'.repeat(1024)))).toBe('2 KB')
+  })
+  it('takes a proposal only for the configuration it was made for', () => {
+    expect(blocked({ title: 't', explanation: '', gen: 4, config: conf }, 4)).toBe('')
+    expect(blocked({ title: 't', explanation: '', gen: 3, config: conf }, 4)).toContain('changed since')
+    expect(blocked({ title: 't', explanation: '', gen: 4, problem: 'sets passwords' }, 4)).toContain('cannot be used')
+  })
 })
 
 it('sizes of files and time left', () => {
   expect([24, 2048, 1536 * 1024, 50 * 1024 * 1024].map(bytes)).toEqual(['24 bytes', '2.0 KB', '1.5 MB', '50 MB'])
   expect([-1, 9, 75, 3600].map(clock)).toEqual(['0:00', '0:09', '1:15', '60:00'])
+})
+
+describe('the devices', () => {
+  const c = (ip: string, hostname: string, network = 'lan', more = {}): Client => ({ mac: '02:00:00:00:00:0a', ip, hostname, network, port: 'lan1', last_seen: '', ...more })
+  const list = [c('10.0.10.5', 'printer'), c('10.0.10.6', '', 'lan', { ipv6: ['2001:db8::6'] }), c('10.0.20.5', 'printer', 'iot')]
+  it('are found by every word, in any case, by name and by address', () => {
+    expect(matches('PRINT 10.5', 'Printer', '10.0.10.5')).toBe(true)
+    expect(matches('print scan', 'Printer')).toBe(false)
+    expect(inNetwork(list, 'lan', 'printer').map((x) => x.ip)).toEqual(['10.0.10.5'])
+    expect(inNetwork(list, 'lan', '2001:db8::6').map((x) => x.ip)).toEqual(['10.0.10.6'])
+    expect(inNetwork(list, 'iot', '')).toHaveLength(1)
+  })
+  it('take the name of a container from its address', () => {
+    const web = { name: 'web', image: 'x', network: 'lan', address: '10.0.10.6' }
+    expect(nameOf(list[1]!, [web])).toBe('web')
+    expect(nameOf(list[0]!, [web])).toBe('printer')
+    expect(inNetwork(list, 'lan', 'web', [web])).toHaveLength(1)
+  })
+  it('of a VPN are found by owner and by the name of the VPN', () => {
+    const g = { kind: 'zerotier' as const, name: 'family', up: true, devices: [{ name: 'nas', addresses: ['10.147.17.9'], state: 'online' as const, owner: 'anna@example.org' }] }
+    expect(vpnKey(g)).toBe('zerotier:family')
+    expect(vpnKey({ kind: 'netbird' })).toBe('netbird')
+    for (const s of ['anna', 'zerotier nas', '147.17']) expect(inVPN(g, 'ZeroTier: family', s), s).toHaveLength(1)
+    expect(inVPN(g, 'ZeroTier: family', 'iot')).toHaveLength(0)
+  })
+})
+
+describe('the dashboard', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z'), at = (h: number) => new Date(now - h * 3600_000).toISOString()
+  const cs = (more = {}) => ({ state: 'on' as const, noticed: [], community: 0, refused: 0, ...more })
+  const alert = (more = {}) => ({ id: 1, time: at(1), first: at(1), count: 1, sid: 1, rule: 'r', category: 'c', severity: 2, proto: 'TCP', from: '10.0.10.42:5000', to: '192.0.2.9:80', blocked: false, ...more })
+  const ids = (alerts: ReturnType<typeof alert>[] = [], more = {}) => ({ state: 'on' as const, mode: 'ids' as const, checked: '', packets: 1, missed: 0, blocked: 0, alerts, ...more })
+  const level = (s: Parameters<typeof attack>[0]) => attack(s, [], now).level
+  it('says whether the router is under attack', () => {
+    expect(level({})).toBe('nobody')
+    expect(level({ crowdsec: cs() })).toBe('quiet')
+    expect(level({ crowdsec: cs({ refused: 3 }) })).toBe('tried')
+    expect(level({ crowdsec: cs({ noticed: [{ address: '192.0.2.1', reason: 'scan', until: '' }] }) })).toBe('tried')
+    expect(level({ crowdsec: cs({ noticed: [{ address: '192.0.2.1', reason: 'thermopylae/manual', until: '' }] }) })).toBe('quiet') // you did that
+    expect(level({ crowdsec: cs({ state: 'starting' }) })).toBe('blind')
+    expect(level({ crowdsec: cs({ problem: 'x' }), suricata: ids() })).toBe('blind')
+    expect(level({ suricata: ids([alert()]) })).toBe('tried')
+    expect(level({ suricata: ids([alert({ time: at(30), severity: 1 })]) })).toBe('quiet') // yesterday
+    expect(level({ suricata: ids([alert({ severity: 1, blocked: true })], { mode: 'ips', blocked: 4 }) })).toBe('tried')
+    // Something dangerous that was not stopped matters more than anything else.
+    const a = attack({ crowdsec: cs({ problem: 'x' }), suricata: ids([alert({ id: 1, severity: 1, time: at(5) }), alert({ id: 2, severity: 1, from: '192.0.2.9:80', to: '10.0.10.42:1' })]) }, [], now)
+    expect([a.level, a.look.map((x) => [x.id, x.inside])]).toEqual(['look', [[2, false], [1, true]]])
+  })
+  const clients: Client[] = [{ mac: '02:00:00:00:00:0a', ip: '10.0.10.42', ipv6: ['2001:db8::42'], hostname: 'laptop', network: 'lan', port: '', last_seen: '' }]
+  it('knows who is at home, with names', () => {
+    for (const x of ['10.0.10.42:80', '172.20.1.1', '192.168.1.1', '[fd00::1]:80', 'fd00::1', '2001:db8::42', '[2001:db8::42]:443']) expect(inside(x, clients), x).toBe(true)
+    for (const x of ['192.0.2.1:80', '172.32.0.1', '2001:db8::43', '[2001:db8::43]:443']) expect(inside(x, clients), x).toBe(false)
+    expect(who('[2001:db8::42]:443', clients)).toBe('laptop')
+    expect(who('192.0.2.1:80', clients)).toBe('192.0.2.1')
+  })
+  it('names who used traffic, also in a VPN and in a container', () => {
+    const c = { containers: [{ name: 'photos', image: 'x', network: 'apps', address: '10.88.0.2' }], wireguard: [{ name: 'work' }, { name: 'home', peers: [{ name: 'phone', address: '10.100.0.2', reach: 'all' as const, public_key: '', private_key: '' }] }] }
+    const say = (d: Parameters<typeof user>[0]) => user(d, clients, c)
+    expect(say({ mac: '02:00:00:00:00:0a', addresses: ['2001:db8::9'], down: 1, up: 1 })).toEqual({ name: 'laptop', address: '10.0.10.42' })
+    expect(say({ addresses: ['10.100.0.2'], down: 1, up: 1 }).name).toBe('phone')
+    expect(say({ mac: '02:00:00:00:00:99', addresses: ['10.88.0.2'], down: 1, up: 1 }).name).toBe('photos')
+    expect(say({ mac: '02:00:00:00:00:98', addresses: ['10.0.10.7', '2001:db8::7'], down: 1, up: 1 })).toEqual({ name: '', address: '10.0.10.7' }) // gone, unknown
+  })
+  it('finds the containers that the internet reaches', () => {
+    const box = (name: string, address: string, stopped = false) => ({ name, image: 'x', network: 'apps', address, ...(stopped ? { stopped } : {}) })
+    const f = (port: number, to: string) => ({ wan: 'wan1', protocol: 'tcp' as const, port, to, to_port: 1 })
+    const r = reachable({ containers: [box('a', '10.88.0.2'), box('b', '10.88.0.3'), box('c', '10.88.0.4', true)], forwards: [f(1, '10.88.0.2'), f(2, '10.88.0.2'), f(3, '10.88.0.4'), f(4, '10.0.10.5')] })
+    expect(r.containers.map((x) => [x.name, x.off, x.ways.map((w) => w.port)])).toEqual([['a', false, [1, 2]], ['c', true, [3]]])
+    expect([r.closed, r.others]).toEqual([1, 1])
+    expect(reachable({})).toEqual({ containers: [], closed: 0, others: 0 })
+  })
+  it('draws the last hours, with gaps', () => {
+    const l = lastHours({ step: 1800, to: 10_000 }, [9, 1, null, 3], 1.5)
+    expect(l).toEqual([{ t: 6400, v: 1 }, { t: 8200, v: null }, { t: 10_000, v: 3 }])
+    expect(path(l, (x) => x / 100, (y) => y)).toBe('M64.0,1.0h1M100.0,3.0h1')
+    expect(path([{ t: 0, v: 1 }, { t: 1, v: 2 }], (x) => x, (y) => y)).toBe('M0.0,1.0L1.0,2.0')
+  })
+})
+
+describe('pasting into the terminal', () => {
+  it('one command waits for Enter, several lines are counted', () => {
+    expect(clean('ls -l\r\n')).toEqual({ text: 'ls -l', lines: 1 })
+    expect(clean('a\rb\r\nc\n\n')).toEqual({ text: 'a\nb\nc', lines: 3 })
+    expect(clean('\n\n')).toEqual({ text: '', lines: 0 })
+  })
+  it('hidden control characters are left out', () => {
+    expect(clean('ls\x1b[201~\x03;\x00 id\x7f\x9b\t€')).toEqual({ text: 'ls[201~; id\t€', lines: 1 })
+  })
+  it('bytes there and back', () => {
+    expect(new TextDecoder().decode(decode(encode('ä€😀\x1b')))).toBe('ä€😀\x1b')
+  })
 })

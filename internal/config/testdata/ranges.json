@@ -39,9 +39,9 @@
     },
     {
       "name": "a ZeroTier network and a WireGuard server",
-      "uses": [{"kind": "zerotier", "name": "office", "range": "10.147.17.0/24"}, {"kind": "wgserver", "range": "10.147.0.0/16"}, {"kind": "zerotier", "name": "lab", "range": "10.147.18.0/24"}],
+      "uses": [{"kind": "zerotier", "name": "office", "range": "10.147.17.0/24"}, {"kind": "wgserver", "name": "home", "range": "10.147.0.0/16"}, {"kind": "zerotier", "name": "lab", "range": "10.147.18.0/24"}],
       "conflicts": [[0, 1], [1, 2]],
-      "message": "ZeroTier network office (10.147.17.0/24) and the WireGuard server (10.147.0.0/16) overlap: change the range of the WireGuard server"
+      "message": "ZeroTier network office (10.147.17.0/24) and WireGuard server home (10.147.0.0/16) overlap: change the range of WireGuard server home"
     }
   ]
 }

@@ -1,6 +1,6 @@
 """Small QEMU driver: boots a thermopylae-os dev image and runs commands on its serial console.
 ARCH=aarch64 runs an arm64 image; on another machine it is emulated, and much slower."""
-import os, platform, re, shutil, subprocess, sys, time, pexpect
+import atexit, os, platform, re, shutil, subprocess, sys, time, pexpect
 
 ARCH = os.environ.get("ARCH", platform.machine())
 # Without KVM, or for another architecture, the machine is emulated: about ten
@@ -167,7 +167,16 @@ def install_log(vm):
     return "the router's clock: " + vm.run("date -u; journalctl -u thermo-system-install -o short-precise --no-pager | tail -40", check=False)[1]
 
 
+def tidy(disk):
+    """Removes a disk when the test has passed: 1 to 6 GB each. After a failure it stays, to be looked at."""
+    if not hasattr(sys, "last_type"):
+        for f in (disk, f"{disk}.vars"):
+            if os.path.exists(f):
+                os.remove(f)
+
+
 def clone(raw, dst, size="16G"):
+    atexit.register(tidy, dst)
     for f in (dst, f"{dst}.vars"):
         if os.path.exists(f):
             os.remove(f)

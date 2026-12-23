@@ -1,17 +1,19 @@
 // Operations on a configuration that touch more than one place. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
-import { formatIP, isGateway, overlap, parsePrefix } from './ip.ts'
+import { formatIP, isGateway, overlap, parseIP, parsePrefix } from './ip.ts'
 import { against, describe, short, uses } from './ranges.ts'
-import type { Config, Network, Rule, WAN } from './types.ts'
+import type { Config, Network, Rule, WAN, WireGuard } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates'>>
+export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates' | 'containers'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, ...clone(c) })
+export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, containers: [], ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
-const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|all|default|any|internet)$/
+/** An image with its registry. The same rule as imageRe in internal/config/containers.go; a Go test compares them. */
+export const imageName = /^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+)(:[0-9]{1,5})?(\/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$/
+const reserved = /^(lo|br0|ifb.*|docker.*|podman.*|veth.*|tailscale.*|wt.*|zt.*|thm.*|tmp.*|ct-.*|wgs-.*|all|default|any|internet)$/
 export const isReserved = (name: string) => reserved.test(name)
 
 /** What rules call a WAN: its own name, or its port's. */
@@ -19,7 +21,9 @@ export const nameOf = (w: WAN) => w.name ?? w.port
 /** A service of the provider, such as voice, and not the internet. */
 export const isService = (w: WAN) => !!w.only?.length || !!w.dhcp?.routes
 /** Everything a LAN port can carry, with its VLAN on this side. */
-export const carried = (c: Draft) => [...c.networks.map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+export const carried = (c: Draft) => [...vlans(c).map(({ name, vlan }) => ({ name, vlan })), ...c.through.map((x) => ({ name: x.name, vlan: x.as ?? x.vlan }))]
+/** The networks that are VLANs, not those of containers on the router. */
+export const vlans = (c: Config) => c.networks.filter((n) => n.kind !== 'containers')
 /** What a WAN port brings, by name. */
 export const onPort = (c: Draft, port: string) => ({ wans: c.wans.filter((w) => w.port === port).map(nameOf), through: c.through.filter((x) => x.port === port).map((x) => x.name) })
 /** Nothing carries this any more. A port that had nothing else is disabled. */
@@ -44,6 +48,7 @@ export function usesOfExit(c: Draft, name: string): string[] {
     ...c.groups.filter((g) => g.members.some((m) => m.wan === name)).map((g) => t.uses.group(g.name)),
     ...c.rules.flatMap((r, i) => (r.via === name ? [t.uses.rule(i + 1)] : [])),
     ...c.forwards.flatMap((f) => (f.wan === name ? [t.uses.forward(f.port)] : [])),
+    ...(c.wireguard ?? []).filter((w) => w.wans?.includes(name)).map((w) => t.wg.titled(w.name)),
   ]
 }
 export function usesOfNetwork(c: Draft, name: string): string[] {
@@ -55,6 +60,9 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
     ...(c.zerotier ?? []).filter((z) => z.networks?.includes(name)).map((z) => `ZeroTier ${z.name}`),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
+    ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
+    ...(c.wireguard ?? []).flatMap((w) => w.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
+    ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
   ]
 }
 export const usesOfList = (c: Draft, name: string) => [
@@ -73,6 +81,12 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const z of c.zerotier ?? []) if (z.networks) z.networks = z.networks.map((x) => (x === from ? to : x))
   for (const w of c.wans) if (w.tv) w.tv = w.tv.map((x) => (x === from ? to : x))
+  for (const x of c.containers) {
+    if (x.network === from) x.network = to
+    if (x.from) x.from = x.from.map((n) => (n === from ? to : n))
+  }
+  for (const p of (c.wireguard ?? []).flatMap((w) => w.peers ?? [])) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
+  for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to
@@ -93,6 +107,7 @@ export function renameExit(c: Draft, from: string, to: string) {
   }
   for (const r of c.rules) if (r.via === from) r.via = to
   for (const f of c.forwards) if (f.wan === from) f.wan = to
+  for (const w of c.wireguard ?? []) if (w.wans) w.wans = w.wans.map((x) => (x === from ? to : x))
 }
 export function renameList(c: Draft, from: string, to: string) {
   for (const l of c.lists) if (l.name === from) l.name = to
@@ -107,6 +122,7 @@ export function removePackage(c: Draft, name: string) {
   if (name === 'netbird') delete c.netbird
   if (name === 'zerotier') delete c.zerotier
   if (name === 'crowdsec') delete c.crowdsec
+  if (name === 'suricata') delete c.suricata
 }
 /** An address or a network, as far as it can be told here: the router checks it again. */
 export function address(s: string): boolean {
@@ -165,5 +181,33 @@ export function sendNetwork(c: Draft, network: string, via: string | null) {
   c.rules = c.rules.filter((r) => !(isWhole(r) && r.network === network))
   if (via && via !== 'default') c.rules.unshift({ network, via })
 }
+
+/** The first address in the network for containers that no container has yet. */
+export function freeContainerAddress(c: Draft): string | null {
+  const n = c.networks.find((x) => x.kind === 'containers')
+  const p = n && parsePrefix(n.address)
+  if (!p) return null
+  const used = new Set(c.containers.filter((x) => x.network === n.name).map((x) => parseIP(x.address)))
+  for (let ip = p.first + 1; ip < p.last; ip++) if (ip !== p.ip && !used.has(ip)) return formatIP(ip)
+  return null
+}
+
+/** Adds the network for containers, in the first 10.89.x.0/24 nobody uses. */
+export function makeContainerNetwork(c: Draft) {
+  const taken = c.networks.map((n) => parsePrefix(n.address)).filter((p) => !!p)
+  for (let i = 0; i < 256; i++) {
+    const p = parsePrefix(`10.89.${i}.1/24`)!
+    if (taken.some((q) => overlap(p, q))) continue
+    const names = c.networks.map((n) => n.name)
+    c.networks.push({ name: names.includes('apps') ? freeName(names, 'apps') : 'apps', vlan: 0, address: `10.89.${i}.1/24`, kind: 'containers' })
+    return
+  }
+}
 /** Whether a link runs far below what the port can do, as with a cable that has only 4 wires. */
 export const slow = (p?: { speed?: number; speeds?: number[] }) => !!p?.speed && p.speed <= 100 && Math.max(0, ...(p.speeds ?? [])) >= 1000
+
+/** The same WireGuard server in other settings, also when it has got another name or range: the router finds its keys in the same way. */
+export function serverIn(w: WireGuard, servers: WireGuard[] = []): WireGuard | undefined {
+  const keys = new Set((w.peers ?? []).flatMap((p) => p.public_key ?? []))
+  return servers.find((x) => x.peers?.some((p) => p.public_key && keys.has(p.public_key))) ?? servers.find((x) => x.name === w.name) ?? servers.find((x) => !!w.range && x.range === w.range)
+}

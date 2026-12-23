@@ -29,6 +29,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/tools"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
@@ -68,6 +69,7 @@ const usage = `thermo: manage this router
   thermo vpn import [-for NETWORK] [-via WAN] NAME FILE
                                 add a WireGuard provider file (- reads the keyboard);
                                 with -for, that network uses nothing but the VPN
+  thermo vpn peer SERVER NAME   the WireGuard file of a device of a server
   thermo package                optional programs, installed or not
   thermo package install [-t SECONDS] NAME [FILE]
                                 install or update one, from our server or a file;
@@ -86,10 +88,26 @@ const usage = `thermo: manage this router
   thermo crowdsec unblock ADDRESS
                                 end its block now; who tries again is blocked again
   thermo crowdsec enroll KEY    join the CrowdSec console, with a key from there
+  thermo suricata-rules [FILE]  look for new rules for Suricata now, or take them
+                                from a file: emerging.rules.tar.gz of ET Open
   thermo lists                  premade address lists for port forwards
   thermo etc diff [PATH]        what you changed in /etc, compared with the image
   thermo etc reset PATH...      at the next start, use the image's version again
+  thermo dns                    DNS blocking: lists, what devices asked, what was blocked
+  thermo dns pause MINUTES|off  turn blocking off for a while, or on again
+  thermo dns update             download the block lists again now
   thermo tv                     which TV channels your networks watch
+  thermo container              the containers on this router, and how they are
+  thermo container restart|update|logs NAME
+                                start one again, look for a newer image, or show
+                                what it wrote
+  thermo compose [-network NAME] FILE
+                                print the containers of a compose file, for the
+                                configuration
+  thermo queues                 the last tests of the delay under load
+  thermo queues test [-server URL] WAN
+                                measure the delay without and under load, about
+                                25 seconds; it loads the line from a speed test server
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -110,12 +128,15 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
 		"tools-run": func([]string) error { return tools.Run() },
 		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
-		"update":       update, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud,
-		"api": runAPI, "auth": auth,
+		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
+		"suricata-rules": suricataRules,
+		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
+		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
+		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"export": exportSettings, "import": importSettings, "report": makeReport,
@@ -158,6 +179,8 @@ func runNetd([]string) error {
 	if err != nil {
 		return err
 	}
+	d.OpenPings()
+	go d.ServeDNSTap()
 	d.Boot()
 	d.Updates()
 	d.Console()
@@ -178,6 +201,7 @@ func runNetd([]string) error {
 			d.Console()
 		}
 	}()
+	d.Measure()
 	go netd.TidyCaptures()
 	go d.WatchMoves()
 	go netd.TidyTools()
@@ -216,6 +240,22 @@ func runNetd([]string) error {
 			}
 			events <- func() error { return d.DHCP6(e) }
 			return nil, nil
+		case "peer-file":
+			var q netd.PeerName
+			if err := decode(&q); err != nil {
+				return nil, err
+			}
+			return d.PeerFile(q.Server, q.Peer)
+		case "dns":
+			return d.DNS(), nil
+		case "dns-pause":
+			var minutes int
+			if err := decode(&minutes); err != nil {
+				return nil, err
+			}
+			return nil, d.Pause(minutes)
+		case "dns-update":
+			return nil, d.UpdateLists()
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -223,6 +263,12 @@ func runNetd([]string) error {
 			}
 			events <- func() error { return d.PPP(e.Port, e.Exit) }
 			return nil, nil
+		case "terminal":
+			var user string
+			if err := decode(&user); err != nil {
+				return nil, err
+			}
+			return nil, d.Terminal(user)
 		}
 		return servePackages(d, op, decode)
 	}
@@ -238,7 +284,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare":
+		case "status", "check", "prepare", "peer-file", "dns", "dns-pause", "dns-update":
 			return serve(op, decode)
 		case "config":
 			var gen int
@@ -248,6 +294,18 @@ func runNetd([]string) error {
 			return d.Configuration(gen)
 		case "lists":
 			return d.Lists(), nil
+		case "load":
+			return d.Load(), nil
+		case "services":
+			return d.Services(), nil
+		case "usage":
+			var hours int
+			if err := decode(&hours); err != nil {
+				return nil, err
+			}
+			return d.Usage(hours)
+		case "vpn-devices":
+			return d.VPNDevices(), nil
 		case "export", "open":
 			var q netd.SettingsRequest
 			if err := decode(&q); err != nil {
@@ -258,6 +316,19 @@ func runNetd([]string) error {
 				return string(f), err
 			}
 			return netd.OpenSettings([]byte(q.File), q.Password)
+		case "queue-test":
+			var a netd.QueueTestArgs
+			if err := decode(&a); err != nil {
+				return nil, err
+			}
+			a.Server = "" // only root chooses what this process connects to
+			return d.TestQueues(a)
+		case "ping":
+			var span string
+			if err := decode(&span); err != nil {
+				return nil, err
+			}
+			return d.PingHistory(span)
 		case "events":
 			var after int64
 			if err := decode(&after); err != nil {
@@ -654,6 +725,16 @@ func status(args []string) error {
 			}
 		}
 	}
+	if x := s.Containers; x != nil && len(x.List) > 0 {
+		fmt.Println("\nContainers")
+		for _, c := range x.List {
+			fmt.Printf("  %-16s %-9s %4d MB", c.Name, c.State, c.Memory>>20)
+			if c.Restarts > 0 {
+				fmt.Printf(", restarted %d times", c.Restarts)
+			}
+			fmt.Println()
+		}
+	}
 	if g := s.CrowdSec; g != nil {
 		fmt.Println("\nCrowdSec")
 		if g.State != "on" {
@@ -674,6 +755,22 @@ func status(args []string) error {
 			fmt.Println("  in the CrowdSec console")
 		}
 	}
+	if x := s.Suricata; x != nil {
+		fmt.Println("\nSuricata")
+		fmt.Printf("  %s, %s mode", map[string]string{"on": "watching", "rules": "waiting for its rules", "starting": "starting"}[x.State], x.Mode)
+		if x.Rules != nil {
+			fmt.Printf(", %d rules from %s", x.Rules.Rules, x.Rules.Date.Local().Format("2006-01-02"))
+		}
+		fmt.Printf("\n  packets: %d looked at, %d missed, %d blocked\n", x.Packets, x.Missed, x.Blocked)
+		for _, p := range []string{x.Problem, x.Update} {
+			if p != "" {
+				fmt.Println("  " + p)
+			}
+		}
+		for _, a := range x.Alerts[:min(len(x.Alerts), 10)] {
+			fmt.Printf("  %s  %dx  %s\n", a.Time.Local().Format("01-02 15:04"), a.Count, a.Describe())
+		}
+	}
 	for i, v := range s.VPNs {
 		if i == 0 {
 			fmt.Println("\nVPN")
@@ -692,8 +789,19 @@ func vpn(args []string) error {
 	seconds := f.Int("t", 60, "seconds to confirm, 30 to 600")
 	network := f.String("for", "", "network that uses nothing but this VPN")
 	via := f.String("via", "", "WAN that carries the tunnel")
+	if len(args) == 3 && args[0] == "peer" {
+		var p netd.PeerFile
+		if err := rpc.Call(rpc.Netd, "peer-file", netd.PeerName{Server: args[1], Peer: args[2]}, &p, 30*time.Second); err != nil {
+			return rootHint(err)
+		}
+		if p.Note != "" {
+			fmt.Fprintln(os.Stderr, p.Note)
+		}
+		fmt.Print(p.Text)
+		return nil
+	}
 	if len(args) == 0 || args[0] != "import" {
-		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE")
+		return errors.New("usage: thermo vpn import [-for NETWORK] [-via WAN] NAME FILE, or thermo vpn peer SERVER NAME")
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err

@@ -1,0 +1,2 @@
+Changed:
+- Names on the internet that point to an address from 100.64.0.0 to 100.127.255.255 are no longer answered, as before for other private addresses. Providers and VPNs such as Tailscale use these addresses. If you reach a device that way, use its address instead of the public name.

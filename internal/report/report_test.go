@@ -49,6 +49,24 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
+func TestContainers(t *testing.T) {
+	c := full(t)
+	c.Containers = []config.Container{{Name: "db", Image: "docker.io/library/db:1", Env: map[string]string{"POSTGRES_PASSWORD": "container-Secret", "PIN": "4711", "DEBUG": "1"},
+		Command: []string{"serve", "--admin=other-Secret", "--pin", "0815"}}}
+	s := New(false, c).Clean(string(Config(c).JSON()) + "\n1 container failed: container-Secret and other-Secret are wrong")
+	for _, x := range []string{"container-Secret", "other-Secret", "4711", "0815"} {
+		if strings.Contains(s, x) {
+			t.Errorf("%q is still there: %s", x, s)
+		}
+	}
+	if !strings.Contains(s, "POSTGRES_PASSWORD") || !strings.Contains(s, "1 container failed") {
+		t.Error("too much is gone", s)
+	}
+	if c.Containers[0].Env["PIN"] != "4711" || c.Containers[0].Command[0] != "serve" {
+		t.Error("the configuration itself changed")
+	}
+}
+
 func TestPatterns(t *testing.T) {
 	c := New(false)
 	for in, want := range map[string]string{
@@ -104,5 +122,20 @@ func TestOwnNetBirdServer(t *testing.T) {
 	}
 	if s := New(false, c).Clean(text); s != text {
 		t.Error("a full report keeps it: ", s)
+	}
+}
+
+// What is blocked, and who uses the WireGuard server.
+func TestBlockingAndPeers(t *testing.T) {
+	c := full(t)
+	_, own := config.NewKeys()
+	c.WireGuard = config.WireGuards{{Name: "annas-work", Host: "home.example.net", PrivateKey: "server-private-key-0001", Peers: []config.Peer{{Name: "annas-phone", Reach: config.ReachAll, PublicKey: own, PresharedKey: "peer-preshared-key-0001"}}}}
+	c.DNS.Blocking = &config.Blocking{Lists: []config.BlockList{{Name: "mine", URL: "https://lists.example.org/get/0123456789abcdef"}}, Block: []string{"dating.example"}, Allow: []string{"clinic.example"}}
+	text := string(Config(c).JSON()) + "\nresolve dating.example, clinic.example for annas-phone on annas-work at home.example.net with server-private-key-0001 peer-preshared-key-0001"
+	out := New(true, c).Clean(text)
+	for _, bad := range []string{"dating", "clinic", "annas-phone", "annas-work", "home.example.net", "0123456789abcdef", "server-private", "peer-preshared"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%s is still there:\n%s", bad, out)
+		}
 	}
 }

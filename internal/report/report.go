@@ -46,11 +46,41 @@ func New(hide bool, all ...*config.Config) *Cleaner {
 		for _, z := range x.ZeroTier {
 			c.names = append(c.names, z.ID)
 		}
+		for _, k := range x.Containers {
+			for _, v := range k.Env {
+				if len(v) >= 8 { // "1" or "true" is everywhere
+					c.secret(v)
+				}
+			}
+			for _, w := range k.Command {
+				if _, v, ok := strings.Cut(w, "="); ok {
+					w = v
+				}
+				if len(w) >= 8 {
+					c.secret(w)
+				}
+			}
+		}
 		if x.NetBird != nil { // your own server
 			if u, err := url.Parse(x.NetBird.ManagementURL); err == nil && u.Hostname() != "" && x.NetBird.ManagementURL != config.NetBirdCloud {
 				if _, err := netip.ParseAddr(u.Hostname()); err != nil {
 					c.names = append(c.names, u.Hostname())
 				}
+			}
+		}
+		for _, w := range x.WireGuard {
+			c.names = append(c.names, w.Name)
+			if _, err := netip.ParseAddr(w.Host); err != nil {
+				c.names = append(c.names, w.Host)
+			}
+			for _, p := range w.Peers {
+				c.names = append(c.names, p.Name) // "Anna's phone"
+			}
+		}
+		if b := x.DNS.Blocking; b != nil { // what a family blocks or allows is nobody's business
+			c.names = append(append(c.names, b.Allow...), b.Block...)
+			for _, l := range b.Lists {
+				c.secret(l.URL) // may have a key in it
 			}
 		}
 		for _, v := range x.VPNs {
@@ -95,6 +125,28 @@ func (c *Cleaner) secret(all ...string) {
 	}
 	slices.SortFunc(c.secrets, longest)
 	c.secrets = slices.Compact(c.secrets)
+}
+
+// Config is a configuration as a report shows it. The owner may see the variables
+// and the command of a container, and others may not: a program often gets its
+// password there, and nothing tells which one it is.
+func Config(c *config.Config) *config.Config {
+	out := c.WithoutSecrets()
+	out.Containers = slices.Clone(out.Containers)
+	for i := range out.Containers {
+		x := &out.Containers[i]
+		if x.Env != nil {
+			env := make(map[string]string, len(x.Env))
+			for k := range x.Env {
+				env[k] = removed
+			}
+			x.Env = env
+		}
+		if len(x.Command) > 0 {
+			x.Command = []string{removed}
+		}
+	}
+	return out
 }
 
 // Secrets are the values that WithoutSecrets hides, so a new secret field is

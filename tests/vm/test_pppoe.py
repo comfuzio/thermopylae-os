@@ -46,7 +46,7 @@ try:
     both = copy.deepcopy(conf(vlan=7)); both["rules"] = [{"network": "iot", "via": "private"}, {"network": "lan", "via": "wan2"}]
     vm.run(f"thermo apply {write('both', both)} && thermo confirm"); wans("wan1", "wan2", "wan3")
     assert passes(1500) and not passes(1501)
-    q = vm.run("tc qdisc show dev ppp.2; tc qdisc show dev ifb2"); print(q); assert q.count("cake") == 2 and "overhead 22" in q
+    q = vm.run("tc qdisc show dev ppp.2; tc qdisc show dev ifb2"); print(q); assert q.count("cake") == 2 and "overhead 50" in q  # Ethernet 38, PPPoE 8, VLAN 4
     assert vm.run("cat /sys/class/net/wan2/queues/rx-0/rps_cpus") != "0" or vm.run("nproc") == "1"
 
     step("the password stays secret")
@@ -69,6 +69,12 @@ try:
     vm.run("systemctl kill -s KILL thermo-netd thermo-pppoe@wan2"); wait("netd and pppd", lambda: wan2()["up"], 60)
     s = sources("pc"); print("pc", s); assert len(s) == 1 and "none" not in s
     assert status()["mode"] == "normal", "lost the configuration"
+    # A crash can also leave the address of the last connection on file while the next one is still being made.
+    vm.run("cp /run/thermopylae/wan/wan2.json /root/old.json; systemctl stop thermo-pppoe@wan2"); wait("the end of it", lambda: not wan2()["up"])
+    vm.run("systemctl stop thermo-netd; cp /root/old.json /run/thermopylae/wan/wan2.json; ip link add ppp.2 type dummy; systemctl start thermo-netd")
+    w = wan2(); print(w); assert not w["up"] and not w["address"], "an old address is no connection"
+    vm.run("ip link del ppp.2; systemctl start thermo-pppoe@wan2"); wait("a real connection", lambda: wan2()["up"], 60)
+    s = sources("pc"); print("pc", s); assert len(s) == 1 and "none" not in s
     was = wan2()["address"]; vm.run("for p in $(ip netns pids isp); do [ $(cat /proc/$p/comm) = pppd ] && kill -STOP $p; done; true"); t = time.time()
     wait("a provider that stopped answering", lambda: (w := wan2())["up"] and w["address"] != was, 90); print(f"reconnected after {time.time()-t:.0f} s")
     assert "none" not in sources("pc")

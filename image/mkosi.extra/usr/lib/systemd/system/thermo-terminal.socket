@@ -1,0 +1,14 @@
+[Unit]
+Description=Terminal in the web interface
+# In a container, the terminal of the container is the way in.
+ConditionVirtualization=!container
+
+[Socket]
+ListenStream=/run/thermopylae/api/terminal.sock
+SocketGroup=thermo-api
+SocketMode=0660
+Accept=yes
+MaxConnections=5
+
+[Install]
+WantedBy=sockets.target

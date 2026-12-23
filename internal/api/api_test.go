@@ -17,9 +17,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
+	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
+	"github.com/comfuzio/thermopylae-os/internal/ping"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
+	"github.com/comfuzio/thermopylae-os/internal/traffic"
 )
 
 // router is a pretend router: configuration 2 runs, the password is "correct".
@@ -67,6 +70,19 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return &rpc.Error{Text: "refused with 404: Unknown Webhook", Code: 502}
 		}
 		return nil
+	case "netd.sock load":
+		x := 12.5
+		return give(load.History{Step: 60, CPU: []*float64{&x, nil}})
+	case "netd.sock services":
+		return give([]netd.ServiceState{{Name: "dns", State: "on"}})
+	case "netd.sock usage":
+		return give(traffic.Usage{Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
+	case "netd.sock vpn-devices":
+		return give([]netd.VPNDevices{{Kind: "wireguard", Up: true, Devices: []netd.VPNDevice{{Name: "phone", Addresses: []string{"10.100.0.2"}, State: "online"}}}})
+	case "netd.sock ping":
+		f.asked = "ping " + args.(string)
+		return give(ping.History{Range: args.(string), Step: 6, Series: []ping.Series{{Key: ping.Key{Path: "wan1", Target: "gateway"}, Kind: "wan",
+			Points: []ping.Point{{Time: 1798538400, Sent: 3, Lost: 1, RTT: 1.5, Jitter: 0.5, Max: 2}}}}})
 	case "guard.sock status":
 		return give(guard.Status{Pending: f.pending, Left: 5})
 	case "netd.sock check", "netd.sock prepare":
@@ -94,6 +110,16 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 			return give(`{"kind": "thermopylae-os settings"}`)
 		}
 		return give(netd.Opened{Config: json.RawMessage(`{"version":1}`)})
+	}
+	if op == "queue-test" {
+		f.asked = fmt.Sprintf("%s %+v", op, args)
+		return give(netd.QueueTest{WAN: "wan1", Idle: 10, Down: 300})
+	}
+	if op == "peer-file" {
+		if args.(netd.PeerName) != (netd.PeerName{Server: "home", Peer: "phone"}) {
+			return &rpc.Error{Text: "there is no device", Code: 404}
+		}
+		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
 	}
 	switch op {
 	case "captures":
@@ -298,6 +324,31 @@ func TestCrowdSec(t *testing.T) {
 	}
 }
 
+func TestPing(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "GET", "/api/ping", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/ping", ""); f.asked != "ping 1h" || !strings.Contains(got, `"target":"gateway"`) || !strings.Contains(got, `"ms":1.5`) {
+		t.Errorf("%s: %s", f.asked, got)
+	}
+	b.want(400, "GET", "/api/ping?range=2h", "")
+	got := b.want(200, "GET", "/api/ping.csv?range=7d", "")
+	if f.asked != "ping 7d" || got != "time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms\n2026-12-29T10:00:00Z,wan1,wan,gateway,3,1,33.333,1.5,0.5,2\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// The web interface can start a test of the delay, but not choose its server.
+func TestQueueTest(t *testing.T) {
+	f, _, b := start(t)
+	b.want(401, "POST", "/api/queues/test", `{"wan":"wan1"}`)
+	b.want(204, "POST", "/api/login", right)
+	if out := b.want(200, "POST", "/api/queues/test", `{"wan":"wan1"}`); !strings.Contains(out, `"down_ms":300`) || f.asked != "queue-test {WAN:wan1 Server:}" {
+		t.Error(out, f.asked)
+	}
+	b.want(400, "POST", "/api/queues/test", `{"wan":"wan1","server":"http://evil.example"}`)
+}
+
 func TestParseVPN(t *testing.T) {
 	_, _, b := start(t)
 	b.want(204, "POST", "/api/login", right)
@@ -387,4 +438,59 @@ func TestSettingsFile(t *testing.T) {
 	}
 	b.want(403, "POST", "/api/settings/open", `{"password":"wrong-password","file":"{}"}`)
 	b.want(400, "POST", "/api/settings/open", `{"password":"x","file":"{}","more":1}`)
+}
+
+func TestPeerFile(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/wireguard/home/phone", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/wireguard/home/phone", ""); !strings.Contains(got, `"text":"[Interface]\n"`) {
+		t.Error(got)
+	}
+	b.want(404, "GET", "/api/wireguard/home/nope", "")
+}
+
+func TestClientsIPv6(t *testing.T) {
+	c := &config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}, {Name: "iot", VLAN: 20}}}
+	home, iot := c.Networks[0].Dev(), c.Networks[1].Dev()
+	a := netip.MustParseAddr
+	got := withIPv6(c, []Client{{MAC: "02:00:00:00:00:0a", Network: "home"}, {MAC: "02:00:00:00:00:0b", Network: "home"}}, []neighbour{
+		{a("2001:db8::a"), home, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("fd00::a"), home, "02:00:00:00:00:0a", 1, []string{"STALE"}},
+		{a("fe80::a"), home, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("2001:db8::b"), home, "02:00:00:00:00:0a", 1, []string{"FAILED"}},
+		{a("2001:db8:1::a"), iot, "02:00:00:00:00:0a", 1, []string{"REACHABLE"}},
+		{a("2001:db8::c"), home, "", 1, []string{"INCOMPLETE"}},
+	})
+	if fmt.Sprint(got[0].IPv6) != "[2001:db8::a fd00::a]" || got[1].IPv6 != nil {
+		t.Errorf("%v %v", got[0].IPv6, got[1].IPv6)
+	}
+}
+
+func TestVPNDevices(t *testing.T) {
+	_, _, b := start(t)
+	b.want(401, "GET", "/api/vpn-devices", "")
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/vpn-devices", ""); !strings.Contains(got, `"state":"online"`) || strings.Contains(got, "seen") {
+		t.Errorf("a time that is not known must be left out: %s", got)
+	}
+}
+
+func TestDashboard(t *testing.T) {
+	_, _, b := start(t)
+	for _, path := range []string{"/api/load", "/api/services", "/api/usage"} {
+		b.want(401, "GET", path, "")
+	}
+	b.want(204, "POST", "/api/login", right)
+	if got := b.want(200, "GET", "/api/load", ""); !strings.Contains(got, `"cpu":[12.5,null]`) {
+		t.Error(got)
+	}
+	if got := b.want(200, "GET", "/api/services", ""); !strings.Contains(got, `{"name":"dns","state":"on"}`) {
+		t.Error(got)
+	}
+	for q, hours := range map[string]string{"": "24", "?hours=1": "1", "?hours=999999": "0"} {
+		if got := b.want(200, "GET", "/api/usage"+q, ""); !strings.Contains(got, `"down":`+hours+",") {
+			t.Errorf("%q: %s", q, got)
+		}
+	}
 }

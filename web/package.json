@@ -17,6 +17,7 @@
     "@playwright/test": "^1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^24.19.5",
+    "jsqr": "^1.4.0",
     "svelte": "^5.61.1",
     "svelte-check": "^4.8.1",
     "typescript": "^6.0.3",
@@ -24,6 +25,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "uplot": "^1.6.32"
   }
 }

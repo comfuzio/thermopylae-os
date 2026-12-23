@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,9 +64,18 @@ func MakeReport(s store.Store, status func() (*Status, error), hide bool) (*Repo
 		}
 		return string(out)
 	}
+	// What containers write is not about the router, and may be anything.
+	journalArgs := []string{"--no-pager", "--no-hostname", "-o", "short-iso", facilities}
+	for _, c := range all {
+		for _, x := range c.Containers {
+			if arg := "--exclude-identifier=" + x.Name; !slices.Contains(journalArgs, arg) {
+				journalArgs = append(journalArgs, arg)
+			}
+		}
+	}
 	journal := func(args ...string) func() string {
 		return func() string {
-			return do("journalctl", append([]string{"--no-pager", "--no-hostname", "-o", "short-iso", facilities}, args...)...)
+			return do("journalctl", append(slices.Clone(journalArgs), args...)...)
 		}
 	}
 	parts := []struct {
@@ -92,7 +102,7 @@ func MakeReport(s store.Store, status func() (*Status, error), hide bool) (*Repo
 			if c == nil {
 				return fmt.Sprintf("There is no configuration: %v", err)
 			}
-			return fmt.Sprintf("Configuration %d\n%s", n, c.WithoutSecrets().JSON())
+			return fmt.Sprintf("Configuration %d\n%s", n, report.Config(c).JSON())
 		}},
 		{"history", func() string {
 			h := s.History()

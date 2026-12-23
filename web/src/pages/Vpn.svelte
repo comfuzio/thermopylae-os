@@ -18,6 +18,7 @@
   import State from '../ui/State.svelte'
   import Tailscale from '../ui/Tailscale.svelte'
   import ZeroTier from '../ui/ZeroTier.svelte'
+  import WireGuardServers from '../ui/WireGuardServers.svelte'
   const d = $derived(app.draft!)
   const has = (name: string) => d.packages.some((p) => p.name === name)
   const meshes = ['tailscale', 'netbird', 'zerotier'] as const
@@ -85,6 +86,7 @@
       </tr>{/each}</tbody></table>
     {:else}<p class="empty">{t.vpn.empty}</p>{/if}
   </div>
+  <WireGuardServers />
   {#if has('tailscale')}<Tailscale />{/if}
   {#if has('netbird')}<NetBird />{/if}
   {#if has('zerotier')}<ZeroTier />{/if}

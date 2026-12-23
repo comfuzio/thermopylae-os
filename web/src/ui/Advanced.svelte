@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { t } from '../texts.ts'
+  // open: something inside needs a look. Only a person closes it again: it must not
+  // close under their hands once they have corrected it.
   let { open = false, children }: { open?: boolean; children: Snippet } = $props()
+  let shown = $state(false)
+  $effect.pre(() => { if (open) shown = true })
 </script>
-<details {open}>
+<details bind:open={shown}>
   <summary>{t.act.advanced}</summary>
   <div class="in">{@render children()}</div>
 </details>

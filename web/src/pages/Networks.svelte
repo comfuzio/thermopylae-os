@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
-  import { carried, clone, exitOf, freeSubnet, isReserved, label, networkProblem, renameNetwork, suggestNetwork, usesOfNetwork } from '../lib/edit.ts'
+  import { carried, vlans, clone, exitOf, freeSubnet, isReserved, label, networkProblem, renameNetwork, suggestNetwork, usesOfNetwork } from '../lib/edit.ts'
   import { parseIP, parsePrefix, suggestRange } from '../lib/ip.ts'
   import type { Network } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -83,7 +83,7 @@
   {#snippet action()}<Add label={t.networks.add} onclick={() => open(null)} />{/snippet}
   <div class="card"><table class="table">
     <thead><tr><th>{t.networks.name}</th><th>{t.networks.address}</th><th>{t.networks.vlan}</th><th>{t.networks.ports}</th><th>{t.networks.via}</th><th>{t.networks.ipv6}</th><th>{t.networks.devices}</th></tr></thead>
-    <tbody>{#each d.networks as n (n.name)}{@const ports = portsOf(n.name)}
+    <tbody>{#each vlans(d) as n (n.name)}{@const ports = portsOf(n.name)}
       <tr class="open" onclick={() => open(n)}>
         <td><span class="row"><button class="link">{n.name}</button>{#if n.management}<span class="tag">{t.networks.management}</span>{/if}</span></td>
         <td data-label={t.networks.address} class="numbers">{n.address}</td><td data-label={t.networks.vlan} class="numbers">{n.vlan}</td>
