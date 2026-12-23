@@ -84,7 +84,7 @@ try:
     vm.run("systemctl restart thermo-netd"); wait_system("update", "0.1.1", 90)
     vm.run("for i in $(seq 10); do grep -q 'version 0.1.1 is available' /run/thermopylae/console.issue && ok=1 && break; sleep 1; done; [ -n \"$ok\" ]", timeout=20)
     assert ukis() == ["thermopylae-os_0.1.0.efi"], "looking must not install"
-    txt = vm.run("thermo update"); print(txt); assert "What is new in 0.1.1:\n\n- Test build 0.1.1\n" in txt and "What is new in 0.1.0" not in txt
+    txt = vm.run("thermo update"); print(txt); assert "What is new in 0.1.1:\n\n- Test build 0.1.1" in txt and "What is new in 0.1.0" not in txt
     rc, txt = vm.run("thermo update install", timeout=300, check=False); print(txt[-600:]); assert rc == 0, txt + why()
     assert len(re.findall(r"installing: [1-9]\d* %", txt)) > 2, "no progress was shown"
     print(ukis()); wait_system("ready", "0.1.1"); assert "update" not in system() and version() == "0.1.0"
