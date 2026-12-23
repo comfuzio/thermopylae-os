@@ -98,6 +98,9 @@ func memory(info string) (used, total int64) {
 	return total - free, total
 }
 
+// Temperature is the hottest sensor of the processor now, nil if there is none.
+func Temperature(root string) *float64 { return (&Recorder{Root: root}).temperature() }
+
 // temperature returns the hottest sensor of the processor. Others, such as the
 // "acpitz" of many PCs, often show a fixed number and are not used.
 func (r *Recorder) temperature() *float64 {

@@ -289,6 +289,7 @@ func (d *Daemon) Status() (*Status, error) {
 	}
 	if d.cfg != nil && slices.ContainsFunc(d.cfg.Networks, func(n config.Network) bool { return n.Containers() }) {
 		s.Containers = containerStatus(d.cfg)
+		s.Containers.Graphics = d.heat.status()
 	}
 	if d.cfg != nil {
 		for _, w := range d.cfg.WANs {
