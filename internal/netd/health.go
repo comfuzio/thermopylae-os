@@ -83,16 +83,13 @@ func (d *Daemon) watch(ctx context.Context, w config.Egress) {
 			continue
 		}
 		ok := probe(w)
-		if !ok {
-			// A link that went down and came back loses its path's route; put it
-			// back and look again, so a WAN that only flapped is not left down.
-			d.reroute(w.Name)
-			ok = probe(w)
-		}
 		d.mu.Lock()
 		if ctx.Err() != nil {
 			d.mu.Unlock()
 			return
+		}
+		if !ok { // the failure counts all the same: the next check shows whether this helped
+			d.restore(w.Name)
 		}
 		if ok != d.down[w.Name] { // agrees with what we believe
 			count = 0
