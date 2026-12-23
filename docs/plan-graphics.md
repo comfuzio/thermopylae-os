@@ -1,6 +1,6 @@
 # Plan: the graphics chip in containers
 
-Status: **proposal, nothing is built.** Written 2026-12-23 for kernel 7.3.9 and Podman 6.2.1. The example is [Frigate](https://docs.frigate.video/), a recorder for cameras that recognizes people and cars. The test machine is an Intel N100 with 8 GB, without a fan (graphics chip `8086:46d1`, no NPU).
+Status: **decided by the owner on 2026-12-23, nothing is built yet.** It is planned for v0.2.1, and depends on a trial on the N100. The answers are [at the end](#decisions-of-the-owner). Written for kernel 7.3.9 and Podman 6.2.1. The example is [Frigate](https://docs.frigate.video/), a recorder for cameras that recognizes people and cars. The test machine is an Intel N100 with 8 GB, without a fan (graphics chip `8086:46d1`, no NPU).
 
 Each fact here is marked by where it comes from: a link, **measured** (tried for this plan), **source** (read in the source of kernel 7.3.9), or **estimate**.
 
@@ -8,7 +8,7 @@ Each fact here is marked by where it comes from: a link, **measured** (tried for
 
 - **It is possible, and small.** The driver and its firmware make an update about 2.5 MB larger, out of 540 MB.
 - **The price is security, not space.** A container with the graphics chip talks directly to a large driver inside the router's kernel. A bug there can stop the router or give it away. Limits of the container do not help against that.
-- **Recommendation:** build it as one switch per container, off by default, for Intel chips only, with the driver not loaded until a container needs it. Do it after v0.2.0, and only after a trial on the N100. If security matters most to you, run Frigate on another machine.
+- **Recommendation:** build it as one switch per container, off by default, for Intel chips only, with the driver not loaded until a container needs it. Do it in v0.2.1, and only after a trial on the N100. If security matters most to you, run Frigate on another machine.
 - **Not tested:** decoding video and OpenVINO. The PC used for this plan runs Windows and has no `/dev/dri` ([section g](#g-what-was-tested)).
 
 ## a) Kernel and firmware
@@ -63,7 +63,18 @@ It would get one file, `/dev/dri/renderD128`. This "render node" is made for pro
 | The chip does not come back after a reset | Graphics are gone until a restart. Routing should go on | Must be tested; the page of the container must say it |
 | The container keeps the chip busy all the time | Heat, and less speed for everything | [Section d](#d-speed-and-heat) |
 
-The first row is not theory. Since 2024 several bugs of this kind were found in `i915`, all usable by a local program without rights: [CVE-2024-41092](https://access.redhat.com/security/cve/CVE-2024-41092), [CVE-2026-63884](https://access.redhat.com/security/cve/CVE-2026-63884), [CVE-2026-99006](https://access.redhat.com/security/cve/CVE-2026-99006), and [one more](https://bugzilla.redhat.com/show_bug.cgi?id=2511660) that Red Hat fixed this month. We have not checked in which kernel version each one was fixed.
+The first row is not theory. Since 2024 several bugs of this kind were found in `i915`, all usable by a local program without rights. The four that we looked at are all fixed in the kernel we build today, 7.3.9:
+
+| Bug | Fixed in | Also fixed in the older series |
+|---|---|---|
+| [CVE-2024-41092](https://www.cve.org/CVERecord?id=CVE-2024-41092) | 6.10 | 6.9.8, 6.6.37, 6.1.97, 5.15.162, 5.10.221 |
+| [CVE-2026-63884](https://www.cve.org/CVERecord?id=CVE-2026-63884) | 7.1 | 7.0.12, 6.18.35, 6.12.93, 6.6.143, 6.1.176 |
+| [CVE-2026-99006](https://www.cve.org/CVERecord?id=CVE-2026-99006) | 7.3 | 7.2.11, 6.18.57, 6.12.113, 6.6.160, 6.1.191, 5.15.224, 5.10.273 |
+| A race when a buffer is closed. We found no CVE number for it ([fix](https://github.com/torvalds/linux/commit/4cd3c5bdf16789fc8c8736ed1a1a645b8cecb3b6)) | **7.3.8** | 6.18.67, 6.12.121, 6.6.164 |
+
+The versions of the first three come from their CVE records, those of the last one from the [change logs of the kernel](https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.8). For the last one we also checked that the fix is in our source.
+
+The last row is the one to remember: 7.3 itself still had that bug, and only the eighth small update fixed it. The next one is already there: 7.3.10 brings [another fix](https://github.com/torvalds/linux/commit/236c9d89ca546c554ba19ee5b2caa66ec236b0b1) for `i915` that 7.3.9 does not have. Today that does not matter, because we do not build the driver. Once we do, **a small kernel update with a fix for `i915` is a reason for a release of its own.**
 
 The walls we have around containers do not help here. Own user numbers, the list of allowed system calls, and limits on memory and processor all work *in front of* the kernel. The render node is a door *into* the kernel. SELinux is not in use on the router (measured).
 
@@ -129,7 +140,7 @@ What we have already: all containers together get at most half of the memory and
 What we would add:
 
 1. **A top speed for the graphics chip.** The driver has a setting for it (`rps_max_freq_mhz`, source: [intel_gt_sysfs_pm.c](https://raw.githubusercontent.com/torvalds/linux/master/drivers/gpu/drm/i915/gt/intel_gt_sysfs_pm.c)). The N100 goes up to 750 MHz. Start with about 450 MHz (estimate) and choose the number after the trial.
-2. **A guard for the temperature.** The chip protects itself at 105 °C by slowing *everything* down, routing too. We should act earlier. Proposal, to be checked in the trial: from 85 °C the lowest graphics speed, from 95 °C stop the containers that use the graphics chip. Both with an alert that says what happened.
+2. **A guard for the temperature.** The chip protects itself at 105 °C by slowing *everything* down, routing too. We should act earlier. From 95 °C the router stops the containers that use the graphics chip (decided). Before that, from about 85 °C, it sets the lowest graphics speed (proposal, to be checked in the trial). Both with an alert that says what happened.
 3. **A power limit for the whole chip** only if 1 and 2 are not enough. Linux can do it ([powercap](https://docs.kernel.org/power/powercap/powercap.html)), but it slows down routing as well.
 
 For orientation: a similar box without a fan took [10.5 to 12 W when idle and 22 to 23 W under load](https://www.servethehome.com/fanless-intel-n100-firewall-and-virtualization-appliance-review/4/). That page of the review gives no temperatures. A box that is fine as a router may be too hot as a router with cameras, above all in a closed cabinet in summer.
@@ -185,24 +196,25 @@ Note that the router does not use rootless Podman: Podman runs as root there, an
 
 ## Recommendation
 
-1. **Build it, but after v0.2.0**, and only with a good result from the N100. Several parts are missing (shared memory, a second disk), and v0.2.0 is large already.
+1. **Build it in v0.2.1**, and only with a good result from the N100. Nothing of it goes into v0.2.0.
 2. **`i915` only**, four firmware files, not loaded until needed.
 3. **One switch per container**, off, with the warning.
-4. **Say honestly in the documentation** that Frigate on another machine is the safer choice, and that this is for people who want one box.
+4. **Start from the newest small update of the kernel**, 7.3.10 or later, and follow the fixes for `i915` from then on.
+5. **Say honestly in the documentation** that Frigate on another machine is the safer choice, and that this is for people who want one box.
 
 ### The steps, in order
 
 Each one is a pull request of its own.
 
-1. **Trial on the N100**, without a release: a test image with the driver, Frigate started by hand, two then four cameras, for at least three days. Measure routing speed, ping, temperature, power, pictures per second, and what the screen shows. *Stop here if the rule in [section d](#d-speed-and-heat) is not met.*
-2. **Shared memory:** `shm_mb`, and `shm_size` in `thermo compose`. Useful without graphics too.
-3. **Kernel and image:** `i915`, four firmware files, the `blacklist` line, `0660` for the render node.
-4. **The field `graphics`:** checks, loading the driver, starting the container, `thermo compose`, documentation.
-5. **Speed limit and temperature guard**, with their alerts.
-6. **Web interface:** the switch with its warning, and the state of the graphics chip.
-7. **A second disk for volumes:** its own plan first.
+1. **Trial on the N100**, without a release: a test image with the driver, Frigate started by hand, two then four cameras, for at least three days. Recorded video may stand in for the cameras. Measure routing speed, ping, temperature, power, pictures per second, and what the screen shows. *Stop here if the rule in [section d](#d-speed-and-heat) is not met.*
+2. **A second disk for volumes:** its own plan first, then the code.
+3. **Shared memory:** `shm_mb`, and `shm_size` in `thermo compose`. Useful without graphics too.
+4. **Kernel and image:** `i915`, four firmware files, the `blacklist` line, `0660` for the render node.
+5. **The field `graphics`:** checks, loading the driver, starting the container, `thermo compose`, documentation.
+6. **Speed limit and temperature guard**, with their alerts.
+7. **Web interface:** the switch with its warning, and the state of the graphics chip.
 
-Steps 3 to 6 are released together, never the switch without the guard.
+Steps 4 to 7 are released together, never the switch without the guard.
 
 ### The tests
 
@@ -227,11 +239,13 @@ On the N100, by hand before each release that changes the kernel:
 - Whether the memory that the graphics chip uses counts towards the container's limit. We expect it, but have not checked it.
 - The console on a connected screen, before and after the driver is loaded.
 
-## Questions for the owner
+## Decisions of the owner
 
-1. **Is the risk acceptable at all?** One switch lets a container reach a large driver in the kernel. The recommendation is yes, with the warning, and off by default.
-2. **After v0.2.0?** The recommendation is yes. Shared memory (step 2) could still go into v0.2.0, because it is small and useful by itself.
-3. **Can you run the trial on the N100** for some days, with two to four cameras? Nobody else can.
-4. **May the router stop a container because of heat?** The recommendation is yes, at 95 °C, with an alert.
-5. **What comes first: graphics or the second disk?** Without the second disk, Frigate can only keep a few days of events.
-6. **Newer Intel chips from the start?** They add about 7 MB with all their firmware, but we cannot test them. The recommendation is no.
+Answered on 2026-12-23:
+
+1. **The risk is accepted:** one switch per container, off by default, with the warning.
+2. **Graphics comes in v0.2.1**, and so does shared memory. Nothing of it goes into v0.2.0.
+3. **The trial on the N100 happens in v0.2.1.** Recorded video may stand in for cameras.
+4. **The router may stop a container at 95 °C**, with an alert.
+5. **The order:** the trial first. If it passes, the second disk comes next, then graphics.
+6. **No `xe` at first**, so no Core Ultra 200V and newer, and no Arc B cards.
