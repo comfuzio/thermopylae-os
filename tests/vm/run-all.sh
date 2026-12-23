@@ -15,6 +15,7 @@ VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso
 vm boot "$o/thermopylae-os_0.1.0.raw" 0.1.0
 vm net "$o/thermopylae-os_0.1.0.raw"
 vm router "$o/thermopylae-os_0.1.0.raw"
+vm wanflap "$o/thermopylae-os_0.1.0.raw"
 vm vpn "$o/thermopylae-os_0.1.0.raw"
 vm pppoe "$o/thermopylae-os_0.1.0.raw"
 vm vlans "$o/thermopylae-os_0.1.0.raw"
