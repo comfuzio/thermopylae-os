@@ -11,6 +11,11 @@ vm, write, status, wait = lab.vm, lab.write, lab.status, lab.wait
 
 def loop(port): return next(p for p in status()["ports"] if p["name"] == port).get("loop")
 def pings(ns, addr): return vm.run(f"ip netns exec {ns} ping -c2 -W2 {addr}", check=False)[0] == 0
+def reach(ns, addr):
+    """While frames circle, switches learn devices behind the wrong port. They
+    find them again when the devices look for each other anew, after some seconds."""
+    start = time.time(); wait(f"{ns} reaches {addr}", lambda: pings(ns, addr), 30)
+    print(f"{ns} reaches {addr} after {time.time() - start:.0f} s")
 def apply(name, c): vm.run(f"thermo apply {write(name, c)} && thermo confirm", timeout=90)
 def address(ns): return vm.run(f"ip -n {ns} -4 -br addr show eth0 | cat").split()[-1].split("/")[0]
 def frames(): return int(vm.run("/root/lab frames").splitlines()[-1])
@@ -38,7 +43,7 @@ try:
     cable("up"); start = time.time()
     wait("the loop is noticed", lambda: loop("lan4"), 15); print(f"after {time.time() - start:.1f} s:", loop("lan4"))
     assert loop("lan4") == {"with": "lan3", "networks": ["lan"]} and not loop("lan3")
-    quiet(); assert pings("pc3", "10.0.10.1") and pings("pc3", pc), "the first cable must keep working"
+    quiet(); reach("pc3", "10.0.10.1"); reach("pc3", pc)  # the first cable keeps working
     print(vm.run("thermo status | grep -A10 ^Ports"))
 
     step("it stays blocked: a while later, after another change, and after a restart of the daemon")
@@ -48,12 +53,12 @@ try:
     vm.run("systemctl stop thermo-netd; bridge vlan set vid 10 dev lan4 state forwarding; ip netns exec pc3 ping -c1 -W1 10.0.10.250", check=False)
     n = frames(); print("frames in 3 seconds without protection:", n); assert n > 3000, "this test has no loop"
     vm.run("systemctl start thermo-netd", timeout=60); wait("noticed again", lambda: loop("lan4"), 15); quiet()
-    assert pings("pc3", pc)
+    reach("pc3", pc)
 
     step("the cable is gone")
     cable("down"); wait("it is over", lambda: not loop("lan4"), 30)
     vm.run("ip -n sw link set q7 down"); cable("up")   # now lan4 is the only way
-    wait("lan4 works", lambda: pings("pc3", pc), 15); assert not loop("lan4") and not loop("lan3")
+    reach("pc3", pc); assert not loop("lan4") and not loop("lan3")
     vm.run("ip -n sw link set q7 up"); wait("a loop again", lambda: loop("lan4"), 15); quiet()
 
     step("only the network that loops is blocked")
@@ -63,7 +68,7 @@ try:
     apply("trunks", c); wait("a loop in iot", lambda: loop("lan4"), 15); print(loop("lan4"))
     assert loop("lan4") == {"with": "lan3", "networks": ["iot"]}
     assert pings("pc3", "10.0.30.1"), "guest is on lan4 only, it must work"
-    assert pings("pc3", pc); quiet()
+    reach("pc3", pc); quiet()
 
     print("SWITCH TEST PASSED")
 finally:

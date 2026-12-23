@@ -1,0 +1,21 @@
+#!/bin/bash
+# build/changelog VERSION: what is new in this version and in all before it, newest
+# first, out of release/notes/. It is signed with the update, so that a router that
+# skipped versions can show all it missed, and it is in the image. At most 64 KiB:
+# the oldest versions are left out first. How to write the notes: release/README.md.
+set -euo pipefail
+cd "$(dirname "$0")/../${NOTES:-release/notes}"
+version=${1:?which version?}; most=65536
+own=$(cat "$version.txt" 2>/dev/null || echo "- Test build $version")
+if odd=$(grep -E '^[^-].*:$' <<<"$own" | grep -vxE '(Security|New|Changed|Fixed|Removed):'); then
+  echo "release/notes/$version.txt: a heading is one of Security, New, Changed, Fixed, Removed, not: $odd" >&2; exit 1
+fi
+all="== $version =="$'\n'"$own"
+[ "$(wc -c <<<"$all")" -le $most ] || { echo "release/notes/$version.txt is longer than 64 KiB" >&2; exit 1; }
+for v in $(printf '%s\n' [0-9]*.txt | sed 's/\.txt$//' | sort -rV); do
+  [ "$v" != "$version" ] && [ "$(printf '%s\n' "$v" "$version" | sort -V | head -1)" = "$v" ] && [ -s "$v.txt" ] || continue
+  more="$all"$'\n\n'"== $v =="$'\n'"$(cat "$v.txt")"
+  [ "$(wc -c <<<"$more")" -le $most ] || break
+  all=$more
+done
+printf '%s\n' "$all"
