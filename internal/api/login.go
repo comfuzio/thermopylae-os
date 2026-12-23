@@ -17,6 +17,7 @@ const (
 	longest  = 7 * 24 * time.Hour
 	tries    = 5 // wrong passwords before an address has to wait
 	maxBlock = 5 * time.Minute
+	remember = 30 * 24 * time.Hour // for how long an address counts as known
 )
 
 type session struct{ opened, used time.Time }
@@ -34,6 +35,30 @@ type sessions struct {
 	failed   map[string]*failures // by address
 	busy     map[string]bool      // addresses with a password check in flight
 	checking chan struct{}        // password hashing is expensive on purpose, so limit it
+	// One more place, for addresses that logged in before: strangers who keep
+	// guessing must not keep the owner out. Like the sessions, it is forgotten
+	// when this service restarts.
+	reserved chan struct{}
+	known    map[string]time.Time // address, and when it logged in last
+}
+
+// place waits for one of the places for password checks. The caller gives it
+// back; nil means that none became free in time.
+func (s *sessions) place(addr string, patience time.Duration) chan struct{} {
+	s.mu.Lock()
+	reserved := s.reserved
+	if time.Since(s.known[addr]) > remember {
+		reserved = nil // never ready
+	}
+	s.mu.Unlock()
+	select {
+	case s.checking <- struct{}{}:
+		return s.checking
+	case reserved <- struct{}{}:
+		return reserved
+	case <-time.After(patience):
+		return nil
+	}
 }
 
 // begin claims the one password check an address may have in flight at a time,
@@ -44,9 +69,6 @@ func (s *sessions) begin(addr string) bool {
 	defer s.mu.Unlock()
 	if s.busy[addr] {
 		return false
-	}
-	if s.busy == nil {
-		s.busy = map[string]bool{}
 	}
 	s.busy[addr] = true
 	return true
@@ -113,6 +135,12 @@ func (s *sessions) result(addr string, ok bool) {
 	}
 	if ok {
 		delete(s.failed, addr)
+		for a, t := range s.known {
+			if now.Sub(t) > remember {
+				delete(s.known, a)
+			}
+		}
+		s.known[addr] = now
 		return
 	}
 	f := s.failed[addr]
@@ -148,13 +176,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.sessions.end(from)
-	select {
-	case s.sessions.checking <- struct{}{}:
-		defer func() { <-s.sessions.checking }()
-	case <-time.After(5 * time.Second):
+	place := s.sessions.place(from, 5*time.Second)
+	if place == nil {
 		fail(w, http.StatusServiceUnavailable, "too many logins at the same time, please try again")
 		return
 	}
+	defer func() { <-place }()
 	err := s.Call(rpc.Auth, "login", q, nil, quick)
 	var refused *rpc.Error
 	if err != nil && !errors.As(err, &refused) {
