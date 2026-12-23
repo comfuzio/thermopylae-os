@@ -5,14 +5,18 @@
 # BUILD-DIR  what SIGN=no build/image.sh made (and packaging/package.sh installer),
 #            with BUNDLE.SHA256SUMS; on the offline computer, a copy from the stick
 # KEY-DIR    see release/lib.sh; the backup keys only if the primary ones are lost
+# ALSO_TRUST a directory with more Secure Boot certificates for db. Only for test
+#            keys: so a development machine can start releases, but never the
+#            other way round.
 # Afterwards, packaging/package.sh makes the downloads. See release/README.md.
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,11p' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=release/lib.sh
 . "$here/lib.sh"
 dir=$(cd "$1" && pwd); keys=$(cd "$2" && pwd); which=${3:-primary}
 sb_files "$keys" "$which" >/dev/null
+[ -z "${ALSO_TRUST:-}" ] || test_keys "$keys" || { echo "ALSO_TRUST is for test keys only: a release trusts its own keys and no others" >&2; exit 1; }
 # Routers refuse what a generation of keys signs after its last day (internal/keys).
 if [ -s "$keys/generation.json" ]; then
 	until=$(jq -r .valid_until "$keys/generation.json")
@@ -67,6 +71,11 @@ mcopy -o "$t/loader.efi" e:/EFI/BOOT/"$boot"
 mcopy -o "$uki" e:/EFI/Linux/"$uki"
 for d in e:/loader/keys e:/loader/keys/auto; do mmd "$d" 2>/dev/null || true; done
 for var in PK KEK db; do mcopy -o "$keys/auto/$var.auth" e:/loader/keys/auto/"$var.auth"; done
+if [ -n "${ALSO_TRUST:-}" ]; then
+	db_auth "$keys" "$t/db.auth" "$keys/secureboot.crt" "$keys/secureboot-backup.crt" "$ALSO_TRUST"/secureboot.crt "$ALSO_TRUST"/secureboot-backup.crt
+	mcopy -o "$t/db.auth" e:/loader/keys/auto/db.auth
+	echo "machines that enroll this image's keys also start what $ALSO_TRUST signs"
+fi
 
 # 3. The update payload, named as sysupdate.d expects.
 rm -rf update; mkdir update; cp "$uki" update/

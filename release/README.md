@@ -45,6 +45,8 @@ docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src t
 
 From then on, CI builds every image with these public keys, so the image's keyring and enrollment files are the real ones.
 
+Development images change too: `release/sign` adds both release certificates to the `db` that they enroll (`ALSO_TRUST`), next to their own. So a test machine can move to a release with Secure Boot on. The other way round never: with release keys, `release/sign` refuses `ALSO_TRUST`, and a release trusts only the two release certificates. A machine that enrolled an older development image has to [enroll again](../docs/secure-boot.md#from-a-development-image-to-a-release).
+
 ## Each release
 
 **0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, for people and not for developers. Routers show it before they install the version, together with the notes of every version they skipped, and afterwards under "What changed in this version, and before". An introduction may come first, then lists under these headings, each only if it has something to say:
@@ -228,7 +230,7 @@ If the primary package key is lost, use `packages-backup.key` and `packages-back
 2. builds unsigned, as CI does, and checks that nothing in it is signed;
 3. checks that a changed file is refused before signing, and that signing twice is refused;
 4. signs and packages, and checks every signature against the right key and not the stranger's;
-5. boots the signed disk with blank firmware variables, as Proxmox does with `pre-enrolled-keys=0`, and checks that Secure Boot is on;
+5. boots the signed disk with blank firmware variables, as Proxmox does with `pre-enrolled-keys=0`, and checks that Secure Boot is on; starts the same disk on a machine that enrolled a development image; and checks that a machine with only other keys refuses it;
 6. accepts an update signed only with the backup keys, and refuses one signed by the stranger.
 
 `tests/vm/test_keys.py` does the same for generations of keys, again with throwaway keys only: a router refuses a rotation signed by a stranger; two generations behind, it walks the chain and installs an update; it refuses an update signed with an expired key, with a clear message, but still accepts the next generation from that key; and it refuses a revoked key. `internal/keys` has the same cases as Go tests, those of a copied key too (backdated signatures, revocations by a revoked key, two keys revoking each other, never no key left), and also runs `release/create-keys`, `rotate-keys`, `revoke-key`, `build/package-certs` and `server/updates/publish-keys`.
