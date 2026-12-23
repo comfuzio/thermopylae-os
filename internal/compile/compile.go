@@ -165,6 +165,7 @@ func Ruleset(c *config.Config) string {
 	p("    # IPv6 only from a network's own prefixes. Networks without IPv6 have none.")
 	p("    meta nfproto ipv6 iifname @lan_ifs ip6 saddr . iifname != @lan_src6 counter drop")
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
+	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
 	for i, r := range c.Firewall {
@@ -199,6 +200,7 @@ func Ruleset(c *config.Config) string {
 		p("    iifname %q ip daddr 224.0.0.0/4 oifname { %s } meta l4proto udp accept", w.Dev(), quote(tvDevs(c, w)))
 	}
 	p("    iifname @lan_ifs oifname @egress_ifs accept\n  }")
+	p("  # Filled by thermo-netd if the kernel has a fast path, see FastPath.\n  chain fast_path {\n  }")
 	p("  chain input {\n    type filter hook input priority filter; policy drop;")
 	p("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop")
 	p("    meta l4proto icmp limit rate 50/second accept")
@@ -281,6 +283,50 @@ func Ruleset(c *config.Config) string {
 	p("  # Addresses of one provider leaving through another. Filled by thermo-netd.")
 	p("  chain npt6 {\n  }\n}")
 	return b.String()
+}
+
+// FastPorts are the network cards whose connections may take the fast path, and
+// FastDevs the networks and WANs on them. Never a VPN: its kill switch looks at
+// every packet. Nor a WAN whose speed is shaped, since shaped downloads would
+// miss it, one for telephone or TV, or one on a port with something else.
+func FastPorts(c *config.Config) (ports, devs []string) {
+	if c.FastPath == "off" {
+		return nil, nil
+	}
+	for _, p := range c.Ports {
+		if p.Role == "lan" || p.Role == "trunk" {
+			ports = append(ports, p.Name)
+		}
+	}
+	for _, n := range c.Networks {
+		devs = append(devs, n.Dev())
+	}
+	for _, w := range c.WANs {
+		other := func(x config.WAN) bool { return x.Port == w.Port && !x.Service() && x.ID() != w.ID() }
+		if w.DownKbit > 0 || w.Service() || slices.ContainsFunc(c.WANs, other) ||
+			slices.ContainsFunc(c.Through, func(t config.Through) bool { return t.Port == w.Port }) {
+			continue
+		}
+		ports, devs = append(ports, w.Port), append(devs, w.Dev())
+	}
+	return ports, devs
+}
+
+// FastPath sends the rest of a connection past the rules, straight from one
+// card to the other. Only what one of your devices started and what got an
+// answer comes here: what the internet starts can be blocked at any time.
+//
+// It starts empty each time, and every connection finds its way anew. It is
+// apart from the ruleset, which must load without it: with a card missing, or
+// on the kernel of a Docker host.
+func FastPath(ports, devs []string) string {
+	s := "table inet thermopylae { flowtable fast { hook ingress priority filter; }; }\nflush chain inet thermopylae fast_path\ndelete flowtable inet thermopylae fast\n"
+	if len(ports) == 0 {
+		return s
+	}
+	return s + fmt.Sprintf(`table inet thermopylae { flowtable fast { hook ingress priority filter; devices = { %s }; counter; }; }
+add rule inet thermopylae fast_path iifname { %s } oifname { %s } flow add @fast
+`, quote(ports), quote(devs), quote(devs))
 }
 
 // ownAddress is the router's address on a way out, if the configuration

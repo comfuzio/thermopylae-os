@@ -23,9 +23,11 @@ def bundle(d):
 
 def build(version, keys):
     """An unsigned dev build, as CI makes it for a release."""
-    out = f"{work}/out"
-    sh(f"bash build/image.sh > {work}/build-{version}.log 2>&1 && bash packaging/package.sh installer >> {work}/build-{version}.log 2>&1",
-       VERSION=version, PROFILE="dev", SIGN="no", PUBLIC_KEYS=keys, OUT=out)
+    out, log = f"{work}/out", f"{work}/build-{version}.log"
+    p = sh(f"bash build/image.sh > {log} 2>&1 && bash packaging/package.sh installer >> {log} 2>&1", check=False,
+           VERSION=version, PROFILE="dev", SIGN="no", PUBLIC_KEYS=keys, OUT=out)
+    if p.returncode:
+        raise AssertionError(f"the build of {version} failed:\n{sh(f'tail -40 {log}; df -h {work}').stdout}")
     return f"{out}/{version}-dev"
 
 
@@ -89,6 +91,7 @@ try:
 
     step("the signed disk boots with Secure Boot, from blank firmware variables")
     vm = VM(clone(f"{b}/thermopylae-os_0.2.0.raw", f"{work}/vm.qcow2"), "signing").start()
+    shutil.rmtree(b)  # the machine has its own copy, and the next builds need the room
     vm.login(); assert vm.wait_booted() == "running", vm.run("systemctl --failed")
     sb = vm.run("bootctl status 2>/dev/null | grep -i 'secure boot'"); print(sb)
     if ARCH == "x86_64":
@@ -113,6 +116,7 @@ try:
                 assert rc != 0 and f"thermopylae-os_{version}" not in efis, "an update signed by a stranger"
         finally:
             server.terminate()
+        shutil.rmtree(u)  # 7 GB, and the next build needs the room
     print("SIGNING TEST PASSED")
 finally:
     if vm:
