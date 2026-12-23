@@ -68,7 +68,8 @@ try:
     assert sources() == {W1, W2}, "a WAN did not recover after its cable flapped: " + vm.run("thermo status | grep -A4 Internet")
 
     step("a full disk: routing continues, the config is intact, the undo still works")
-    out = vm.run("dd if=/dev/urandom of=/var/BALLOON bs=1M 2>&1; true", timeout=240)
+    # To the last byte: nobody has opened the web interface yet, so it makes its certificate without room for it.
+    out = vm.run("dd if=/dev/urandom of=/var/BALLOON bs=1M 2>&1; dd if=/dev/urandom of=/var/BALLOON2 bs=4k 2>/dev/null; dd if=/dev/urandom of=/var/BALLOON3 bs=1 2>/dev/null; true", timeout=240)
     assert "No space left" in out, "could not fill the disk: " + out[-200:]
     assert int(vm.run("df -k --output=avail /var | tail -1")) < 51200, "the disk did not really fill"
     rc, out = vm.run(f"thermo apply {change('diskfull')}", check=False, timeout=60)
@@ -79,7 +80,7 @@ try:
     vm.run("systemctl restart thermo-netd; sleep 4")
     assert vm.run("systemctl is-active thermo-netd", check=False)[1] == "active"
     assert sources() == {W1, W2}, "routing did not come back after netd restarted on a full disk"
-    vm.run("rm -f /var/BALLOON; sync")
+    vm.run("rm -f /var/BALLOON*; sync")
     time.sleep(2)
     assert int(vm.run("df -k --output=avail /var | tail -1")) > 102400, "space was not freed"
     wait_undo()  # the change armed while the disk was full is undone once it is free again

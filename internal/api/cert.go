@@ -8,7 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"errors"
+	"log"
 	"math/big"
 	"net"
 	"os"
@@ -32,6 +32,8 @@ type Certificates struct {
 	mu   sync.Mutex
 	cert *tls.Certificate
 	self *tls.Certificate // for our own health check, never stored
+	// The certificate in use, while it could not be stored.
+	unsaved []byte
 }
 
 func (c *Certificates) Get(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -57,13 +59,31 @@ func (c *Certificates) Get(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if err != nil {
 			return nil, err
 		}
-		tmp := c.file() + ".new"
-		if err := errors.Join(os.WriteFile(tmp, data, 0o600), os.Rename(tmp, c.file())); err != nil {
-			return nil, err
+		c.cert, c.unsaved = x, data
+		if err := c.save(); err != nil {
+			log.Printf("the certificate is not stored yet, so a restart would change it: %v", err)
 		}
-		c.cert = x
+	} else if c.unsaved != nil {
+		c.save()
 	}
 	return c.cert, nil
+}
+
+// save stores a new certificate. On a full disk that fails: the interface must
+// open all the same, as it is needed to repair the router, so the next
+// connection tries again.
+func (c *Certificates) save() error {
+	tmp := c.file() + ".new"
+	err := os.WriteFile(tmp, c.unsaved, 0o600)
+	if err == nil {
+		err = os.Rename(tmp, c.file())
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	c.unsaved = nil
+	return nil
 }
 
 func (c *Certificates) file() string { return filepath.Join(c.Dir, "web.pem") }

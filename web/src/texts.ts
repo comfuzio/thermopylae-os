@@ -10,7 +10,7 @@ export const t = {
   loading: 'Loading…',
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
-    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History',
+    dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History', terminal: 'Terminal', more: 'More',
     unread: (n: number) => `${n} new`,
     internet: 'Internet', networks: 'Networks', vpn: 'VPN', routing: 'Routing', forwards: 'Port forwards', firewall: 'Firewall', lists: 'Address lists', channels: 'Alerts', blocking: 'DNS blocking', packages: 'Packages', containers: 'Containers', updates: 'Updates', cloud: 'Cloud', assistant: 'Assistant', tools: 'Tools', system: 'System', security: 'Security',
     logout: 'Log out', theme: 'Colours', themes: { auto: 'As on this device', light: 'Light', dark: 'Dark' },
@@ -230,6 +230,19 @@ export const t = {
     blockList: 'Always blocked', blockHint: 'One name per line, with every name below it, on every network that blocks.', badName: (x: string) => `${x} is not a name such as ads.example.com`,
     card: 'DNS blocking', more: 'Details',
   },
+  terminal: {
+    title: 'Terminal', intro: 'A command line on the router, as over SSH, with your own administrator account. For more rights, use sudo.',
+    allow: 'Allow a terminal in the web interface', allowHint: 'It asks for your password each time, closes after 15 minutes without a key press, and every opening is listed as an alert. Whoever gets in controls the router, so leave this off if you do not need it.',
+    off: 'The terminal is off. You can allow it in the settings of the system.', turnOn: 'Go to System',
+    passwordHint: 'Again, because whoever has the terminal controls the router. An alert is recorded when it opens.', open: 'Open the terminal',
+    undo: 'Commands here take effect at once. The router undoes only changes made with thermo apply or in the web interface.',
+    copy: 'Copy', paste: 'Paste', close: 'Close', again: 'Open again',
+    hint: 'Select text with the mouse, then copy it with Ctrl+C or the button. Paste with Ctrl+V. It stays open while you look at other pages.',
+    noClipboard: 'The browser did not allow that. Use Ctrl+C and Ctrl+V, or the menu of the right mouse button.',
+    lost: 'The connection is interrupted. Trying again… The last keys may be missing.',
+    ended: { exit: 'The terminal has ended.', idle: 'The terminal was closed after 15 minutes without a key press.', off: 'The terminal was turned off in the settings.', unknown: 'The terminal was closed.' } as Record<string, string>,
+    several: (n: number) => `Paste ${n} lines?`, severalHint: 'Each line may run at once as a command. Check that this is what you copied:',
+  },
   fast: {
     title: 'Fast path', on: 'Let known connections skip the firewall rules',
     hint: 'The router needs less processor time for the same speed. The first packets of every connection are still checked against all rules. VPNs, port forwards and internet connections with a speed limit never use it.',
@@ -414,14 +427,14 @@ export const t = {
   devices: { title: 'Devices', search: 'Search', name: 'Name', ip: 'Address', mac: 'Hardware address', network: 'Network', port: 'Port', seen: 'Last seen', unknown: 'Unknown', you: 'This device', empty: 'No devices found.', connected: 'Connected', quiet: 'Not active', via: 'Goes out through', all: 'All networks', status: 'Status' },
 
   alerts: {
-    title: 'Alerts', intro: 'When an internet connection or a VPN goes down or comes back, when a configuration does not start, and when a change is undone. The router keeps the last 500.',
+    title: 'Alerts', intro: 'When an internet connection or a VPN goes down or comes back, when a configuration does not start, when a change is undone, and when someone opens the terminal. The router keeps the last 500.',
     empty: 'Nothing has happened yet.', when: 'When', what: 'What',
     // What a channel can be sent, in the words of the settings.
     kinds: {
       'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'port.unstable': 'A port goes up and down',
-      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it',
+      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
@@ -454,7 +467,7 @@ export const t = {
     events: 'Send', eventsNeeded: 'Choose at least one.',
     details: 'Include addresses and device names', detailsHint: 'Off: messages name only your internet connections and VPNs, as you named them. Device names are chosen by the devices themselves.',
     test: 'Send test', testing: 'Sending…', sent: (n: string) => `A test message went to ${n}. Look in the channel.`, applyFirst: 'Apply the change first, then send a test.',
-    kinds: (n: number) => (n === 6 ? 'everything' : `${n} of 6 kinds`),
+    kinds: (n: number, all: number) => (n === all ? 'everything' : `${n} of ${all} kinds`),
   },
   tools: { title: 'Tools', intro: 'To find out what is wrong in a network.' },
   finder: {
