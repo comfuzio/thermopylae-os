@@ -2,8 +2,11 @@ package netd
 
 import (
 	"encoding/binary"
+	"errors"
 	"net/netip"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +40,52 @@ func TestWireGuardDevices(t *testing.T) {
 	}
 	if late := wireguardDevices(w, st, "", now.Add(time.Hour)); late[0].State != "offline" || late[0].Seen.IsZero() {
 		t.Errorf("a device that left an hour ago: %+v", late[0])
+	}
+}
+
+// A VPN that hangs has only its own problem, and is not asked again meanwhile.
+func TestVPNThatHangs(t *testing.T) {
+	const limit = time.Second
+	var q vpnQuestions
+	var asked atomic.Int32
+	hang, slow := make(chan struct{}), 600*time.Millisecond
+	l := []vpnQuestion{
+		{"tailscale", "", true, func() ([]VPNDevice, error) {
+			asked.Add(1)
+			<-hang
+			return []VPNDevice{{Name: "late"}}, nil
+		}},
+		{"wireguard", "", true, func() ([]VPNDevice, error) {
+			time.Sleep(slow)
+			return []VPNDevice{{Name: "b"}, {Name: "a"}}, nil
+		}},
+		{"netbird", "", true, func() ([]VPNDevice, error) { time.Sleep(slow); return nil, errors.New("broken") }},
+		{"zerotier", "club", false, func() ([]VPNDevice, error) { t.Error("asked, but it is down"); return nil, nil }},
+	}
+	none := []VPNDevice{}
+	want := []VPNDevices{
+		{Kind: "tailscale", Up: true, Problem: "no answer within 1s", Devices: none},
+		{Kind: "wireguard", Up: true, Devices: []VPNDevice{{Name: "a"}, {Name: "b"}}},
+		{Kind: "netbird", Up: true, Problem: "broken", Devices: none},
+		{Kind: "zerotier", Name: "club", Devices: none},
+	}
+	// The two slow ones only make it in time if they are asked together.
+	var two sync.WaitGroup
+	for range 2 {
+		two.Go(func() {
+			if got := q.all(l, limit); !reflect.DeepEqual(got, want) {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+	two.Wait()
+	q.all(l, limit)
+	if n := asked.Load(); n != 1 {
+		t.Errorf("the one that hangs was asked %d times", n)
+	}
+	close(hang)
+	if got := q.all(l, 5*time.Second)[0]; got.Problem != "" || len(got.Devices) != 1 {
+		t.Errorf("when it answers again: %+v", got)
 	}
 }
 

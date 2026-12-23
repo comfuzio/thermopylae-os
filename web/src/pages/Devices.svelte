@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { get } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { inNetwork, inVPN, nameOf, online, vpnKey } from '../lib/devices.ts'
+  import { inNetwork, inVPN, keyed, nameOf, oneAtATime, online, vpnKey } from '../lib/devices.ts'
   import { sayExit, sayReach } from '../lib/diff.ts'
   import { exitOf } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
@@ -13,16 +13,16 @@
   import Page from '../ui/Page.svelte'
   // "network:home" or "vpn:zerotier:family"; '' is everything.
   let search = $state(''), only = $state('')
-  let chosen = $state<{ client: string } | { vpn: string; address: string } | null>(null)
+  let chosen = $state<{ client: string } | { vpn: string; device: string } | null>(null)
 
   let vpns = $state.raw<VPNDevices[]>([])
-  const load = () => get<VPNDevices[]>('/api/vpn-devices', 20).then((l) => { vpns = l }).catch(() => {}) // asked again soon
+  const load = oneAtATime(() => get<VPNDevices[]>('/api/vpn-devices', 20).then((l) => { vpns = l }).catch(() => {})) // asked again soon
   onMount(() => {
     const every = setInterval(() => { if (!document.hidden && app.live) void load() }, 10_000)
     return () => clearInterval(every)
   })
   // At first, and after a change of the configuration.
-  $effect(() => { if (app.status?.gen) void load() })
+  $effect(() => { if (app.status?.gen) void load(true) })
 
   const title = (g: VPNDevices) => (g.name ? `${t.devices.kinds[g.kind]}: ${g.name}` : t.devices.kinds[g.kind]!)
   const networks = $derived((app.base?.networks ?? []).filter((n) => !only || only === `network:${n.name}`)
@@ -32,7 +32,7 @@
 
   const c = $derived(chosen && 'client' in chosen ? app.clients.find((x) => x.ip === (chosen as { client: string }).client) : undefined)
   const inside = $derived(chosen && 'vpn' in chosen ? vpns.find((g) => vpnKey(g) === (chosen as { vpn: string }).vpn) : undefined)
-  const v = $derived(inside?.devices.find((x) => x.addresses[0] === (chosen as { address: string }).address))
+  const v = $derived(inside && keyed(inside.devices).find((x) => x.key === (chosen as { device: string }).device))
   const peer = $derived(inside?.kind === 'wireguard' ? app.base?.wireguard?.peers?.find((p) => p.name === v?.name) : undefined)
   const label = (name: string) => name || t.devices.unknown
 </script>
@@ -70,11 +70,11 @@
         <table class="table">
           <thead><tr><th class="name">{t.devices.name}</th><th>{t.devices.ip}</th><th>{g.kind === 'zerotier' ? t.devices.macShort : t.devices.traffic}</th><th class="port">{t.devices.way}</th><th class="seen">{t.devices.seen}</th></tr></thead>
           <tbody>
-            {#each shown as x (x.addresses[0])}
-              <tr class="open" onclick={() => (chosen = { vpn: vpnKey(g), address: x.addresses[0]! })}>
+            {#each shown as x (x.key)}
+              <tr class="open" onclick={() => (chosen = { vpn: vpnKey(g), device: x.key })}>
                 <td><span class="row"><span class="dot" class:up={online(x)}></span><button class="link">{label(x.name ?? '')}</button>{#if x.state === 'off'}<span class="tag">{t.devices.states.off}</span>{/if}</span></td>
-                <td data-label={t.devices.ip}><Copy text={x.addresses[0]!} /></td>
-                {#if g.kind === 'zerotier'}<td data-label={t.devices.macShort}><Copy text={x.mac!} /></td>{:else}<td data-label={t.devices.traffic} class="numbers">{x.rx || x.tx ? t.wg.traffic(bytes(x.tx ?? 0), bytes(x.rx ?? 0)) : '–'}</td>{/if}
+                <td data-label={t.devices.ip}>{#if x.addresses[0]}<Copy text={x.addresses[0]} />{:else}–{/if}</td>
+                {#if g.kind === 'zerotier'}<td data-label={t.devices.macShort}>{#if x.mac}<Copy text={x.mac} />{:else}–{/if}</td>{:else}<td data-label={t.devices.traffic} class="numbers">{x.rx || x.tx ? t.wg.traffic(bytes(x.tx ?? 0), bytes(x.rx ?? 0)) : '–'}</td>{/if}
                 <td data-label={t.devices.way}>{online(x) && x.way ? t.devices[x.way] : '–'}</td>
                 <td data-label={t.devices.seen}>{#if x.seen}<time datetime={x.seen} title={exact(x.seen)}>{ago(x.seen)}</time>{:else}–{/if}</td>
               </tr>
@@ -105,7 +105,7 @@
     <dl>
       <dt>VPN</dt><dd>{title(inside)}</dd>
       <dt>{t.devices.status}</dt><dd><span class="state"><span class="dot" class:up={online(v)}></span>{t.devices.states[v.state]}</span></dd>
-      <dt>{v.addresses.length > 1 ? t.devices.addresses : t.devices.address}</dt><dd class="many">{#each v.addresses as a (a)}<Copy text={a} />{/each}</dd>
+      <dt>{v.addresses.length > 1 ? t.devices.addresses : t.devices.address}</dt><dd class="many">{#each v.addresses as a (a)}<Copy text={a} />{:else}–{/each}</dd>
       {#if v.mac}<dt>{t.devices.mac}</dt><dd><Copy text={v.mac} /></dd>{/if}
       {#if v.id}<dt>{t.devices.id}</dt><dd><Copy text={v.id} /></dd>{/if}
       <dt>{t.devices.seen}</dt><dd>{v.seen ? exact(v.seen) : t.devices.never}</dd>

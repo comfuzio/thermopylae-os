@@ -56,6 +56,7 @@ type Daemon struct {
 	Store store.Store
 	Pings *ping.Store // the health check's history; nil keeps none
 
+	vpnAsks   vpnQuestions
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 
