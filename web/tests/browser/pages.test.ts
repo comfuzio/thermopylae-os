@@ -1777,7 +1777,7 @@ for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 
       expect(mac).toMatch(/^02(:[0-9a-f]{2}){5}$/)
       for (const x of [ip!, mac!]) {
         await press(`${x}, Copy`)
-        await expect(row.getByRole('status')).toHaveText('Copied')
+        await expect(row.getByRole('cell', { name: x }).getByRole('status')).toHaveText('Copied') // the other cell may still say so, too
         expect(await has()).toBe(x)
         await expect(p.getByRole('dialog')).toBeHidden() // it does not open the device
       }
