@@ -55,7 +55,7 @@ try:
     node = vm.run("stat -c '%a %U:%G' /dev/dri/renderD*"); print(node); assert node == "660 root:render"
     vm.run("modprobe -r vgem")
     if ARCH == "x86_64":
-        assert vm.run("ls /usr/lib/firmware/i915").split() == ["adlp_dmc.bin.xz", "adlp_guc_70.bin.xz", "tgl_guc_70.bin.xz", "tgl_huc.bin.xz"]
+        assert vm.run("ls --color=never /usr/lib/firmware/i915").split() == ["adlp_dmc.bin.xz", "adlp_guc_70.bin.xz", "tgl_guc_70.bin.xz", "tgl_huc.bin.xz"]
         wants = vm.run("modinfo -F firmware i915").split()
         assert {"i915/adlp_dmc.bin", "i915/adlp_guc_70.bin", "i915/tgl_guc_70.bin", "i915/tgl_huc.bin"} <= set(wants), wants
         # As for a chip that appears: the name that udev looks up leads to no driver.
