@@ -131,7 +131,7 @@ The kill-switch covers everything the devices send to the internet. Other things
 
 ### Tailscale, NetBird and CrowdSec
 
-Optional programs are packages. Install, update and remove them under Settings, Packages. Then log in to Tailscale and NetBird, and choose what they may reach, under Settings, VPN. On the console:
+Optional programs are packages. Install, update and remove them under Settings, Packages. Then log in to Tailscale and NetBird, and choose what they may reach, under VPN. On the console:
 
 ```
 sudo thermo package                    # what there is
