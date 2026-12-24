@@ -32,6 +32,18 @@
       "free": [{"kind": "netbird", "bits": 16, "want": "10.100.0.0/16"}]
     },
     {
+      "name": "Tailscale and NetBird in the same large range",
+      "uses": [{"kind": "tailscale", "range": "100.64.0.0/10"}, {"kind": "netbird", "range": "100.64.0.0/16"}, {"kind": "network", "name": "lab", "range": "100.65.3.0/24"}],
+      "conflicts": [[0, 1], [0, 2]],
+      "message": "Tailscale (100.64.0.0/10) and NetBird (100.64.0.0/16) overlap: enter the range that each of them really uses. NetBird's is in its dashboard, under Settings, Networks. Tailscale can be limited to a part of 100.64.0.0/10 with an IP pool in its admin console",
+      "free": [{"kind": "tailscale", "bits": 16, "want": "100.66.0.0/16"}]
+    },
+    {
+      "name": "each in its own part",
+      "uses": [{"kind": "tailscale", "range": "100.64.0.0/16"}, {"kind": "netbird", "range": "100.91.0.0/16"}],
+      "conflicts": []
+    },
+    {
       "name": "free ranges step around what is taken",
       "uses": [{"kind": "network", "name": "lan", "range": "10.100.0.0/24"}, {"kind": "netbird", "range": "10.100.1.0/24"}, {"kind": "vpn", "name": "x", "range": "10.100.2.7/32"}],
       "conflicts": [],
