@@ -3,10 +3,12 @@
   import { app } from '../lib/app.svelte.ts'
   import { keeps } from '../lib/dashboard.ts'
   import { parseIP } from '../lib/ip.ts'
+  import { languages } from '../lib/language.ts'
   import { t } from '../texts.ts'
   import Check from '../ui/Check.svelte'
   import Dialog from '../ui/Dialog.svelte'
   import Field from '../ui/Field.svelte'
+  import Language from '../ui/Language.svelte'
   import Page from '../ui/Page.svelte'
   import Settings from '../ui/Settings.svelte'
   const d = $derived(app.draft!)
@@ -64,6 +66,7 @@
   {#if app.status?.system}<div class="card pad stack"><h2>{t.terminal.title}</h2>
     <Check toggle label={t.terminal.allow} hint={t.terminal.allowHint} checked={d.terminal === 'on'} onchange={(on) => { if (on) d.terminal = 'on'; else delete d.terminal }} /></div>{/if}
   <Settings />
+  {#if languages.length > 1}<div class="card pad"><div class="short"><Language waits={app.dirty} /></div></div>{/if}
   <div class="card pad stack"><h2>{t.system.source}</h2><p class="soft">{t.system.sourceHint}</p>
     <p><a href="https://download.thermopylae-os.eu/source/" target="_blank" rel="noopener noreferrer">{t.system.sourceLink}</a> · <a href="/licenses.txt" target="_blank" rel="noopener">{t.system.licences}</a></p></div>
 </Page>

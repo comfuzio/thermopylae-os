@@ -1,4 +1,5 @@
-// Every text of the interface, so that it can be translated in one place.
+// Every text of the interface, so that it can be translated in one place. The
+// translations are in languages/, see the README there.
 // Messages that come from the router itself are not here.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -8,6 +9,7 @@ export const t = {
   on: 'on', off: 'off', automatic: 'automatic',
   hours: (n: number) => s(Math.round(n * 10) / 10, 'hour', 'hours'),
   loading: 'Loading…',
+  language: { title: 'Language', hint: 'For this browser. Texts that nobody has translated yet are in English.', waits: 'Apply or discard your changes first.' },
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History', terminal: 'Terminal', more: 'More',
