@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/comfuzio/thermopylae-os/internal/packages"
 )
 
 func TestSystemStatus(t *testing.T) {
@@ -19,6 +21,19 @@ func TestSystemStatus(t *testing.T) {
 	} {
 		if s := systemStatus("0.1.0", c.latest, c.ready, c.failed); s.Update != c.update {
 			t.Errorf("%+v: offers %q", c, s.Update)
+		}
+	}
+}
+
+// A development image outside our tests asks nobody, and says why.
+func TestNoUpdates(t *testing.T) {
+	old := noUpdates
+	defer func() { noUpdates = old }()
+	noUpdates = func() bool { return true }
+	d := &Daemon{}
+	for what, err := range map[string]error{"system": d.fetch(packages.System), "index": d.fetch("index"), "tailscale": d.FetchPackage("tailscale")} {
+		if err == nil || !strings.Contains(err.Error(), "development image") {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
 }
