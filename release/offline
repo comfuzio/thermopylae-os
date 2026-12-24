@@ -117,6 +117,7 @@ if [ "$what" = keys ]; then
 	new_stick A; new_stick B
 	say "Making the keys. This takes a minute."
 	box -v /run/keys-A:/keys "$image" bash release/create-keys ${TEST:+--test} /keys/thermopylae >/dev/null
+	find /run/keys-A/thermopylae -type s -delete # what OpenPGP's helper leaves behind
 	cp -a /run/keys-A/thermopylae /run/keys-B/; sync
 	echo 3 > /proc/sys/vm/drop_caches # so that the comparison reads the sticks
 	diff -r /run/keys-A/thermopylae /run/keys-B/thermopylae || die "the two sticks differ"
