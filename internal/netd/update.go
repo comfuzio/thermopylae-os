@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/keys"
@@ -49,7 +48,7 @@ func support(end string, now time.Time) string {
 // UpdateStatus is everything about it.
 type UpdateStatus struct {
 	Supported bool `json:"supported"`
-	// A development image on real hardware, which gets no updates.
+	// A development image outside our tests, which gets no updates.
 	Development bool `json:"development,omitempty"`
 	SystemStatus
 	Latest string `json:"latest"` // on the update server, when last asked
@@ -95,14 +94,13 @@ func (d *Daemon) Update() *UpdateStatus {
 }
 
 // noUpdates tells whether nobody can answer this router: a development image asks
-// the computer that runs the tests, and on real hardware there is none. Tests
-// replace it.
-var noUpdates = func() bool { return packages.Development() && realHardware() }
+// the computer that runs the tests, and only our VM tests have one. Tests replace it.
+var noUpdates = func() bool { return packages.Development() && !testVM() }
 
-var realHardware = sync.OnceValue(func() bool {
-	virt, _ := run("", "systemd-detect-virt", "--vm") // says "none", and fails
-	return strings.TrimSpace(string(virt)) == "none"
-})
+// testVM tells whether this is a virtual machine of our tests: tests/vm/vm.py
+// writes this into its firmware, as the family of computers it belongs to. No
+// other machine has it, real or virtual, unless somebody gives it this name.
+func testVM() bool { return line("/sys/class/dmi/id/product_family") == "thermopylae-os VM test" }
 
 // CheckUpdate asks the update server for a new version, in the background.
 func (d *Daemon) CheckUpdate() error { return d.fetch(packages.System) }

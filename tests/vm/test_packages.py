@@ -3,7 +3,7 @@
 Usage: test_packages.py <raw dev image>   Needs the internet for the downloads."""
 import functools, http.server, json, os, platform, shutil, subprocess, sys, threading, time, urllib.request
 from router_lab import CONF, Lab
-from vm import step
+from vm import NATIVE, step
 
 arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
 WORK, ROOT, KEYS = "/work/vm/packages", "/work/vm/package-server", "/work/keys"
@@ -85,10 +85,11 @@ try:
     for f in ("SHA256SUMS", "SHA256SUMS.gpg"): open(f"{ROOT}/stable/{sd}/{f}", "w").write(f"{'0' * 64}  thermopylae-os_9.9.9.efi\n")
     look("is refused"); shutil.rmtree(f"{ROOT}/stable/{sd}")
 
-    step("this development image on real hardware: it says that it gets no updates, and asks nobody")
+    step("this development image outside our tests, on real hardware or Proxmox: it says that it gets no updates, and asks nobody")
     assert "development" not in lab.api("update") and "development" not in lab.api("packages")  # here, the test answers
+    mark = "/sys/class/dmi/id/product_family"; assert vm.run(f"cat {mark}; systemd-detect-virt || true").splitlines() == ["thermopylae-os VM test", "kvm" if NATIVE else "qemu"]
     asks = lambda: int(vm.run("journalctl -b -u 'thermo-package-fetch@*' --no-pager -o cat | grep -c Starting; true"))
-    vm.run("printf '#!/bin/sh\\necho none; exit 1\\n' > /run/none; chmod 755 /run/none; mount --bind /run/none /usr/bin/systemd-detect-virt; systemctl restart thermo-netd")
+    vm.run(f"echo > /run/none; mount --bind /run/none $(realpath {mark}); systemctl restart thermo-netd")  # still a virtual machine, without the mark
     lab.wait("the router", lambda: vm.run("thermo status", check=False)[0] == 0, 60)
     before = asks()  # counted now: until the restart, the router may have asked by itself
     assert lab.api("update")["development"] and lab.api("packages")["development"]
@@ -97,8 +98,8 @@ try:
     # The router looks by itself once it runs for a minute and never found an answer. Here it must not.
     lab.wait("a minute", lambda: float(vm.run("cut -d' ' -f1 /proc/uptime")) > 80, 90); lab.wans("wan1", "wan2", "wan3"); time.sleep(15)
     log = vm.run("journalctl -b -u 'thermo-package-fetch@*' -u thermo-netd --no-pager -o short-monotonic | grep 'Starting\\|Started' | tail -8"); print(log); assert asks() == before, log
-    vm.run("umount /usr/bin/systemd-detect-virt; systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3")
-    lab.wait("it asks again as a virtual machine", lambda: asks() > before, 90)
+    vm.run("umount $(realpath /sys/class/dmi/id/product_family); systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3")
+    lab.wait("it asks again with the mark", lambda: asks() > before, 90)
 
     step("images that are refused: unsigned, a stranger's, changed, not an image")
     vm.run("echo nothing > /root/empty.raw")

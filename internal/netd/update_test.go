@@ -25,7 +25,7 @@ func TestSystemStatus(t *testing.T) {
 	}
 }
 
-// A development image on real hardware asks nobody, and says why.
+// A development image outside our tests asks nobody, and says why.
 func TestNoUpdates(t *testing.T) {
 	old := noUpdates
 	defer func() { noUpdates = old }()

@@ -23,7 +23,7 @@ export interface Control {
   failed?: string
   /** How near the end of support is. */
   support?: 'soon' | 'ended'
-  /** A development image on real hardware, which gets no updates. */
+  /** A development image outside the VM tests, which gets no updates. */
   development?: boolean
   /** The cloud removed this router. */
   removed?: boolean

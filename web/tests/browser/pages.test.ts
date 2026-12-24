@@ -1027,7 +1027,7 @@ test('a version that did not start, and no daily check', async ({ page: p }) => 
   await expect(p.getByLabel('Look for updates every day')).not.toBeChecked()
 })
 
-test('a development image on real hardware says that it gets no updates', async ({ page: p }) => {
+test('a development image says that it gets no updates', async ({ page: p }) => {
   await steer(p, { development: true })
   const asked: string[] = []
   p.on('request', (r) => { if (/update\/check|packages\/fetch/.test(r.url())) asked.push(r.url()) })

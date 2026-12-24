@@ -32,7 +32,7 @@ type PackagesStatus struct {
 	Checked   string            `json:"checked"` // date of the list from the update server
 	Refresh   packages.Progress `json:"refresh"`
 	FreeMB    int               `json:"free_mb"` // memory programs could still use
-	// A development image on real hardware: nobody answers there. See noUpdates.
+	// A development image outside our tests: nobody answers there. See noUpdates.
 	Development bool `json:"development,omitempty"`
 }
 
