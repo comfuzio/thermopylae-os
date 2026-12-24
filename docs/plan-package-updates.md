@@ -1,10 +1,10 @@
 # Plan: new versions of Tailscale and NetBird within days
 
-**Status: a plan. Nothing here is built.** What it says about the makers was read in their source code, and checked on their real downloads, on 24 December 2026: Tailscale 1.106.6 and NetBird 0.85.2. The [last part](#to-decide) lists what the owner decides.
+**Status: a plan. Nothing here is built.** What it says about the makers was read in their source code, and checked on their real downloads, on 24 December 2026: Tailscale 1.106.6 and NetBird 0.85.2. The [last part](#decisions) says what the owner decided, and what is still open.
 
 Today each new version waits for a person: we check it, carry it to the offline computer, sign it and publish it. That is right for the system, but slow for programs that talk to the internet all day. Tailscale published about 29 versions in the last 12 months. NetBird published 16 in the last ten weeks.
 
-**The proposal in short:** the router checks **the maker's own signature** instead of ours, for these two programs only. It tries the new version, and goes back by itself if that fails. Our server only passes the files on: it can hold a version back, but it can't forge one. No new key of ours is needed.
+**In short:** the owner decided on 24 December 2026 that a program signed only by its maker may run on the router, for Tailscale and NetBird only, and that the router must refuse older versions. So the router checks **the maker's own signature** instead of ours, for these two programs only. It takes only a version that is newer than the one it has. It tries the new version, and goes back by itself if that fails. Our server only passes the files on: it can hold a version back, but it can't forge one. No new key of ours is needed.
 
 ## How the makers sign
 
@@ -49,7 +49,7 @@ NetBird has a second, better system, much like Tailscale's: root key, signing ke
 
 | | Who vouches | Speed | If it goes wrong |
 |---|---|---|---|
-| **A. The maker's signature** (proposed) | Tailscale, NetBird | Hours, or as many days as we choose | A thief of the maker's key reaches our routers, like every other user of that program |
+| **A. The maker's signature** (decided) | Tailscale, NetBird | Hours, or as many days as we choose | A thief of the maker's key reaches our routers, like every other user of that program |
 | **B. A "quick key" of ours, online**, that signs after automatic tests | Our build computer | Hours | A thief of that computer reaches all our routers. A new, tempting target |
 | **C. A "quick key" of ours in a small hardware key**, that a person touches for each version | The owner | Days, if somebody is there. For NetBird about every five days | The best protection, but it depends on one person, also on holiday |
 | **D. As today**, offline | The owner | Weeks | Known holes stay open for longer |
@@ -69,7 +69,7 @@ CrowdSec, ZeroTier and Suricata stay as they are: we build or collect them ourse
 4. **The router looks** once a day, as now. It checks everything itself, as if our server were hostile:
    - the maker's signature, with the maker's keys that are part of **our signed system**;
    - name, version and processor, from inside the signed file;
-   - newer than what is installed, and not in our signed list of unsafe versions;
+   - newer than every version that has worked on this router, and not in our signed list of unsafe versions (see [No older versions](#no-older-versions));
    - only the files we expect: no links, no scripts. The maker's install scripts are never run.
 
 Fetching from us and not from the maker has one more reason: a router with its own Headscale or NetBird server never talks to the maker today, and that must stay so.
@@ -77,6 +77,20 @@ Fetching from us and not from the maker has one more reason: a router with its o
 If our server is gone, nothing breaks: the installed version keeps running, and the page says how long ago the router last heard of news.
 
 **On the disk**, the router keeps the file exactly as the maker signed it, with its signature. At each start it checks the file and unpacks the programs into memory, where nothing else can change them. That takes about 80 MB for Tailscale and 45 MB for NetBird. On routers with 2 GB that must be measured first. The alternative is to unpack them on the disk, which is protected only against everybody but the administrator.
+
+## No older versions
+
+The router must refuse a version that is older than what it has, also when the maker's signature on it is good. For Tailscale this matters most: old signatures stay valid, so a good signature alone says nothing about age.
+
+- **The version is read from inside the signed file**, never from its name, from our server's list or from the address it came from. If the version inside and the one that was announced differ, the file is refused.
+- **The router remembers the highest version that worked on it**, for each of the two programs. A download must be higher than that. The same version again is refused, too, unless the file is the same, byte for byte.
+- **Removing the program does not reset this.** The number is kept apart from the program's data, and "Delete its data" leaves it alone. Otherwise, removing and installing again would be a way around it.
+- **A new router has no such number.** It takes no version below the lowest one that our signed system names, which each new version of the system raises.
+- **Going back is not a download.** After a failed trial, or with the button, the router returns to the version that is still on its own disk, whose signature it checks again. That is the only older version it ever starts, and not if our signed list calls it unsafe.
+- **By hand, too:** `thermo package install NAME FILE` refuses an older file in the same way.
+- **An undone change** may bring back the version before, from the disk, like going back. An older settings file may name a version that is no longer on the disk: then the router takes the newest one instead, and says so.
+
+What this can't do: a router that was never told of a new version doesn't know that it is missing one. If our server is held back or gone, the router says how long ago it last heard of news.
 
 ## Trying a new version, and going back
 
@@ -124,12 +138,12 @@ Each is a pull request of its own.
 
 1. **No update by the maker's server:** the setting and the test. Small, useful at once, and independent of all else.
 2. **Trial and way back** for packages as they are today, with our signature. Useful at once, too.
-3. **Tailscale by its maker's signature:** the check, the keys in the image, the files in memory.
+3. **Tailscale by its maker's signature:** the check, no older versions, the keys in the image, the files in memory.
 4. **NetBird by its RPM's signature**, after its other build was tried on our image.
 5. **Our server fetches, tests and passes on.** Files for the owner to install.
 6. **The setting `night`**, last, once the others have proved themselves.
 
-Tests in VMs, with keys made for the test: a good update. A file changed by one bit. Signed by a stranger. An old version offered as new. The wrong processor. A signing key that the root key did not sign. An unsafe version. A version that does not start, one that starts but does not connect, one that crashes after five minutes, a power cut at each step: each must end with the old version, its data and its login. No internet during the trial. And an administrator who is connected through Tailscale while it is updated.
+Tests in VMs, with keys made for the test: a good update. A file changed by one bit. Signed by a stranger. An old version with a good signature, offered as new; the same after the program was removed and its data deleted; and as a file by hand. A version inside that is not the one announced. The wrong processor. A signing key that the root key did not sign. An unsafe version. A version that does not start, one that starts but does not connect, one that crashes after five minutes, a power cut at each step: each must end with the old version, its data and its login. No internet during the trial. And an administrator who is connected through Tailscale while it is updated.
 
 ## Not known yet
 
@@ -138,12 +152,17 @@ Tests in VMs, with keys made for the test: a good update. A file changed by one 
 - How the router should read an RPM. A small reader of our own would have to be tested very well, as it sees the file before the signature is checked. `rpmkeys` is a larger program that is not in the image today.
 - How much memory it takes on small routers.
 
-## To decide
+## Decisions
 
-1. **May a program run on the router that only its maker signed**, and not we (A)? Or rather C, with a person for each version? We propose A, for Tailscale and NetBird only.
-2. **NetBird:** is its one key, kept in its build system at GitHub, good enough? We propose yes, if our server also rebuilds each version from its source first. Otherwise NetBird stays with our own signature, and only Tailscale becomes quick.
-3. **How long to wait:** we propose three days, and less for an urgent fix.
-4. **The default:** `notify` (proposed) or `night`.
-5. **At night, may the router's own check take the place of the person** who confirms a change? Without that, there is no `night`.
-6. **Our server:** may it fetch, test and pass on by itself? It needs a computer that can run VMs, and no key.
-7. **Ask NetBird** to sign its Linux files as it does those for Windows and macOS? It would be a public request in our name, so it is the owner's to make.
+**Decided by the owner on 24 December 2026:** a program that only its maker signed may run on the router (way A), for **Tailscale and NetBird only**. The router must refuse older versions. All other packages, and the system itself, still need our own signature.
+
+**Still open**, each with a suggestion:
+
+| | Question | Suggestion | Why |
+|---|---|---|---|
+| 1 | **NetBird:** is its one key, kept in its build system at GitHub, good enough? | Yes, if our server also rebuilds each version from its source first, and passes it on only if the result is the same. Otherwise NetBird stays with our own signature, and only Tailscale becomes quick | The rebuild notices a release that does not match its source, which the key alone can't |
+| 2 | **How long to wait** before a new version is passed on? | Three days. For an urgent security fix, as soon as our tests have passed | Makers replace a bad version within days |
+| 3 | **What is the default**, `notify` or `night`? | `notify` | Nothing changes on the router unless its owner says so, as with the system |
+| 4 | **At night, may the router's own check take the place of the person** who confirms a change? | Yes, but only for these two programs, only if their owner chose `night`, and only once the trial and the way back have proved themselves | Without it there is no `night`. The timed undo stays for every other change |
+| 5 | **Our server:** may it fetch, test and pass on by itself? | Yes. It needs a computer that can run VMs, and gets no key | It can hold a version back, but can't forge one |
+| 6 | **Ask NetBird** to sign its Linux files as it does those for Windows and macOS? | Yes. It is a public request in our name, so the owner makes it | It would bring an offline key and dates, and end the need for the RPM |
