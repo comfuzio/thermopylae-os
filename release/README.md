@@ -97,9 +97,12 @@ Removed:
 
 `build/changelog <version>` puts the notes of all versions together, at most 64 KiB. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
 
-**1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It uploads the result as `thermopylae-os-<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
+**1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It stops at once if the tag and `VERSION` differ, or if `release/keys/` holds no release keys. It uploads the result as `thermopylae-os-v<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
+
+The build is ready long before the tests are, because they run side by side. A pull request from a branch named `release-...` rehearses it with throwaway keys; its results are named `REHEARSAL` and are never signed.
 
 **2. Check the build before it goes anywhere near the keys.** On the build machine:
+- **the whole run for the tag is green**, the tests included;
 - the commit is the one you mean to release;
 - `sha256sum BUNDLE.SHA256SUMS` in the downloaded artifact matches the hash in the CI log;
 - `sha256sum -c BUNDLE.SHA256SUMS` passes.
