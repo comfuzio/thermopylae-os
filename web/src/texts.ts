@@ -310,6 +310,7 @@ export const t = {
     checked: (d: string) => `The list of packages is from ${d}.`, never: 'The router has not asked for the list of packages yet.',
     installed: (v: string) => `Installed, ${v}`, not: 'Not installed', planned: 'Not applied yet', newer: 'Update available',
     loading: (a: number, b: number) => `Downloading… ${Math.floor(a / 1048576)} of ${Math.ceil(b / 1048576)} MB`, preparing: 'Downloading and checking…',
+    clash: 'It cannot start yet, because something else uses its addresses:', clashSettings: 'Choose its addresses',
     ready: 'It is on the router and its signature is good. It starts when you apply the change below.',
     size: 'Download', memory: 'Memory', memoryNow: (n: number, free: number) => `about ${n} MB, ${free} MB are free`, talks: 'Talks to', license: 'Licence', mb: (n: number) => `${Math.ceil(n / 1048576)} MB`,
     tight: 'This router has little memory left. If it runs out, this program stops first, and routing goes on.',
@@ -388,7 +389,9 @@ export const t = {
     manage: 'Manage this router from the tailnet', manageHint: 'Opens this page and SSH to the devices in your tailnet. Nothing else is open to them.',
     networks: 'Networks that the tailnet may reach', networksHint: 'You also have to approve these routes in the admin page of Tailscale. Devices in these networks cannot open connections to the tailnet.',
     server: 'Your own server', serverHint: 'For example https://headscale.example.eu. Leave this empty to use Tailscale\'s.', badServer: 'This must look like https://headscale.example.eu', hostname: 'Name in the tailnet', hostnameHint: 'Leave this empty to use the name of the router.',
-    first: 'Apply the change first. Then you can log in here.',
+    first: 'Apply the change first. Then you can log in here.', clash: 'Something else uses the addresses of Tailscale:',
+    free: (r: string) => `Nothing on the router uses ${r}. Enter it here and log in. If this router then has another address, change its IPv4 address in the admin console of Tailscale, under Machines. The router reaches only devices in this range over IPv4, so do the same for others that it should reach. An IP pool there does it for new devices.`, useFree: (r: string) => `Enter ${r}`,
+    range: 'Address range of your tailnet', rangeHint: 'Leave this empty unless your tailnet has an IP pool that covers all its devices. Devices outside this range do not reach the router over IPv4.', badRange: 'This must be a part of 100.64.0.0/10, of /24 or larger, like 100.64.0.0/16',
   },
 
   zerotier: {
@@ -460,7 +463,7 @@ export const t = {
     networks: 'Networks that NetBird peers may reach', networksHint: 'In NetBird, also add a network route for them through this router. Devices in these networks cannot open connections to NetBird peers.',
     url: 'Your own server', urlHint: 'For example https://netbird.example.eu. Leave this empty to use NetBird\'s.', badUrl: 'This must look like https://netbird.example.eu', hostname: 'Name in NetBird', hostnameHint: 'Used when the router joins. Leave this empty to use the name of the router.',
     first: 'Apply the change first. Then you can log in here.', clash: 'Something else uses the addresses of NetBird:', free: (r: string) => `Nothing on the router uses ${r}. Give NetBird this range in its dashboard, under Settings, Networks. Then enter it here.`, useFree: (r: string) => `Enter ${r}`,
-    range: 'Address range of your NetBird network', rangeHint: 'Leave this empty unless you changed it in the NetBird dashboard, under Settings, Networks. Change it there first: all devices in it then get new addresses.', badRange: 'This must be a private network of /24 or larger, like 10.100.0.0/16',
+    range: 'Address range of your NetBird network', rangeHint: 'As the NetBird dashboard shows it, under Settings, Networks. Empty means 100.64.0.0/10, which leaves no room for Tailscale. If you change it there, all devices get new addresses.', now: (a: string, r: string) => `The router has the address ${a} in NetBird, so your network is probably ${r}. Compare it with the NetBird dashboard, under Settings, Networks.`, badRange: 'This must be a private network of /24 or larger, like 10.100.0.0/16',
   },
 
   copy: { hint: 'Copy', done: 'Copied', failed: 'Copying did not work' },

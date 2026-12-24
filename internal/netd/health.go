@@ -43,7 +43,7 @@ func (d *Daemon) monitor() {
 		if d.tailnet == nil {
 			d.tailnet = &TailscaleStatus{State: "starting", Address: []string{}}
 		}
-		go d.tailscale(ctx, tailscalePrefs(d.cfg))
+		go d.tailscale(ctx, tailscalePrefs(d.cfg), d.cfg.TailscaleRange())
 	}
 	if d.cfg.Package("netbird") == "" || d.missing["netbird"] != "" {
 		d.mesh, d.netbirdLink = nil, ""

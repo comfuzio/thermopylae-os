@@ -22,6 +22,18 @@ type Tailscale struct {
 	Hostname   string   `json:"hostname,omitempty"`    // empty: the router's
 	Manage     bool     `json:"manage,omitempty"`      // SSH and the web interface, from the tailnet
 	Networks   []string `json:"networks,omitempty"`    // that the tailnet may reach
+	// Range is the part of Tailnet that the tailnet's devices have their
+	// addresses in, as its IP pool says. Left out: all of Tailnet. A part
+	// leaves room for something else, such as a NetBird network.
+	Range netip.Prefix `json:"range,omitzero"`
+}
+
+// TailscaleRange is Range with its default.
+func (c *Config) TailscaleRange() netip.Prefix {
+	if c.Tailscale == nil || !c.Tailscale.Range.IsValid() {
+		return Tailnet
+	}
+	return c.Tailscale.Range
 }
 
 // NetBird is what the router offers to a NetBird network. As with Tailscale,
@@ -193,6 +205,9 @@ func (c *Config) validatePackages() (errs []error) {
 	}
 	if t.ControlURL != "" && !serverURL(t.ControlURL) {
 		bad("tailscale: the server must look like https://headscale.example.eu")
+	}
+	if r := t.Range; r.IsValid() && (r != r.Masked() || r.Bits() > 24 || r.Bits() < Tailnet.Bits() || !Tailnet.Contains(r.Addr())) {
+		bad("tailscale: the range %s must be a part of %s of /24 or larger, like 100.64.0.0/16", r, Tailnet)
 	}
 	on := map[string]bool{}
 	for _, n := range t.Networks {

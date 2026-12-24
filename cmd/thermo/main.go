@@ -692,6 +692,9 @@ func status(args []string) error {
 		if t.Health != "" {
 			fmt.Println("  " + t.Health)
 		}
+		if t.Problem != "" {
+			fmt.Println("  " + t.Problem)
+		}
 	}
 	if b := s.NetBird; b != nil {
 		fmt.Println("\nNetBird")

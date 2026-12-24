@@ -17,7 +17,7 @@ const (
 	UseWAN       = "wan"       // the fixed address of a WAN
 	UseService   = "service"   // what a service of the provider, such as TV, is for
 	UseVPN       = "vpn"       // an address in a tunnel to a VPN provider
-	UseTailscale = "tailscale" // the range of every tailnet
+	UseTailscale = "tailscale" // the range of the tailnet
 	UseNetBird   = "netbird"   // the range of the NetBird network
 	UseZeroTier  = "zerotier"  // the range of a ZeroTier network
 	UseWGServer  = "wgserver"  // the range of one of the router's own WireGuard servers
@@ -64,6 +64,8 @@ func (u Use) fix() (int, string) {
 		return 3, "give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird"
 	case UseZeroTier:
 		return 3, "give ZeroTier network " + u.Name + " another range in its controller"
+	case UseTailscale:
+		return 1, "limit Tailscale to another part of 100.64.0.0/10 with an IP pool in its admin console, then enter it here as the range of tailscale"
 	case UseVPN:
 		return 2, "ask your VPN provider for a configuration with other addresses"
 	}
@@ -97,7 +99,15 @@ func (x Conflict) Error() string {
 	if ra > rb {
 		f = fa
 	}
+	if x.is(UseTailscale, UseNetBird) {
+		// Both take a part of the same large range, so often there is room for both.
+		f = "enter the range that each of them really uses. NetBird's is in its dashboard, under Settings, Networks. Tailscale can be limited to a part of 100.64.0.0/10 with an IP pool in its admin console"
+	}
 	return fmt.Sprintf("%s (%s) and %s (%s) overlap: %s", x.A, short(x.A.Range), x.B, short(x.B.Range), f)
+}
+
+func (x Conflict) is(a, b string) bool {
+	return x.A.Kind == a && x.B.Kind == b || x.A.Kind == b && x.B.Kind == a
 }
 
 // short writes a single address without its /32.
@@ -142,7 +152,7 @@ func (c *Config) Uses() (out []Use) {
 		}
 	}
 	if c.Package("tailscale") != "" {
-		add(UseTailscale, "", Tailnet)
+		add(UseTailscale, "", c.TailscaleRange())
 	}
 	if c.Package("netbird") != "" {
 		add(UseNetBird, "", c.NetBirdRange())
@@ -206,7 +216,11 @@ func FreeRange(uses []Use, kind string, bits int) (p netip.Prefix, ok bool) {
 	if bits < 8 || bits > 30 {
 		return p, false
 	}
-	for _, area := range free {
+	areas := free
+	if kind == UseTailscale {
+		areas = []netip.Prefix{Tailnet} // it has addresses nowhere else
+	}
+	for _, area := range areas {
 		if area.Bits() > bits {
 			continue
 		}
