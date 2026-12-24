@@ -18,6 +18,27 @@ sb_files() {
 	esac
 }
 
+# test_keys DIR: true for throwaway keys of development and tests.
+test_keys() {
+	openssl x509 -in "$1/secureboot.crt" -noout -subject | grep -qE 'TEST, NOT FOR RELEASES|DEVELOPMENT'
+}
+
+# db_auth DIR OUT CERT...: the enrollment file for db, with the certificates
+# given, signed by DIR's primary Secure Boot key.
+db_auth() {
+	local dir=$1 out=$2 t c
+	shift 2
+	t=$(mktemp -d)
+	for c in "$@"; do
+		openssl x509 -in "$c" -outform DER -out "$t/der"
+		sbsiglist --owner 00000000-0000-0000-0000-000000000000 --type x509 --output "$t/esl" "$t/der"
+		cat "$t/esl" >> "$t/all"
+	done
+	sbvarsign --attr NON_VOLATILE,BOOTSERVICE_ACCESS,RUNTIME_ACCESS,TIME_BASED_AUTHENTICATED_WRITE_ACCESS \
+		--key "$dir/secureboot.key" --cert "$dir/secureboot.crt" --output "$out" db "$t/all" >/dev/null
+	rm -rf "$t"
+}
+
 # sign_efi DIR WHICH FILE: sign a boot file in place.
 sign_efi() {
 	local key crt
