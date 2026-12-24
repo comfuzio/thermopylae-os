@@ -1879,7 +1879,7 @@ test('the dashboard: load, attacks, services, containers and who uses the traffi
   // Something dangerous that was only noticed: named, in plain words.
   await expect(card('Attacks').getByRole('status')).toContainText('Please take a look')
   await expect(card('Attacks')).toContainText('10.0.10.42 did something that malware does.')
-  await expect(card('Attacks')).toContainText('418 packets refused')
+  await expect(card('Attacks')).toContainText('The hoplon shield has deflected 418 packets')
   await expect(card('Services').getByRole('status')).toHaveText('Everything runs')
   await expect(card('Services')).toContainText('photos')
   await expect(card('Services')).toContainText('wan1, port 8443 (TCP), open to everyone')
