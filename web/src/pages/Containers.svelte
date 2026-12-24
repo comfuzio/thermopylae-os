@@ -17,7 +17,7 @@
   const stateOf = (name: string): ContainerState | undefined => live?.list.find((x) => x.name === name)
   const others = $derived(vlans(d).map((n) => n.name))
 
-  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; cpus: string; command: string; env: string; volumes: string; stopped: boolean }
+  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; shm: string; cpus: string; command: string; env: string; volumes: string; stopped: boolean }
   let f = $state<Form | null>(null)
   let errors = $state<Record<string, string>>({})
   let problem = $state(''), busy = $state(''), logs = $state<{ name: string; text: string } | null>(null)
@@ -26,9 +26,9 @@
   function open(at: number) {
     errors = {}
     const x = d.containers[at]
-    f = x ? { at, name: x.name, image: x.image, address: x.address, ports: (x.ports ?? []).join(', '), from: [...(x.from ?? [])], memory: String(x.memory_mb ?? 256), cpus: String(x.cpus ?? 1),
+    f = x ? { at, name: x.name, image: x.image, address: x.address, ports: (x.ports ?? []).join(', '), from: [...(x.from ?? [])], memory: String(x.memory_mb ?? 256), shm: String(x.shm_mb ?? 64), cpus: String(x.cpus ?? 1),
       command: (x.command ?? []).join(' '), env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), volumes: (x.volumes ?? []).join('\n'), stopped: !!x.stopped }
-      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', cpus: '1', command: '', env: '', volumes: '', stopped: false }
+      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', shm: '64', cpus: '1', command: '', env: '', volumes: '', stopped: false }
   }
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean)
   function save(): boolean {
@@ -42,8 +42,10 @@
     const ports = x.ports.split(/[\s,]+/).filter(Boolean)
     const bad = ports.find((p) => !/^\d{1,5}(-\d{1,5})?(\/(tcp|udp))?$/.test(p))
     if (bad) e.ports = c.badPort(bad)
-    const memory = Number(x.memory), cpus = Number(x.cpus)
+    const memory = Number(x.memory), shm = Number(x.shm), cpus = Number(x.cpus)
     if (!Number.isInteger(memory) || memory < 16 || memory > 262144) e.memory = t.errors.number(16, 262144)
+    // Without one of its own it is always 64, also with less memory.
+    else if (!Number.isInteger(shm) || shm < 1 || (shm !== 64 && shm > memory)) e.shm = t.errors.number(1, memory)
     if (!(cpus >= 0.05 && cpus <= 256)) e.cpus = t.errors.number(0.05, 256)
     const env: Record<string, string> = {}
     for (const l of lines(x.env)) {
@@ -61,7 +63,7 @@
       ...(ports.length ? { ports, from: [...x.from] } : {}),
       ...(x.command.trim() ? { command: x.command.trim().split(/\s+/) } : {}),
       ...(Object.keys(env).length ? { env } : {}), ...(volumes.length ? { volumes } : {}),
-      memory_mb: memory, cpus, ...(x.stopped ? { stopped: true } : {}),
+      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.stopped ? { stopped: true } : {}),
     }
     if (x.at < 0) d.containers.push(next)
     else d.containers[x.at] = next
@@ -129,6 +131,7 @@
       <Field label={c.memoryLimit} error={errors.memory}>{#snippet children(a)}<input {...a} bind:value={f!.memory} inputmode="numeric" />{/snippet}</Field>
       <Field label={c.cpus} error={errors.cpus}>{#snippet children(a)}<input {...a} bind:value={f!.cpus} inputmode="decimal" />{/snippet}</Field>
     </div>
+    <Field label={c.shm} hint={c.shmHint} error={errors.shm}>{#snippet children(a)}<input {...a} bind:value={f!.shm} inputmode="numeric" />{/snippet}</Field>
     <Field label={c.env} hint={c.envHint} error={errors.env}>{#snippet children(a)}<textarea {...a} bind:value={f!.env} rows="3" spellcheck="false"></textarea>{/snippet}</Field>
     <Field label={c.volumes} hint={c.volumesHint} error={errors.volumes}>{#snippet children(a)}<textarea {...a} bind:value={f!.volumes} rows="2" spellcheck="false"></textarea>{/snippet}</Field>
     <Field label={c.command} hint={c.commandHint}>{#snippet children(a)}<input {...a} bind:value={f!.command} spellcheck="false" />{/snippet}</Field>
