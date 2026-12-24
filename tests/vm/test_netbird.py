@@ -12,7 +12,7 @@ WORK, ROOT, KEYS = "/work/vm/netbird", "/work/vm/netbird-server", "/work/keys"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VERSION = re.search(r"^version=(\S+)$", open(f"{REPO}/packages/netbird/recipe").read(), re.M)[1]
 # The server, from the same tag as the client. go.sum checks its modules.
-SERVER_COMMIT = {"0.85.2": "4e4ed365f7691babb7a44d5d5be85a70784ea8a9"}[VERSION]
+SERVER_COMMIT = {"0.86.0": "238c80ebf915cd3492dd06eac0d2db18592d8590"}[VERSION]
 sh = lambda *a, **k: subprocess.run(a, check=True, **k)
 
 for d in (WORK, ROOT): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
@@ -65,7 +65,9 @@ def far():
     """A laptop far away: a normal client, with its firewall, but without its DNS, which would change the VM's."""
     vm.run("""ip netns add far; ip link add f8 type veth peer name f9; ip link set f8 netns isp name f0; ip link set f9 netns far name eth0
 ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far addr add 198.18.5.2/30 dev eth0; ip -n far link set eth0 up; ip -n far link set lo up; ip -n far route add default via 198.18.5.1""")
-    vm.run("systemd-run -q --unit far -p RuntimeDirectory=far -E NB_STATE_DIR=/root/far -E NB_DISABLE_SSH_CONFIG=true ip netns exec far /root/netbird service run --daemon-addr unix:///run/far/s --log-file console")
+    # Since 0.86.0 it names its routing table in /etc if it may. The laptop may, but
+    # shares this machine with the router, whose /etc must not change.
+    vm.run("systemd-run -q --unit far -p RuntimeDirectory=far -p TemporaryFileSystem=/etc/iproute2 -E NB_STATE_DIR=/root/far -E NB_DISABLE_SSH_CONFIG=true ip netns exec far /root/netbird service run --daemon-addr unix:///run/far/s --log-file console")
 
 
 def tail():
