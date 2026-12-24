@@ -63,7 +63,7 @@ export const t = {
         nobody: ['The firewall keeps everybody out', 'Connections from the internet are refused, unless you opened a port. Nothing here watches who tries.'],
       } as Record<'quiet' | 'tried' | 'look' | 'blind' | 'nobody', [string, string]>,
       from: (name: string) => `${name} did something that malware does.`, to: (name: string) => `Something on the internet attacked ${name}.`, moreLook: (n: number) => `And ${n} more.`,
-      blocked: (n: string, x: number) => (x ? `${n} ${x === 1 ? 'address' : 'addresses'} tried many ports here, and ${x === 1 ? 'is' : 'are'} blocked now.` : 'Nobody has tried many ports here lately.'),
+      blocked: (n: string, x: number) => (x ? `${n} ${x === 1 ? 'attacker' : 'attackers'} kicked down the well: tried many ports here, blocked now.` : 'The well is empty: nobody has tried many ports here lately.'),
       refused: (n: string, x: number) => (x ? `${n} ${x === 1 ? 'packet' : 'packets'} refused since the last change of the settings.` : ''), shared: (n: string) => `${n} addresses that others noticed are blocked too.`,
       noticed: (n: string, x: number) => (x ? `Noticed ${n} ${x === 1 ? 'thing' : 'things'} in your traffic in the last 24 hours.` : 'Noticed nothing in your traffic in the last 24 hours.'),
       stopped: (n: string, x: number) => (x ? `Stopped ${n} ${x === 1 ? 'packet' : 'packets'}.` : 'It had to stop nothing.'), only: 'It only tells, and stops nothing.',
