@@ -193,6 +193,12 @@ func (s *Server) Handler() http.Handler {
 		err := s.Call(rpc.NetdAPI, "services", nil, &l, quick)
 		answer(w, l, err)
 	})
+	private.HandleFunc("POST /api/services", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.ServiceWish
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "service", q, nil, quick))
+		}
+	})
 	private.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
 		hours := map[string]int{"": 24, "1": 1, "24": 24}[r.URL.Query().Get("hours")] // 0 is refused
 		var u *traffic.Usage

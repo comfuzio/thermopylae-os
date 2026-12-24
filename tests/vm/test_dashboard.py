@@ -60,6 +60,16 @@ try:
     wait("dhcp again", lambda: service("dhcp")["state"] == "on" and service("dhcp")["since"])
     vm.run("systemctl kill -s KILL thermo-dns"); wait("it says how often it began again", lambda: service("dns")["state"] == "on" and service("dns").get("restarts", 0) >= 1)
 
+    step("start, stop and restart a service by hand")
+    since = service("alerts")["since"]; time.sleep(1.1); lab.api("service", {"name": "alerts", "action": "restart"})
+    wait("a new start", lambda: service("alerts")["state"] == "on" and service("alerts")["since"] > since)
+    vm.run("thermo service stop dhcp"); wait("dhcp stopped", lambda: service("dhcp")["state"] == "stopped")
+    print(vm.run("thermo service")); assert vm.run("systemctl is-system-running", check=False)[1].splitlines()[-1] == "running"
+    vm.run("thermo service start dhcp"); wait("dhcp started", lambda: service("dhcp")["state"] == "on"); vm.run("/root/lab dhcp pc", timeout=60); vm.run("ip -n pc addr replace 10.0.10.50/24 dev eth0")
+    for args in ("stop undo", "stop wireguard", "stop netd", "mask dns"):
+        rc, txt = vm.run(f"thermo service {args}", check=False); print(txt); assert rc != 0, args
+    vm.run("thermo service restart undo"); wait("undo again", lambda: service("undo")["state"] == "on")
+
     step("a download and an upload on the fast path are counted for the device")
     assert sum(usage(pc)) < 2, "traffic of its own"
     vm.run("systemd-run -q sh -c 'sleep 14; conntrack -L 2>/dev/null | grep -c OFFLOAD > /root/off.txt'")

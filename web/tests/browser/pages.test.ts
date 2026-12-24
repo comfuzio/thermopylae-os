@@ -1941,6 +1941,33 @@ test('the dashboard when something is wrong or missing', async ({ page: p }) => 
   await expect(card('Attacks').getByRole('status')).toContainText('Somebody tried, and was kept out', { timeout: 15_000 })
 })
 
+test('a service that misbehaves: restart, stop and start it', async ({ page: p }) => {
+  await steer(p, { broken: 'dhcp', packages: ['netbird'], vpns: true })
+  await open(p, '/')
+  const card = p.getByRole('region', { name: 'Services', exact: true }), box = p.getByRole('dialog')
+  const pick = (name: string) => card.getByRole('button', { name: `${name}: start, stop or restart` }).click()
+  await pick('Addresses (DHCP)')
+  await expect(box.getByRole('status')).toContainText('Failed, trying again, began again 7 times')
+  await box.getByRole('button', { name: 'Restart' }).click()
+  await expect(box.getByRole('status')).toContainText('Running since')
+  await box.getByRole('button', { name: 'Close' }).click()
+  await expect(card.getByRole('status')).toHaveText('Everything runs')
+  // Stopping says what it means, and asks once more.
+  await pick('NetBird')
+  await box.getByRole('button', { name: 'Stop' }).click()
+  await expect(box).toContainText('If you reach the router through NetBird now, you lose this connection. It stays stopped until')
+  await looks(p, 'service')
+  await box.getByRole('button', { name: 'Stop it now' }).click()
+  await expect(box.getByRole('status')).toHaveText('Not running')
+  await box.getByRole('button', { name: 'Start' }).click()
+  await expect(box.getByRole('status')).toContainText('Running since')
+  await box.getByRole('button', { name: 'Close' }).click()
+  // What takes back a bad change cannot be stopped.
+  await pick('Undo of changes')
+  await expect(box.getByRole('button', { name: 'Restart' })).toBeVisible()
+  await expect(box.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+})
+
 test('the terminal: off, allowed, password, copy, paste, and its end', async ({ page: p, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await open(p, '/terminal')

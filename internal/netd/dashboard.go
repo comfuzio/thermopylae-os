@@ -3,6 +3,7 @@ package netd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -181,6 +182,49 @@ func (d *Daemon) Services() []ServiceState {
 		out = append(out, w)
 	}
 	return out
+}
+
+// ServiceWish is what somebody wants a service to do.
+type ServiceWish struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // start, stop, restart
+}
+
+// Service starts, stops or restarts one part of the router by hand. One that was
+// stopped stays so until somebody starts it, a change of the settings needs it
+// again, or the router restarts.
+func (d *Daemon) Service(w ServiceWish) error {
+	d.mu.Lock()
+	c, ipv6 := d.cfg, d.announces
+	d.mu.Unlock()
+	unit, err := serviceUnit(c, ipv6, w)
+	if err != nil {
+		return err
+	}
+	if w.Action != "stop" {
+		// Or systemd refuses one that failed too often in a short time.
+		run("", "systemctl", "reset-failed", unit)
+	}
+	log.Printf("service %s: %s, asked by hand", w.Name, w.Action)
+	return service(w.Action, unit)
+}
+
+func serviceUnit(c *config.Config, ipv6 bool, w ServiceWish) (string, error) {
+	if !slices.Contains([]string{"start", "stop", "restart"}, w.Action) {
+		return "", &rpc.Error{Text: "the action must be start, stop or restart", Code: 400}
+	}
+	if c != nil {
+		for _, x := range servicesOf(c, ipv6) {
+			if x.name != w.Name {
+				continue
+			}
+			if x.name == "undo" && w.Action == "stop" {
+				return "", &rpc.Error{Text: "undo cannot be stopped: it takes back a change that locks you out", Code: 422}
+			}
+			return x.unit, nil
+		}
+	}
+	return "", &rpc.Error{Text: fmt.Sprintf("this router has no service %q", w.Name), Code: 404}
 }
 
 func serviceStates(want []wanted, props map[string]map[string]string) []ServiceState {

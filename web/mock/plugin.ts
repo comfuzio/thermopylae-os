@@ -420,10 +420,11 @@ class Router {
     return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: 60, to: Math.floor(Date.now() / 1000),
       cpu: each((i) => 14 + wave(i, 6) + (i > 1290 && i < 1340 ? 48 : 0)), memory: each((i) => 33 + wave(i, 1.5, 2) + i / 700), temperature: this.control.cool ? Array(n).fill(null) : each((i) => 50 + wave(i - 8, 3) + (i > 1295 && i < 1350 ? 13 : 0)) }
   }
+  halted = new Set<string>()
   services(): ServiceState[] {
     const since = new Date(Date.now() - 93 * 3600_000).toISOString()
     return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard?.some((w) => !w.off) ? ['wireguard'] : [])]
-      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : { name, state: 'on', since }))
+      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : this.halted.has(name) ? { name, state: 'stopped' } : { name, state: 'on', since }))
   }
   usage(hours: number): Usage {
     const part = hours === 1 ? 1 / 19 : 1, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
@@ -716,6 +717,10 @@ export function mock(): Plugin {
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/load': return send(200, r.load())
       case 'GET /api/services': return send(200, r.services())
+      case 'POST /api/services':
+        if (body.name === 'undo' && body.action === 'stop') return fail(422, 'undo cannot be stopped')
+        if (body.action === 'stop') r.halted.add(body.name); else { r.halted.delete(body.name); if (r.control.broken === body.name) r.control.broken = undefined }
+        return send(204)
       case 'GET /api/usage': return send(200, r.usage(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
