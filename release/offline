@@ -147,7 +147,7 @@ else
 	[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "strange version: $v"
 	echo "Copying version $v into memory."
 	rm -rf "${work:?}/out"; mkdir $work/out; cp -r "$build" $work/out/
-	[ ! -d "$kit/packages" ] || cp -r "$kit/packages" $work/out/packages
+	[ ! -f "$kit/packages.tar" ] || { mkdir $work/out/packages; tar xpf "$kit/packages.tar" -C $work/out/packages; }
 	open_stick
 	# The keys are copied into memory: OpenPGP writes next to its keys.
 	pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src -w /src \

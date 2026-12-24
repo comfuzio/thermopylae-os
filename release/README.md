@@ -14,10 +14,30 @@ There are two keys of each kind, a **primary** and a **backup**. Both Secure Boo
 
 ## What you need
 
-- **The offline computer.** It has never been online and never will be, with the build container on it. Put the container there once, with a USB stick: `docker save thermopylae-builder:f45 > builder.tar` on the build machine, then `docker load < builder.tar` on the offline one. It signs, packages and checks, and needs no network for any of it.
+- **The offline computer.** Either one that has never been online and never will be, or any computer started from a USB stick with Fedora Workstation 45 (check its signature first), with the network cable unplugged and Wi-Fi off. The second is weaker in one way: its firmware has been online before. Its own disks are not mounted, and nothing is written to them. Not a virtual machine or a container on a computer that is in use: whoever controls that computer can read the keys out of its memory. 8 GB of memory is not enough, 16 GB is.
 - **Two USB sticks**, encrypted with LUKS, with a long passphrase. Label them "keys A" and "keys B", and keep them in different places.
 - **One sheet of paper:** the passphrase, the fingerprints and the date. Keep it with neither stick.
-- **Two more sticks** to carry builds to the offline computer and signed releases back. Format them before every use.
+- **One more stick**, the transfer stick, at least 16 GB, to carry files to the offline computer and back.
+
+## The short way: one script
+
+`release/offline` does everything the following sections describe, on the Fedora live system, and stops at anything unexpected. On the build machine, `release/kit` fills a directory for the transfer stick, and prints a checksum for the paper:
+
+```
+release/kit KIT                                        # to make the keys, once
+release/kit KIT unsigned/0.2.0 [packages.tar]          # to sign a release
+```
+
+`packages.tar` is made in the build container: `packages/build /tmp/p && tar cf packages.tar -C /tmp/p .` Copy what is in `KIT` onto the transfer stick. On the offline computer, open a terminal in the transfer stick's folder:
+
+```
+sudo bash offline keys       # once: makes the keys, onto two sticks that it erases and encrypts
+sudo bash offline sign       # each release: leaves the signed files in "signed" on the transfer stick
+```
+
+It checks that there is no network and no swap, asks about the clock and the checksum, keeps everything in memory, compares both sticks, and tries every key once. `offline keys` leaves the public half in `public` on the transfer stick: that goes into `release/keys/`. The checksum on the paper protects the files on their way. It can't protect against a build machine that was already taken over when it made them.
+
+The rest of this page explains the same steps one by one, by hand.
 
 ## Every time: prepare the offline computer
 
