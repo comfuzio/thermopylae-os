@@ -178,6 +178,136 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
+// line is a connection under the control of the test. It takes everything, as
+// a broken one does until the router notices.
+type line struct {
+	*httptest.ResponseRecorder
+	write func(string) // called before each write
+}
+
+func (l line) Write(b []byte) (int, error) {
+	if l.write != nil {
+		l.write(string(b))
+	}
+	return l.ResponseRecorder.Write(b)
+}
+
+func (b *guest) over(l line, method, path, body, last string) line {
+	l.ResponseRecorder = httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(b.t.Context(), method, b.server.URL+path, strings.NewReader(body))
+	r.Header.Set("Cookie", b.cookie)
+	r.Header.Set("Last-Event-ID", last)
+	b.server.Config.Handler.ServeHTTP(l, r)
+	return l
+}
+
+// Whoever has the end finds the terminal closed, however fast the next request is.
+func TestTerminalAnswersAfterEnd(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	path := "/api/terminal/" + me.open()
+	if got := me.status("POST", path, keys("exit\n")); got != 204 {
+		t.Fatalf("keys: %d", got)
+	}
+	asked := false
+	me.over(line{write: func(s string) {
+		if asked || !strings.Contains(s, "event: end") {
+			return
+		}
+		asked = true
+		// The end is on its way at this moment.
+		if got := me.over(line{}, "GET", path, "", "").Code; got != 404 {
+			t.Errorf("reading after the end: %d", got)
+		}
+		if got := me.over(line{}, "POST", path, keys("x"), "").Code; got != 404 {
+			t.Errorf("writing after the end: %d", got)
+		}
+	}}, "GET", path, "", "")
+	if !asked {
+		t.Error("no end")
+	}
+}
+
+// The end goes into a broken connection. The browser gets it when it is back.
+func TestTerminalEndLost(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	id := me.open()
+	path := "/api/terminal/" + id
+	me.status("POST", path, keys("echo =$((40+2))=\n"))
+	_, last, _ := me.until(id, "", "=42=")
+	typed := false
+	lost := me.over(line{write: func(string) {
+		if !typed { // this connection is the latest now, so the end goes to it
+			typed = true
+			me.over(line{}, "POST", path, keys("echo =$((50+2))=; exit\n"), "")
+		}
+	}}, "GET", path, "", last).Body.String()
+	if !strings.Contains(lost, "event: end") {
+		t.Fatalf("the broken connection did not take the end: %q", lost)
+	}
+
+	a := me.over(line{}, "GET", path, "", last)
+	if n := strings.Count(a.Body.String(), "event: end"); a.Code != 200 || n != 1 {
+		t.Fatalf("back after the end: %d, %d times the end", a.Code, n)
+	}
+	out, number, why := me.until(id, last, "")
+	if !strings.Contains(out, "=52=") || strings.Contains(out, "=42=") || why != `"exit"` {
+		t.Errorf("back after the end: %q, %s", out, why)
+	}
+	if got := me.over(line{}, "GET", path, "", number).Code; got != 404 {
+		t.Errorf("a browser that has the end: %d", got)
+	}
+	// It is only kept for that browser, and does not count as open.
+	for range mostTerminals {
+		me.open()
+	}
+
+	// Without a number, nobody can tell whether it is the same browser: one gets it.
+	if got := me.over(line{}, "GET", path, "", "").Code; got != 200 {
+		t.Errorf("the first without a number: %d", got)
+	}
+	if got := me.over(line{}, "GET", path, "", "").Code; got != 404 {
+		t.Errorf("the second without a number: %d", got)
+	}
+}
+
+func TestTerminalForgotten(t *testing.T) {
+	s, login := withTerminal(t)
+	s.terminals.alone = 200 * time.Millisecond
+	me := login()
+	id := me.open()
+	me.status("POST", "/api/terminal/"+id, keys("exit\n"))
+	me.over(line{}, "GET", "/api/terminal/"+id, "", "")
+	for range 200 {
+		if s.terminals.get(id, strings.TrimPrefix(me.cookie, cookie+"=")) == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("still there long after the end")
+}
+
+// A browser that got no output yet can come back too.
+func TestTerminalNumberFromStart(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	path := "/api/terminal/" + me.open()
+	first := ""
+	me.status("POST", path, keys("exit\n"))
+	me.over(line{write: func(s string) {
+		if first == "" {
+			first = s
+		}
+	}}, "GET", path, "", "")
+	if !strings.HasPrefix(first, "id: 0\n") {
+		t.Fatalf("the stream starts with %q", first)
+	}
+	if a := me.over(line{}, "GET", path, "", "0"); a.Code != 200 || strings.Count(a.Body.String(), "event: end") != 1 {
+		t.Errorf("back after the end: %d %q", a.Code, a.Body)
+	}
+}
+
 func TestTerminalMuchOutput(t *testing.T) {
 	_, login := withTerminal(t)
 	me := login()

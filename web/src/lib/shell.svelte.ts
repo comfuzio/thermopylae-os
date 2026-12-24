@@ -2,7 +2,7 @@
 // that it stays open while you look at another page. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FitAddon } from '@xterm/addon-fit'
 import type { Terminal } from '@xterm/xterm'
-import { post, Refused, request } from './api.ts'
+import { post, request } from './api.ts'
 import { clean, decode, encode } from './paste.ts'
 
 class Shell {
@@ -111,14 +111,12 @@ class Shell {
       this.size = null
       try {
         await post(`/api/terminal/${id}`, { ...(data ? { data: encode(data) } : {}), ...size }, 20)
-      } catch (e) {
+      } catch {
         if (id !== this.id) break
-        if (e instanceof Refused && e.status === 404) this.end('')
-        else {
-          // They may have arrived or not. Sending them twice would be worse.
-          this.lost = true
-          this.keys = ''
-        }
+        // They may have arrived or not. Sending them twice would be worse. Not
+        // the end, even if the router says so: the stream still brings the last output.
+        this.lost = true
+        this.keys = ''
         break
       }
     }
