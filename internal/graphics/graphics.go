@@ -5,6 +5,7 @@ package graphics
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -59,6 +60,34 @@ func Supported(root string) Driver {
 	d.Limits.Slow = min(d.Limits.Slow, d.Limits.Stop)
 	d.Limits.Cool = min(d.Limits.Cool, d.Limits.Slow)
 	return d
+}
+
+// Chip tells whether the machine has a chip for the driver, also while the
+// driver is not loaded: the list of the driver's chips is beside the modules.
+func Chip(root, release string, d Driver) bool {
+	var ids []string
+	list, _ := filepath.Glob(root + "/sys/bus/pci/devices/*")
+	for _, dev := range list {
+		class, _ := os.ReadFile(dev + "/class")
+		if !strings.HasPrefix(string(class), "0x03") { // displays
+			continue
+		}
+		if b, err := os.ReadFile(dev + "/modalias"); err == nil {
+			ids = append(ids, strings.TrimSpace(string(b)))
+		}
+	}
+	if len(ids) == 0 {
+		return false
+	}
+	aliases, _ := os.ReadFile(root + "/usr/lib/modules/" + release + "/modules.alias")
+	for line := range strings.Lines(string(aliases)) {
+		if f := strings.Fields(line); len(f) == 3 && f[0] == "alias" && f[2] == d.Module {
+			if slices.ContainsFunc(ids, func(id string) bool { ok, _ := path.Match(f[1], id); return ok }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Node is the device file of the supported chip for programs that calculate, or

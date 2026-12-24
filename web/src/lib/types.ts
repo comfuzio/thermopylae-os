@@ -9,6 +9,7 @@ export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
   command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; graphics?: boolean; stopped?: boolean
 }
+export interface GraphicsState { state: 'normal' | 'slow' | 'stopped'; temperature?: number; mhz?: number; slow: number; stop: number; problem?: string }
 export interface ContainerState {
   name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean; problem?: string
   update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }
@@ -116,7 +117,8 @@ export interface Status {
   wireguard?: { name: string; off?: boolean; strangers: number; flood?: boolean; peers: { name: string; seen: number; off?: boolean; rx?: number; tx?: number }[] }[]
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   suricata?: SuricataStatus
-  containers?: { list: ContainerState[]; storage_limit: number }
+  containers?: { list: ContainerState[]; storage_limit: number; graphics?: GraphicsState }
+  graphics_chip?: boolean
   system?: System
   pending: { from: number; to: number } | null
   left: number

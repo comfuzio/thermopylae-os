@@ -17,7 +17,7 @@
   const stateOf = (name: string): ContainerState | undefined => live?.list.find((x) => x.name === name)
   const others = $derived(vlans(d).map((n) => n.name))
 
-  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; shm: string; cpus: string; command: string; env: string; volumes: string; stopped: boolean }
+  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; shm: string; graphics: boolean; cpus: string; command: string; env: string; volumes: string; stopped: boolean }
   let f = $state<Form | null>(null)
   let errors = $state<Record<string, string>>({})
   let problem = $state(''), busy = $state(''), logs = $state<{ name: string; text: string } | null>(null)
@@ -26,9 +26,9 @@
   function open(at: number) {
     errors = {}
     const x = d.containers[at]
-    f = x ? { at, name: x.name, image: x.image, address: x.address, ports: (x.ports ?? []).join(', '), from: [...(x.from ?? [])], memory: String(x.memory_mb ?? 256), shm: String(x.shm_mb ?? 64), cpus: String(x.cpus ?? 1),
+    f = x ? { at, name: x.name, image: x.image, address: x.address, ports: (x.ports ?? []).join(', '), from: [...(x.from ?? [])], memory: String(x.memory_mb ?? 256), shm: String(x.shm_mb ?? 64), graphics: !!x.graphics, cpus: String(x.cpus ?? 1),
       command: (x.command ?? []).join(' '), env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), volumes: (x.volumes ?? []).join('\n'), stopped: !!x.stopped }
-      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', shm: '64', cpus: '1', command: '', env: '', volumes: '', stopped: false }
+      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', shm: '64', graphics: false, cpus: '1', command: '', env: '', volumes: '', stopped: false }
   }
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean)
   function save(): boolean {
@@ -63,12 +63,15 @@
       ...(ports.length ? { ports, from: [...x.from] } : {}),
       ...(x.command.trim() ? { command: x.command.trim().split(/\s+/) } : {}),
       ...(Object.keys(env).length ? { env } : {}), ...(volumes.length ? { volumes } : {}),
-      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(d.containers[x.at]?.graphics ? { graphics: true } : {}), ...(x.stopped ? { stopped: true } : {}),
+      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.graphics ? { graphics: true } : {}), ...(x.stopped ? { stopped: true } : {}),
     }
     if (x.at < 0) d.containers.push(next)
     else d.containers[x.at] = next
     return true
   }
+
+  // Said once more before it is turned on: this is the one door through the walls of a container.
+  function allowGraphics(on: boolean) { if (on && !confirm(`${c.graphicsWarning}\n\n${c.graphicsAsk}`)) f!.graphics = false }
 
   async function act(what: 'restart' | 'update', name: string) {
     problem = ''; busy = name
@@ -100,6 +103,9 @@
     <div class="card pad stack"><p>{c.off}</p><div><button class="button primary" onclick={() => makeContainerNetwork(d)}>{c.turnOn}</button></div></div>
   {:else}
     <p class="soft small">{c.network(net.name, net.address)} {live ? (live.storage_limit ? c.limit((live.storage_limit / 1e9).toFixed(1)) : c.noLimit) : ''}</p>
+    {#if live?.graphics}{@const g = live.graphics}<div class="card pad" role="status" aria-label={c.graphicsChip}>
+      <span class="state"><span class="dot" class:up={g.state === 'normal'} class:down={g.state === 'stopped'}></span>{c.graphicsChip}: {c.graphicsStates[g.state]}</span> <span class="soft small numbers">{c.graphicsNow(g.mhz, g.temperature)}</span>
+      <p class="soft small">{g.problem ? `${g.problem[0]!.toUpperCase()}${g.problem.slice(1)}.` : c.graphicsLimits(g.slow, g.stop)}</p></div>{/if}
     <div class="card">{#if d.containers.length}<table class="table">
       <thead><tr><th>{c.name}</th><th>{c.image}</th><th>{c.address}</th><th>{c.state}</th><th>{c.memory}</th><th></th></tr></thead>
       <tbody>{#each d.containers as x, i (x.name)}{@const s = stateOf(x.name)}<tr class="open" onclick={() => open(i)}>
@@ -133,6 +139,10 @@
       <Field label={c.cpus} error={errors.cpus}>{#snippet children(a)}<input {...a} bind:value={f!.cpus} inputmode="decimal" />{/snippet}</Field>
     </div>
     <Field label={c.shm} hint={c.shmHint} error={errors.shm}>{#snippet children(a)}<input {...a} bind:value={f!.shm} inputmode="numeric" />{/snippet}</Field>
+    {#if app.status?.graphics_chip || f.graphics}<div class="stack">
+      <Check toggle label={c.graphics} hint={app.status && !app.status.graphics_chip ? c.graphicsNone : c.graphicsHint} bind:checked={f.graphics} onchange={allowGraphics} />
+      {#if f.graphics}<p class="note warn">{c.graphicsWarning}</p>{/if}
+    </div>{/if}
     <Field label={c.env} hint={c.envHint} error={errors.env}>{#snippet children(a)}<textarea {...a} bind:value={f!.env} rows="3" spellcheck="false"></textarea>{/snippet}</Field>
     <Field label={c.volumes} hint={c.volumesHint} error={errors.volumes}>{#snippet children(a)}<textarea {...a} bind:value={f!.volumes} rows="2" spellcheck="false"></textarea>{/snippet}</Field>
     <Field label={c.command} hint={c.commandHint}>{#snippet children(a)}<input {...a} bind:value={f!.command} spellcheck="false" />{/snippet}</Field>
@@ -149,4 +159,4 @@
     <pre class="logs">{logs.text || c.noLogs}</pre>
   </Editor>
 {/if}
-<style>.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } .logs { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 0; } textarea { width: 100%; }</style>
+<style>.pad { padding: 12px 14px; } .pad p { margin-top: 4px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } .logs { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 0; } textarea { width: 100%; }</style>

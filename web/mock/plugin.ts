@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
 import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
-export interface Control {
+export interface Control { /** The router has no graphics chip. */ nochip?: boolean; /** The guard stopped the graphics chip. */ hot?: boolean;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -287,10 +287,10 @@ class Router {
       ...(this.installed('zerotier') ? { zerotier: { state: 'up', node: 'a1b2c3d4e5', online: true, networks: (this.config.zerotier ?? []).map((z) => z.id.endsWith('1') ? { name: z.name, id: z.id, state: 'up', address: z.range.replace(/\.0\/\d+$/, '.5') } : { name: z.name, id: z.id, state: 'approval' }) } } : {}),
       ...(this.installed('crowdsec') ? { crowdsec: { state: 'on', noticed: this.cs.blocked.filter((x) => !this.config.crowdsec?.allow?.includes(x.address)), community: { off: 0, receive: 2874, share: 15210 }[this.config.crowdsec?.community ?? 'off'], refused: 418, ...(this.cs.console && (this.config.crowdsec?.community ?? 'off') !== 'off' ? { console: this.cs.console } : {}) } } : {}),
       ...(this.installed('suricata') ? { suricata: this.suricata() } : {}),
-      ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
+      ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, ...((c.containers ?? []).some((x) => x.graphics && !x.stopped) && !this.control.nochip ? { graphics: { state: this.control.hot ? 'stopped' as const : 'normal' as const, temperature: this.control.hot ? 96 : 58, mhz: this.control.hot ? 100 : 450, slow: 85, stop: 95, ...(this.control.hot ? { problem: 'stopped because the processor was at 96 °C. It starts again after 5 minutes below 75 °C' } : {}) } } : {}), list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : x.graphics && this.control.hot ? 'stopped' as const : 'running' as const, ...(x.graphics && !x.stopped && this.control.hot ? { problem: 'stopped because the processor was at 96 °C. It starts again after 5 minutes below 75 °C' } : {}), memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
         ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
       ...(c.wireguard ? { wireguard: c.wireguard.map((w, n) => ({ name: w.name, ...(w.off ? { off: true } : {}), strangers: w.off ? 0 : n ? 0 : 23, ...(this.control.flood === w.name ? { flood: true } : {}), peers: (w.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off || w.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off || w.off ? {} : i === 0 ? { rx: 820 * 2 ** 20, tx: 5.4 * 2 ** 30 } : {}) })) })) } : {}),
-      system: this.system(),
+      system: this.system(), graphics_chip: !this.control.nochip,
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
   }
