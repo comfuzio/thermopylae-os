@@ -127,6 +127,60 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+// Normal searches of your own devices are no attack; the same from outside is.
+func TestOutside(t *testing.T) {
+	for rule, want := range map[string]string{
+		`alert udp any any -> $HOME_NET 1900 (msg:"SSDP scan"; sid:2019102; rev:1;)`:                      `alert udp !$OWN_NET any -> $HOME_NET 1900 (msg:"SSDP scan"; sid:2019102; rev:1;)`,
+		`alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"SUBSCRIBE"; sid:2030272; rev:3;)`:            `alert http !$OWN_NET any -> $HOME_NET any (msg:"SUBSCRIBE"; sid:2030272; rev:3;)`,
+		`alert udp $HOME_NET 5351 -> $EXTERNAL_NET any (msg:"NAT-PMP"; sid:2019491; rev:2;)`:              `alert udp $HOME_NET 5351 -> !$OWN_NET any (msg:"NAT-PMP"; sid:2019491; rev:2;)`,
+		`alert udp $HOME_NET 5351 -> [!224.0.0.1,$EXTERNAL_NET] any (msg:"NAT-PMP"; sid:2019490; rev:3;)`: `alert udp $HOME_NET 5351 -> [!224.0.0.1,!$OWN_NET] any (msg:"NAT-PMP"; sid:2019490; rev:3;)`,
+		// Any other rule, and one that ET Open has changed, stay as they are.
+		`alert udp any any -> $HOME_NET 1900 (msg:"other"; sid:2032326; rev:2;)`:       "",
+		`alert udp 192.0.2.0/24 any -> any 1900 (msg:"SSDP"; sid:2019102; rev:2;)`:     "",
+		`alert udp any any <> $HOME_NET 1900 (msg:"both ways"; sid:2019102; rev:3;)`:   "",
+		`alert udp [any, any] any -> $HOME_NET 1900 (msg:"list"; sid:2019102; rev:4;)`: "",
+	} {
+		if want == "" {
+			want = rule
+		}
+		if got := outside(rule); got != want {
+			t.Errorf("%s\n%s", got, want)
+		}
+	}
+}
+
+// Playing and sharing files is no malware.
+func TestHarmless(t *testing.T) {
+	const torrent = `alert udp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET P2P BitTorrent DHT ping request"; content:"x"; classtype:policy-violation; sid:2008581; rev:5; metadata:confidence High, signature_severity Informational;)`
+	for rule, want := range map[string]string{
+		torrent: strings.TrimSuffix(torrent, ")") + " priority:3;)",
+		`alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown;)`: `alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown; priority:3;)`,
+		// These stay as they are.
+		`alert tcp any any -> any any (msg:"ET PHISHING x"; classtype:policy-violation; sid:1; metadata:signature_severity Major;)`:       "",
+		`alert tcp any any -> any any (msg:"ET MALWARE x"; classtype:trojan-activity; sid:2; metadata:signature_severity Informational;)`: "",
+		`alert tcp any any -> any any (msg:"ET P2P Phatbot"; classtype:trojan-activity; sid:3;)`:                                          "",
+	} {
+		if want == "" {
+			want = rule
+		}
+		if got := harmless(rule); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	dir := t.TempDir()
+	steam := `alert http any any -> any any (msg:"ET USER_AGENTS Steam HTTP Client User-Agent"; classtype:policy-violation; sid:2028651; rev:3;)`
+	if err := os.WriteFile(dir+"/all", []byte(steam+"\n"+torrent+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prepare(dir+"/all", dir+"/run", Settings{Mode: "ips"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(dir + "/run")
+	if got := string(b); strings.Contains(got, "Steam") || !strings.HasPrefix(got, "alert ") || !strings.Contains(got, " priority:3;)") {
+		t.Error(got)
+	}
+}
+
 func TestGood(t *testing.T) {
 	old := &RuleSet{Version: "100", Rules: 30000}
 	for _, c := range []struct {
@@ -189,7 +243,7 @@ func TestTake(t *testing.T) {
 func TestConfig(t *testing.T) {
 	ids := Config(Settings{Mode: "ids", Devices: []string{"br0.10", "br0.20"}, Home: []netip.Prefix{netip.MustParsePrefix("192.168.1.1/24"), netip.MustParsePrefix("203.0.113.0/24")}}, "/r/run.rules", "/r/set", "/run/suricata")
 	for _, want := range []string{"interface: br0.10", "cluster-id: 91", `HOME_NET: "[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10,203.0.113.0/24]"`,
-		"rule-files: [ /r/run.rules ]", "filename: /run/suricata/eve.sock", "profile: low", "classification-file: /r/set/classification.config"} {
+		`OWN_NET: "[fc00::/7,fe80::/10,192.168.1.0/24,203.0.113.0/24]"`, "rule-files: [ /r/run.rules ]", "filename: /run/suricata/eve.sock", "profile: low", "classification-file: /r/set/classification.config"} {
 		if !strings.Contains(ids, want) {
 			t.Errorf("no %q in\n%s", want, ids)
 		}

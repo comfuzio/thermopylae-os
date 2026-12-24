@@ -17,15 +17,22 @@ sh("bash", "packages/build", f"{WORK}/tree", "suricata", stdout=subprocess.DEVNU
 sh("bash", "packages/sign", f"{WORK}/tree", f"{WORK}/good", f"{KEYS}/packages.key", f"{KEYS}/packages.crt", stdout=subprocess.DEVNULL)
 os.makedirs(f"{ROOT}/stable"); shutil.copytree(f"{WORK}/good", f"{ROOT}/stable/packages")
 
-MALWARE, ROOTED, INFO = 2999001, 2100498, 2999002
+MALWARE, ROOTED, INFO, SCAN, DLINK, STEAM, TORRENT = 2999001, 2100498, 2999002, 2019102, 2064797, 2028651, 2011706
 RULES = {
     # A device that calls home: stopped in IPS mode, as its kind is malware.
     "rules/emerging-malware.rules": f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE Thermopylae test check-in"; flow:established,to_server; content:"thermopylae-test-malware"; classtype:trojan-activity; sid:{MALWARE}; rev:1;)\n',
     # The classic answer of a broken-into server: only told, also in IPS mode.
     "rules/emerging-attack_response.rules": f'alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"GPL ATTACK_RESPONSE id check returned root"; flow:established,to_client; content:"uid=0|28|root|29|"; classtype:bad-unknown; sid:{ROOTED}; rev:8;)\n',
+    # Two rules of ET Open, as they are there, on searches for devices (SSDP): what every phone and TV does at home.
+    "rules/emerging-dos.rules": f'alert udp any any -> $HOME_NET 1900 (msg:"ET DOS Possible SSDP Amplification Scan in Progress"; content:"M-SEARCH * HTTP/1.1"; content:"ST|3a 20|ssdp|3a|all|0d 0a|"; nocase; distance:0; fast_pattern; threshold: type both,track by_src,count 2,seconds 60; classtype:attempted-dos; sid:{SCAN}; rev:1;)\n',
+    "rules/emerging-web_specific_apps.rules": 'alert udp any any -> $HOME_NET 1900 (msg:"ET WEB_SPECIFIC_APPS D-Link SSDP ST Header Command Injection Attempt"; flow:established,to_server; content:"M-SEARCH "; depth:9; fast_pattern; content:"ST|3a|"; distance:0; '
+        r'pcre:"/^[^\x26]*?(?:(?:\x3b|%3[Bb])|(?:\x0a|%0[Aa])|(?:\x60|%60)|(?:\x7c|%7[Cc])|(?:\x24|%24))+\r\n/Rm"; ' f'classtype:attempted-admin; sid:{DLINK}; rev:2;)\n',
+    # Two rules of ET Open that only say which program somebody uses.
+    "rules/emerging-user_agents.rules": f'alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET USER_AGENTS Steam HTTP Client User-Agent"; flow:established,to_server; http.user_agent; content:"Valve/Steam HTTP Client"; startswith; classtype:policy-violation; sid:{STEAM}; rev:3; metadata:signature_severity Informational;)\n',
+    "rules/emerging-p2p.rules": f'alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"ET P2P Bittorrent P2P Client User-Agent (uTorrent)"; flow:established,to_server; http.user_agent; content:"uTorrent"; classtype:policy-violation; sid:{TORRENT}; rev:7; metadata:signature_severity Informational;)\n',
     # A kind of rules that the router leaves out.
     "rules/emerging-info.rules": f'alert tcp any any -> any any (msg:"ET INFO left out"; content:"thermopylae-info"; classtype:misc-activity; sid:{INFO}; rev:1;)\n',
-    "rules/classification.config": "config classification: trojan-activity,A Network Trojan was detected, 1\nconfig classification: bad-unknown,Potentially Bad Traffic, 2\nconfig classification: misc-activity,Misc activity,3\n",
+    "rules/classification.config": "config classification: trojan-activity,A Network Trojan was detected, 1\nconfig classification: bad-unknown,Potentially Bad Traffic, 2\nconfig classification: attempted-dos,Attempted Denial of Service,2\nconfig classification: attempted-admin,Attempted Administrator Privilege Gain,1\nconfig classification: policy-violation,Potential Corporate Privacy Violation,1\nconfig classification: misc-activity,Misc activity,3\n",
     "rules/reference.config": "config reference: url http://\n",
 }
 
@@ -91,7 +98,7 @@ S(("", 8000), H).serve_forever()""")
     step("rules from a file; Suricata reads them, and has no other rights")
     print(rules("rules", RULES)); lab.wait("Suricata", on, 180)
     s = su(); print({k: v for k, v in s.items() if k != "alerts"})
-    assert s["rules"]["rules"] == 2 and s["mode"] == "ids" and not s.get("update"), s
+    assert s["rules"]["rules"] == 6 and s["mode"] == "ids" and not s.get("update"), s
     p = pid(); e = engine(); status = vm.run(f"cat /proc/{e}/status")
     assert vm.run(f"stat -c %U /proc/{p}") == "thermo-suricata" and vm.run(f"stat -c %U /proc/{e}") == "thermo-suricata"
     caps = int(re.search(r"CapEff:\t(\w+)", status)[1], 16); assert caps & ~((1 << 12) | (1 << 13)) == 0, f"it has more rights: {caps:x}"
@@ -113,11 +120,40 @@ S(("", 8000), H).serve_forever()""")
     assert len(alerts(MALWARE)) == 1, "the same alert again, rather than counted"
     print(vm.run("thermo status | grep -A6 Suricata"))
 
+    step("searches of your own devices for a TV raise no alert; the same from the internet do")
+    vm.run("/root/lab dhcp iot", timeout=60); tv = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'")
+    apply(f'.firewall=[{{action:"accept",from:"lan",to:"iot"}}] | .forwards=[{{wan:"wan1",protocol:"udp",port:1900,to:"{tv}",to_port:1900}}]')
+    lab.put("/root/tv.py", """import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("", 1900))
+while True:
+    q, a = s.recvfrom(2000); s.sendto(b"HTTP/1.1 200 OK\\r\\nST: upnp:rootdevice\\r\\nLOCATION: http://tv/\\r\\n\\r\\n", a)""")
+    lab.put("/root/search.py", """import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2); n = 0
+for i in range(5):
+    s.sendto(b'M-SEARCH * HTTP/1.1\\r\\nHOST: 239.255.255.250:1900\\r\\nMAN: "ssdp:discover"\\r\\nMX: 1\\r\\nST: ssdp:all\\r\\n\\r\\n', (sys.argv[1], 1900))
+    try: s.recv(2000); n += 1
+    except OSError: pass
+print(n)""")
+    vm.run("systemd-run -q --unit tv ip netns exec iot python3 /root/tv.py; sleep 1")
+    search = lambda ns, to: int(vm.run(f"ip netns exec {ns} python3 /root/search.py {to}", timeout=30))
+    assert search("pc", tv) == 5, "the TV does not answer"; search("pc", "10.0.10.1")
+    time.sleep(8); assert not alerts(SCAN) and not alerts(DLINK), su()["alerts"]
+    assert search("isp", "198.51.100.2") == 5, "the TV does not answer the internet"
+    lab.wait("both alerts", lambda: alerts(SCAN) and alerts(DLINK), 30)
+    for a in alerts(SCAN) + alerts(DLINK): print(a); assert a["from"].startswith("198.51.100.1") and a["to"] == f"{tv}:1900", a
+
+    step("a game raises no alert, and a torrent client one that is not serious")
+    web = lambda who: ask(f"GET / HTTP/1.1\\r\\nHost: example.com\\r\\nUser-Agent: {who}\\r\\n\\r")
+    assert web("Valve/Steam HTTP Client 1.0") == "hello" and web("uTorrent/3.5") == "hello"
+    lab.wait("the alert", lambda: alerts(TORRENT), 30); print(alerts(TORRENT))
+    assert alerts(TORRENT)[0]["severity"] == 3 and not alerts(STEAM), su()["alerts"]
+    assert alerts(MALWARE)[0]["severity"] == 1
+
     step("broken rules are not taken: Suricata goes on with the last good ones")
     nonsense = "".join(f'alert tcp nonsense (msg:"broken"; sid:{2999100 + i}; rev:1;)\n' for i in range(50))
-    out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, "rules/emerging-attack_response.rules": ""}); print(out)
+    out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, **{f"rules/emerging-{f}.rules": "" for f in ("attack_response", "dos", "web_specific_apps", "user_agents", "p2p")}}); print(out)
     assert out[0] != 0 and "read none of the new rules; Suricata goes on with the rules it has" in out[1]
-    time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == 2 and s.get("update"), s
+    time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == 6 and s.get("update"), s
     n = alerts(MALWARE)[0]["count"]; assert ask("GET /thermopylae-test-malware") == "checked in"
     lab.wait("an alert with the old rules", lambda: alerts(MALWARE)[0]["count"] > n, 30)
     out = rules("empty", {"rules/classification.config": "x"}); assert out[0] != 0, out
@@ -127,7 +163,7 @@ S(("", 8000), H).serve_forever()""")
     hostile = "drop ip " + ALL.format(2999201) + "reject tcp " + ALL.format(2999202) + "pass ip " + ALL.format(2999203)
     fine = "".join(f'alert tcp any any -> any 9{i:03} (msg:"fine {i}"; content:"never{i}"; sid:{2999300 + i}; rev:1;)\n' for i in range(30))
     unread = 'alert tcp any any -> any any (msg:"unread"; nosuchword:1; sid:2999204; rev:1;)\n'
-    e = engine(); print(rules("hostile", {**RULES, "rules/emerging-worm.rules": hostile + fine + unread})); lab.wait("the new rules", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 34, 120)
+    e = engine(); print(rules("hostile", {**RULES, "rules/emerging-worm.rules": hostile + fine + unread})); lab.wait("the new rules", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 38, 120)
     s = su(); print(s["rules"], s.get("update")); assert s["rules"]["failed"] == 1 and not s.get("update"), s
     e = engine(); apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips" and engine() != e, 120)
     assert ask("hi") == "hello", "a rule file stopped all traffic"
@@ -136,7 +172,7 @@ S(("", 8000), H).serve_forever()""")
     step("root follows no link in the folder of Suricata's user")
     vm.run("echo mine > /root/victim; chmod 600 /root/victim; setpriv --reuid thermo-suricata --regid thermo-suricata --clear-groups ln -s /root/victim /var/lib/suricata/import.tar.gz.new")
     e = engine(); print(rules("again", RULES)); assert vm.run("cat /root/victim; stat -c '%U %a' /root/victim").split() == ["mine", "root", "600"], "root wrote through a link"
-    lab.wait("the restart", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 2, 120); e = engine()
+    lab.wait("the restart", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 6, 120); e = engine()
     apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids" and engine() != e, 120); e = engine()
 
     step("a rule turned off")
@@ -150,6 +186,9 @@ S(("", 8000), H).serve_forever()""")
     assert ask("hi") == "hello" and ask("id") == "uid=0(root) gid=0(root)"
     assert ask("GET /thermopylae-test-malware") == "", "malware got through"
     lab.wait("the alert", lambda: any(x["blocked"] for x in alerts(MALWARE)), 30)
+    assert search("pc", tv) == 5, "IPS stops a normal search for a TV"
+    assert search("isp", "198.51.100.2") < 5, "IPS does not stop the attack from the internet"
+    assert all(a["from"].startswith("198.51.100.1") for a in alerts(SCAN) + alerts(DLINK))
     lab.wait("the counter", lambda: su()["blocked"] > 0, 60)
     assert ask("hi") == "hello" and vm.run("ip netns exec pc ping -c1 -W2 192.0.2.1", check=False)[0] == 0
     print("MEMORY IPS:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
