@@ -439,6 +439,12 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await p.getByLabel('Image', { exact: true }).fill('docker.io/library/nginx:1.27')
   await expect(p.getByLabel('Address', { exact: true })).toHaveValue('10.89.0.2')
   await expect(p.getByRole('checkbox', { name: 'home' })).toBeChecked()
+  // Shared memory counts towards the memory, so it cannot be more.
+  await expect(p.getByLabel('Shared memory, in MB', { exact: true })).toHaveValue('64')
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('300')
+  await button(p, 'Done').click()
+  await expect(p.getByText('Enter a number from 1 to 256.')).toBeVisible()
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('128')
   await button(p, 'Done').click()
   // A compose file adds more; what is unsafe on a router is refused.
   await button(p, 'From a compose file').click()
@@ -450,7 +456,7 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await expect(p.getByRole('row').filter({ hasText: 'cache' })).toContainText('docker.io/library/redis:7')
   await button(p, 'Review and apply').click()
   await expect(p.getByText('Network apps: new')).toBeVisible()
-  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home/)).toBeVisible()
+  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home, memory 256 MB, shared memory 128 MB/)).toBeVisible()
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await p.getByRole('dialog').getByText('Close', { exact: true }).click()
@@ -1908,6 +1914,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await p.keyboard.type('stty size\n')
   await expect(screen).toContainText(/\d+ 1\d\d/)
 
+  // Much output: the router waits until the browser says that it has the rest.
+  await p.keyboard.type('seq 100000\n')
+  await expect(screen).toContainText('100000')
+  await p.keyboard.type('thermo status\n')
+  await expect(screen).toContainText('Configuration 1 (normal)')
+
   // Copy: Ctrl+C with a selection copies, without one it interrupts.
   const line = (await p.locator('.xterm-rows > div').filter({ hasText: 'Configuration 1' }).boundingBox())!
   await p.mouse.dblclick(line.x + 40, line.y + 8)
@@ -1938,6 +1950,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await expect(screen).toHaveCount(0)
   await menu(p, 'Terminal')
   await expect(screen).toContainText('ran: echo two')
+
+  // The router says that it is closed, but the end did not arrive yet.
+  await p.route('**/api/terminal/*', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 404, json: { error: 'this terminal is closed' } }) : r.fallback())
+  await screen.click()
+  await Promise.all([p.waitForResponse((a) => a.status() === 404), p.keyboard.press('x')])
+  await expect(p.getByText('The connection is interrupted.', { exact: false })).toBeVisible()
   await steer(p, { endTerminal: 'idle' })
   await expect(p.getByText('closed after 15 minutes', { exact: false })).toBeVisible()
   await expect(screen).toContainText('ran: echo two') // still readable

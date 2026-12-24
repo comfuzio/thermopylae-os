@@ -64,6 +64,12 @@ cp image/staged/keys/chain.json "$out/thermopylae-keys.json"
 
 # What gets signed, and what the owner checks before signing it.
 (cd "$out" && sha256sum -- thermopylae-os_"$version".raw thermopylae-os_"$version".efi thermopylae-os_"$version".txt thermopylae-keys.json ./*.root.raw ./*.verity.raw sources/* > BUNDLE.SHA256SUMS)
+# A machine that enrolled a development image's keys must be able to move to a
+# release later. The other way round never: a release trusts no development key.
+releases=${RELEASE_KEYS:-release/keys}
+if [ "$sign" != no ] && [ -s "$releases/secureboot.crt" ] && (. release/lib.sh; test_keys "$keys"); then
+	ALSO_TRUST=$(cd "$releases" && pwd); export ALSO_TRUST
+fi
 # Signed right here, the list was made by this same run: there is no CI log to
 # compare it with, so its hash is given, not asked for.
 [ "$sign" = no ] || BUNDLE_SHA256=$(sha256sum "$out/BUNDLE.SHA256SUMS" | cut -d' ' -f1) bash release/sign "$out" "$keys" "${SIGNING_KEY:-primary}"

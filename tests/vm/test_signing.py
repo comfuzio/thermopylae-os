@@ -2,8 +2,8 @@
 """Release signing, with throwaway keys only: an unsigned build as CI makes it,
 signed by release/sign, booted with Secure Boot, and updated with the backup key.
 Usage: test_signing.py   Runs in the build container, from the repository."""
-import os, shutil, subprocess, sys
-from vm import ARCH, VM, clone, online, step
+import glob, os, shutil, subprocess, sys
+from vm import ARCH, FIRMWARE_LIMIT, HANDOVER, VM, clone, online, step
 
 work = "/work/signing"
 arch = {"x86_64": "x86-64", "aarch64": "arm64"}[ARCH]
@@ -21,6 +21,18 @@ def bundle(d):
     return sh(f"sha256sum {d}/BUNDLE.SHA256SUMS").stdout.split()[0]
 
 
+def der(crt):
+    return subprocess.run(["openssl", "x509", "-in", crt, "-outform", "DER"], capture_output=True, check=True).stdout
+
+
+def secure_boot(vm):
+    """Log in, and tell whether the firmware checked what it started."""
+    vm.login(); assert vm.wait_booted() == "running", vm.run("systemctl --failed")
+    sb = vm.run("bootctl status 2>/dev/null | grep -i 'secure boot'"); print(sb)
+    # Fedora's arm64 firmware has no Secure Boot.
+    assert ARCH != "x86_64" or "Secure Boot: enabled" in sb
+
+
 def build(version, keys):
     """An unsigned dev build, as CI makes it for a release."""
     out, log = f"{work}/out", f"{work}/build-{version}.log"
@@ -32,16 +44,15 @@ def build(version, keys):
 
 
 shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
-keys, stranger = f"{work}/keys", f"{work}/stranger"
+keys, stranger, dev = f"{work}/keys", f"{work}/stranger", f"{work}/dev"
 vm = None
 try:
     step("throwaway twin keys")
-    for k in (keys, stranger):
+    for k in (keys, stranger, dev):
         sh(f"bash release/create-keys --test {k}")
     print(open(f"{keys}/FINGERPRINTS").read())
     assert sh(f"bash release/create-keys {keys}", check=False).returncode != 0, "release keys over existing ones"
     step("the backup certificate is in KEK and db, so it can still change db; PK is the primary alone")
-    der = lambda crt: subprocess.run(["openssl", "x509", "-in", crt, "-outform", "DER"], capture_output=True, check=True).stdout
     backup, primary = der(f"{keys}/secureboot-backup.crt"), der(f"{keys}/secureboot.crt")
     for var, has_backup in (("PK", False), ("KEK", True), ("db", True)):
         auth = open(f"{keys}/auto/{var}.auth", "rb").read()
@@ -74,6 +85,25 @@ try:
     assert p.returncode and "not confirmed" in p.stderr and bundle(b) in p.stdout
     assert not os.path.exists(f"{b}/SIGNED"), "a refused build must stay unsigned"
 
+    step("a development image trusts releases too, but a release trusts no other key")
+    d = f"{work}/development"; shutil.copytree(b, d)
+    # Release keys do not say that they are for tests.
+    real = f"{work}/real"; shutil.copytree(dev, real, ignore=shutil.ignore_patterns("S.*"))  # not the sockets of gpg-agent
+    sh(f"openssl req -new -x509 -key {real}/secureboot.key -sha256 -days 9 -subj '/CN=thermopylae-os Secure Boot primary (release)/' -out {real}/secureboot.crt")
+    p = sh(f"bash release/sign {d} {real}", check=False, BUNDLE_SHA256=bundle(d), ALSO_TRUST=keys); print(p.stderr.strip())
+    assert p.returncode and "test keys only" in p.stderr and not os.path.exists(f"{d}/SIGNED")
+    print(sh(f"bash release/sign {d} {dev}", BUNDLE_SHA256=bundle(d), ALSO_TRUST=keys).stdout.strip())
+    sh(f"sbverify --cert {dev}/secureboot.crt {d}/thermopylae-os_0.2.0.efi")
+    sh(f". release/lib.sh && esp_mtools {d}/thermopylae-os_0.2.0.raw && mcopy -n e:/loader/keys/auto/db.auth {work}/both.auth")
+    both, own = open(f"{work}/both.auth", "rb").read(), open(f"{keys}/auto/db.auth", "rb").read()
+    for k in (dev, keys):
+        for c in ("secureboot.crt", "secureboot-backup.crt"): assert der(f"{k}/{c}") in both, f"{k}/{c} is missing in db"
+    assert der(f"{dev}/secureboot.crt") not in own, "a release that trusts a development key"
+    old = VM(clone(f"{d}/thermopylae-os_0.2.0.raw", f"{work}/development.qcow2"), "development").start()
+    shutil.rmtree(d)
+    try: secure_boot(old)
+    finally: old.kill()
+
     step("signed with the primary keys, and packaged")
     print(sh(f"bash release/sign {b} {keys}", BUNDLE_SHA256=bundle(b)).stdout.strip())
     assert sh(f"bash release/sign {b} {keys}", check=False, BUNDLE_SHA256=bundle(b)).returncode, "signing twice"
@@ -89,14 +119,27 @@ try:
              f"mcopy -n e:/EFI/systemd/$(mdir -/ -b e:/EFI/systemd/ | grep -io 'systemd-boot[a-z0-9]*.efi$') {work}/loader.efi").stdout
     assert "db.auth" in esp; sh(f"sbverify --cert {keys}/secureboot.crt {work}/loader.efi")
 
+    step("a machine that enrolled the development image starts the release, with Secure Boot on")
+    disk = clone(f"{b}/thermopylae-os_0.2.0.raw", f"{work}/moved.qcow2"); shutil.copy(old.vars, f"{disk}.vars")
+    old = VM(disk, "moved").start()
+    try: secure_boot(old)
+    finally: old.kill()
+
+    if ARCH == "x86_64":
+        step("a machine that trusts only other keys refuses it")
+        # Blank firmware starts anything once: it enrolls these keys and restarts.
+        sh(f"cp --sparse=always {b}/thermopylae-os_0.2.0.raw {work}/refused.raw && . release/lib.sh && esp_mtools {work}/refused.raw && "
+           f"for v in PK KEK db; do mcopy -o {stranger}/auto/$v.auth e:/loader/keys/auto/$v.auth; done")
+        old = VM(clone(f"{work}/refused.raw", f"{work}/refused.qcow2"), "refused"); os.remove(f"{work}/refused.raw"); old.spawn()
+        try: assert old.p.expect([HANDOVER, rb"Access Denied|Security Violation"], timeout=FIRMWARE_LIMIT) == 1, "it started something that its keys did not sign"
+        finally: old.kill()
+        print("refused by the firmware")
+    for f in glob.glob(f"{work}/development.qcow2*") + glob.glob(f"{work}/moved.qcow2*") + glob.glob(f"{work}/refused.qcow2*"): os.remove(f)
+
     step("the signed disk boots with Secure Boot, from blank firmware variables")
     vm = VM(clone(f"{b}/thermopylae-os_0.2.0.raw", f"{work}/vm.qcow2"), "signing").start()
     shutil.rmtree(b)  # the machine has its own copy, and the next builds need the room
-    vm.login(); assert vm.wait_booted() == "running", vm.run("systemctl --failed")
-    sb = vm.run("bootctl status 2>/dev/null | grep -i 'secure boot'"); print(sb)
-    if ARCH == "x86_64":
-        assert "Secure Boot: enabled" in sb
-    online(vm)
+    secure_boot(vm); online(vm)
 
     step("an update signed by a stranger is refused, one signed with the backup keys installed")
     root = f"{work}/www"

@@ -355,7 +355,7 @@ policy: {mode: database}""")
     assert "still here" in vm.run("thermo package") and vm.run("ls /var/lib/netbird")
     print(vm.run("thermo package wipe netbird")); assert vm.run("ls -d /var/lib/netbird", check=False)[0] != 0
 
-    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
+    assert vm.run("systemctl --failed --no-legend", check=False)[1] == ""
     print("NETBIRD TEST PASSED")
 finally:
     vm.kill(); httpd.shutdown()

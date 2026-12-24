@@ -286,7 +286,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 
 `build/genkeys.sh` creates **development** keys in the build container's volume. Anyone with that volume can sign images, so never ship what it signs. Release keys have to be created offline and passed in with `KEYS_DIR` and `CI_RELEASE=1`.
 
-On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In VMs with blank firmware variables it is enrolled automatically.
+In VMs with blank firmware variables, our Secure Boot certificates are enrolled automatically. On bare metal, install with Secure Boot off, then enroll them once by hand: see [Secure Boot on a real computer](docs/secure-boot.md).
 
 ## Not done or not tested yet
 

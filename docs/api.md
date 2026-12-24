@@ -99,7 +99,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `POST /api/terminal` | `{password, cols, rows}` | `{id}`. 409 if the terminal is turned off or too many are open, 422 if the password is wrong, see below |
 | `GET /api/terminal/{id}` | | Server-sent events: `data` (output, base64) and `end` (`exit`, `idle`, `off` or empty) |
-| `POST /api/terminal/{id}` | `{data, cols, rows}`: keys in base64, a new size, or both | 204. 404 if it is closed |
+| `POST /api/terminal/{id}` | `{data, cols, rows, seen}`: keys in base64, a new size, or the number of the last event that arrived | 204. 404 if it is closed |
 | `DELETE /api/terminal/{id}` | | 204: it is closed |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
 
@@ -251,7 +251,7 @@ A shell on the router, for an administrator who wants the command line without S
 - **The end:** 15 minutes without a key press, logging out, turning it off, or a minute without the browser. What still runs in the foreground is stopped.
 - **Whose it is:** only the session that opened it can read it or write to it. At most four are open at a time.
 
-The output comes as events, so a browser whose connection broke goes on where it was, with `Last-Event-ID`.
+The output comes as events, so a browser whose connection broke goes on where it was, with `Last-Event-ID`. The router keeps what the browser has not confirmed, with `seen` or by coming back. After 256 KiB without that, the command waits. So whoever reads the stream has to send `seen` now and then; the web interface does it every 64 KiB. This also works for a minute after the end, if the browser did not get `end`. For a browser that has it, the terminal is closed: 404.
 
 The 60 second undo covers only `thermo apply`. Other commands take effect at once and stay.
 

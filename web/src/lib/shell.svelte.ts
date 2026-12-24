@@ -23,6 +23,9 @@ class Shell {
   private keys = ''
   private size: { cols: number; rows: number } | null = null
   private sending = false
+  private got = 0 // the number of the last event
+  private confirmed = 0
+  private confirming = false
 
   constructor() {
     new ResizeObserver(() => this.fit()).observe(this.box)
@@ -74,6 +77,7 @@ class Shell {
     this.box.replaceChildren()
     this.term = this.fitting = this.stream = this.size = this.asking = null
     this.id = this.keys = this.why = ''
+    this.got = this.confirmed = 0
     this.lost = this.selected = this.noClipboard = false
     this.state = 'none'
   }
@@ -94,8 +98,29 @@ class Shell {
     s.onopen = () => { this.lost = false }
     // The browser tries again by itself, unless the router said no.
     s.onerror = () => { if (s.readyState === EventSource.CLOSED) this.end(''); else this.lost = true }
-    s.addEventListener('data', (e) => this.term?.write(decode(e.data)))
+    s.addEventListener('data', (e) => {
+      this.term?.write(decode(e.data))
+      this.got = Number(e.lastEventId)
+      void this.confirm()
+    })
     s.addEventListener('end', (e) => this.end(JSON.parse(e.data)))
+  }
+
+  /** Says how much has arrived. The router keeps the rest, and waits if it is too much. */
+  private async confirm() {
+    if (this.confirming) return
+    this.confirming = true
+    while (this.state === 'open' && this.got - this.confirmed >= 65536) {
+      const id = this.id, seen = this.got
+      try {
+        await post(`/api/terminal/${id}`, { seen }, 20)
+        if (id === this.id) this.confirmed = seen
+      } catch (e) {
+        if (e instanceof Refused && (e.status === 401 || e.status === 404)) break
+        await new Promise((f) => setTimeout(f, 1000))
+      }
+    }
+    this.confirming = false
   }
 
   /** One request at a time, or the keys could arrive in another order. */
@@ -111,14 +136,12 @@ class Shell {
       this.size = null
       try {
         await post(`/api/terminal/${id}`, { ...(data ? { data: encode(data) } : {}), ...size }, 20)
-      } catch (e) {
+      } catch {
         if (id !== this.id) break
-        if (e instanceof Refused && e.status === 404) this.end('')
-        else {
-          // They may have arrived or not. Sending them twice would be worse.
-          this.lost = true
-          this.keys = ''
-        }
+        // They may have arrived or not. Sending them twice would be worse. Not
+        // the end, even if the router says so: the stream still brings the last output.
+        this.lost = true
+        this.keys = ''
         break
       }
     }

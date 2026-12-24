@@ -100,7 +100,7 @@ const releases: Release[] = [
 const changes = (running: string) => ({ news: releases.filter((r) => r.version > running), history: releases.filter((r) => r.version <= running) })
 
 /** A pretend shell: it echoes, and knows a few commands. */
-interface PretendShell { owner: string; out: string; line: string; size: string; why: string | null }
+interface PretendShell { owner: string; out: string; line: string; size: string; why: string | null; seen: number }
 
 class Router {
   shells = new Map<string, PretendShell>()
@@ -648,7 +648,7 @@ export function mock(): Plugin {
       if (r.config.terminal !== 'on') return fail(409, 'the terminal is turned off under Settings, System')
       if (body.password === 'wrong') return fail(422, 'wrong password')
       const n = Math.random().toString(36).slice(2)
-      r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null })
+      r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null, seen: 0 })
       r.say('warning', 'admin opened the terminal in the web interface', 'terminal.opened')
       return send(200, { id: n })
     }
@@ -658,6 +658,7 @@ export function mock(): Plugin {
       if (!s || s.owner !== id) return fail(404, 'this terminal is closed')
       if (at[1] === 'DELETE') { r.shells.delete(at[2]!); s.why = ''; return send(204) }
       if (at[1] === 'POST') {
+        s.seen = Math.max(s.seen, body.seen ?? 0)
         if (body.cols) s.size = `${body.rows} ${body.cols}`
         for (const c of Buffer.from(body.data ?? '', 'base64').toString()) {
           if (c === '\r') {
@@ -667,6 +668,7 @@ export function mock(): Plugin {
             if (line === 'exit') { s.why = 'exit'; break }
             if (line === 'stty size') s.out += s.size + '\r\n'
             else if (line === 'thermo status') s.out += 'Configuration 1 (normal)\r\n\r\n\x1b[1mPORT   ROLE  LINK\x1b[0m\r\nwan1   wan   \x1b[32m2.5 Gbit/s\x1b[0m\r\nlan1   lan   \x1b[32m1 Gbit/s\x1b[0m\r\n'
+            else if (/^seq \d+$/.test(line)) for (let i = 1; i <= Number(line.slice(4)); i++) s.out += i + '\r\n'
             else if (line) s.out += `ran: ${line}\r\n`
             s.out += '\x1b[32madmin@gate\x1b[0m:~$ '
           } else if (c === '\x03') { s.line = ''; s.out += '^C\r\n$ ' } else { s.line += c; s.out += c }
@@ -675,10 +677,12 @@ export function mock(): Plugin {
       }
       a.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
       let sent = Number(q.headers['last-event-id'] ?? 0)
+      s.seen = Math.max(s.seen, sent)
       const more = () => {
         if (r.cut) { clearInterval(timer); a.destroy(); return }
-        if (s.out.length > sent) { a.write(`id: ${s.out.length}\nevent: data\ndata: ${Buffer.from(s.out.slice(sent)).toString('base64')}\n\n`); sent = s.out.length }
-        if (s.why !== null) { clearInterval(timer); r.shells.delete(at[2]!); a.end(`event: end\ndata: ${JSON.stringify(s.why)}\n\n`) }
+        const upTo = Math.min(s.out.length, sent + 32768, s.seen + 262144) // like the router, it waits for the browser
+        if (upTo > sent) { a.write(`id: ${upTo}\nevent: data\ndata: ${Buffer.from(s.out.slice(sent, upTo)).toString('base64')}\n\n`); sent = upTo }
+        if (s.why !== null && sent === s.out.length) { clearInterval(timer); r.shells.delete(at[2]!); a.end(`event: end\ndata: ${JSON.stringify(s.why)}\n\n`) }
       }
       const timer = setInterval(more, 20)
       a.write('retry: 1000\n\n')
