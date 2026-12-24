@@ -1,0 +1,168 @@
+#!/bin/bash
+# The owner's steps on the offline computer: make the release keys once, and
+# sign each release. Runs on a Fedora live system without a network, from the
+# transfer stick that release/kit filled. See release/README.md.
+#   sudo bash offline keys       make the keys, onto two encrypted sticks
+#   sudo bash offline sign       sign the build on this stick
+# It writes to USB sticks only, and asks before it erases one. The disks of the
+# computer are never mounted, and the keys never touch anything but the sticks
+# and memory.
+# TEST=yes makes throwaway keys, for tests/vm/test_offline.py.
+set -euo pipefail
+what=${1:-}; [ "$what" = keys ] || [ "$what" = sign ] || { sed -n '2,12p' "$0"; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "Start this with sudo." >&2; exit 1; }
+kit=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+work=/run/thermopylae-offline; image=thermopylae-builder:f45
+say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+die() { printf '\n\033[1mSTOPPED: %s\033[0m\n' "$*" >&2; exit 1; }
+yes() { local a; read -rp "$1 Type yes: " a; [ "$a" = yes ] || die "not confirmed. Nothing more was done."; }
+
+close_sticks() {
+	local s
+	sync
+	for s in A B; do
+		mountpoint -q "/run/keys-$s" && umount "/run/keys-$s"
+		[ -e "/dev/mapper/thermo-keys-$s" ] && cryptsetup close "thermo-keys-$s"
+	done
+	return 0
+}
+trap close_sticks EXIT
+
+offline() {
+	say "1. No network, no swap"
+	command -v nmcli >/dev/null && nmcli networking off || true
+	command -v rfkill >/dev/null && rfkill block all || true
+	swapoff -a
+	sleep 2
+	[ -z "$(ip route show default; ip -6 route show default)" ] || die "this computer still has a network. Unplug the cable, turn Wi-Fi off, and start again."
+	local i
+	for i in /sys/class/net/*; do
+		[ -e "$i/device" ] || continue
+		[ "$(cat "$i/carrier" 2>/dev/null || echo 0)" != 1 ] || die "a network cable is plugged in (${i##*/}). Unplug it, and start again."
+	done
+	[ -z "$(swapon --show --noheadings)" ] || die "swap is still on"
+	# Unlike a normal system, a live system keeps its own files in memory.
+	findmnt -rno SOURCE / | grep -qE 'live|overlay|LiveOS' || [ -n "${TEST:-}" ] || die "this is not a live system from a USB stick"
+	echo "Good: no network, no swap, a live system."
+	say "2. The clock"
+	echo "This computer says: $(date -u '+%A %-d %B %Y, %H:%M') UTC, which is $(TZ=Europe/Athens date '+%H:%M') in Greece."
+	yes "Is that right, to a few minutes?"
+}
+
+load() {
+	say "3. The files on this stick"
+	(cd "$kit" && sha256sum --quiet --strict -c KIT.SHA256SUMS) || die "a file on the transfer stick is damaged or changed"
+	local h; h=$(sha256sum "$kit/KIT.SHA256SUMS" | cut -c1-64)
+	echo "The checksum of the kit:"; echo; fold -w 16 <<<"$h" | sed 's/^/    /'; echo
+	yes "Is it the one on your paper, all four lines?"
+	mkdir -p $work; mountpoint -q $work || mount -t tmpfs -o size=75%,mode=0700 thermopylae $work
+	echo "Loading the tools into memory. This takes a minute or two."
+	pod load -q -i "$kit/builder.tar" >/dev/null
+	rm -rf $work/src; mkdir $work/src; tar xf "$kit/source.tar" -C $work/src
+}
+# Everything podman writes stays in memory. label=disable: the live system has
+# SELinux, and the sticks have no labels for containers.
+pod() { podman --root $work/containers --runroot $work/run --storage-driver overlay "$@"; }
+box() { pod run --rm --network none --security-opt label=disable --pull never -v $work/src:/src -w /src "$@"; }
+
+# Every USB disk but the one we started from and the transfer stick.
+sticks() {
+	local d mine
+	mine=$(for m in /run/initramfs/live "$kit"; do lsblk -slno NAME,TYPE "$(findmnt -no SOURCE -T "$m")" 2>/dev/null | awk '$2 == "disk" {print $1}'; done)
+	for d in $(lsblk -dnpo NAME,TRAN,TYPE | awk '$2 == "usb" && $3 == "disk" {print $1}'); do
+		grep -qxF "${d#/dev/}" <<<"$mine" || echo "$d"
+	done
+}
+
+new_stick() { # new_stick A|B: choose, erase, encrypt and open it
+	local s=$1 d list a
+	say "Stick \"keys $s\""
+	read -rp "Plug in the stick for keys $s, and no other new one. Then press Enter. " _
+	sleep 3; udevadm settle
+	list=$(for d in $(sticks); do [ "$d" = "${used:-}" ] || echo "$d"; done)
+	[ -n "$list" ] || die "no USB stick found"
+	[ "$(wc -l <<<"$list")" = 1 ] || { lsblk -dpo NAME,SIZE,MODEL $list; die "more than one USB disk. Leave only the stick for keys $s in, and start again."; }
+	d=$list
+	echo; lsblk -po NAME,SIZE,MODEL,LABEL,FSTYPE "$d"; echo
+	echo "EVERYTHING on this stick will be erased."
+	read -rp "To erase it, type its name, ${d#/dev/}: " a
+	[ "$a" = "${d#/dev/}" ] || die "not confirmed. Nothing was erased."
+	umount "$d"* 2>/dev/null || true
+	wipefs -qa "$d"
+	echo "Choose the passphrase: long, for example six words. The same one for both sticks. You do not see what you type."
+	cryptsetup luksFormat -q --type luks2 --label "thermo-keys-$s" --verify-passphrase "$d" || die "the two passphrases were not the same, or the stick failed"
+	echo "Now type it once more, to open the stick."
+	cryptsetup open "$d" "thermo-keys-$s" || die "wrong passphrase"
+	mkfs.ext4 -q -L "keys-$s" "/dev/mapper/thermo-keys-$s"
+	mkdir -p "/run/keys-$s"; mount "/dev/mapper/thermo-keys-$s" "/run/keys-$s"
+	used=$d
+}
+
+open_stick() { # the stick with the keys, for signing; read only
+	local d s
+	say "4. The keys"
+	read -rp "Plug in stick \"keys A\" (or B, if A is lost), and press Enter. " _
+	sleep 3; udevadm settle
+	for s in A B; do d=$(blkid -L "thermo-keys-$s" || true); [ -z "$d" ] || break; done
+	[ -n "$d" ] || die "no stick with keys found"
+	cryptsetup open --readonly "$d" "thermo-keys-$s" || die "wrong passphrase"
+	mkdir -p "/run/keys-$s"; mount -o ro,noload "/dev/mapper/thermo-keys-$s" "/run/keys-$s"
+	keys=/run/keys-$s/thermopylae
+	[ -s "$keys/generation.json" ] || die "this stick has no release keys"
+}
+
+offline
+load
+if [ "$what" = keys ]; then
+	new_stick A; new_stick B
+	say "Making the keys. This takes a minute."
+	box -v /run/keys-A:/keys "$image" bash release/create-keys ${TEST:+--test} /keys/thermopylae >/dev/null
+	cp -a /run/keys-A/thermopylae /run/keys-B/; sync
+	echo 3 > /proc/sys/vm/drop_caches # so that the comparison reads the sticks
+	diff -r /run/keys-A/thermopylae /run/keys-B/thermopylae || die "the two sticks differ"
+	for s in A B; do # each key must fit its public half, as read back from each stick
+		box -v "/run/keys-$s/thermopylae:/k:ro" "$image" bash -c 'set -e; for k in secureboot secureboot-backup packages packages-backup; do
+			cmp <(openssl x509 -in /k/$k.crt -noout -pubkey) <(openssl pkey -in /k/$k.key -pubout); done
+			cp -r /k/gnupg /tmp/g; for w in primary backup; do gpg --homedir /tmp/g --batch -q -u "$(cat /k/gnupg/$w.fpr)" -o /tmp/$w.sig -b /k/FINGERPRINTS
+			gpgv -q --keyring /k/import-pubring.pgp /tmp/$w.sig /k/FINGERPRINTS 2>/dev/null; done' || die "the keys on stick $s do not work"
+	done
+	# The public half, for the repository. Named one by one: no private key can slip in.
+	rm -rf "$kit/public"; mkdir -p "$kit/public/auto"
+	for f in secureboot.crt secureboot-backup.crt packages.crt packages-backup.crt import-pubring.pgp generation.json FINGERPRINTS auto/PK.auth auto/KEK.auth auto/db.auth; do
+		cp "/run/keys-A/thermopylae/$f" "$kit/public/$f"
+	done
+	! grep -rlaE 'PRIVATE KEY' "$kit/public" || { rm -rf "$kit/public"; die "a private key was about to leave the stick"; }
+	say "Write this on your paper, with today's date"
+	cat /run/keys-A/thermopylae/FINGERPRINTS
+	yes "Have you written it down, and the passphrase?"
+	close_sticks
+	say "DONE. Both sticks are closed."
+	echo "Pull out keys A and keys B, label them, and keep them in two places."
+	echo "The folder \"public\" on the transfer stick goes back to the build computer."
+else
+	builds=("$kit"/unsigned/*/BUNDLE.SHA256SUMS)
+	[ ${#builds[@]} = 1 ] && [ -s "${builds[0]}" ] || die "there must be exactly one build in \"unsigned\" on the transfer stick"
+	build=$(dirname "${builds[0]}"); v=$(basename "$build")
+	[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "strange version: $v"
+	echo "Copying version $v into memory."
+	rm -rf "${work:?}/out"; mkdir $work/out; cp -r "$build" $work/out/
+	[ ! -d "$kit/packages" ] || cp -r "$kit/packages" $work/out/packages
+	open_stick
+	# The keys are copied into memory: OpenPGP writes next to its keys.
+	pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src -w /src \
+		--tmpfs /tmp/keys:rw,size=16m,mode=0700 -v "$keys:/stick:ro" -v $work/out:/out -e V="$v" "$image" bash -c '
+		set -e; cp -a /stick/. /tmp/keys/
+		release/sign "/out/$V" /tmp/keys
+		OUT=/out VERSION=$V KEYS_DIR=/tmp/keys packaging/package.sh
+		[ ! -d /out/packages ] || packages/sign /out/packages /out/packages-signed /tmp/keys/packages.key /tmp/keys/packages.crt'
+	close_sticks
+	say "Copying the signed version to the transfer stick"
+	rm -rf "$kit/signed"; mkdir "$kit/signed"
+	cp -r "$work/out/$v/update" "$work/out/$v/dist" "$kit/signed/"
+	[ ! -d $work/out/packages-signed ] || cp -r $work/out/packages-signed "$kit/signed/packages"
+	(cd "$kit/signed" && find . -type f ! -name SIGNED.SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SIGNED.SHA256SUMS); sync
+	echo 3 > /proc/sys/vm/drop_caches
+	(cd "$kit/signed" && sha256sum --quiet -c SIGNED.SHA256SUMS) || die "the transfer stick did not store everything correctly"
+	say "DONE. The stick with the keys is closed: pull it out first."
+	echo "The folder \"signed\" on the transfer stick goes back to the build computer."
+fi
