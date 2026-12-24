@@ -38,6 +38,7 @@ vm assistant "$o/thermopylae-os_0.1.0.raw"
 vm ping "$o/thermopylae-os_0.1.0.raw"
 vm packages "$o/thermopylae-os_0.1.0.raw"
 vm netbird "$o/thermopylae-os_0.1.0.raw"
+vm vpn_ranges "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.
 vm zerotier "$o/thermopylae-os_0.1.0.raw"
 vm wireguard "$o/thermopylae-os_0.1.0.raw"
