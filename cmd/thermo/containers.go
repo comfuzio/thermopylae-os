@@ -21,6 +21,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/graphics"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
@@ -66,6 +67,9 @@ func containerCommand(args []string) error {
 				fmt.Printf("  image %s %s", u.Result, u.Time.Local().Format("2006-01-02 15:04"))
 			}
 			fmt.Println()
+			if c.Problem != "" {
+				fmt.Println("    " + c.Problem)
+			}
 		}
 		if l := s.Containers.StorageLimit; l > 0 {
 			fmt.Printf("Images and volumes may use up to %.1f GB.\n", float64(l)/(1<<30))
@@ -150,7 +154,45 @@ func containerRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	os.Remove(netd.ProblemFile(args[0]))
+	if s.Graphics {
+		more, err := graphicsArgs()
+		if err != nil {
+			os.WriteFile(netd.ProblemFile(args[0]), []byte(err.Error()+"\n"), 0o644)
+			return err
+		}
+		s.Args = slices.Insert(s.Args, 1, more...) // after "run"
+	}
 	return syscall.Exec(podman, append([]string{"podman"}, s.Args...), append(os.Environ(), s.Own...))
+}
+
+// graphicsArgs loads the driver of the graphics chip, which nothing else does,
+// and gives a container its render node: no card, which controls the screen.
+func graphicsArgs() ([]string, error) {
+	d := graphics.Supported("")
+	node := graphics.Node("", d)
+	if node == "" {
+		if out, err := exec.Command("modprobe", d.Module).CombinedOutput(); err != nil {
+			log.Printf("modprobe %s: %v: %s", d.Module, err, out)
+			return nil, graphics.ErrNone
+		}
+		// udev gives the node to its group.
+		exec.Command("udevadm", "settle", "--timeout=10").Run()
+		if node = graphics.Node("", d); node == "" {
+			exec.Command("modprobe", "-r", d.Module).Run() // no use without a chip
+			return nil, graphics.ErrNone
+		}
+	}
+	fi, err := os.Stat(node)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || st.Gid == 0 || fi.Mode().Perm() != 0o660 {
+		return nil, fmt.Errorf("%s is not for the group render alone", node)
+	}
+	// The group is for programs that are not root in their container.
+	return []string{"--device=" + node, "--group-add=" + strconv.Itoa(int(st.Gid))}, nil
 }
 
 // containerUpdateRun downloads the image again and, if it changed, restarts the

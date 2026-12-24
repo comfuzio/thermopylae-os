@@ -47,6 +47,7 @@ vm containers "$o/thermopylae-os_0.1.0.raw"
 vm dns_blocking "$o/thermopylae-os_0.1.0.raw"
 vm dns_limits "$o/thermopylae-os_0.1.0.raw"
 vm container_walls "$o/thermopylae-os_0.1.0.raw"
+vm graphics "$o/thermopylae-os_0.1.0.raw"
 vm attack "$o/thermopylae-os_0.1.0.raw"
 vm failure "$o/thermopylae-os_0.1.0.raw"
 vm iso "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0

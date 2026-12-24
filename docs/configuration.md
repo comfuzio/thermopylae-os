@@ -506,13 +506,25 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
 | `shm_mb` | *Optional*, default 64. The size of `/dev/shm` in MB, the memory that the programs in the container share with each other. Video recorders and some databases need more, and otherwise stop with "Bus error". It counts towards `memory_mb`, and can't be more. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
+| `graphics` | *Optional*, default `false`. The container may use the graphics chip, see [below](#the-graphics-chip). |
 | `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
 
 How the router keeps routing:
 - All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
 - They get a small share of the processors whenever the router's own programs need them.
-- Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network.
+- Root in a container is an unprivileged user of the router (Podman's `--userns=auto`). Containers never get the router's devices, folders or network, except for the graphics chip if you allow it.
 - Containers in one network reach each other, on every port, like devices of one network. Give a container that should be alone a network of its own.
 - Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
+
+### The graphics chip
+
+A program that records or recognises video, such as Frigate, can use the graphics chip of an Intel processor such as the N100. It is off for every container until you set `"graphics": true`.
+
+**This container then talks directly to a driver in the heart of the router. If the container is broken into, a bug in that driver could give away the whole router: keys, settings and all networks.** The other walls around containers do not help against that. Turn it on only for a program you trust, and keep the router up to date. Running such a program on another machine is the safer choice.
+
+- The container gets one file, the render node such as `/dev/dri/renderD128`: enough to calculate and to work on video, but not to control the screen. The router finds it by itself.
+- The driver is loaded when the first such container starts, and then stays until the router restarts. Without such a container it is never loaded.
+- On a machine without a supported chip, the setting is accepted, because a backup must work on other machines, too. Only this container does not start, and `thermo container` says why.
+- In a compose file, `/dev/dri` or `/dev/dri/renderD128` under `devices` turns it on. Any other device is refused, and so is `privileged`.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.

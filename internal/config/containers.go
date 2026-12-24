@@ -33,9 +33,12 @@ type Container struct {
 	MemoryMB int      `json:"memory_mb,omitempty"` // 256 if not set
 	// ShmMB is the size of /dev/shm, the memory that its programs share with each
 	// other. It counts towards MemoryMB. 64 if not set.
-	ShmMB   int     `json:"shm_mb,omitempty"`
-	CPUs    float64 `json:"cpus,omitempty"` // cores it may use, 1 if not set
-	Stopped bool    `json:"stopped,omitempty"`
+	ShmMB int     `json:"shm_mb,omitempty"`
+	CPUs  float64 `json:"cpus,omitempty"` // cores it may use, 1 if not set
+	// Graphics gives it the render node of the graphics chip, and nothing else of
+	// /dev/dri. It then talks to a driver in the kernel, see graphics.Warning.
+	Graphics bool `json:"graphics,omitempty"`
+	Stopped  bool `json:"stopped,omitempty"`
 }
 
 const (

@@ -24,6 +24,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/capture"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/crowdsec"
+	"github.com/comfuzio/thermopylae-os/internal/graphics"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -1036,7 +1037,28 @@ func apply(args []string) error {
 	if err != nil {
 		return err
 	}
+	before, _, _ := disk.Load(disk.Confirmed())
+	if after, _, err := disk.Load(gen); err == nil {
+		for _, name := range newGraphics(before, after) {
+			fmt.Printf("%s: %s\n", name, graphics.Warning)
+		}
+	}
 	return commit(gen, seconds)
+}
+
+// newGraphics names the containers that get the graphics chip with this change.
+func newGraphics(before, after *config.Config) (names []string) {
+	for _, x := range after.Containers {
+		if x.Graphics {
+			if before != nil {
+				if o := before.Container(x.Name); o != nil && o.Graphics {
+					continue
+				}
+			}
+			names = append(names, x.Name)
+		}
+	}
+	return names
 }
 
 func restore(args []string) error {

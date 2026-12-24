@@ -5,7 +5,7 @@ import hashlib, io, json, os, platform, subprocess, sys, tarfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def build(out, ref, version):
+def build(out, ref, version, user=""):
     """Writes a docker-archive that `podman load` takes, with one static program as /app."""
     arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
     binary = f"{out}.app"
@@ -19,7 +19,7 @@ def build(out, ref, version):
         with open(binary, "rb") as f: t.addfile(i, f)
     os.remove(binary)
     layer = layer.getvalue(); diff = "sha256:" + hashlib.sha256(layer).hexdigest()
-    config = json.dumps({"architecture": arch, "os": "linux", "config": {"Entrypoint": ["/app"], "Cmd": ["serve"], "WorkingDir": "/"},
+    config = json.dumps({"architecture": arch, "os": "linux", "config": {"Entrypoint": ["/app"], "Cmd": ["serve"], "WorkingDir": "/", "User": user},
                          "rootfs": {"type": "layers", "diff_ids": [diff]}, "history": [{"created_by": "tests/vm/ctrimage.py"}]}).encode()
     cname = hashlib.sha256(config).hexdigest() + ".json"
     manifest = json.dumps([{"Config": cname, "RepoTags": [ref], "Layers": ["layer.tar"]}]).encode()
