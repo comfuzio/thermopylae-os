@@ -16,7 +16,7 @@ No account, no licence to buy, and the source is open. All of this is tested in 
 Based on **Fedora 45**, built with mkosi, with our own build of the upstream Linux kernel (7.3).
 
 > [!WARNING]
-> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has run on one real mini PC so far, and only for a short time. Every version before 1.0 is early access. Version 0.1.0 will be supported until 31 July 2027, and keeps working after that.
+> **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has run on one real mini PC so far, and only for a short time. Every version before 1.0 is early access. Version 0.2.0 will be supported until 31 July 2027, and keeps working after that.
 
 **Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
 
@@ -28,13 +28,6 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 | ![The four ports and their speed](docs/images/ports.png) | ![The dashboard on a phone](docs/images/dashboard-phone.png) |
 
 The pictures show the readings of a real router: a mini PC with an Intel N100, running a test version on 24 December 2026. Addresses and the names of devices are replaced.
-
-| | |
-|---|---|
-| ![WireGuard servers and their devices](docs/images/vpn.png) | ![Devices by network and by VPN](docs/images/devices.png) |
-| ![Alerts](docs/images/alerts.png) | ![Blocking ads for each network](docs/images/blocking.png) |
-
-All pictures show made-up data.
 
 | Document | Content |
 |---|---|

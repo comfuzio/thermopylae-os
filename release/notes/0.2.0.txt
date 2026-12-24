@@ -20,6 +20,7 @@ New:
 - Your own DNS server, such as a Pi-hole. Then nobody else is asked.
 - Suricata, as an optional package: it looks for known attacks and malware in your traffic, and tells you. If you like, it also stops them. That costs speed, and we have not measured yet how much on real hardware.
 - ZeroTier, as an optional package.
+- Tailscale and NetBird side by side. Both use the same range of addresses, so the router says when they clash, and gives Tailscale a free part of it with one click.
 - CrowdSec: block an address by hand, unblock one at once, and join its console.
 - Containers: small services on the router itself, in a network of their own behind the firewall. A docker-compose file can be read in.
 - Smart queues: calls and games stay quick while somebody downloads. They are for connections with a known speed, which you enter.
@@ -30,7 +31,7 @@ New:
 - Tools to find a fault: ping, route, DNS, ports, devices in a network, recording traffic for Wireshark, and "Why is this blocked?".
 - A report for whoever helps you, without passwords and keys. You read it first, and the router sends it to nobody.
 - A settings file, encrypted with your own password, for a reinstall or a new router.
-- A terminal in the web interface. It is off, and asks for the password each time.
+- A terminal in the web interface, for administrators. It is off until you allow it. An alert tells you whenever somebody opens it.
 - An assistant that explains the router and proposes changes. It is off, and needs a key of an AI provider or a model of your own. You see what is sent before it is sent, and it never changes anything itself. We tested it with a pretend provider only.
 - What changed in a version is shown before you install it, also for the versions you skipped.
 - See what you changed in /etc, and go back, with "thermo etc".
