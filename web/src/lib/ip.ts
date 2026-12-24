@@ -66,8 +66,13 @@ export function nextPeerAddress(range: string, used: string[]) {
   return ''
 }
 
-/** Where Tailscale takes its addresses from, and NetBird unless its network has another range. */
+/** Where Tailscale and NetBird take their addresses from, unless they are given another range. */
 export const TAILNET = '100.64.0.0/10'
+/** The same rule as the router's: a part of TAILNET, /24 or larger, and written as a network. */
+export function badTailscaleRange(s: string) {
+  const p = parsePrefix(s), all = parsePrefix(TAILNET)!
+  return !p || p.bits > 24 || p.ip !== p.first || p.first < all.first || p.last > all.last
+}
 /** The same rule as the router's: private, /24 or larger, and written as a network. */
 export function badNetBirdRange(s: string) {
   const p = parsePrefix(s)

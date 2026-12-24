@@ -47,7 +47,7 @@ const everything: Config = {
     server: 'smtp.example', port: 587, security: 'starttls', user: 'anna', password: 'hidden', from: 'gate@example', to: ['anna@example'],
   }] },
   packages: [{ name: 'zerotier', version: '1.16.2' }],
-  tailscale: { control_url: 'https://hs.example', hostname: 'gate', manage: true, networks: ['lan'] },
+  tailscale: { control_url: 'https://hs.example', hostname: 'gate', manage: true, networks: ['lan'], range: '100.64.0.0/16' },
   netbird: { range: '100.64.0.0/10', management_url: 'https://nb.example', hostname: 'gate', manage: true, networks: ['lan'] },
   zerotier: [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24', manage: true, networks: ['lan'] }],
   crowdsec: { community: 'receive', allow: ['192.0.2.7'] },

@@ -394,7 +394,7 @@ Installing a version, and restarting into it, is always up to you: see "Updates 
 
 ## Addresses used twice
 
-Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale (`100.64.0.0/10`), NetBird (its `range`) and ZeroTier (the `range` of each network). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
+Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale and NetBird (the `range` of each) and ZeroTier (the `range` of each network). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
 
 - two VPN tunnels: providers often give every customer the same address;
 - WANs and services of the provider, with each other;
@@ -408,7 +408,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -421,8 +421,9 @@ Leaving a package out removes it. Its data stays until `thermo package wipe NAME
 | `hostname` | *Optional.* This router's name in the tailnet. Left out: its own `hostname`. |
 | `manage` | *Optional*, default `false`. The tailnet may reach SSH and the web interface of the router. |
 | `networks` | *Optional.* Names of your networks that the tailnet may reach. Left out: none. |
+| `range` | *Optional*, default `100.64.0.0/10`. The part of `100.64.0.0/10` that all devices of your tailnet have their addresses in, `/24` or larger, like `100.64.0.0/16`. Only for a tailnet with an [IP pool](https://tailscale.com/kb/1304/ip-pool). |
 
-Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet. Only Tailscale's own addresses are let in: `100.64.0.0/10`, and `fd7a:115c:a1e0::/48` for IPv6.
+Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `range`. Devices in your networks cannot open connections to the tailnet. Only Tailscale's own addresses are let in: `range`, and `fd7a:115c:a1e0::/48` for IPv6. The status names devices with an address outside `range`: they do not reach the router over IPv4.
 
 ## NetBird
 
@@ -436,7 +437,19 @@ Logging in is not part of the configuration: use the web interface or `thermo ta
 
 Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `range`, and only those addresses are let in from NetBird. If NetBird's server gives the router an address outside it, the router stops NetBird and says which range it saw.
 
-To run it next to Tailscale, which always uses `100.64.0.0/10`: first change the range in NetBird's dashboard, which gives every device in it a new address. Then set `range` to the same. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+
+### Tailscale and NetBird together
+
+Both take their addresses from `100.64.0.0/10`, which reaches from 100.64.0.0 to 100.127.255.255. If two devices, one in each, had the same address, the router could not tell them apart. So each needs a part of its own:
+
+- **Give Tailscale a part.** In its admin console, set an [IP pool](https://tailscale.com/kb/1304/ip-pool) for all devices, and give devices that are outside it another address, under Machines. Then enter that part as the `range` of `tailscale`, and what NetBird's dashboard shows as the `range` of `netbird`. NetBird's addresses stay.
+- **Or move NetBird** out of the way in its dashboard, under Settings, Networks, and enter the new range as the `range` of `netbird`. Every NetBird device then gets a new address. Until the router knows the new range, nobody reaches it through NetBird, so do this from your own network.
+
+```json
+"tailscale": {"manage": true, "range": "100.64.0.0/16"},
+"netbird": {"manage": true, "range": "100.91.0.0/16"}
+```
 
 ## ZeroTier
 

@@ -213,6 +213,12 @@ func TestNetBirdRules(t *testing.T) {
 			t.Errorf("not its own addresses: %s", line)
 		}
 	}
+	// Or both in the same large range, each in its own part.
+	c.NetBird.Range, c.Tailscale.Range = netip.MustParsePrefix("100.91.0.0/16"), netip.MustParsePrefix("100.64.0.0/16")
+	r = Ruleset(c)
+	if strings.Contains(r, "saddr 100.64.0.0/10") || strings.Count(r, `iifname "tailscale0" ip saddr 100.64.0.0/16 `) != 2 || strings.Count(r, `iifname "wt0" ip saddr 100.91.0.0/16 `) != 2 {
+		t.Error("each should be let in from its own part only")
+	}
 	if r := Ruleset(c); strings.Count(r, `"wt0"`) != 2 || strings.Count(r, `"tailscale0"`) != 4 {
 		t.Error("rules are missing with both")
 	}
