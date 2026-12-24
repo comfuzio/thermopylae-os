@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func (b *guest) until(id, last, text string) (out, number, why string) {
 	defer cancel()
 	a := b.do(ctx, "GET", "/api/terminal/"+id, "", last)
 	defer a.Body.Close()
-	event := ""
+	event, seen := "", 0
 	for in := bufio.NewScanner(a.Body); in.Scan(); {
 		name, v, _ := strings.Cut(in.Text(), ": ")
 		switch {
@@ -75,6 +76,10 @@ func (b *guest) until(id, last, text string) (out, number, why string) {
 			d, _ := base64.StdEncoding.DecodeString(v)
 			if out += string(d); strings.Contains(out, text) && text != "" {
 				return out, number, ""
+			}
+			if len(out)-seen > 64<<10 { // as the web interface does
+				seen = len(out)
+				b.status("POST", "/api/terminal/"+id, `{"seen":`+number+`}`)
 			}
 		}
 	}
@@ -317,6 +322,53 @@ func TestTerminalMuchOutput(t *testing.T) {
 	out, _, _ := me.until(id, "", "done")
 	if len(out) < 2_000_000 || !strings.Contains(out, "\r\n150000\r\n150001\r\n") {
 		t.Errorf("lost some of it: %d bytes", len(out))
+	}
+}
+
+// Several MB can be on the way when a connection breaks. The browser confirms
+// nothing here, and has read only a little each time.
+func TestTerminalLostOnTheWay(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	id := me.open()
+	me.status("POST", "/api/terminal/"+id, keys("seq 300000; echo do''ne\n"))
+	var out strings.Builder
+	last := ""
+	done := func() bool { return strings.Contains(out.String()[max(0, out.Len()-100):], "done") }
+	for n := 0; !done(); n++ {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		a := me.do(ctx, "GET", "/api/terminal/"+id, "", last)
+		if n%10 == 0 {
+			time.Sleep(200 * time.Millisecond) // the buffers fill
+		}
+		in, events := bufio.NewReader(a.Body), 0
+		for events < 3 && !done() {
+			s, err := in.ReadString('\n')
+			if err != nil {
+				t.Fatalf("after %d bytes: %v", out.Len(), err)
+			}
+			name, v, _ := strings.Cut(strings.TrimSpace(s), ": ")
+			if name == "id" {
+				last = v
+			} else if name == "data" {
+				d, _ := base64.StdEncoding.DecodeString(v)
+				out.Write(d)
+				events++
+			}
+		}
+		cancel()
+		a.Body.Close()
+	}
+	want := 1
+	for s := range strings.Lines(out.String()) {
+		if s = strings.TrimSpace(s); s == strconv.Itoa(want) {
+			want++
+		} else if _, err := strconv.Atoi(s); err == nil && want > 1 && want <= 300000 {
+			t.Fatalf("%q where %d should be", s, want)
+		}
+	}
+	if want != 300001 {
+		t.Errorf("only up to %d", want-1)
 	}
 }
 
