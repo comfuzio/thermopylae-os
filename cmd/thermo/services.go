@@ -29,3 +29,10 @@ func serviceCommand(args []string) error {
 	}
 	return errors.New("usage: thermo service [start|stop|restart NAME]")
 }
+
+func statisticsCommand(args []string) error {
+	if len(args) != 1 || args[0] != "clear" {
+		return errors.New("usage: thermo statistics clear")
+	}
+	return rootHint(rpc.Call(rpc.Netd, "statistics-clear", nil, nil, 30*time.Second))
+}

@@ -6,6 +6,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -183,9 +184,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		answer(w, l, err)
 	})
+	// hours is how far back a request wants to look; netd refuses what makes no sense.
+	hours := func(r *http.Request) int {
+		n, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("hours"), "24"))
+		if err != nil || n == 0 {
+			return -1
+		}
+		return n
+	}
+	private.HandleFunc("POST /api/statistics/clear", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "statistics-clear", nil, nil, quick))
+	})
 	private.HandleFunc("GET /api/load", func(w http.ResponseWriter, r *http.Request) {
 		var h load.History
-		err := s.Call(rpc.NetdAPI, "load", nil, &h, quick)
+		err := s.Call(rpc.NetdAPI, "load", hours(r), &h, quick)
 		answer(w, h, err)
 	})
 	private.HandleFunc("GET /api/services", func(w http.ResponseWriter, r *http.Request) {
@@ -200,9 +212,8 @@ func (s *Server) Handler() http.Handler {
 		}
 	})
 	private.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
-		hours := map[string]int{"": 24, "1": 1, "24": 24}[r.URL.Query().Get("hours")] // 0 is refused
 		var u *traffic.Usage
-		err := s.Call(rpc.NetdAPI, "usage", hours, &u, quick)
+		err := s.Call(rpc.NetdAPI, "usage", hours(r), &u, quick)
 		answer(w, u, err)
 	})
 	private.HandleFunc("GET /api/vpn-devices", func(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,7 @@
 package netd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,8 +27,14 @@ import (
 // Measure begins to record. Routing needs nothing of it: if it fails, the
 // dashboard says so and everything else goes on.
 func (d *Daemon) Measure() {
-	go d.load.Run(context.Background())
 	d.traffic = traffic.New()
+	d.readStatistics()
+	go d.load.Run(context.Background())
+	go func() {
+		for range time.Tick(saveEvery) {
+			d.saveStatistics()
+		}
+	}()
 	go func() {
 		for said := ""; ; time.Sleep(time.Minute) {
 			d.watching.Store(true)
@@ -41,12 +48,27 @@ func (d *Daemon) Measure() {
 	}()
 }
 
-func (d *Daemon) Load() load.History { return d.load.History() }
+// span checks how far back somebody wants to look: an hour, or whole days.
+func span(hours int) error {
+	if hours != 1 && (hours < 24 || hours%24 != 0 || hours > config.MaxStatisticsDays*24) {
+		return &rpc.Error{Text: fmt.Sprintf("hours must be 1, or 24 for each day, up to %d days", config.MaxStatisticsDays), Code: 400}
+	}
+	return nil
+}
+
+// Load tells how busy the router was; 0 hours are a day.
+func (d *Daemon) Load(hours int) (*load.History, error) {
+	if err := span(cmp.Or(hours, 24)); err != nil {
+		return nil, err
+	}
+	h := d.load.History(hours / 24)
+	return &h, nil
+}
 
 // Usage tells which devices exchanged the most with the internet.
 func (d *Daemon) Usage(hours int) (*traffic.Usage, error) {
-	if hours != 1 && hours != 24 {
-		return nil, &rpc.Error{Text: "hours must be 1 or 24", Code: 400}
+	if err := span(hours); err != nil {
+		return nil, err
 	}
 	u := d.traffic.Top(time.Duration(hours)*time.Hour, 10)
 	u.Counting = d.watching.Load() && kernelCounts(countFile)

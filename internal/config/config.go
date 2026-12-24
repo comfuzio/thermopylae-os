@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,7 +51,15 @@ type Config struct {
 	FastPath string `json:"fast_path,omitempty"`
 	// Terminal allows a shell in the web interface: on, off (default).
 	Terminal string `json:"terminal,omitempty"`
+	// StatisticsDays is how long the load and the traffic of devices are kept; 0 is 30.
+	StatisticsDays int `json:"statistics_days,omitempty"`
 }
+
+// MaxStatisticsDays is the longest that statistics are kept.
+const MaxStatisticsDays = 365
+
+// KeepStatistics is for how many days statistics are kept.
+func (c *Config) KeepStatistics() int { return cmp.Or(c.StatisticsDays, 30) }
 
 // Updates of the router itself. Installing one, and restarting, is always up to
 // the administrator.
@@ -569,6 +578,9 @@ func (c *Config) Validate() error {
 	}
 	if !slices.Contains([]string{"", "on", "off"}, c.Terminal) {
 		bad("terminal must be on or off, not %q", c.Terminal)
+	}
+	if c.StatisticsDays < 0 || c.StatisticsDays > MaxStatisticsDays {
+		bad("statistics_days must be 1 to %d", MaxStatisticsDays)
 	}
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")

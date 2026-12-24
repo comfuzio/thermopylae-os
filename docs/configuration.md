@@ -45,6 +45,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies to new connections, with or without it. |
 | `terminal` | *Optional.* `on` or `off` (the default). `on` allows a terminal in the web interface: a shell of the administrator who is logged in, without the password again. `sudo` in it still asks for it. See [the API](api.md#apiterminal). |
+| `statistics_days` | *Optional.* For how many days the router keeps its load and how much each device exchanged with the internet: 1 to 365, or 30 if left out. Fewer days delete what is older, some minutes after you keep the change. With whom a device talks is never kept, and what it asks the DNS server stays in memory for 24 hours. The latency history has its own, fixed length of a year. |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |

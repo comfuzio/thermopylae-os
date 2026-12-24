@@ -47,10 +47,10 @@ export const t = {
     download: 'Download', upload: 'Upload', chart: (name: string) => `Throughput of ${name} during the last 5 minutes`,
     ports: 'Ports', events: 'Recent events', noEvents: 'Nothing has happened yet.',
     devices: 'Devices', allDevices: 'Show all', vpn: 'VPN', connections: 'Internet connections',
-    load: 'Router', runs: (time: string) => `running for ${time}`, days: (n: number) => `${n} days`, hours: (n: number) => `${n} hours`, minutes: (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`,
+    load: 'Router', runs: (time: string) => `running for ${time}`, days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, hours: (n: number) => `${n} hours`, minutes: (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`,
     cpu: 'Processor', memory: 'Memory', temperature: 'Temperature', cores: (n: number) => `${n} ${n === 1 ? 'core' : 'cores'}`, of: (used: string, total: string) => `${used} of ${total}`, high: 'High',
     noSensor: 'This machine does not tell its temperature.', soon: 'The history begins a minute after the router started.', between: (a: string, b: string) => `between ${a} and ${b}`,
-    span: 'Time range', hoursShort: (n: number) => `${n} h`, noAnswer: 'The router does not answer this at the moment.',
+    span: 'Time range', hoursShort: (n: number) => (n === 8760 ? '1 y' : n > 24 ? `${n / 24} d` : `${n} h`), later: 'The first hour is not over yet.', noAnswer: 'The router does not answer this at the moment.',
     usage: 'Most traffic', noUsage: 'No device has used the internet yet.', notCounting: 'The router does not count traffic at the moment, so new traffic is missing here.', notCountingHint: 'If it runs in a container, set net.netfilter.nf_conntrack_acct to 1 in its sysctls, as our compose.yaml does, and create the container again.', rest: (n: string) => `All others together: ${n}`,
     usageHint: 'Traffic with the internet, also through VPNs. Traffic between your own networks is not counted.', since: (time: string) => `Counted since ${time}, when the router started counting.`,
     attack: {
@@ -291,6 +291,11 @@ export const t = {
     lost: 'The connection is interrupted. Trying again… The last keys may be missing.',
     ended: { exit: 'The terminal has ended.', idle: 'The terminal was closed after 15 minutes without a key press.', off: 'The terminal was turned off in the settings.', unknown: 'The terminal was closed.' } as Record<string, string>,
     several: (n: number) => `Paste ${n} lines?`, severalHint: 'Each line may run at once as a command. Check that this is what you copied:',
+  },
+  statistics: {
+    title: 'Statistics', keep: 'Keep them for', hint: 'How busy the router was, and how much each device exchanged with the internet. Never with whom. Fewer days delete what is older. The latency history always goes back a year, and what devices ask the DNS server is counted for 24 hours only.',
+    clear: 'Clear statistics', ask: 'Clear them now?', what: 'This deletes the load, the traffic of all devices, the latency and the DNS counts, up to now. The router keeps no copy. Your settings stay as they are.',
+    sure: 'Clear them', cleared: 'Cleared. The router counts from now.',
   },
   fast: {
     title: 'Fast path', on: 'Let known connections skip the firewall rules',

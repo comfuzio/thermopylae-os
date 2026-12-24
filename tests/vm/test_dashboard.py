@@ -90,9 +90,11 @@ try:
     assert iperf("pc", to, "-n", "50M") > 40; vm.run("systemd-run -q --unit iperf-router iperf3 -s -p 5299; nft insert rule inet thermopylae input tcp dport 5299 accept; sleep 1"); assert iperf("pc", "10.0.10.1", "-p", "5299", "-n", "50M") > 40
     time.sleep(22); assert usage(pc)[0] - a[0] < 2 and usage(pc)[1] - a[1] < 2 and usage(iot)[0] - b[0] < 2, (a, b, usage(pc), usage(iot))
 
-    step("a restart of netd begins anew, and a connection that goes on counts from then")
-    vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); assert sum(usage(pc)) < 2
-    mb = iperf("pc", "192.0.2.5", "-R", "-n", "30M"); wait("counting again", lambda: usage(pc)[0] > mb * 0.98, 25)
+    step("a restart of netd keeps the sums, and a connection that goes on counts from then")
+    a = usage(pc); vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); b = usage(pc); print(a, b); assert b[0] > 50 and all(x <= y < x + 2 for x, y in zip(a, b))
+    f = "/var/lib/thermopylae/statistics.json.gz"; print(vm.run(f"stat -c '%a %U %s' {f}")); assert vm.run(f"stat -c '%a %U' {f}").splitlines()[-1] == "600 root"
+    assert "192.0.2.5" not in vm.run(f"zcat {f}; echo"), "with whom a device talks was stored"
+    a = usage(pc)[0]; mb = iperf("pc", "192.0.2.5", "-R", "-n", "30M"); wait("counting again", lambda: usage(pc)[0] - a > mb * 0.98, 25)
 
     step("without the kernel's counting, it says so")
     assert lab.api("usage", 24)["counting"] is True
@@ -101,6 +103,14 @@ try:
 
     step("the history has a value each minute")
     wait("a minute", lambda: lab.api("load")["cpu"], 70); h = lab.api("load"); print(h); assert len(h["cpu"]) == len(h["memory"]) == len(h["temperature"]) and h["memory"][-1] > 0 and h["temperature"][-1] is None
+
+    step("the statistics survive a restart of the router, and are cleared on request")
+    a, n = usage(pc), len(lab.api("load")["cpu"]); vm.reboot(); vm.login(); vm.wait_booted(); lab.wans("wan1", "wan2", "wan3"); b = usage(pc); print(a, b)
+    assert b[0] >= a[0] > 50, "the traffic is lost"
+    wait("the load from before", lambda: len(lab.api("load")["cpu"]) >= n, 30); week = lab.api("usage", 168); assert any(d.get("mac") == pc and d["down"] / MB > 50 for d in week["devices"]), week
+    vm.run("thermo statistics clear"); assert sum(usage(pc)) < 2 and lab.api("load")["cpu"] == [] and lab.api("usage", 168)["devices"] == []
+    vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); assert sum(usage(pc)) < 2, "it came back from the disk"
+    for ns in ("isp", "pc", "iot"): vm.run(f"systemd-run -q --unit iperf-{ns} ip netns exec {ns} iperf3 -s")
 
     step("a WireGuard device that uses IPv4 and IPv6 is one entry, not two")
     vm.run("/root/lab v6", timeout=90); c = copy.deepcopy(conf); c["wireguard"] = {"peers": [{"name": "phone", "reach": "all"}]}

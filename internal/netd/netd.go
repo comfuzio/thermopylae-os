@@ -63,6 +63,8 @@ type Daemon struct {
 	traffic *traffic.Counter // nil: not counted
 	// The counter of traffic is at work.
 	watching atomic.Bool
+	stats    sync.Mutex // held while the statistics are written or cleared
+	measures bool       // what was stored is read; under stats
 
 	vpnAsks   vpnQuestions
 	capturing sync.Mutex // one start of a recording at a time
