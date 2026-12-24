@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, place } from './lib/app.svelte.ts'
-  import { day } from './lib/format.ts'
+  import { day, exact } from './lib/format.ts'
   import { theme, type Choice } from './lib/theme.svelte.ts'
   import { t } from './texts.ts'
   import Icon, { type IconName } from './ui/Icon.svelte'
@@ -49,6 +49,11 @@
   /** On a phone, the current tab may be outside the screen. */
   const reveal = (path: string) => (a: HTMLElement) => { if (setting[0] === path) a.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   const themes: Choice[] = ['auto', 'light', 'dark']
+  let ending = $state(false), endProblem = $state('')
+  async function end() {
+    ending = true; endProblem = ''
+    try { await app.emergency(false) } catch (e) { endProblem = e instanceof Error ? e.message : String(e) } finally { ending = false }
+  }
   const mode = $derived(app.status?.mode), system = $derived(app.status?.system)
 
   // After an update, this page is older than the router.
@@ -104,6 +109,10 @@
       {/if}
       <main id="content" tabindex="-1" class:padded={app.dirty}>
         {#if !app.live}<p class="note warn" role="status">{t.banner.offline}</p>{/if}
+        {#if app.status?.emergency}
+          <div class="note bad spread" role="alert"><span class="row"><Icon name="warning" /> {t.emergency.on(exact(app.status.emergency.since), app.status.emergency.keeps ?? '')}</span> <button class="button" disabled={ending} onclick={end}>{t.emergency.end}</button></div>
+          {#if endProblem}<p class="note bad" role="alert">{endProblem}</p>{/if}
+        {/if}
         {#if mode === 'recovery' || mode === 'rescue' || mode === 'factory'}<p class="note bad row" role="alert"><Icon name="warning" /> {t.banner[mode]}</p>{/if}
         {#if system?.support && system.support_end}
           <div class="note spread" class:warn={system.support === 'soon'} class:bad={system.support === 'ended'} role="status">{t.banner[system.support](day(system.support_end))} {#if place.path !== '/settings/updates'}<a class="button" href="/settings/updates">{t.banner.update}</a>{/if}</div>

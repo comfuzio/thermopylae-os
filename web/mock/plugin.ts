@@ -422,6 +422,7 @@ class Router {
       cpu: each((i) => 14 + wave(i, 6) + (i > 1290 && i < 1340 ? 48 : 0)), memory: each((i) => 33 + wave(i, 1.5, 2) + i / 700), temperature: this.control.cool ? Array(n).fill(null) : each((i) => 50 + wave(i - 8, 3) + (i > 1295 && i < 1350 ? 13 : 0)) }
   }
   halted = new Set<string>()
+  emergency: Status['emergency']
   services(): ServiceState[] {
     const since = new Date(Date.now() - 93 * 3600_000).toISOString()
     return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard?.some((w) => !w.off) ? ['wireguard'] : [])]
@@ -719,6 +720,9 @@ export function mock(): Plugin {
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/load': return send(200, r.load(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'POST /api/statistics/clear': r.cleared = true; return send(204)
+      case 'POST /api/emergency':
+        if (body.on) { r.emergency = { since: new Date().toISOString(), keeps: '10.0.10.23' }; for (const s of r.sessions) if (s !== id) r.sessions.delete(s) } else r.emergency = undefined
+        return send(204)
       case 'GET /api/services': return send(200, r.services())
       case 'POST /api/services':
         if (body.name === 'undo' && body.action === 'stop') return fail(422, 'undo cannot be stopped')
