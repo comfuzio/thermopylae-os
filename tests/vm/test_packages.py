@@ -85,6 +85,21 @@ try:
     for f in ("SHA256SUMS", "SHA256SUMS.gpg"): open(f"{ROOT}/stable/{sd}/{f}", "w").write(f"{'0' * 64}  thermopylae-os_9.9.9.efi\n")
     look("is refused"); shutil.rmtree(f"{ROOT}/stable/{sd}")
 
+    step("this development image on real hardware: it says that it gets no updates, and asks nobody")
+    assert "development" not in lab.api("update") and "development" not in lab.api("packages")  # here, the test answers
+    asks = lambda: int(vm.run("journalctl -b -u 'thermo-package-fetch@*' --no-pager -o cat | grep -c Starting; true"))
+    vm.run("printf '#!/bin/sh\\necho none; exit 1\\n' > /run/none; chmod 755 /run/none; mount --bind /run/none /usr/bin/systemd-detect-virt; systemctl restart thermo-netd")
+    lab.wait("the router", lambda: vm.run("thermo status", check=False)[0] == 0, 60)
+    before = asks()  # counted now: until the restart, the router may have asked by itself
+    assert lab.api("update")["development"] and lab.api("packages")["development"]
+    for cmd in ("thermo update", "thermo package install tailscale", "thermo package"):
+        out = vm.run(f"{cmd} 2>&1", check=False)[1]; print(out[:200]); assert "development image, which gets no updates" in out, out
+    # The router looks by itself once it runs for a minute and never found an answer. Here it must not.
+    lab.wait("a minute", lambda: float(vm.run("cut -d' ' -f1 /proc/uptime")) > 80, 90); lab.wans("wan1", "wan2", "wan3"); time.sleep(15)
+    log = vm.run("journalctl -b -u 'thermo-package-fetch@*' -u thermo-netd --no-pager -o short-monotonic | grep 'Starting\\|Started' | tail -8"); print(log); assert asks() == before, log
+    vm.run("umount /usr/bin/systemd-detect-virt; systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3")
+    lab.wait("it asks again as a virtual machine", lambda: asks() > before, 90)
+
     step("images that are refused: unsigned, a stranger's, changed, not an image")
     vm.run("echo nothing > /root/empty.raw")
     for f in ("unsigned.raw", "stranger.raw", "changed.raw"): fetch(f)

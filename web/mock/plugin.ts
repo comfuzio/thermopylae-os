@@ -23,6 +23,8 @@ export interface Control {
   failed?: string
   /** How near the end of support is. */
   support?: 'soon' | 'ended'
+  /** A development image on real hardware, which gets no updates. */
+  development?: boolean
   /** The cloud removed this router. */
   removed?: boolean
   down?: string[]
@@ -344,6 +346,7 @@ class Router {
       if (this.installed(a.name)) k.data = true
       return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
     })
+    if (this.control.development) return { supported: true, development: true, packages: packages.map((p) => ({ ...p, latest: '' })), checked: '', refresh: { busy: false }, free_mb: 1400 }
     return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
   }
   system() {
@@ -351,6 +354,7 @@ class Router {
     return { version, early: true, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
   }
   update(): Update {
+    if (this.control.development) return { supported: true, development: true, version: this.version, early: true, latest: '', news: [], history: [], checked: null, check: { busy: false }, install: { busy: false } }
     let install: Progress = { busy: false }
     if (this.installing) {
       const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))

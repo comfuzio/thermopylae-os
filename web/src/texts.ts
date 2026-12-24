@@ -316,6 +316,7 @@ export const t = {
     unsafe: (v: string) => `Version ${v} has a known security problem. Please update.`, problem: (p: string) => `It does not run: ${p}.`, old: (v: string) => `Version ${v} is older than the latest one.`,
     data: 'The data of this package is still on the router, for example its keys. It is used again if you install it again.', wipe: 'Delete its data', wipeAsk: (n: string) => `Delete everything ${n} has stored on this router? This cannot be undone.`,
     unsupported: 'This edition of thermopylae-os cannot install packages.',
+    development: 'This is a development image, made for tests. It gets no packages and no updates from our server. A package that you have as a file can be installed on the console: thermo package install NAME FILE.',
   },
   containers: {
     title: 'Containers', intro: 'Small services that run on the router itself, such as a DNS filter or a home automation server. They are in a network of their own: nothing reaches them unless you say so, and routing goes on whatever they do.',
@@ -345,7 +346,8 @@ export const t = {
     supported: (d: string) => `Supported until ${d}.`,
     noNews: 'The router could not ask for updates:', checked: (d: string) => `Last looked on ${d}.`, never: 'The router has not looked for updates yet.',
     daily: 'Look for updates every day', dailyHint: 'The router asks our server in the EU which version is the newest. The server keeps no record of who asks.',
-    unsupported: 'This edition of thermopylae-os is updated with Docker, not here.', show: 'Show what is new', toRestart: 'Go to the restart',
+    unsupported: 'This edition of thermopylae-os is updated with Docker, not here.',
+    development: 'This is a development image, made for tests. It gets no updates, also not for security. For updates, install a release.', show: 'Show what is new', toRestart: 'Go to the restart',
   },
   assistant: {
     title: 'Assistant', intro: 'An AI model that explains your router and proposes changes. It never changes anything by itself: you review each proposal and apply it like your own changes. Off unless you turn it on.',
