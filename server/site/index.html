@@ -31,6 +31,8 @@ a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radi
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 30px 44px; margin-top: 34px; } .grid p { color: var(--soft); margin-top: 6px; }
 .grid > div { border-top: 1px solid var(--line); padding-top: 16px; }
 .shot { background: var(--field); } .shot img { display: block; width: 100%; height: auto; margin-top: 28px; border-radius: 10px; border: 1px solid var(--line); } .shot p { margin-top: 12px; color: var(--soft); }
+.more { display: grid; grid-template-columns: 1fr .79fr .36fr; gap: 0 24px; align-items: start; } .more figure { margin: 0; } .more figcaption { margin-top: 10px; font-size: 15px; color: var(--soft); }
+@media (max-width: 900px) { .more { grid-template-columns: 1fr; } .more .phone { max-width: 320px; } }
 .lines { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 26px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 40px 64px; } ul { padding-left: 1.1em; margin-top: 18px; } li { margin-top: 8px; }
 footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); } footer p + p { margin-top: 8px; }
@@ -103,6 +105,14 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <h2>Everything at a glance, in your browser</h2>
   <img src="/dashboard-n100.png" width="1920" height="1706" alt="The dashboard of a router: throughput, processor, memory, temperature, attacks and services." loading="lazy">
   <p>A real router: a mini PC with an Intel N100, running a test version on 24 December 2026. Addresses and device names are replaced.</p>
+  <div class="more">
+    <figure><img src="/devices-n100.png" width="1920" height="1809" alt="The devices of each network, of the WireGuard server, and of NetBird, with their addresses." loading="lazy"><figcaption>Your devices, by network and by VPN</figcaption></figure>
+    <div>
+      <figure><img src="/latency-n100.png" width="1920" height="1187" alt="Charts of latency, jitter and packet loss over an hour." loading="lazy"><figcaption>Latency, jitter and packet loss, for up to a year</figcaption></figure>
+      <figure><img src="/ports-n100.png" width="1920" height="1050" alt="The four ports of the mini PC, what each is for, and its speed." loading="lazy"><figcaption>The ports. Several of them work as a switch</figcaption></figure>
+    </div>
+    <figure class="phone"><img src="/phone-n100.png" width="780" height="2006" alt="The dashboard on a phone." loading="lazy"><figcaption>On a phone, too</figcaption></figure>
+  </div>
 </div></section>
 <section class="band"><div class="two">
   <div id="today"><h2>Working today</h2><ul>
