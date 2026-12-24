@@ -1,0 +1,31 @@
+#!/bin/bash
+# Fill a directory for the transfer stick, for release/offline. On the build
+# computer, not in the build container: it saves that container's image.
+#   release/kit OUT [UNSIGNED-BUILD [PACKAGES]]
+# UNSIGNED-BUILD  the directory <version> of an unsigned release build from CI
+# PACKAGES        a tar archive of what packages/build made: a USB stick keeps no
+#                 links and no permissions, and neither does Windows
+# Prints the checksum to write on paper. No key is needed here.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
+out=$1; mkdir -p "$out"; out=$(cd "$out" && pwd); build=${2:-}; packages=${3:-}
+[ -z "$(ls -A "$out")" ] || { echo "$out is not empty" >&2; exit 1; }
+[ -z "$build" ] || build=$(cd "$build" && pwd)
+[ -z "$packages" ] || packages=$(realpath "$packages")
+cd "$(dirname "$0")/.."
+[ -z "$(git status --porcelain)" ] || { echo "commit your changes first: the kit holds a commit" >&2; exit 1; }
+commit=$(git rev-parse HEAD)
+# The shell on Windows would change the path.
+MSYS_NO_PATHCONV=1 docker save thermopylae-builder:f45 > "$out/builder.tar"
+git -c core.autocrlf=false archive --format=tar HEAD > "$out/source.tar"
+git show HEAD:release/offline > "$out/offline"
+if [ -n "$build" ]; then
+	(cd "$build" && sha256sum --quiet -c BUNDLE.SHA256SUMS)
+	mkdir "$out/unsigned"; cp -r "$build" "$out/unsigned/"
+fi
+[ -z "$packages" ] || cp "$packages" "$out/packages.tar"
+cd "$out"
+find . -type f ! -name KIT.SHA256SUMS -print0 | sort -z | xargs -0 sha256sum | sed 's/ \*/  /' > KIT.SHA256SUMS
+echo "commit $commit"
+echo "Write this on your paper, the checksum of the kit:"
+sha256sum KIT.SHA256SUMS | cut -c1-64 | fold -w 16 | sed 's/^/    /'

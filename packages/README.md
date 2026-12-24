@@ -34,9 +34,9 @@ Suricata is C and Rust, with many libraries, for two kinds of processors. Rather
 | Stops | Nothing | Malware, its servers, attacks and stolen logins; other rules only tell |
 | If it is slow | It misses packets, and counts them; traffic is never slowed down | Traffic slows down to what it can look at |
 | If it stops | Nothing changes | The queue lets everything through ("bypass") |
-| Throughput, 2 cores | Routing as without it; Suricata looks at about 600 Mbit/s to 1 Gbit/s, and misses some beyond that | About 300 to 600 Mbit/s |
+| Throughput, 2 cores | Routing as without it; Suricata looks at about 600 Mbit/s to 1 Gbit/s, and misses some beyond that | About 300 to 600 Mbit/s (estimate, not measured on real hardware) |
 
-The throughput is an estimate from Suricata's own figures, for ET Open with Hyperscan, on an N100 or a Proxmox VM with 2 cores: about 300 to 500 Mbit/s for each core that it has for itself. Encrypted connections cost little: after their start, Suricata hands them back to the kernel, which then passes them by (`bypass`, a bit of the connection's mark). The VM test prints the memory; `tests/vm/throughput.py` measures speed.
+Both throughputs are an estimate, not measured on real hardware. It comes from Suricata's own figures, for ET Open with Hyperscan, on an N100 or a Proxmox VM with 2 cores: about 300 to 500 Mbit/s for each core that it has for itself. Encrypted connections cost little: after their start, Suricata hands them back to the kernel, which then passes them by (`bypass`, a bit of the connection's mark). The VM test prints the memory; `tests/vm/throughput.py` measures speed.
 
 **Memory.** ET Open, without the kinds of rules a router does not need, is about 40,000 rules, which take about 400 MB. The limits of its traffic (flows, streams) add at most 300 MB, and in practice little. The service may use 900 MB and goes first if memory runs out. On a VM with 2 GB, that leaves enough for the router.
 

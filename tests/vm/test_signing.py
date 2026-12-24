@@ -2,7 +2,7 @@
 """Release signing, with throwaway keys only: an unsigned build as CI makes it,
 signed by release/sign, booted with Secure Boot, and updated with the backup key.
 Usage: test_signing.py   Runs in the build container, from the repository."""
-import glob, os, shutil, subprocess, sys
+import glob, os, shutil, subprocess, sys, pexpect
 from vm import ARCH, FIRMWARE_LIMIT, HANDOVER, VM, clone, online, step
 
 work = "/work/signing"
@@ -14,6 +14,13 @@ def sh(cmd, check=True, **env):
     if check and p.returncode:
         raise AssertionError(f"[{cmd}] exited {p.returncode}:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
     return p
+
+
+def in_terminal(cmd, **env):
+    """As the owner runs it: some tools ask questions, but only in a terminal."""
+    out, code = pexpect.run(f"bash -c '{cmd}'", timeout=600, withexitstatus=True, encoding="utf8", env={**os.environ, **env})
+    assert code == 0, f"[{cmd}] in a terminal: {'it waits for an answer' if code is None else f'exited {code}'}\n{out[-2000:]}"
+    return out
 
 
 def bundle(d):
@@ -105,7 +112,7 @@ try:
     finally: old.kill()
 
     step("signed with the primary keys, and packaged")
-    print(sh(f"bash release/sign {b} {keys}", BUNDLE_SHA256=bundle(b)).stdout.strip())
+    print(in_terminal(f"bash release/sign {b} {keys}", BUNDLE_SHA256=bundle(b)).strip())
     assert sh(f"bash release/sign {b} {keys}", check=False, BUNDLE_SHA256=bundle(b)).returncode, "signing twice"
     sh(f"bash packaging/package.sh qcow2 iso > {work}/package.log 2>&1", VERSION="0.2.0", PROFILE="dev", OUT=f"{work}/out", KEYS_DIR=keys)
     for f in (f"{b}/thermopylae-os_0.2.0.efi", f"{b}/installer/thermopylae-installer.efi"):

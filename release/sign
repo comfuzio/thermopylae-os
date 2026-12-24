@@ -69,7 +69,8 @@ sign_efi "$keys" "$which" "$t/loader.efi"
 mcopy -o "$t/loader.efi" e:/EFI/systemd/"$loader"
 mcopy -o "$t/loader.efi" e:/EFI/BOOT/"$boot"
 mcopy -o "$uki" e:/EFI/Linux/"$uki"
-for d in e:/loader/keys e:/loader/keys/auto; do mmd "$d" 2>/dev/null || true; done
+# -D s: skip one that exists. In a terminal, mmd would ask, and wait for ever.
+for d in e:/loader/keys e:/loader/keys/auto; do mmd -D s "$d" 2>/dev/null || true; done
 for var in PK KEK db; do mcopy -o "$keys/auto/$var.auth" e:/loader/keys/auto/"$var.auth"; done
 if [ -n "${ALSO_TRUST:-}" ]; then
 	db_auth "$keys" "$t/db.auth" "$keys/secureboot.crt" "$keys/secureboot-backup.crt" "$ALSO_TRUST"/secureboot.crt "$ALSO_TRUST"/secureboot-backup.crt
