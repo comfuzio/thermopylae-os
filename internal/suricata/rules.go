@@ -62,6 +62,27 @@ var inside = map[int]int{
 	2019492: destination,
 }
 
+// games are rules that only say that somebody plays, which ET Open has outside
+// of its file for games: Steam (two rules) and WildTangent.
+var games = []int{2028650, 2028651, 2021384}
+
+// harmless makes a rule tell with the lowest priority if it only says which
+// program somebody uses, such as a torrent client, Tor or Dropbox. ET Open calls
+// that a "policy violation", which Suricata ranks as high as malware: right for a
+// company that forbids it, a false alarm at home. Not the others of that kind,
+// such as phishing.
+func harmless(rule string) string {
+	m := classRe.FindStringSubmatch(rule)
+	if m == nil || strings.TrimSpace(m[1]) != "policy-violation" || !informsRe.MatchString(rule) {
+		return rule
+	}
+	i := strings.LastIndexByte(rule, ')')
+	if i < 0 {
+		return rule
+	}
+	return strings.TrimRight(rule[:i], " ") + " priority:3;)" + rule[i+1:]
+}
+
 // Where the address is in a rule: "alert udp SOURCE port -> DESTINATION port (".
 const source, destination = 2, 5
 
@@ -88,6 +109,7 @@ func outside(rule string) string {
 var (
 	sidRe     = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
 	classRe   = regexp.MustCompile(`[;(]\s*classtype\s*:\s*([^;]+);`)
+	informsRe = regexp.MustCompile(`signature_severity Informational|msg\s*:\s*"(?:ET|GPL) P2P `)
 	countRe   = regexp.MustCompile(`(\d+) rules successfully loaded, (\d+) rules failed`)
 	bypassRe  = regexp.MustCompile(`[;(]\s*bypass\s*;`)
 	versionRe = regexp.MustCompile(`^[0-9A-Za-z.-]{1,32}$`)
@@ -250,8 +272,10 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, b, 0o640)
 }
 
-// Prepare writes the rules Suricata runs with: without those turned off, some
-// of them not for what your own devices do (see inside), and in IPS mode with "drop" for the kinds of rules that stop a connection.
+// Prepare writes the rules Suricata runs with: without those turned off and
+// those on games, some of them not for what your own devices do (see inside) or
+// with a low priority (see harmless), and in IPS mode with "drop" for the kinds
+// of rules that stop a connection.
 func Prepare(from, to string, s Settings) error {
 	in, err := os.Open(from)
 	if err != nil {
@@ -268,10 +292,10 @@ func Prepare(from, to string, s Settings) error {
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		if slices.Contains(s.Ignore, sid(line)) {
+		if id := sid(line); slices.Contains(s.Ignore, id) || slices.Contains(games, id) {
 			continue
 		}
-		line = outside(line)
+		line = harmless(outside(line))
 		if s.Mode == "ips" && strings.HasPrefix(line, "alert ") {
 			if m := classRe.FindStringSubmatch(line); m != nil && slices.Contains(stopped, strings.TrimSpace(m[1])) {
 				line = "drop" + strings.TrimPrefix(line, "alert")

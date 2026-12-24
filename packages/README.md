@@ -44,5 +44,7 @@ The throughput is an estimate from Suricata's own figures, for ET Open with Hype
 
 **Normal traffic at home.** Seven rules that mean strangers on the internet also fire on what devices do all day: searches for a TV or speaker (SSDP: 2019102, 2064797), UPnP (2030272, 2101384) and NAT-PMP (2019490, 2019491, 2019492). In IPS mode, 2064797 would even stop such searches. For your own networks these rules are left out, for everybody else they stay (`inside` in `internal/suricata/rules.go`). They were found by running all of ET Open on recordings of normal SSDP, UPnP, NAT-PMP, mDNS and DHCP; the last two set off nothing. One gap: a device that searches from its public IPv6 address still counts as a stranger.
 
+**Programs, not attacks.** ET Open ranks "somebody uses a torrent client, Tor or Dropbox" (`policy-violation`) as high as malware. The router still tells, with the lowest severity. Rules that only say that somebody plays (Steam 2028650 and 2028651, WildTangent 2021384) are left out, like the file for games (`games` and `harmless` in `internal/suricata/rules.go`).
+
 **Alerts** go to the Security page, and as events of the router: severity 1, and what IPS stopped, as warnings.
 

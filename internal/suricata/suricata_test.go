@@ -149,6 +149,38 @@ func TestOutside(t *testing.T) {
 	}
 }
 
+// Playing and sharing files is no malware.
+func TestHarmless(t *testing.T) {
+	const torrent = `alert udp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET P2P BitTorrent DHT ping request"; content:"x"; classtype:policy-violation; sid:2008581; rev:5; metadata:confidence High, signature_severity Informational;)`
+	for rule, want := range map[string]string{
+		torrent: strings.TrimSuffix(torrent, ")") + " priority:3;)",
+		`alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown;)`: `alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown; priority:3;)`,
+		// These stay as they are.
+		`alert tcp any any -> any any (msg:"ET PHISHING x"; classtype:policy-violation; sid:1; metadata:signature_severity Major;)`:       "",
+		`alert tcp any any -> any any (msg:"ET MALWARE x"; classtype:trojan-activity; sid:2; metadata:signature_severity Informational;)`: "",
+		`alert tcp any any -> any any (msg:"ET P2P Phatbot"; classtype:trojan-activity; sid:3;)`:                                          "",
+	} {
+		if want == "" {
+			want = rule
+		}
+		if got := harmless(rule); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	dir := t.TempDir()
+	steam := `alert http any any -> any any (msg:"ET USER_AGENTS Steam HTTP Client User-Agent"; classtype:policy-violation; sid:2028651; rev:3;)`
+	if err := os.WriteFile(dir+"/all", []byte(steam+"\n"+torrent+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prepare(dir+"/all", dir+"/run", Settings{Mode: "ips"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(dir + "/run")
+	if got := string(b); strings.Contains(got, "Steam") || !strings.HasPrefix(got, "alert ") || !strings.Contains(got, " priority:3;)") {
+		t.Error(got)
+	}
+}
+
 func TestGood(t *testing.T) {
 	old := &RuleSet{Version: "100", Rules: 30000}
 	for _, c := range []struct {
