@@ -731,7 +731,7 @@ type overlay struct {
 func overlays(c *config.Config) []overlay {
 	var out []overlay
 	if t := c.Tailscale; t != nil {
-		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + config.Tailnet.String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
+		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + c.TailscaleRange().String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
 	}
 	if b := c.NetBird; b != nil {
 		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + c.NetBirdRange().String()}, b.Manage, b.Networks})

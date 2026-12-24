@@ -27,6 +27,7 @@ function fix(u: Use): [number, string] {
     case 'wgserver': return [4, `change the range of WireGuard server ${u.name}`]
     case 'netbird': return [3, 'give NetBird another range in its dashboard, under Settings, Networks, then enter it here as the range of netbird']
     case 'zerotier': return [3, `give ZeroTier network ${u.name} another range in its controller`]
+    case 'tailscale': return [1, 'limit Tailscale to another part of 100.64.0.0/10 with an IP pool in its admin console, then enter it here as the range of tailscale']
     case 'vpn': return [2, 'ask your VPN provider for a configuration with other addresses']
     default: return [0, 'this range is fixed']
   }
@@ -38,11 +39,14 @@ const collide = (a: Use, b: Use) => {
   const p = range(a), q = range(b)
   return p.first <= q.last && q.first <= p.last && clash(a.kind, b.kind) && (a.kind !== b.kind || a.name !== b.name)
 }
+const bothFix = "enter the range that each of them really uses. NetBird's is in its dashboard, under Settings, Networks. Tailscale can be limited to a part of 100.64.0.0/10 with an IP pool in its admin console"
 /** A single address without its /32. */
 export const short = (s: string) => s.replace(/\/32$/, '')
 export function message({ a, b }: Conflict) {
   const [ra, fa] = fix(a), [rb, fb] = fix(b)
-  return `${describe(a)} (${short(a.range)}) and ${describe(b)} (${short(b.range)}) overlap: ${ra > rb ? fa : fb}`
+  // Both take a part of the same large range, so often there is room for both.
+  const both = [a.kind, b.kind].sort().join('/') === 'netbird/tailscale'
+  return `${describe(a)} (${short(a.range)}) and ${describe(b)} (${short(b.range)}) overlap: ${both ? bothFix : ra > rb ? fa : fb}`
 }
 
 /** Every IPv4 range a configuration takes, as the router lists them. */
@@ -62,7 +66,7 @@ export function uses(c: Config): Use[] {
     if (v.dns && v.dns !== v.address) add('vpn', v.name, v.dns, true)
   }
   const has = (n: string) => !!c.packages?.some((p) => p.name === n)
-  if (has('tailscale')) add('tailscale', undefined, TAILNET)
+  if (has('tailscale')) add('tailscale', undefined, c.tailscale?.range || TAILNET)
   if (has('netbird')) add('netbird', undefined, c.netbird?.range || TAILNET)
   for (const z of c.zerotier ?? []) add('zerotier', z.name, z.range)
   for (const w of c.wireguard ?? []) if (w.range) add('wgserver', w.name, w.range)
@@ -88,7 +92,7 @@ const areas = ['10.100.0.0/14', '10.104.0.0/13', '10.112.0.0/12', '10.128.0.0/9'
 export function freeRange(all: Use[], kind: Kind, bits: number): string {
   if (bits < 8 || bits > 30) return ''
   const taken = all.map((u) => ({ u, p: range(u) }))
-  for (const area of areas) {
+  for (const area of kind === 'tailscale' ? [parsePrefix(TAILNET)!] : areas) {
     if (area.bits > bits) continue
     const step = 2 ** (32 - bits)
     for (let a = area.first; a <= area.last; a += step) {
