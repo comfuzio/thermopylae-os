@@ -32,13 +32,17 @@ offline() {
 	say "1. No network, no swap"
 	command -v nmcli >/dev/null && nmcli networking off || true
 	command -v rfkill >/dev/null && rfkill block all || true
-	swapoff -a
 	# Or the desktop mounts every stick, and asks for its passphrase itself.
 	# What it mounted before, such as the transfer stick, stays.
 	systemctl mask --quiet --runtime --now udisks2.service 2>/dev/null || true
-	sleep 2
+	# Last: systemd turns swap on again when anything above makes it reload.
+	local i off=0
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		if [ -n "$(swapon --show --noheadings)" ]; then swapoff -a; off=0; else off=$((off + 1)); fi
+		[ $off -lt 3 ] || break
+		sleep 1
+	done
 	[ -z "$(ip route show default; ip -6 route show default)" ] || die "this computer still has a network. Unplug the cable, turn Wi-Fi off, and start again."
-	local i
 	for i in /sys/class/net/*; do
 		[ -e "$i/device" ] || continue
 		[ "$(cat "$i/carrier" 2>/dev/null || echo 0)" != 1 ] || die "a network cable is plugged in (${i##*/}). Unplug it, and start again."
@@ -88,7 +92,7 @@ new_stick() { # new_stick A|B: choose, erase, encrypt and open it
 	sleep 3; udevadm settle
 	list=$(for d in $(sticks); do [ "$d" = "${used:-}" ] || echo "$d"; done)
 	[ -n "$list" ] || die "no USB stick found"
-	[ "$(wc -l <<<"$list")" = 1 ] || { lsblk -dpo NAME,SIZE,MODEL $list; die "more than one USB disk. Leave only the stick for keys $s in, and start again."; }
+	[ "$(wc -l <<<"$list")" = 1 ] || { xargs lsblk -dpo NAME,SIZE,MODEL <<<"$list"; die "more than one USB disk. Leave only the stick for keys $s in, and start again."; }
 	d=$list
 	echo; lsblk -po NAME,SIZE,MODEL,LABEL,FSTYPE "$d"; echo
 	echo "EVERYTHING on this stick will be erased."
