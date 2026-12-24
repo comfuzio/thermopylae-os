@@ -20,7 +20,14 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 
 **Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
 
-![The dashboard, with made-up data](docs/images/dashboard.png)
+![The dashboard of a real router](docs/images/dashboard.png)
+
+| | |
+|---|---|
+| ![Devices by network and by VPN](docs/images/devices.png) | ![Latency, jitter and packet loss of the last hour](docs/images/latency.png) |
+| ![The four ports and their speed](docs/images/ports.png) | ![The dashboard on a phone](docs/images/dashboard-phone.png) |
+
+The pictures show the readings of a real router: a mini PC with an Intel N100, running a test version on 24 December 2026. Addresses and the names of devices are replaced.
 
 | Document | Content |
 |---|---|
