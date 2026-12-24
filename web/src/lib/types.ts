@@ -125,7 +125,7 @@ export interface Status {
 export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended'; keys?: string[] }
 /** What is new in one version. Plain text: never show it as HTML. */
 export interface Release { version: string; intro?: string; groups: { kind: '' | 'security' | 'new' | 'changed' | 'fixed' | 'removed'; items: string[] }[] }
-export interface Update extends System { supported: boolean; latest: string; news: Release[]; history: Release[]; checked: string | null; check: Progress; install: Progress }
+export interface Update extends System { supported: boolean; development?: boolean; latest: string; news: Release[]; history: Release[]; checked: string | null; check: Progress; install: Progress }
 export interface Cloud {
   supported: boolean; updates: boolean; report: Record<string, unknown>
   linked: boolean; account?: string; since?: string; contact?: string; problem?: string; sent?: unknown; ended?: string
@@ -135,7 +135,7 @@ export interface Package {
   name: string; title: string; about: string; service: string; license: string; memory_mb: number
   version: string; versions: string[]; latest: string; size: number; unsafe: string[]; data: boolean; problem?: string; fetch: Progress
 }
-export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
+export interface Packages { supported: boolean; development?: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 /** Processor, memory and temperature: now, and one value a minute, the newest last (null: not measured). */

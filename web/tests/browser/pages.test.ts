@@ -1066,6 +1066,23 @@ test('a version that did not start, and no daily check', async ({ page: p }) => 
   await expect(p.getByLabel('Look for updates every day')).not.toBeChecked()
 })
 
+test('a development image says that it gets no updates', async ({ page: p }) => {
+  await steer(p, { development: true })
+  const asked: string[] = []
+  p.on('request', (r) => { if (/update\/check|packages\/fetch/.test(r.url())) asked.push(r.url()) })
+  await open(p, '/settings/updates')
+  await expect(p.getByText('This is a development image, made for tests. It gets no updates', { exact: false })).toBeVisible()
+  await expect(button(p, 'Look for updates')).toBeHidden()
+  await expect(p.getByLabel('Look for updates every day')).toBeHidden()
+  await expect(p.getByText('has not looked for updates yet', { exact: false })).toBeHidden()
+  await expect(button(p, 'Restart the router')).toBeVisible()
+  await p.goto('/settings/packages')
+  await expect(p.getByText('It gets no packages and no updates from our server.', { exact: false })).toBeVisible()
+  await expect(button(p, 'Look for updates')).toBeHidden()
+  await expect(p.getByText('Choose “Look for updates”', { exact: false })).toBeHidden()
+  expect(asked).toEqual([])
+})
+
 test('link the router to the cloud, and end it', async ({ page: p }) => {
   await open(p, '/settings/cloud')
   await expect(p.getByText('"name": "gate"')).toBeVisible()
