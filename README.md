@@ -22,6 +22,13 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 
 ![The dashboard, with made-up data](docs/images/dashboard.png)
 
+| | |
+|---|---|
+| ![WireGuard servers and their devices](docs/images/vpn.png) | ![Devices by network and by VPN](docs/images/devices.png) |
+| ![Alerts](docs/images/alerts.png) | ![Blocking ads for each network](docs/images/blocking.png) |
+
+All pictures show made-up data.
+
 | Document | Content |
 |---|---|
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
@@ -37,7 +44,11 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, your own TVs can watch the provider's TV, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider. Each network can be sent through a chosen connection or VPN |
-| VPN | WireGuard to a provider, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
+| VPN to a provider | WireGuard, imported from the provider's file. A kill switch, so a network that must use the VPN never leaks when it fails |
+| WireGuard servers | Reach home from anywhere, with a QR code or a file for each device. Several servers, each with its own port, keys and devices. Each device reaches the router, some networks, or everything and the internet through home. The router cuts off a flood of strange packets, and tells about it |
+| Alerts | Connections, VPNs, undone changes and more, in the web interface, by Discord, Telegram, email or as notifications of the browser |
+| Dashboard | Load, services, attacks, latency, and which devices use the most traffic. Never with whom they talk |
+| DNS blocking | Ads and other names, for each network, with lists you choose |
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
@@ -61,17 +72,12 @@ Everything here passes automated tests in virtual machines, with simulated provi
 |---|---|
 | The first early-access release: the owner's keys, and a test of the signed image on Proxmox and on a mini PC | |
 | The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
-| Seeing and undoing your own changes in `/etc` | [#27](https://github.com/comfuzio/thermopylae-os/pull/27) |
-| A clearer look for the web interface, with a colour for each network | [#47](https://github.com/comfuzio/thermopylae-os/pull/47) |
-| Alerts: in the web interface and on Discord | [#49](https://github.com/comfuzio/thermopylae-os/pull/49), [#51](https://github.com/comfuzio/thermopylae-os/pull/51), [#52](https://github.com/comfuzio/thermopylae-os/pull/52) |
+| The graphics chip for a container, such as a video server: off by default, and only after a trial on a real mini PC | [the plan](docs/plan-graphics.md) |
 
 Planned next:
 
-- alerts by Telegram, email and webhooks ([#33](https://github.com/comfuzio/thermopylae-os/issues/33));
-- a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
-- latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
-- Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
-- an optional AI assistant that explains the router and proposes changes for you to review, with Mistral, your own model, Claude, OpenAI or Gemini ([docs/assistant.md](docs/assistant.md)).
+- NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
+- Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
 
 ## Use
 

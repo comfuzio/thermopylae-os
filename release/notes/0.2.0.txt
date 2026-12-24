@@ -1,6 +1,49 @@
+EARLY ACCESS: not for production, and not as your only router. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server.
+
+Before you update: once you save a WireGuard server with this version, version 0.1.0 can no longer read your settings.
+
+Security:
+- More than one try at a time to guess the password is refused, for each address. Very many or very slow requests can no longer use up the memory of the web interface.
+- Names on the internet that point to this router, to your networks or to other private addresses are not answered in any form, also over IPv6.
+- The keys that sign updates can be replaced and withdrawn. Routers follow the new ones by themselves.
+
 New:
+- WireGuard servers: your phone or laptop reaches home from anywhere. You can have several, each with its own port, keys and devices. For each device you choose what it reaches: only the router, some networks, or everything and the internet through home. It gets a QR code or a file, and can be turned off without losing its keys.
+- The router watches these servers. It cuts off a flood of packets from strangers, and tells you about it. It also tells when a device connects from a network it never used before.
+- Alerts, when an internet connection or a VPN fails or comes back, when a change is undone, when a port keeps losing its link, and more. You see them in the web interface, and get them by Discord, Telegram, email or as notifications of your browser. You choose which, for each of them.
+- The dashboard shows processor, memory and temperature, whether all services run, who tried to get in, which containers the internet can reach, and which devices use the most traffic. It never keeps with whom a device talked.
 - The Devices page groups devices by network, and shows the devices of each VPN: WireGuard server, Tailscale, NetBird and ZeroTier. ZeroTier does not tell the router who else is in a network, so its list shows only members that talked to the router lately.
 - One click copies any IP or MAC address on that page.
+- Block ads and other unwanted names, for each network, with lists you choose. You can pause it, and allow single names.
+- Your own DNS server, such as a Pi-hole. Then nobody else is asked.
+- Suricata, as an optional package: it looks for known attacks and malware in your traffic, and tells you. If you like, it also stops them. That costs speed, and we have not measured yet how much on real hardware.
+- ZeroTier, as an optional package.
+- CrowdSec: block an address by hand, unblock one at once, and join its console.
+- Containers: small services on the router itself, in a network of their own behind the firewall. A docker-compose file can be read in.
+- Smart queues: calls and games stay quick while somebody downloads. They are for connections with a known speed, which you enter.
+- Latency, jitter and loss of each connection, now and in the past.
+- The speed of each port, with a hint when a bad cable makes it slow.
+- Several ports as a switch: a loop between two cables is found and stopped.
+- Your provider's TV on your own devices, without the provider's box.
+- Tools to find a fault: ping, route, DNS, ports, devices in a network, recording traffic for Wireshark, and "Why is this blocked?".
+- A report for whoever helps you, without passwords and keys. You read it first, and the router sends it to nobody.
+- A settings file, encrypted with your own password, for a reinstall or a new router.
+- A terminal in the web interface. It is off, and asks for the password each time.
+- An assistant that explains the router and proposes changes. It is off, and needs a key of an AI provider or a model of your own. You see what is sent before it is sent, and it never changes anything itself. We tested it with a pretend provider only.
+- What changed in a version is shown before you install it, also for the versions you skipped.
+- See what you changed in /etc, and go back, with "thermo etc".
+- More ready-made address lists, for services that check your website and for webhooks.
 
 Changed:
 - Names on the internet that point to an address from 100.64.0.0 to 100.127.255.255 are no longer answered, as before for other private addresses. Providers and VPNs such as Tailscale use these addresses. If you reach a device that way, use its address instead of the public name.
+- Connections that the firewall has let through take a shorter way through the router. You can turn this off under Settings, System.
+- VPN has its own place in the menu. On a phone, more pages are under "More".
+- Addresses used twice, by networks, connections and VPNs, are refused with a message that names both.
+
+Fixed:
+- An internet connection whose cable or card failed for a moment comes back by itself.
+- When a provider takes back an IPv6 prefix, the networks keep IPv6 from another provider.
+- A router whose clock is slightly behind can install updates.
+- The web interface opens when the disk is full.
+- After an update, the firewall uses the rules of the new version at once.
+- Setup with cloud-init waits for the network cards, and makes no account that nobody asked for.
