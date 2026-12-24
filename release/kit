@@ -13,6 +13,7 @@ out=$1; mkdir -p "$out"; out=$(cd "$out" && pwd); build=${2:-}; packages=${3:-}
 [ -z "$packages" ] || packages=$(cd "$packages" && pwd)
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first: the kit holds a commit" >&2; exit 1; }
+commit=$(git rev-parse HEAD)
 # The shell on Windows would change the path.
 MSYS_NO_PATHCONV=1 docker save thermopylae-builder:f45 > "$out/builder.tar"
 git -c core.autocrlf=false archive --format=tar HEAD > "$out/source.tar"
@@ -24,6 +25,6 @@ fi
 [ -z "$packages" ] || cp -r "$packages" "$out/packages"
 cd "$out"
 find . -type f ! -name KIT.SHA256SUMS -print0 | sort -z | xargs -0 sha256sum | sed 's/ \*/  /' > KIT.SHA256SUMS
-echo "commit $(git -C "$OLDPWD" rev-parse HEAD)"
+echo "commit $commit"
 echo "Write this on your paper, the checksum of the kit:"
 sha256sum KIT.SHA256SUMS | cut -c1-64 | fold -w 16 | sed 's/^/    /'
