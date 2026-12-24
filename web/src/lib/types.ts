@@ -67,7 +67,7 @@ export interface AlertChannel {
   server?: string; port?: number; security?: 'starttls' | 'tls'; user?: string; password?: string; from?: string; to?: string[]
 }
 
-export interface Tailscale { control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
+export interface Tailscale { range?: string; control_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
 /** One ZeroTier network the router is in. Its interface is zt-NAME. */
 export interface ZeroTierNet { name: string; id: string; range: string; manage?: boolean; networks?: string[] }
 export interface NetBird { range?: string; management_url?: string; hostname?: string; manage?: boolean; networks?: string[] }
@@ -108,7 +108,7 @@ export interface Status {
   wans: { name: string; port: string; service?: boolean; address?: string; gateway?: string; up: boolean; problem?: string; address6?: string; prefix6?: string; up6?: boolean }[]
   vpns: { name: string; address: string; endpoint: string; up: boolean }[]
   networks?: { name: string; ipv6: string[]; no_ipv6?: string }[]
-  tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string }
+  tailscale?: { state: 'starting' | 'login' | 'approval' | 'up' | 'down'; name?: string; tailnet?: string; address: string[]; devices: number; login_url?: string; health?: string; problem?: string }
   netbird?: { state: 'starting' | 'login' | 'connecting' | 'up' | 'stopped'; name?: string; address?: string; devices: number; login_url?: string; problem?: string }
   zerotier?: { state: 'starting' | 'up'; node?: string; online: boolean; networks: { name: string; id: string; state: 'joining' | 'approval' | 'up' | 'left'; address?: string; problem?: string }[] }
   /** seen: when each device last connected, in Unix seconds; 0: not since the router started. */
