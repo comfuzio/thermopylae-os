@@ -116,7 +116,7 @@ class Shell {
         await post(`/api/terminal/${id}`, { seen }, 20)
         if (id === this.id) this.confirmed = seen
       } catch (e) {
-        if (e instanceof Refused) break
+        if (e instanceof Refused && (e.status === 401 || e.status === 404)) break
         await new Promise((f) => setTimeout(f, 1000))
       }
     }
@@ -136,14 +136,12 @@ class Shell {
       this.size = null
       try {
         await post(`/api/terminal/${id}`, { ...(data ? { data: encode(data) } : {}), ...size }, 20)
-      } catch (e) {
+      } catch {
         if (id !== this.id) break
-        if (e instanceof Refused && e.status === 404) this.end('')
-        else {
-          // They may have arrived or not. Sending them twice would be worse.
-          this.lost = true
-          this.keys = ''
-        }
+        // They may have arrived or not. Sending them twice would be worse. Not
+        // the end, even if the router says so: the stream still brings the last output.
+        this.lost = true
+        this.keys = ''
         break
       }
     }
