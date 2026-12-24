@@ -45,6 +45,46 @@ var stopped = []string{"trojan-activity", "domain-c2", "command-and-control", "e
 	"attempted-admin", "attempted-user", "successful-admin", "successful-user", "shellcode-detect", "credential-theft",
 	"targeted-activity"}
 
+// inside are rules that also fire on what devices at home do all day: looking for
+// a TV or a speaker (SSDP), asking it to tell what changes (UPnP), and asking for
+// an open port (NAT-PMP). The rules mean strangers on the internet, but ET Open
+// writes "any", or $EXTERNAL_NET, which is "any" here so that attacks between your
+// own devices are found. They stay, but not for your own networks at this end.
+// Found by running all of ET Open on recordings of normal SSDP, UPnP, NAT-PMP,
+// mDNS and DHCP, on 24 December 2026. mDNS and DHCP set off none.
+var inside = map[int]int{
+	2019102: source,      // a search for everything, taken for a scan before a flood
+	2064797: source,      // every search that gets an answer, taken for an attack: IPS mode would stop it
+	2030272: source,      // asking a speaker or TV for its news
+	2101384: source,      // a device that says to another one that it is there
+	2019490: destination, // answers to who asked for a port, taken for answers to the internet
+	2019491: destination,
+	2019492: destination,
+}
+
+// Where the address is in a rule: "alert udp SOURCE port -> DESTINATION port (".
+const source, destination = 2, 5
+
+// outside makes one of those rules skip your own networks. If ET Open changes
+// what it says there, it is left as it is.
+func outside(rule string) string {
+	at, ok := inside[sid(rule)]
+	if !ok {
+		return rule
+	}
+	f := strings.SplitN(rule, " ", 8)
+	if len(f) < 8 || f[4] != "->" {
+		return rule
+	}
+	switch f[at] {
+	case "any", "$EXTERNAL_NET":
+		f[at] = "!$OWN_NET"
+	default:
+		f[at] = strings.Replace(f[at], ",$EXTERNAL_NET]", ",!$OWN_NET]", 1)
+	}
+	return strings.Join(f, " ")
+}
+
 var (
 	sidRe     = regexp.MustCompile(`[;(]\s*sid\s*:\s*(\d+)\s*;`)
 	classRe   = regexp.MustCompile(`[;(]\s*classtype\s*:\s*([^;]+);`)
@@ -210,8 +250,8 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, b, 0o640)
 }
 
-// Prepare writes the rules Suricata runs with: without those turned off, and
-// in IPS mode with "drop" for the kinds of rules that stop a connection.
+// Prepare writes the rules Suricata runs with: without those turned off, some
+// of them not for what your own devices do (see inside), and in IPS mode with "drop" for the kinds of rules that stop a connection.
 func Prepare(from, to string, s Settings) error {
 	in, err := os.Open(from)
 	if err != nil {
@@ -231,6 +271,7 @@ func Prepare(from, to string, s Settings) error {
 		if slices.Contains(s.Ignore, sid(line)) {
 			continue
 		}
+		line = outside(line)
 		if s.Mode == "ips" && strings.HasPrefix(line, "alert ") {
 			if m := classRe.FindStringSubmatch(line); m != nil && slices.Contains(stopped, strings.TrimSpace(m[1])) {
 				line = "drop" + strings.TrimPrefix(line, "alert")
