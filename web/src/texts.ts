@@ -478,10 +478,10 @@ export const t = {
     empty: 'Nothing has happened yet.', when: 'When', what: 'What',
     // What a channel can be sent, in the words of the settings.
     kinds: {
-      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'wireguard.flood': 'Somebody floods a WireGuard server', 'wireguard.place': 'A WireGuard device connects from a network it never used before', 'port.unstable': 'A port goes up and down',
+      'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'wireguard.flood': 'Somebody floods a WireGuard server', 'wireguard.place': 'A WireGuard device connects from a network it never used before', 'graphics.heat': 'The processor is too hot, so the router slows down the graphics chip or stops its containers', 'port.unstable': 'A port goes up and down',
       'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'graphics.heat': 'Graphics chip too hot', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',

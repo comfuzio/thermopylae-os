@@ -7,6 +7,7 @@ package netd
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -51,6 +52,8 @@ type ContainersStatus struct {
 	// StorageLimit is the most that images and volumes may use, in bytes; 0 when
 	// there is no limit.
 	StorageLimit int64 `json:"storage_limit"`
+	// Graphics is missing while no container may use the graphics chip.
+	Graphics *GraphicsStatus `json:"graphics,omitempty"`
 }
 
 // ContainerSpec is what thermo-container@NAME.service runs.
@@ -141,6 +144,13 @@ func containers(c *config.Config) {
 			log.Print(err)
 			continue
 		}
+		if x.Graphics && tooHot() != "" {
+			// The guard starts it when it is cool again.
+			if err := service("stop", unitOf(x.Name)); err != nil {
+				log.Print(err)
+			}
+			continue
+		}
 		if err := service(map[bool]string{true: "restart", false: "start"}[changed], unitOf(x.Name)); err != nil {
 			log.Print(err)
 		}
@@ -219,6 +229,9 @@ func containerStatus(c *config.Config) *ContainersStatus {
 		if b, err := os.ReadFile(ProblemFile(x.Name)); err == nil && st.State != "running" {
 			st.State, st.Problem = "failed", strings.TrimSpace(string(b))
 		}
+		if hot := tooHot(); hot != "" && x.Graphics && st.State != "running" {
+			st.State, st.Problem = "stopped", hot
+		}
 		if x.Stopped {
 			st.State, st.Problem = "off", ""
 		}
@@ -252,6 +265,9 @@ func (d *Daemon) ContainerAction(op, name string) error {
 	}
 	if x.Stopped {
 		return fmt.Errorf("container %s is turned off", name)
+	}
+	if hot := tooHot(); hot != "" && x.Graphics {
+		return errors.New(hot)
 	}
 	switch op {
 	case "restart":

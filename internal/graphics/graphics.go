@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Warning is said wherever a container may get the graphics chip. The web
@@ -19,19 +21,44 @@ const Warning = "This container may use the graphics chip. It then talks directl
 // ErrNone is why a container with "graphics" does not start on another machine.
 var ErrNone = errors.New("this machine has no graphics chip that the router supports")
 
+// ErrBlind is why it does not start where nothing would notice the heat.
+var ErrBlind = errors.New("the router cannot read the temperature of its processor, so no container may use the graphics chip")
+
 // Driver is the one driver that containers may use.
 type Driver struct {
 	Module string // for modprobe
 	Name   string // as the kernel shows it at a device
+	Limits Limits
 }
 
-// Supported reads it from the image: the name of the module, and of the driver.
+// Supported reads it from the image, with the limits of the guard. A value that
+// makes no sense is not used.
 func Supported(root string) Driver {
+	d := Driver{"i915", "i915", Usual}
 	b, _ := os.ReadFile(root + "/usr/share/thermopylae/graphics")
-	if f := strings.Fields(string(b)); len(f) == 2 {
-		return Driver{f[0], f[1]}
+	for line := range strings.Lines(string(b)) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		n, _ := strconv.Atoi(v)
+		switch {
+		case k == "module" && v != "":
+			d.Module = v
+		case k == "driver" && v != "":
+			d.Name = v
+		case n <= 0:
+		case k == "mhz":
+			d.Limits.MHz = n
+		case k == "slow":
+			d.Limits.Slow = float64(n)
+		case k == "stop":
+			d.Limits.Stop = float64(n)
+		case k == "back":
+			d.Limits.Back = time.Duration(n) * time.Second
+		}
 	}
-	return Driver{"i915", "i915"}
+	d.Limits.Stop = min(d.Limits.Stop, Usual.Stop)
+	d.Limits.Slow = min(d.Limits.Slow, d.Limits.Stop)
+	d.Limits.Cool = min(d.Limits.Cool, d.Limits.Slow)
+	return d
 }
 
 // Node is the device file of the supported chip for programs that calculate, or

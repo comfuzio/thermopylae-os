@@ -3,7 +3,6 @@ package graphics
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -21,7 +20,7 @@ func chip(t *testing.T, root, node, driver string) {
 
 func TestNode(t *testing.T) {
 	root, d := t.TempDir(), Supported(t.TempDir())
-	if d != (Driver{"i915", "i915"}) || Node(root, d) != "" {
+	if d != (Driver{"i915", "i915", Usual}) || Node(root, d) != "" {
 		t.Fatal(d, Node(root, d))
 	}
 	// Another chip has the usual number, and a card is never taken.
@@ -37,8 +36,10 @@ func TestNode(t *testing.T) {
 }
 
 func TestTheImageNamesTheDriver(t *testing.T) {
-	b, err := os.ReadFile("../../image/mkosi.extra/usr/share/thermopylae/graphics")
-	if err != nil || strings.TrimSpace(string(b)) != "i915 i915" {
-		t.Errorf("%q %v", b, err)
+	if _, err := os.Stat("../../image/mkosi.extra/usr/share/thermopylae/graphics"); err != nil {
+		t.Error(err)
+	}
+	if d := Supported("../../image/mkosi.extra"); d != (Driver{"i915", "i915", Usual}) {
+		t.Errorf("%+v", d)
 	}
 }

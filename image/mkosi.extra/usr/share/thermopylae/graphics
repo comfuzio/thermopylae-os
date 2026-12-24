@@ -1,1 +1,8 @@
-i915 i915
+# The graphics chip that containers may use, and the limits of its guard
+# (internal/graphics): MHz, degrees Celsius, and seconds.
+module=i915
+driver=i915
+mhz=450
+slow=85
+stop=95
+back=300

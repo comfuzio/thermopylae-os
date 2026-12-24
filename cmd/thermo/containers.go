@@ -22,6 +22,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/graphics"
+	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
@@ -69,6 +70,19 @@ func containerCommand(args []string) error {
 			fmt.Println()
 			if c.Problem != "" {
 				fmt.Println("    " + c.Problem)
+			}
+		}
+		if g := s.Containers.Graphics; g != nil {
+			fmt.Printf("Graphics chip: %s", g.State)
+			if g.MHz > 0 {
+				fmt.Printf(", at most %d MHz", g.MHz)
+			}
+			if g.Temp != nil {
+				fmt.Printf(", processor %.0f °C (slower from %.0f °C, stopped from %.0f °C)", *g.Temp, g.Slow, g.Stop)
+			}
+			fmt.Println()
+			if g.Problem != "" {
+				fmt.Println("    " + g.Problem)
 			}
 		}
 		if l := s.Containers.StorageLimit; l > 0 {
@@ -169,6 +183,12 @@ func containerRun(args []string) error {
 // graphicsArgs loads the driver of the graphics chip, which nothing else does,
 // and gives a container its render node: no card, which controls the screen.
 func graphicsArgs() ([]string, error) {
+	if hot, err := os.ReadFile(netd.HotFile); err == nil {
+		return nil, errors.New(strings.TrimSpace(string(hot)))
+	}
+	if load.Temperature("") == nil {
+		return nil, graphics.ErrBlind
+	}
 	d := graphics.Supported("")
 	node := graphics.Node("", d)
 	if node == "" {
@@ -190,6 +210,10 @@ func graphicsArgs() ([]string, error) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || st.Gid == 0 || fi.Mode().Perm() != 0o660 {
 		return nil, fmt.Errorf("%s is not for the group render alone", node)
+	}
+	// Never at full speed, not even until the guard looks for the first time.
+	if _, err := graphics.SetSpeed("", d, d.Limits.MHz); err != nil {
+		return nil, err
 	}
 	// The group is for programs that are not root in their container.
 	return []string{"--device=" + node, "--group-add=" + strconv.Itoa(int(st.Gid))}, nil

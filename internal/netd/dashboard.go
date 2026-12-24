@@ -24,6 +24,7 @@ import (
 // dashboard says so and everything else goes on.
 func (d *Daemon) Measure() {
 	go d.load.Run(context.Background())
+	go d.guardGraphics()
 	d.traffic = traffic.New()
 	go func() {
 		for said := ""; ; time.Sleep(time.Minute) {

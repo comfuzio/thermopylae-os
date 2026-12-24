@@ -59,6 +59,7 @@ type Daemon struct {
 	Pings *ping.Store // the health check's history; nil keeps none
 
 	load    load.Recorder
+	heat    heat
 	traffic *traffic.Counter // nil: not counted
 
 	capturing sync.Mutex // one start of a recording at a time
