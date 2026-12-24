@@ -1,6 +1,8 @@
-EARLY ACCESS: not for production, and not as your only router. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server.
+The first public version of thermopylae-os, an operating system that turns a small computer into your router. It has a firewall, separate networks, DHCP, DNS and VPN, for IPv4 and IPv6, over one or several internet connections. You set it up on the console, then use the web interface. A change that nobody confirms is undone after 60 seconds. Updates are installed only when you say so, and if a new version does not start, the old one comes back.
 
-Before you update: once you save a WireGuard server with this version, version 0.1.0 can no longer read your settings.
+EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server.
+
+This is not a finished product. It comes as it is, without any warranty, and you use it at your own risk. If your telephone runs through this router, keep another way to call for help. This version is supported until 31 July 2027. After that it keeps working, but problems are no longer fixed in it: please update before.
 
 Security:
 - More than one try at a time to guess the password is refused, for each address. Very many or very slow requests can no longer use up the memory of the web interface.

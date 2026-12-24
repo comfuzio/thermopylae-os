@@ -1,4 +1,4 @@
-The first public version. EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. It was tested in virtual machines, on one Proxmox server, and for a short time on one mini PC.
+The first version. It was used for tests only and was never published. EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. It was tested in virtual machines, on one Proxmox server, and for a short time on one mini PC.
 
 - Setup on the console, then the web interface.
 - Internet over DHCP, static addresses and PPPoE, with several connections shared or as backup.

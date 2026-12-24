@@ -433,7 +433,7 @@ export const t = {
     keeps: (why: string) => `The last update failed, so Suricata keeps the rules it has: ${why}`,
     what: 'What Suricata does', modes: {
       ids: ['Tell me (IDS)', 'Suricata reads a copy of the traffic. It never slows the traffic down, and never stops anything.'],
-      ips: ['Also stop them (IPS)', 'The traffic waits for Suricata, which stops connections of malware, of its servers, and of attacks; other rules only tell. On 2 cores, the router then routes about 300 to 600 Mbit/s instead of a gigabit. If Suricata stops, traffic flows without it.'],
+      ips: ['Also stop them (IPS)', 'The traffic waits for Suricata, which stops connections of malware, of its servers, and of attacks; other rules only tell. On 2 cores, the router then routes about 300 to 600 Mbit/s instead of a gigabit (estimate, not measured on real hardware). If Suricata stops, traffic flows without it.'],
     } as Record<'ids' | 'ips', [string, string]>,
     alerts: 'Alerts', all: 'All', high: 'High', stopped: 'Stopped', nothing: 'Nothing noticed lately.',
     when: 'When', rule: 'Rule', between: 'From → to', times: (n: number) => (n === 1 ? 'once' : `${n} times`),
