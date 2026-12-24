@@ -100,7 +100,7 @@ new_passphrase() { # into $pass. 24 of 31 signs: nobody can guess it, whoever ha
 }
 
 unlock() { # unlock FILE [cryptsetup option]: open it with $pass
-	printf %s "$pass" | cryptsetup open --type luks2 --key-file - "${@:2}" "$1" thermo-keys
+	printf %s "$pass" | cryptsetup open --type luks2 --key-file - "${@:2}" "$1" thermo-keys || return 1
 	mkdir -p $open
 }
 
@@ -119,7 +119,7 @@ lock_keys() { # the directory $1 into $file
 
 open_keys() { # $file as it is on the stick, read only
 	unlock "$file" --readonly 2>/dev/null || return 1
-	mount -o ro /dev/mapper/thermo-keys $open
+	mount -o ro /dev/mapper/thermo-keys $open || die "${file##*/} is damaged. Take another copy of it."
 	keys=$open/thermopylae
 	[ -s "$keys/generation.json" ] || die "there are no release keys in ${file##*/}"
 }
