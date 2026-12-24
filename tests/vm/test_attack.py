@@ -105,7 +105,7 @@ try:
     assert curl(f"-X POST -H 'Content-Type: application/json' -b /root/j -c /root/j "
                 f"-d '{{\"user\":\"admin\",\"password\":\"{PASSWORD}\"}}' -e x", host="10.0.10.1/api/login") == "204"
     assert curl("-b /root/j", host="10.0.10.1/api/status") == "200"
-    assert vm.run("systemctl --failed --no-legend | grep -v package-fetch | wc -l").endswith("0")
+    assert vm.run("systemctl --failed --no-legend | wc -l").endswith("0")
 
     print("ATTACK TEST PASSED")
 finally:

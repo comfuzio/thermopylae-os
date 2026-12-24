@@ -185,7 +185,7 @@ S(("", 8000), H).serve_forever()""")
     print(vm.run("thermo package remove suricata && thermo confirm")); lab.wait("the removal", lambda: not su() and vm.run(f"systemctl is-active {UNIT}", check=False)[1].splitlines()[-1] != "active", 60)
     assert "suricata" not in json.loads(vm.run("thermo show")) and ask("hi") == "hello"
     print(vm.run("thermo package wipe suricata")); assert vm.run("ls -d /var/lib/suricata", check=False)[0] != 0
-    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
+    assert vm.run("systemctl --failed --no-legend", check=False)[1] == ""
     print("SURICATA TEST PASSED")
 finally:
     vm.kill(); httpd.shutdown()

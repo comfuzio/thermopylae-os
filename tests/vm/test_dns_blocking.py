@@ -124,7 +124,7 @@ while True:
     assert ask("pc", "ads.lab.example") == "192.0.2.80" and ask("pc", "ads.lab.example", "192.0.2.53") == "192.0.2.80"
     assert vm.run("ls /run/thermopylae/services/block/ | wc -l") == "0"
     assert "rpz" not in vm.run("cat /run/thermopylae/services/unbound.conf")
-    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""  # the lab has no update server
+    assert vm.run("systemctl --failed --no-legend", check=False)[1] == ""
     print("DNS BLOCKING TEST PASSED")
 finally:
     vm.kill()
