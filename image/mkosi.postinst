@@ -19,6 +19,17 @@ install -m 755 "$SRCDIR/staged/thermo" "$r/usr/bin/thermo"
 install -m 644 "$SRCDIR/staged/changelog.txt" "$r/usr/share/thermopylae/changelog.txt"
 if [ -d "$SRCDIR/staged/web" ]; then cp -r "$SRCDIR/staged/web" "$r/usr/share/thermopylae/web"; fi
 
+# Firmware of the graphics chip in the Intel N95 to N305 and the 12th and 13th
+# generation of Core: 0.4 MB of the package's 15.
+if [ -d "$r/usr/lib/firmware/i915" ]; then
+  keep="adlp_dmc.bin.xz adlp_guc_70.bin.xz tgl_guc_70.bin.xz tgl_huc.bin.xz"
+  for f in $keep; do
+    [ -f "$r/usr/lib/firmware/i915/$f" ] && [ ! -L "$r/usr/lib/firmware/i915/$f" ] || { echo "the firmware i915/$f is missing" >&2; exit 1; }
+  done
+  rm -rf "$r/usr/lib/firmware/xe"
+  find "$r/usr/lib/firmware/i915" -mindepth 1 | while read -r f; do [[ " $keep " == *" ${f##*/} "* ]] || rm -rf "$f"; done
+fi
+
 # Extra initrd files: see image/initrd.
 install -d "$ARTIFACTDIR/io.mkosi.initrd"
 (cd "$SRCDIR/initrd" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet) > "$ARTIFACTDIR/io.mkosi.initrd/50-thermopylae.cpio"

@@ -48,6 +48,22 @@ try:
     assert vm.run("cat /etc/test-file /etc/machine-id").split() == ["persisted", mid]
     print("secure boot:", vm.run("bootctl status 2>/dev/null | grep -i 'secure boot:'"))
 
+    step("the graphics driver: there, never loaded by itself, and its device is not open to every program")
+    loaded = lambda m: m in vm.run("lsmod | cut -d' ' -f1").split()
+    assert not loaded("i915")
+    vm.run("modprobe vgem && udevadm settle") # a pretend chip with a render node of its own
+    node = vm.run("stat -c '%a %U:%G' /dev/dri/renderD*"); print(node); assert node == "660 root:render"
+    vm.run("modprobe -r vgem")
+    if ARCH == "x86_64":
+        assert vm.run("ls --color=never /usr/lib/firmware/i915").split() == ["adlp_dmc.bin.xz", "adlp_guc_70.bin.xz", "tgl_guc_70.bin.xz", "tgl_huc.bin.xz"]
+        wants = vm.run("modinfo -F firmware i915").split()
+        assert {"i915/adlp_dmc.bin", "i915/adlp_guc_70.bin", "i915/tgl_guc_70.bin", "i915/tgl_huc.bin"} <= set(wants), wants
+        # As for a chip that appears: the name that udev looks up leads to no driver.
+        assert "i915" in vm.run("modprobe -R pci:v00008086d000046D1sv00000000sd00000000bc03sc00i00 2>&1; modinfo -F alias i915 | grep -i 46d1")
+        assert vm.run("modprobe -b pci:v00008086d000046D1sv00000000sd00000000bc03sc00i00; lsmod | grep -c '^i915 ' || true").splitlines()[-1] == "0"
+        vm.run("modprobe i915"); assert loaded("i915"), "it does not load when it is asked for"
+        vm.run("modprobe -r i915")
+
     step("a quiet boot")
     noise = vm.run("journalctl -b -p warning -o cat --no-pager | grep -E 'already exists and is not a directory|non-existent unit dev-virtio' || true")
     assert noise == "", f"warnings that should be gone:\n{noise}"
