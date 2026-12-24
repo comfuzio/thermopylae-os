@@ -168,32 +168,22 @@ func (l *terminals) reserve() bool {
 }
 
 func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
-	var q struct {
-		Password string `json:"password"`
-		terminal.Size
-	}
+	var q terminal.Size
 	if !read(w, r, &q) {
 		return
 	}
-	owner, user := s.sessions.who(r)
+	owner, user, pass := s.sessions.who(r)
 	if !s.terminals.reserve() {
 		fail(w, http.StatusConflict, "too many terminals are open")
 		return
 	}
 	defer func() { s.terminals.mu.Lock(); s.terminals.busy--; s.terminals.mu.Unlock() }()
-	var c *terminal.Client
-	tried, err := s.attempt(w, r, func() (err error) {
-		c, err = s.Shell(terminal.Open{User: user, Password: q.Password, From: address(r), Size: q.Size})
-		return err
-	}, func(e *rpc.Error) bool { return e.Code == http.StatusUnauthorized })
-	if !tried {
-		return
-	}
+	c, err := s.Shell(terminal.Open{User: user, Pass: pass, From: address(r), Size: q})
 	if err != nil {
 		if no := (*rpc.Error)(nil); errors.As(err, &no) && no.Code == http.StatusUnauthorized {
 			// 401 would mean that the session has ended.
 			log.Printf("a terminal for %s was refused", address(r))
-			fail(w, http.StatusUnprocessableEntity, "wrong password")
+			fail(w, http.StatusUnprocessableEntity, no.Text)
 			return
 		}
 		answer(w, nil, err)
@@ -204,7 +194,7 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	s.terminals.mu.Lock()
 	s.terminals.open[id] = t
 	s.terminals.mu.Unlock()
-	if now, _ := s.sessions.who(r); now != owner {
+	if now, _, _ := s.sessions.who(r); now != owner {
 		t.stop("") // logged out in the meantime
 	}
 	go t.run()
@@ -231,7 +221,7 @@ func (s *Server) watch(id string, t *shell) {
 // readTerminal streams the output.
 func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	owner, _ := s.sessions.who(r)
+	owner, _, _ := s.sessions.who(r)
 	t := s.terminals.get(id, owner)
 	if t == nil {
 		fail(w, http.StatusNotFound, "this terminal is closed")
@@ -328,7 +318,7 @@ func (s *Server) writeTerminal(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &q) {
 		return
 	}
-	owner, _ := s.sessions.who(r)
+	owner, _, _ := s.sessions.who(r)
 	t := s.terminals.get(r.PathValue("id"), owner)
 	if t == nil || t.over() {
 		fail(w, http.StatusNotFound, "this terminal is closed")
@@ -355,7 +345,7 @@ func (s *Server) writeTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) closeTerminal(w http.ResponseWriter, r *http.Request) {
-	owner, _ := s.sessions.who(r)
+	owner, _, _ := s.sessions.who(r)
 	id := r.PathValue("id")
 	if t := s.terminals.get(id, owner); t != nil {
 		t.stop("")

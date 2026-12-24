@@ -646,7 +646,6 @@ export function mock(): Plugin {
     if (key === 'POST /api/terminal') {
       await new Promise((f) => setTimeout(f, 200))
       if (r.config.terminal !== 'on') return fail(409, 'the terminal is turned off under Settings, System')
-      if (body.password === 'wrong') return fail(422, 'wrong password')
       const n = Math.random().toString(36).slice(2)
       r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null, seen: 0 })
       r.say('warning', 'admin opened the terminal in the web interface', 'terminal.opened')

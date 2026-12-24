@@ -38,12 +38,12 @@ class Shell {
     addEventListener('pagehide', () => { if (this.id) void fetch(`/api/terminal/${this.id}`, { method: 'DELETE', keepalive: true }).catch(() => {}) })
   }
 
-  async open(password: string) {
+  async open() {
     this.clear()
     this.state = 'opening'
     try {
       const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/xterm/css/xterm.css')])
-      const { id } = await post<{ id: string }>('/api/terminal', { password, cols: 80, rows: 24 })
+      const { id } = await post<{ id: string }>('/api/terminal', { cols: 80, rows: 24 })
       this.id = id
       const term = this.term = new Terminal({
         fontFamily: 'ui-monospace, Consolas, "DejaVu Sans Mono", Menlo, monospace', fontSize: 14, scrollback: 5000, cursorBlink: true,

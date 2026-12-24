@@ -30,6 +30,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
+	"github.com/comfuzio/thermopylae-os/internal/terminal"
 	"github.com/comfuzio/thermopylae-os/internal/tools"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
@@ -175,6 +176,9 @@ type pppReport struct {
 
 func runNetd([]string) error {
 	d := netd.New(disk)
+	if err := terminal.System.NewKey(); err != nil {
+		log.Printf("no terminal in the web interface: %v", err)
+	}
 	l, err := rpc.Listen(rpc.Netd)
 	if err != nil {
 		return err

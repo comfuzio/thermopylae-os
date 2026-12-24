@@ -14,7 +14,7 @@ import (
 const (
 	cookie   = "__Host-thermo"
 	idle     = 12 * time.Hour
-	longest  = 7 * 24 * time.Hour
+	Longest  = 7 * 24 * time.Hour
 	tries    = 5 // wrong passwords before an address has to wait
 	maxBlock = 5 * time.Minute
 	remember = 30 * 24 * time.Hour // for how long an address counts as known
@@ -22,6 +22,7 @@ const (
 
 type session struct {
 	user         string
+	pass         string // opens terminals, see terminal.Passes
 	opened, used time.Time
 }
 
@@ -95,7 +96,7 @@ func (s *sessions) valid(r *http.Request) bool {
 		return false
 	}
 	now := time.Now()
-	if now.Sub(x.used) > idle || now.Sub(x.opened) > longest {
+	if now.Sub(x.used) > idle || now.Sub(x.opened) > Longest {
 		delete(s.open, c.Value)
 		return false
 	}
@@ -103,31 +104,31 @@ func (s *sessions) valid(r *http.Request) bool {
 	return true
 }
 
-// who returns the session of a request, and its user.
-func (s *sessions) who(r *http.Request) (token, user string) {
+// who returns the session of a request, its user, and what opens terminals.
+func (s *sessions) who(r *http.Request) (token, user, pass string) {
 	c, err := r.Cookie(cookie)
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if x := s.open[c.Value]; x != nil {
-		return c.Value, x.user
+		return c.Value, x.user, x.pass
 	}
-	return "", ""
+	return "", "", ""
 }
 
-func (s *sessions) create(user string) string {
+func (s *sessions) create(user, pass string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	for t, x := range s.open {
-		if now.Sub(x.used) > idle || now.Sub(x.opened) > longest {
+		if now.Sub(x.used) > idle || now.Sub(x.opened) > Longest {
 			delete(s.open, t)
 		}
 	}
 	t := rand.Text()
-	s.open[t] = &session{user, now, now}
+	s.open[t] = &session{user, pass, now, now}
 	return t
 }
 
@@ -184,7 +185,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var refused *rpc.Error
-	tried, err := s.attempt(w, r, func() error { return s.Call(rpc.Auth, "login", q, nil, quick) }, func(*rpc.Error) bool { return true })
+	var pass string
+	tried, err := s.attempt(w, r, func() error { return s.Call(rpc.Auth, "login", q, &pass, quick) }, func(*rpc.Error) bool { return true })
 	switch {
 	case !tried:
 		return
@@ -198,7 +200,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("login from %s", address(r))
-	setCookie(w, s.sessions.create(q.User), int(longest.Seconds()))
+	setCookie(w, s.sessions.create(q.User, pass), int(Longest.Seconds()))
 	w.WriteHeader(http.StatusNoContent)
 }
 
