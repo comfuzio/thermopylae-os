@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034
 # NetBird's client only, from NetBird's own release. The client is BSD-3-Clause;
 # the server parts in the same repository are AGPL, and we do not take them.
-# NetBird does not sign its releases. These checksums are of its release page,
+# NetBird does not sign this file (only its RPMs, another build). These checksums are of its release page,
 # and the programs in it are the same, byte for byte, as those that
 # packages/netbird/rebuild makes from the tag. Do the same for a new version.
 version=0.85.2
