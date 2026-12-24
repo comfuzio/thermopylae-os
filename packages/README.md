@@ -42,5 +42,7 @@ The throughput is an estimate from Suricata's own figures, for ET Open with Hype
 
 **Rules.** ET Open, the free rules of Proofpoint's Emerging Threats, BSD and GPL-2.0. Never a paid feed. Once a day, at a random time, the router asks for the version; only a new one is downloaded (about 6 MB), checked against its MD5, loaded by Suricata in a test run (`suricata -T`), and taken only if Suricata reads nearly all of it and it is not much smaller than the one in use. Otherwise the router keeps the last good set and shows why. The previous set stays on disk. Left out: rules that only inform, hunting rules, retired ones, dynamic DNS, chat, games, Tor, and ET Pro's numbers (2800000 to 2899999), should any appear. A rule we keep that needs a mark set by a rule we leave out gets that rule too, silent.
 
+**Normal traffic at home.** Seven rules that mean strangers on the internet also fire on what devices do all day: searches for a TV or speaker (SSDP: 2019102, 2064797), UPnP (2030272, 2101384) and NAT-PMP (2019490, 2019491, 2019492). In IPS mode, 2064797 would even stop such searches. For your own networks these rules are left out, for everybody else they stay (`inside` in `internal/suricata/rules.go`). They were found by running all of ET Open on recordings of normal SSDP, UPnP, NAT-PMP, mDNS and DHCP; the last two set off nothing. One gap: a device that searches from its public IPv6 address still counts as a stranger.
+
 **Alerts** go to the Security page, and as events of the router: severity 1, and what IPS stopped, as warnings.
 

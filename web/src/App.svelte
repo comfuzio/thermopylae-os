@@ -32,7 +32,7 @@
   import Terminal from './pages/Terminal.svelte'
   import { shell } from './lib/shell.svelte.ts'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history'], ['/terminal', t.nav.terminal, 'terminal']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/terminal', t.nav.terminal, 'terminal'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/routing', t.nav.routing, Routing],
     ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/blocking', t.nav.blocking, Blocking], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],

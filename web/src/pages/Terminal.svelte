@@ -1,26 +1,26 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { message } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { shell } from '../lib/shell.svelte.ts'
   import { t } from '../texts.ts'
   import Dialog from '../ui/Dialog.svelte'
-  import Field from '../ui/Field.svelte'
   import Page from '../ui/Page.svelte'
   const on = $derived(app.base?.terminal === 'on')
-  let password = $state(''), error = $state('')
-  async function open(e: SubmitEvent) {
-    e.preventDefault()
+  let error = $state(''), tried = false
+  async function open() {
     error = ''
-    try { await shell.open(password) } catch (x) { error = message(x) } finally { password = '' }
+    try { await shell.open() } catch (x) { error = message(x) }
   }
+  // Coming here is enough. After "Close" it stays closed until the button.
+  $effect(() => { if (on && !tried) { tried = true; untrack(() => { if (shell.state === 'none') void open() }) } })
   const show = (e: HTMLElement) => { e.append(shell.box); shell.fit(); shell.focus(); return () => shell.box.remove() }
-  const start = (e: HTMLInputElement) => e.focus()
   const keys = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'], ['↑', '\x1b[A'], ['↓', '\x1b[B']] as const
 </script>
 <Page title={t.terminal.title} intro={shell.state === 'open' ? '' : t.terminal.intro}>
   {#if shell.state === 'open' || shell.state === 'ended'}
     {#if shell.state === 'ended'}
-      <div class="note spread" role="status">{t.terminal.ended[shell.why] ?? t.terminal.ended.unknown} <button class="button" onclick={() => shell.close()}>{t.terminal.again}</button></div>
+      <div class="note spread" role="status">{t.terminal.ended[shell.why] ?? t.terminal.ended.unknown} <button class="button" onclick={open}>{t.terminal.again}</button></div>
     {:else if shell.lost}<p class="note warn" role="status">{t.terminal.lost}</p>{/if}
     <div class="card all">
       <div class="bar" role="toolbar" aria-label={t.terminal.title}>
@@ -35,10 +35,10 @@
     </div>
     <p class="soft small">{shell.noClipboard ? t.terminal.noClipboard : t.terminal.hint}</p>
   {:else if on}
-    <form class="card pad stack" onsubmit={open}>
-      <Field label={t.login.password} hint={t.terminal.passwordHint} {error}>{#snippet children(a)}<input {...a} {@attach start} type="password" bind:value={password} autocomplete="current-password" required />{/snippet}</Field>
-      <div><button class="button primary" disabled={shell.state === 'opening' || !password}>{shell.state === 'opening' ? t.login.busy : t.terminal.open}</button></div>
-    </form>
+    <div class="card pad stack">
+      {#if error}<p class="note bad" role="alert">{error}</p>{/if}
+      <div><button class="button primary" disabled={shell.state === 'opening'} onclick={open}>{shell.state === 'opening' ? t.terminal.opening : t.terminal.open}</button></div>
+    </div>
     <p class="soft small">{t.terminal.undo}</p>
   {:else}
     <div class="card pad stack"><p>{t.terminal.off}</p><div><a class="button" href="/settings/system">{t.terminal.turnOn}</a></div></div>

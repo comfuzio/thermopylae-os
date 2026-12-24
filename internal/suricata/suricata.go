@@ -122,6 +122,12 @@ func Config(s Settings, rules, set, run string) string {
 			home = append(home, p.Masked().String())
 		}
 	}
+	// Only the networks of this router, not all private addresses: a provider or
+	// another router in front may use those, too.
+	own := []string{"fc00::/7", "fe80::/10"}
+	for _, p := range s.Home {
+		own = append(own, p.Masked().String())
+	}
 	servers := ""
 	for _, n := range []string{"HTTP", "SMTP", "SQL", "DNS", "TELNET", "DC", "DNP3_SERVER", "DNP3_CLIENT", "MODBUS_CLIENT", "MODBUS_SERVER", "ENIP_CLIENT", "ENIP_SERVER"} {
 		if !strings.Contains(n, "_") {
@@ -148,6 +154,7 @@ func Config(s Settings, rules, set, run string) string {
 vars:
   address-groups:
     HOME_NET: "[%[1]s]"
+    OWN_NET: "[%[7]s]"
     EXTERNAL_NET: "any"
     AIM_SERVERS: "$EXTERNAL_NET"
 %[2]s  port-groups:
@@ -210,7 +217,7 @@ app-layer:
 unix-command: { enabled: no }
 coredump: { max-dump: 0 }
 pcre: { match-limit: 3500, match-limit-recursion: 1500 }
-`, strings.Join(home, ","), servers, rules, set, run, capture.String())
+`, strings.Join(home, ","), servers, rules, set, run, capture.String(), strings.Join(own, ","))
 }
 
 // command is how Suricata is started, for a mode.
