@@ -269,9 +269,9 @@ export const t = {
   },
   terminal: {
     title: 'Terminal', intro: 'A command line on the router, as over SSH, with your own administrator account. For more rights, use sudo.',
-    allow: 'Allow a terminal in the web interface', allowHint: 'It asks for your password each time, closes after 15 minutes without a key press, and every opening is listed as an alert. Whoever gets in controls the router, so leave this off if you do not need it.',
+    allow: 'Allow a terminal in the web interface', allowHint: 'It opens without your password again, closes after 15 minutes without a key press, and every opening is listed as an alert. Whoever finds this page open while you are logged in can use it too, so leave it off if you do not need it.',
     off: 'The terminal is off. You can allow it in the settings of the system.', turnOn: 'Go to System',
-    passwordHint: 'Again, because whoever has the terminal controls the router. An alert is recorded when it opens.', open: 'Open the terminal',
+    open: 'Open the terminal', opening: 'Opening…',
     undo: 'Commands here take effect at once. The router undoes only changes made with thermo apply or in the web interface.',
     copy: 'Copy', paste: 'Paste', close: 'Close', again: 'Open again',
     hint: 'Select text with the mouse, then copy it with Ctrl+C or the button. Paste with Ctrl+V. It stays open while you look at other pages.',

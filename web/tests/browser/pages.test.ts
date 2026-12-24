@@ -1916,12 +1916,7 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await button(p, 'Close').last().click()
 
   await menu(p, 'Terminal')
-  await p.getByLabel('Password').fill('wrong')
-  await button(p, 'Open the terminal').click()
-  await expect(p.getByText('wrong password')).toBeVisible()
-  await expect(p.getByLabel('Password')).toHaveValue('')
-  await p.getByLabel('Password').fill('correct')
-  await button(p, 'Open the terminal').click()
+  // No password again, and no button to press.
   const screen = p.locator('.terminal-box')
   await expect(screen).toContainText('admin@gate')
   await p.keyboard.type('thermo status')
@@ -1977,10 +1972,18 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await steer(p, { endTerminal: 'idle' })
   await expect(p.getByText('closed after 15 minutes', { exact: false })).toBeVisible()
   await expect(screen).toContainText('ran: echo two') // still readable
+  await p.unroute('**/api/terminal/*')
   await button(p, 'Open again').click()
-  await expect(p.getByLabel('Password')).toBeVisible()
+  await expect(screen).toContainText('admin@gate')
+  await expect(screen).not.toContainText('ran: echo two')
+  // Closed by hand, it stays closed until the button.
+  await button(p, 'Close').click()
+  await expect(screen).toHaveCount(0)
+  await p.route('**/api/terminal', (r) => r.fulfill({ status: 422, json: { error: 'this login is not valid for a terminal any more: log out and in again' } }))
+  await button(p, 'Open the terminal').click()
+  await expect(p.getByRole('alert').filter({ hasText: 'log out and in again' })).toBeVisible()
   await p.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: /Alerts/ }).click()
-  await expect(p.getByRole('cell', { name: /admin opened the terminal/ })).toBeVisible({ timeout: 15_000 })
+  await expect(p.getByRole('cell', { name: /admin opened the terminal/ })).toHaveCount(2, { timeout: 15_000 })
 })
 
 test('the terminal on a phone, and nothing is left after logging out', async ({ page: p }) => {
@@ -1992,8 +1995,6 @@ test('the terminal on a phone, and nothing is left after logging out', async ({ 
   await button(p, 'Close').last().click()
   await button(p, 'More').click()
   await menu(p, 'Terminal')
-  await p.getByLabel('Password').fill('correct')
-  await button(p, 'Open the terminal').click()
   const screen = p.locator('.terminal-box')
   await expect(screen).toContainText('admin@gate')
   await p.keyboard.type('secret')
@@ -2003,6 +2004,6 @@ test('the terminal on a phone, and nothing is left after logging out', async ({ 
   await button(p, 'Log out').click()
   await expect(button(p, 'Log in')).toBeVisible()
   await login(p)
-  await expect(p.getByLabel('Password')).toBeVisible()
+  await expect(screen).toContainText('admin@gate') // a new one
   await expect(p.getByText('secret')).toHaveCount(0)
 })

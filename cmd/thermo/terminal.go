@@ -8,14 +8,13 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/comfuzio/thermopylae-os/internal/api"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
 )
 
 // runTerminal is one terminal in the web interface. systemd starts it for each,
 // with the connection as standard input. The web server cannot start a shell
-// without the password, whatever happens to it.
+// without a pass, which only a login with the right password makes.
 func runTerminal([]string) error {
 	c, err := net.FileConn(os.Stdin)
 	if err != nil {
@@ -24,10 +23,13 @@ func runTerminal([]string) error {
 	ask := func(opened string) error { return rpc.Call(rpc.Netd, "terminal", opened, nil, 5*time.Second) }
 	return terminal.Guard{
 		Allowed: func() error { return ask("") },
-		Check: func(user, password string) error {
-			err := checkPassword(api.Credentials{User: user, Password: password})
+		Check: func(user, pass string) error {
+			err := terminal.System.Check(user, pass)
+			if err == nil {
+				err = isAdmin(user) // may have changed since the login
+			}
 			if err != nil {
-				log.Print("a wrong password for the terminal")
+				log.Printf("a terminal was refused: %v", err)
 			}
 			return err
 		},

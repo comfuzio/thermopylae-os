@@ -97,7 +97,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/vpn-devices` | | `[{kind, name, up, problem, devices}]`, one entry per VPN: `kind` is `wireguard`, `tailscale`, `netbird` or `zerotier`, and `name` is the ZeroTier network or the WireGuard server. A device has `addresses` and `state` (`online`, `offline` or `off`), and what its VPN tells: `name`, `mac`, `seen`, `way` (`direct` or `relay`), `relay`, `from`, `latency_ms`, `rx`, `tx` (bytes from and to the device), `os`, `version`, `owner`, `id`, `added`, `expires`, `networks`. What is not known is left out. A VPN that does not answer within 5 seconds has a `problem`. ZeroTier tells only about devices that talked to the router lately |
 | `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
 | `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
-| `POST /api/terminal` | `{password, cols, rows}` | `{id}`. 409 if the terminal is turned off or too many are open, 422 if the password is wrong, see below |
+| `POST /api/terminal` | `{cols, rows}` | `{id}`. 409 if the terminal is turned off or too many are open, 422 if the login is not valid for a terminal any more, see below |
 | `GET /api/terminal/{id}` | | Server-sent events: `data` (output, base64) and `end` (`exit`, `idle`, `off` or empty) |
 | `POST /api/terminal/{id}` | `{data, cols, rows, seen}`: keys in base64, a new size, or the number of the last event that arrived | 204. 404 if it is closed |
 | `DELETE /api/terminal/{id}` | | 204: it is closed |
@@ -244,9 +244,8 @@ One recording runs at a time. The router keeps 5, each for a day. Every start is
 
 A shell on the router, for an administrator who wants the command line without SSH. It is off until `terminal` is `on` in the configuration.
 
-- **Who starts it:** not the web server, which has no rights. systemd starts `thermo terminal-run` for each terminal. It checks the setting and the password itself, so whoever takes over the web server cannot open a shell without the password. But a password that is entered passes through the web server.
+- **Who starts it:** not the web server, which has no rights. systemd starts `thermo terminal-run` for each terminal. It checks the setting itself, and a pass that only a login with the right password makes (`thermo auth`). The web server keeps the pass for the session: it cannot make one, or change the name in it. A pass ends after 7 days, with a new password, with the rights of the administrator, and when the router restarts. So whoever takes over the web server can open a terminal only as somebody who logged in, and `sudo` still asks for the password.
 - **What it is:** a login of the administrator who is logged in, as over SSH. More rights need `sudo`.
-- **Guessing:** wrong passwords count together with those of the login.
 - **Traces:** every opening is an alert (`terminal.opened`), and the journal has the name and the address. What is typed is never logged.
 - **The end:** 15 minutes without a key press, logging out, turning it off, or a minute without the browser. What still runs in the foreground is stopped.
 - **Whose it is:** only the session that opened it can read it or write to it. At most four are open at a time.

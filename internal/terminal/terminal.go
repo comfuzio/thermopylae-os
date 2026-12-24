@@ -1,6 +1,7 @@
 // Package terminal carries a shell from the router to the web interface. The
 // web server has no rights and only passes bytes on. A process of its own, one
-// for each terminal, checks the switch and the password, and starts the shell.
+// for each terminal, checks the switch and the pass from the login, and starts
+// the shell.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package terminal
 
@@ -27,9 +28,9 @@ const (
 
 // Open is the first message.
 type Open struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
-	From     string `json:"from"` // the address of the browser, for the log
+	User string `json:"user"`
+	Pass string `json:"pass"` // from the login, see Passes
+	From string `json:"from"` // the address of the browser, for the log
 	Size
 }
 
@@ -79,7 +80,7 @@ type Client struct {
 }
 
 // Dial asks for a shell. An *rpc.Error is a refusal; its code is 401 only if
-// the password was wrong.
+// the pass is not valid.
 func Dial(q Open) (*Client, error) {
 	conn, err := net.DialTimeout("unix", rpc.Terminal, 3*time.Second)
 	if err != nil {
