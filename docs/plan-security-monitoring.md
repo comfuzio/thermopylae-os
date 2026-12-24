@@ -1,6 +1,6 @@
 # Plan: blocking by country, more choices for Suricata, Zabbix, and files for phones
 
-**Status: a plan for v0.2.1 and v0.2.2, with [questions to decide](#to-decide). Nothing here is built.** What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
+**Status: a plan for v0.2.1 and v0.2.2, with its [questions decided](#decided). Nothing here is built.** What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
 
 | Part | What you get | Version |
 |---|---|---|
@@ -267,18 +267,20 @@ Each is a pull request of its own. The one for TFTP depends on none of the other
 
 Tests in VMs, all with addresses and rules made for the test: an open port reached from an allowed country and refused from another, over IPv4 and IPv6; an unknown address; an existing connection ended when its country is taken away; your own networks never refused, even when the data says so; damaged, empty and shrunken data, each of which must keep the old one; no internet at the start; a torrent's signs told, stopped, and let through for a device that is left alone, in both modes; a malware rule that still stops with its kind off; the key in no log, report or error; a key refused, then the change to ET Open; a file fetched over TFTP from a chosen network, and refused from another and from the internet; a name that tries to leave the folder; storing a file refused; options 150 and 66 seen by a DHCP client; an upload that is too large, and a `.zip` that grows beyond the limit; an agent asked from the right server, from a wrong one and from the internet; remote commands refused; a proxy that keeps its values while the line is down.
 
-## To decide
+## Decided
 
-| | Question | Proposed |
+By the owner, on 24 December 2026:
+
+| | Question | Answer |
 |---|---|---|
-| 1 | The name of blocking by country | "Countries" in the menu, so that everybody finds it. If it should also have a name of its own: **Pylae**, "the gates". Not Phalanx: that is the name of a known [Linux rootkit](https://www.theregister.com/2008/08/27/ssh_key_attacks_warning/). Pylae must be checked properly before it is used |
-| 2 | Data about countries | DB-IP Lite, fetched by the router from DB-IP. They then see the router's address once a month. The other way is a copy on our server |
-| 3 | A test key for ET Pro | Do you have one? If not, step 6 is built only against our own test server, and the page calls it untested |
-| 4 | The versions of Zabbix | Agent 7.0 LTS; proxy 7.0 or 8.0; server 8.0. Which one do you use? |
+| 1 | The name of blocking by country | "Countries" in the menu. **Pylae**, "the gates", as a name of its own, once it has been checked properly. Not Phalanx: that is the name of a known [Linux rootkit](https://www.theregister.com/2008/08/27/ssh_key_attacks_warning/) |
+| 2 | Data about countries | DB-IP Lite, fetched by the router from DB-IP, if it includes IPv6. They then see the router's address once a month |
+| 3 | ET Pro without a test key | Built against our own test server, and the page calls it untested, until somebody tries it with a valid key |
+| 4 | The versions of Zabbix | Agent 7.0 LTS; proxy 7.0 or 8.0; server 8.0 |
 | 5 | The Zabbix server on the router | Only if the trial shows that it fits |
 | 6 | Snort | Not now; Suricata only |
-| 7 | Which Cisco phones do you want to flash? | The model decides which files it asks for, and one of them would be our real test |
-| 8 | What v0.2.1 contains | It already has the map, users with rights, login in two steps, NetBird's server and the down detector. Proposed: TFTP, countries and Suricata first, and NetBird's server to v0.2.2 |
+| 7 | TFTP | Tried with a real Cisco phone before it is released. The model is still open |
+| 8 | What v0.2.1 contains | TFTP, countries and Suricata first, then the Zabbix agent, next to the map, users with rights, login in two steps and the down detector. NetBird's server moves to v0.2.2 |
 
 ## Sources
 
