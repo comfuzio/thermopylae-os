@@ -23,6 +23,8 @@ export interface Control {
   failed?: string
   /** How near the end of support is. */
   support?: 'soon' | 'ended'
+  /** A development image outside the VM tests, which gets no updates. */
+  development?: boolean
   /** The cloud removed this router. */
   removed?: boolean
   down?: string[]
@@ -344,6 +346,7 @@ class Router {
       if (this.installed(a.name)) k.data = true
       return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
     })
+    if (this.control.development) return { supported: true, development: true, packages: packages.map((p) => ({ ...p, latest: '' })), checked: '', refresh: { busy: false }, free_mb: 1400 }
     return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
   }
   system() {
@@ -351,6 +354,7 @@ class Router {
     return { version, early: true, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
   }
   update(): Update {
+    if (this.control.development) return { supported: true, development: true, version: this.version, early: true, latest: '', news: [], history: [], checked: null, check: { busy: false }, install: { busy: false } }
     let install: Progress = { busy: false }
     if (this.installing) {
       const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))
@@ -646,7 +650,6 @@ export function mock(): Plugin {
     if (key === 'POST /api/terminal') {
       await new Promise((f) => setTimeout(f, 200))
       if (r.config.terminal !== 'on') return fail(409, 'the terminal is turned off under Settings, System')
-      if (body.password === 'wrong') return fail(422, 'wrong password')
       const n = Math.random().toString(36).slice(2)
       r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null, seen: 0 })
       r.say('warning', 'admin opened the terminal in the web interface', 'terminal.opened')

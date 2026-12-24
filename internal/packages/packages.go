@@ -227,6 +227,15 @@ func Cached() *Index {
 // Supported tells whether this edition can run packages at all.
 func Supported() bool { _, err := base(); return err == nil }
 
+// testHost is what development images ask instead of our server: the computer
+// that runs the tests, as a virtual machine sees it (see image/mkosi.postinst).
+const testHost = "http://10.0.2.2:"
+
+// Development tells whether this is a development image.
+func Development() bool { u, err := base(); return err == nil && development(u) }
+
+func development(url string) bool { return strings.HasPrefix(url, testHost) }
+
 func base() (string, error) {
 	b, err := os.ReadFile(urlFile)
 	if err != nil {

@@ -50,7 +50,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		if args.(Credentials).Password != "correct" {
 			return &rpc.Error{Text: "wrong"}
 		}
-		return nil
+		return give("pass for " + args.(Credentials).User)
 	case "netd.sock status":
 		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
 	case "alerts.sock list":

@@ -103,3 +103,12 @@ export function freeRange(all: Use[], kind: Kind, bits: number): string {
   }
   return ''
 }
+
+/** The largest part of Tailscale's range that nothing uses, so that as many devices as possible keep their address. */
+export function freeTailnet(all: Use[]): string {
+  for (let bits = 11; bits <= 24; bits++) {
+    const r = freeRange(all, 'tailscale', bits)
+    if (r) return r
+  }
+  return ''
+}

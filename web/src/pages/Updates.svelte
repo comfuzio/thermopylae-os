@@ -30,10 +30,10 @@
     return () => clearInterval(timer)
   })
   let asked = false
-  $effect(() => { if (u?.supported && !asked && d.updates.check !== 'never') { asked = true; void act('/api/update/check') } })
+  $effect(() => { if (u?.supported && !u.development && !asked && d.updates.check !== 'never') { asked = true; void act('/api/update/check') } })
 </script>
 <Page title={t.updates.title} intro={t.updates.intro}>
-  {#snippet action()}{#if u?.supported}<button class="button" disabled={busy || restarting} onclick={() => act('/api/update/check')}>{u.check.busy ? t.packages.checking : t.packages.check}</button>{/if}{/snippet}
+  {#snippet action()}{#if u?.supported && !u.development}<button class="button" disabled={busy || restarting} onclick={() => act('/api/update/check')}>{u.check.busy ? t.packages.checking : t.packages.check}</button>{/if}{/snippet}
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if !u}<p class="empty" role="status">{t.loading}</p>
   {:else if !u.supported}<p class="card empty">{t.updates.unsupported}</p>
@@ -41,7 +41,8 @@
     {#if restarting}<p class="note warn" role="status">{t.updates.restarting}</p>{/if}
     {#if u.failed}<p class="note warn" role="status">{t.updates.failed(u.failed, u.version)}</p>{/if}
     {#each u.keys ?? [] as w}<p class="note warn" role="status">{w}</p>{/each}
-    {#if u.check.error}<p class="note warn" role="status">{t.updates.noNews} {u.check.error}</p>{/if}
+    {#if u.development}<p class="note warn" role="status">{t.updates.development}</p>
+    {:else if u.check.error}<p class="note warn" role="status">{t.updates.noNews} {u.check.error}</p>{/if}
     <section class="card pad stack" aria-label={t.updates.system}>
       <div class="spread">
         <div><h2>thermopylae-os <span class="numbers">{u.version}</span></h2>
@@ -54,10 +55,10 @@
       {#if u.install.busy}<p class="soft" role="status">{t.updates.installing(u.install.done ?? 0)}</p><progress max="100" value={u.install.done ?? 0} aria-label={t.updates.progress}></progress>
       {:else if u.install.error}<p class="note bad" role="alert">{u.install.error}</p>{/if}
       {#if u.update || u.ready === u.latest}<Changes releases={u.news} />{/if}
-      <p class="soft small">{u.support_end && !u.support ? t.updates.supported(day(u.support_end)) + ' ' : ''}{u.checked ? t.updates.checked(new Date(u.checked).toLocaleString()) : t.updates.never}</p>
+      {#if !u.development}<p class="soft small">{u.support_end && !u.support ? t.updates.supported(day(u.support_end)) + ' ' : ''}{u.checked ? t.updates.checked(new Date(u.checked).toLocaleString()) : t.updates.never}</p>{/if}
     </section>
     {#if u.history.length}<details class="card pad"><summary>{t.updates.history}</summary><div class="stack past"><Changes releases={u.history} /></div></details>{/if}
-    <div class="card pad"><Check toggle label={t.updates.daily} hint={t.updates.dailyHint} checked={d.updates.check !== 'never'} onchange={(on) => { d.updates = on ? {} : { check: 'never' } }} /></div>
+    {#if !u.development}<div class="card pad"><Check toggle label={t.updates.daily} hint={t.updates.dailyHint} checked={d.updates.check !== 'never'} onchange={(on) => { d.updates = on ? {} : { check: 'never' } }} /></div>{/if}
   {/if}
 </Page>
 <style>.pad { padding: 18px; } progress { width: 100%; accent-color: var(--accent); } summary { cursor: pointer; } .past { margin-top: 14px; }</style>

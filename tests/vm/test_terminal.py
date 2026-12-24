@@ -26,7 +26,7 @@ def set_to(value):
 
 
 def opened(jar="jar"):
-    code, a = call("POST", "/api/terminal", {"password": PASSWORD, "cols": 100, "rows": 30}, jar); assert code == 200, (code, a)
+    code, a = call("POST", "/api/terminal", {"cols": 100, "rows": 30}, jar); assert code == 200, (code, a)
     vm.run(f"(ip netns exec pc curl -skN -m 300 -b /root/{jar} https://10.0.10.1/api/terminal/{a['id']} > /root/{a['id']} 2>/dev/null &)")
     return a["id"]
 
@@ -68,7 +68,7 @@ def call(method, path, body=None):
 
 class Browser:
     def __init__(self):
-        code, a = call("POST", "/api/terminal", {"password": PASSWORD, "cols": 100, "rows": 30}); assert code == 200, (code, a)
+        code, a = call("POST", "/api/terminal", {"cols": 100, "rows": 30}); assert code == 200, (code, a)
         self.path = "/api/terminal/" + json.loads(a)["id"]
         self.last, self.out, self.ends, self.times, self.c, self.told = None, b"", [], 0, None, 0
     def type(self, text): return call("POST", self.path, {"data": base64.b64encode(text.encode()).decode()})[0]
@@ -154,12 +154,11 @@ try:
     for jar in ("jar", "other"): assert call("POST", "/api/login", {"user": "admin", "password": PASSWORD}, jar)[0] == 204
 
     step("off, unless someone allows it")
-    code, a = call("POST", "/api/terminal", {"password": PASSWORD}); print(code, a); assert code == 409 and "turned off" in a["error"]
+    code, a = call("POST", "/api/terminal", {}); print(code, a); assert code == 409 and "turned off" in a["error"]
     set_to("on")
-    code, a = call("POST", "/api/terminal", {"password": "wrong"}); print(code, a); assert code == 422
-    assert call("POST", "/api/terminal", {"password": PASSWORD}, "nobody")[0] == 401 and shells() == "0"
+    assert call("POST", "/api/terminal", {}, "nobody")[0] == 401 and shells() == "0"
 
-    step("a real login of the administrator")
+    step("a real login of the administrator, without the password again")
     i = opened()
     assert keys(i, "id -un; tty; stty size; echo $TERM $HOME; echo privateword\n") == 204
     until(i, "xterm-256color /var/home/admin")
@@ -182,12 +181,30 @@ try:
     step("the web server alone gets nothing")
     ask = """import json, socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect("/run/thermopylae/api/terminal.sock")
-s.sendall(json.dumps({"user": sys.argv[1], "password": sys.argv[2]}).encode() + b"\\n"); print(s.makefile().readline())"""
+s.sendall(json.dumps({"user": sys.argv[1], "pass": sys.argv[2]}).encode() + b"\\n"); print(s.makefile().readline())"""
     lab.put("/root/ask.py", ask); vm.run("cp /root/ask.py /tmp/ask.py; chmod 644 /tmp/ask.py")
     me = "setpriv --reuid thermo-api --regid thermo-api --groups thermo-api python3 /tmp/ask.py"
-    for user, password in (("admin", ""), ("admin", "wrong"), ("root", ""), ("-s", "x")):
-        a = json.loads(vm.run(f"{me} -- '{user}' '{password}'" if user != "-s" else f"{me} '{user}' '{password}'").strip() or "{}"); print(user, a); assert a.get("code") == 401, a
+    late = int(time.time()) + 9000
+    for user, given in (("admin", ""), ("admin", PASSWORD), ("admin", f"{late}." + "A" * 43), ("root", f"{late}.AAAA"), ("-s", "x")):
+        a = json.loads(vm.run(f"{me} -- '{user}' '{given}'" if user != "-s" else f"{me} '{user}' '{given}'").strip() or "{}"); print(user, a); assert a.get("code") == 401, a
     assert vm.run("setpriv --reuid nobody --clear-groups python3 /tmp/ask.py a b 2>&1 | tail -1; true").count("enied") == 1
+    print(key := vm.run("stat -c '%a %U %s' /run/thermopylae/terminal.key; setpriv --reuid thermo-api --regid thermo-api --groups thermo-api cat /run/thermopylae/terminal.key 2>&1 | tail -1")); assert key.startswith("600 root 32") and "enied" in key
+
+    step("the login gives a pass, for this administrator only, and it ends with a new password or with the rights")
+    login = """import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/run/thermopylae/api/auth.sock")
+s.sendall(json.dumps({"op": "login", "args": {"user": "admin", "password": sys.argv[1]}}).encode() + b"\\n"); s.shutdown(1); print(s.makefile().read())"""
+    lab.put("/root/login.py", login); vm.run("cp /root/login.py /tmp/login.py; chmod 644 /tmp/login.py")
+    print(got := vm.run(f"{me.replace('ask', 'login')} '{PASSWORD}'")); good_pass = re.search(r'"(\d+\.[\w-]{43})"', got)[1]
+    ends = lambda user, given: json.loads(vm.run(f"timeout 20 {me} '{user}' '{given}'").strip() or "{}").get("code")
+    vm.run("useradd -m -G wheel second; echo 'second:other horse 2' | chpasswd")
+    assert ends("admin", good_pass) != 401 and ends("second", good_pass) == 401 and ends("root", good_pass) == 401
+    vm.run("gpasswd -d admin wheel"); assert ends("admin", good_pass) == 401; vm.run("gpasswd -a admin wheel"); assert ends("admin", good_pass) != 401
+    vm.run("systemctl restart thermo-netd"); assert ends("admin", good_pass) != 401, "a restart of the daemon must not end it"
+    vm.run("echo 'admin:battery staple 3' | chpasswd"); assert ends("admin", good_pass) == 401
+    code, a = call("POST", "/api/terminal", {}, "other"); print(code, a); assert code == 422 and "log out and in again" in a["error"]
+    vm.run(f"echo 'admin:{PASSWORD}' | chpasswd")
+    for jar in ("jar", "other"): assert call("POST", "/api/login", {"user": "admin", "password": PASSWORD}, jar)[0] == 204
 
     step("it is announced, and what was typed is not logged")
     lab.wait("the alert", lambda: "admin opened the terminal in the web interface" in vm.run("thermo alerts"), 20)
