@@ -77,7 +77,7 @@ A remote router that cannot boot is the worst failure this product can have, so 
 
 ## 3. Kernel
 
-**Target:** 7.3.x (7.3.9 is built now; 7.4 was at rc6 when checked). Built from stable sources with Fedora's spec and our config fragments. A 7.4-rc build runs in CI now, so the switch is routine.
+**Target:** 7.3.x (7.3.11 is built now; 7.4 was at rc6 when checked). Built from stable sources with Fedora's spec and our config fragments. A 7.4-rc build runs in CI now, so the switch is routine.
 
 **Update policy:** there is no older or LTS kernel. 7.3 is not a longterm release and stops getting fixes soon after 7.4 ships, so every router must move forward with us:
 
