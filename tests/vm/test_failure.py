@@ -93,7 +93,7 @@ try:
     vm.run("systemctl stop hog.scope 2>/dev/null; pkill -f 'tr' 2>/dev/null; true")
     assert vm.run("systemctl is-system-running", check=False)[1] != "stopping"
     assert sources() == before, "routing stopped under memory pressure"
-    assert vm.run("systemctl --failed --no-legend | grep -v package-fetch | wc -l").endswith("0"), \
+    assert vm.run("systemctl --failed --no-legend | wc -l").endswith("0"), \
         vm.run("systemctl --failed --no-legend")
 
     step("a full connection table: a guest floods it, the owner's traffic still flows")

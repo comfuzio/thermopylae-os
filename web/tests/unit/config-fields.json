@@ -23,6 +23,7 @@
   "containers[].name",
   "containers[].network",
   "containers[].ports[]",
+  "containers[].shm_mb",
   "containers[].stopped",
   "containers[].volumes[]",
   "crowdsec.allow[]",

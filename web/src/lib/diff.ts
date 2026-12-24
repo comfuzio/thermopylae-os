@@ -123,7 +123,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
     ...named(t.diff.container, (x) => x.name, (x) => x.name, [
       [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
-      [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
+      [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.shm, (x) => `${x.shm_mb ?? 64} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
       [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
     ], b.containers, a.containers),
     // Variables may hold passwords: the review names a changed one, but not its value.

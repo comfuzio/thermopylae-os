@@ -504,6 +504,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
 | `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
+| `shm_mb` | *Optional*, default 64. The size of `/dev/shm` in MB, the memory that the programs in the container share with each other. Video recorders and some databases need more, and otherwise stop with "Bus error". It counts towards `memory_mb`, and can't be more. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
 | `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
 

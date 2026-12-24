@@ -22,9 +22,11 @@ def dialled(addr=SIP): return vm.run(f"/root/lab who pc {addr}").splitlines()[-1
 def asked(name, server="10.0.10.1"): return vm.run(f"/root/lab resolve pc {server} {name}").splitlines()[-1]
 def apply(name, c): return vm.run(f"thermo apply {write(name, c)} && thermo confirm", timeout=90)
 def online(): return vm.run("ip netns exec pc ping -c1 -W2 192.0.2.50", check=False)[0] == 0
-def capture(what, do, dev="w2", ns="isp"):  # tcpdump on the provider's side of the fibre. It misses the first packet that matches.
-    vm.run(f"ip netns exec {ns} timeout 60 tcpdump --immediate-mode -e -vv -n -l -i {dev} '{what}' > /root/cap 2>/root/cap.err & for i in $(seq 50); do grep -q listening /root/cap.err && break; sleep 0.1; done; sleep 1.5"); do()
-    return vm.run("sleep 1; kill -INT $(pidof tcpdump); wait; cat /root/cap", timeout=90)
+def capture(what, do, dev="w2", ns="isp"):
+    """tcpdump on the provider's side of the fibre. It records everything, and filters
+    afterwards: with a filter for a VLAN while recording, it loses the first packets."""
+    vm.run(f"ip netns exec {ns} timeout 60 tcpdump --immediate-mode -U -w /root/cap.pcap -i {dev} 2>/root/cap.err & for i in $(seq 50); do grep -q listening /root/cap.err && break; sleep 0.1; done; sleep 1.5"); do()
+    return vm.run("sleep 1; kill -INT $(pidof tcpdump); wait; tcpdump -e -vv -n -r /root/cap.pcap '" + what + "' 2>/dev/null", timeout=90)
 def session():  # everything that would change if the internet had been interrupted
     return vm.run("cat /sys/class/net/{isp,ppp}.2/ifindex /sys/class/net/isp.2/carrier_changes; systemctl show -P MainPID -P ActiveEnterTimestampMonotonic thermo-pppoe@wan2").split()
 
@@ -66,7 +68,7 @@ try:
     step("priority on the wire, whatever the packet asks for")
     vm.run("""ip netns exec isp nft 'table inet n { chain c { type filter hook prerouting priority -300; iifname "voice" icmp type echo-request counter; iifname != { "voice", "lo" } ip daddr 10.96.0.0/11 counter; }; }'""")
     cap = capture(f"ether src 02:00:00:00:00:02 and vlan {VOICE}", lambda: vm.run(f"ip netns exec pc ping -c2 -Q 0xb8 {SIP}; ip netns exec pc ping -c2 {SIP}")); print(cap[:700])
-    tags = set(re.findall(r"vlan \d+, p \d", cap)); print(tags); assert tags == {f"vlan {VOICE}, p 5"} and cap.count("echo request") >= 3
+    tags = set(re.findall(r"vlan \d+, p \d", cap)); print(tags); assert tags == {f"vlan {VOICE}, p 5"} and cap.count("echo request") == 4
     n = re.findall(r"packets (\d+)", vm.run("ip netns exec isp nft list table inet n")); print("the provider counted, in the voice VLAN and elsewhere:", n); assert n == ["4", "0"]
     cap = capture(f"vlan {NET}", lambda: vm.run("ip netns exec pc ping -c3 192.0.2.50")); out = [x for x in cap.splitlines() if " 02:00:00:00:00:02 > " in x]
     tags = set(re.findall(r"vlan \d+, p \d", "\n".join(out))); print(tags); assert tags == {f"vlan {NET}, p 0"}
@@ -163,7 +165,7 @@ find /run/thermopylae /etc /var/lib/thermopylae -type f -perm /044 ! -path '/etc
         wait("voice", lambda: up("voice") and dialled() == "10.99.0.50", 60); times.append(round(time.time() - t, 1))
     print("voice again after, in seconds:", times); assert session() == was, "the internet noticed"
     print(vm.run("journalctl -u thermo-wan-dhcp@isp.9 -n 9 --no-pager -o short-precise")); wait("no leftovers", lambda: count() == before, 20); print("rules, routes, interfaces:", before, count())
-    a, failed = asked("flap.ims.vodafone.gr"), vm.run("systemctl --failed --no-legend --plain"); print(a, failed); assert a == SIP and not re.search("^thermo(?!-package-fetch@system)", failed, re.M)  # no real internet here, so no news about updates
+    a, failed = asked("flap.ims.vodafone.gr"), vm.run("systemctl --failed --no-legend --plain"); print(a, failed); assert a == SIP and not re.search("^thermo", failed, re.M)
 
     step("a restart of the router")
     vm.run("sync"); vm.kill(); assert lab.up() == "running"

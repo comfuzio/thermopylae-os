@@ -7,7 +7,7 @@ export interface Network { name: string; vlan: number; address: string; dhcp?: D
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
-  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; cpus?: number; stopped?: boolean
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean
 }
 export interface ContainerState {
   name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
@@ -147,7 +147,7 @@ export interface Load {
 export interface ServiceState { name: string; state: 'on' | 'starting' | 'failed' | 'stopped'; since?: string; restarts?: number }
 /** Bytes a device exchanged with the internet. Without a mac it is in a VPN. */
 export interface UsageDevice { mac?: string; addresses?: string[]; down: number; up: number }
-export interface Usage { since: string; devices: UsageDevice[]; others: UsageDevice }
+export interface Usage { /** false: nothing is counted now */ counting: boolean; since: string; devices: UsageDevice[]; others: UsageDevice }
 
 export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
 /** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */

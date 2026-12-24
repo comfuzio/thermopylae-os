@@ -439,6 +439,12 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await p.getByLabel('Image', { exact: true }).fill('docker.io/library/nginx:1.27')
   await expect(p.getByLabel('Address', { exact: true })).toHaveValue('10.89.0.2')
   await expect(p.getByRole('checkbox', { name: 'home' })).toBeChecked()
+  // Shared memory counts towards the memory, so it cannot be more.
+  await expect(p.getByLabel('Shared memory, in MB', { exact: true })).toHaveValue('64')
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('300')
+  await button(p, 'Done').click()
+  await expect(p.getByText('Enter a number from 1 to 256.')).toBeVisible()
+  await p.getByLabel('Shared memory, in MB', { exact: true }).fill('128')
   await button(p, 'Done').click()
   // A compose file adds more; what is unsafe on a router is refused.
   await button(p, 'From a compose file').click()
@@ -450,7 +456,7 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await expect(p.getByRole('row').filter({ hasText: 'cache' })).toContainText('docker.io/library/redis:7')
   await button(p, 'Review and apply').click()
   await expect(p.getByText('Network apps: new')).toBeVisible()
-  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home/)).toBeVisible()
+  await expect(p.getByText(/Container web: new, image docker.io\/library\/nginx:1.27, address apps, 10.89.0.2, ports 80, reachable from home, memory 256 MB, shared memory 128 MB/)).toBeVisible()
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await p.getByRole('dialog').getByText('Close', { exact: true }).click()
@@ -1762,6 +1768,34 @@ test('devices by network and by VPN, with what each VPN tells', async ({ page: p
   await expect(p.getByText('No devices found.')).toBeVisible()
 })
 
+test('VPN devices without an address, and a router that is slow to answer', async ({ page: p }) => {
+  const errors: string[] = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  let asked = 0, answer = () => {}
+  await p.route('**/api/vpn-devices', async (r) => {
+    asked++
+    await new Promise<void>((done) => { answer = done })
+    await r.fulfill({ json: [
+      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }] },
+      { kind: 'tailscale', up: true, problem: 'no answer within 5s', devices: [] }] })
+  })
+  await p.clock.install()
+  await open(p, '/devices')
+  await expect.poll(() => asked).toBe(1)
+  await p.clock.runFor(15_000)
+  expect(asked).toBe(1) // not again while the answer is awaited
+  answer()
+  const group = (name: string) => p.getByRole('region', { name, exact: true })
+  await expect(group('NetBird').getByRole('row')).toHaveCount(4) // with the heading
+  await expect(group('Tailscale').getByText('no answer within 5s')).toBeVisible()
+  await p.clock.runFor(11_000)
+  await expect.poll(() => asked).toBe(2)
+  answer()
+  await group('NetBird').getByRole('button', { name: 'nas' }).nth(1).click()
+  await expect(p.getByRole('dialog').getByText('192.0.2.83:51820')).toBeVisible() // the right one of the two
+  expect(errors).toEqual([])
+})
+
 for (const [size, viewport, touch] of [['a desktop', { width: 1280, height: 720 }, false], ['a phone', { width: 375, height: 812 }, true]] as const)
   test.describe(`copying on ${size}`, () => {
     test.use({ viewport, hasTouch: touch, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -1833,13 +1867,17 @@ test('the dashboard: load, attacks, services, containers and who uses the traffi
 })
 
 test('the dashboard when something is wrong or missing', async ({ page: p }) => {
-  await steer(p, { broken: 'dhcp', cool: true, packages: [] })
+  await steer(p, { broken: 'dhcp', cool: true, uncounted: true, packages: [] })
   await open(p, '/')
   const card = (name: string) => p.getByRole('region', { name, exact: true })
   await expect(card('Services').getByRole('status')).toHaveText('1 does not run')
   await expect(card('Services').getByRole('listitem').filter({ hasText: 'DHCP' })).toContainText('Failed, trying again')
   await expect(card('Services')).toContainText('You have no containers.')
   await expect(card('Router')).toContainText('This machine does not tell its temperature.')
+  // Without counting it does not say that nobody used the internet.
+  await expect(card('Most traffic').getByRole('status')).toContainText('The router does not count traffic at the moment')
+  await expect(card('Most traffic')).toContainText('net.netfilter.nf_conntrack_acct')
+  await expect(card('Most traffic')).not.toContainText('No device has used the internet yet')
   await expect(card('Attacks').getByRole('status')).toContainText('The firewall keeps everybody out')
   await expect(card('Attacks').getByRole('link', { name: 'Install' })).toHaveCount(2)
   await looks(p, 'dashboard-wrong')
@@ -1876,6 +1914,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await p.keyboard.type('stty size\n')
   await expect(screen).toContainText(/\d+ 1\d\d/)
 
+  // Much output: the router waits until the browser says that it has the rest.
+  await p.keyboard.type('seq 100000\n')
+  await expect(screen).toContainText('100000')
+  await p.keyboard.type('thermo status\n')
+  await expect(screen).toContainText('Configuration 1 (normal)')
+
   // Copy: Ctrl+C with a selection copies, without one it interrupts.
   const line = (await p.locator('.xterm-rows > div').filter({ hasText: 'Configuration 1' }).boundingBox())!
   await p.mouse.dblclick(line.x + 40, line.y + 8)
@@ -1906,6 +1950,12 @@ test('the terminal: off, allowed, password, copy, paste, and its end', async ({ 
   await expect(screen).toHaveCount(0)
   await menu(p, 'Terminal')
   await expect(screen).toContainText('ran: echo two')
+
+  // The router says that it is closed, but the end did not arrive yet.
+  await p.route('**/api/terminal/*', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 404, json: { error: 'this terminal is closed' } }) : r.fallback())
+  await screen.click()
+  await Promise.all([p.waitForResponse((a) => a.status() === 404), p.keyboard.press('x')])
+  await expect(p.getByText('The connection is interrupted.', { exact: false })).toBeVisible()
   await steer(p, { endTerminal: 'idle' })
   await expect(p.getByText('closed after 15 minutes', { exact: false })).toBeVisible()
   await expect(screen).toContainText('ran: echo two') // still readable

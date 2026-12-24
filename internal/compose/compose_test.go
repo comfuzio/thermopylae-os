@@ -47,6 +47,7 @@ services:
       - USER=app
       - PASSWORD
     mem_limit: 1g
+    shm_size: 256mb
     depends_on: [web]
 volumes:
   html: {}
@@ -69,7 +70,7 @@ func TestConvert(t *testing.T) {
 	if !reflect.DeepEqual(w, want) {
 		t.Errorf("web:\n%+v\nwant\n%+v", w, want)
 	}
-	if d.Image != "ghcr.io/example/db@sha256:0123456789012345678901234567890123456789012345678901234567890123" || d.MemoryMB != 1024 ||
+	if d.Image != "ghcr.io/example/db@sha256:0123456789012345678901234567890123456789012345678901234567890123" || d.MemoryMB != 1024 || d.ShmMB != 256 ||
 		!reflect.DeepEqual(d.Command, []string{"serve", "--port", "5432"}) || d.Env["USER"] != "app" || d.Address != netip.MustParseAddr("10.89.0.4") || d.From != nil {
 		t.Errorf("db: %+v", d)
 	}
@@ -133,8 +134,34 @@ func TestYAML(t *testing.T) {
 		t.Error(got)
 	}
 	for in, mb := range map[string]int{"512m": 512, "1g": 1024, "1.5GB": 1536, "268435456": 256, "64Mi": 64} {
-		if got, err := megabytes(in); err != nil || got != mb {
+		if got, err := megabytes(in, 16); err != nil || got != mb {
 			t.Error(in, got, err)
+		}
+	}
+}
+
+func TestSharedMemory(t *testing.T) {
+	for _, x := range []struct {
+		lines       string
+		memory, shm int
+		note        bool
+	}{
+		{"    shm_size: 512mb\n", 768, 512, true}, // as Frigate's example, which sets no limit
+		{"    shm_size: 67108864\n    mem_limit: 1g\n", 1024, 64, false},
+		{"    shm_size: 8m\n    mem_limit: 128m\n", 128, 8, false},
+		{"", 0, 0, false},
+	} {
+		r, err := Convert([]byte("services:\n  a:\n    image: x\n"+x.lines), router(), "")
+		if err != nil {
+			t.Fatalf("%q: %v", x.lines, err)
+		}
+		if c := r.Containers[0]; c.MemoryMB != x.memory || c.ShmMB != x.shm || (len(r.Notes) > 0) != x.note {
+			t.Errorf("%q: %d MB, %d MB shared, %q", x.lines, c.MemoryMB, c.ShmMB, r.Notes)
+		}
+	}
+	for _, bad := range []string{"    shm_size: much\n", "    shm_size: 2g\n    mem_limit: 1g\n"} {
+		if _, err := Convert([]byte("services:\n  a:\n    image: x\n"+bad), router(), ""); err == nil || !strings.Contains(err.Error(), "shm_size") {
+			t.Errorf("%q: %v", bad, err)
 		}
 	}
 }

@@ -17,7 +17,7 @@ import (
 
 const (
 	mostTerminals = 4
-	keepOutput    = 256 << 10 // for a browser whose connection broke
+	keepOutput    = 256 << 10 // that the browser has not confirmed; then the shell waits
 	pieces        = 32 << 10
 )
 
@@ -32,15 +32,39 @@ type shell struct {
 	changed chan struct{} // closed at every change of what follows
 	buf     []byte        // the output from start on
 	start   int64
-	sent    int64 // up to here, a browser got it
+	seen    int64 // up to here, a browser said that it has it
 	viewer  int   // the latest stream; older ones end
 	watched bool
 	since   time.Time // since when nobody watches
 	ended   bool
 	why     string
+
+	// The end was sent. It may have gone into a broken connection, so the shell
+	// stays for a while, but only for a browser that did not get the end.
+	told    bool
+	toldNew bool // to a browser that came without a Last-Event-ID
+}
+
+// size is the number of all bytes of output so far. The caller holds mu.
+func (t *shell) size() int64 { return t.start + int64(len(t.buf)) }
+
+func (t *shell) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.told
 }
 
 func (t *shell) notify() { close(t.changed); t.changed = make(chan struct{}) }
+
+// confirm notes how much a browser has. Only the browser knows: what was sent
+// may still be in the buffers of the network, several MB of it, and is lost if
+// the connection breaks. The caller holds mu.
+func (t *shell) confirm(n int64) {
+	if n = min(n, t.size()); n > t.seen {
+		t.seen = n
+		t.notify()
+	}
+}
 
 // run collects the output until the shell ends. If the browser is slow, the
 // shell has to wait.
@@ -57,16 +81,21 @@ func (t *shell) run() {
 			t.mu.Unlock()
 			return
 		}
+		if t.told { // nothing comes after the end
+			t.mu.Unlock()
+			return
+		}
 		t.buf = append(t.buf, o.Data...)
 		t.notify()
-		for !t.ended && t.start+int64(len(t.buf))-t.sent > keepOutput {
+		for !t.ended && t.size()-t.seen > keepOutput {
 			wait := t.changed
 			t.mu.Unlock()
 			<-wait
 			t.mu.Lock()
 		}
-		// Keep some of what was sent: it may not have arrived.
-		if old := t.sent - keepOutput - t.start; old > 0 {
+		// Keep some of what the browser has too, for one that comes without a
+		// number. Not at every read, because it copies all that is kept.
+		if old := t.seen - keepOutput - t.start; old > keepOutput/2 {
 			t.buf = append([]byte(nil), t.buf[old:]...)
 			t.start += old
 		}
@@ -125,7 +154,13 @@ func (l *terminals) closeOf(owner string) {
 func (l *terminals) reserve() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.open)+l.busy >= mostTerminals {
+	n := l.busy
+	for _, t := range l.open {
+		if !t.over() {
+			n++
+		}
+	}
+	if n >= mostTerminals {
 		return false
 	}
 	l.busy++
@@ -203,9 +238,9 @@ func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A browser that reconnects says how much it has.
-	from, _ := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
+	last := r.Header.Get("Last-Event-ID")
+	from, _ := strconv.ParseInt(last, 10, 64)
 	out := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
 	put := func(format string, a ...any) bool {
 		out.SetWriteDeadline(time.Now().Add(15 * time.Second))
 		_, err := fmt.Fprintf(w, format, a...)
@@ -213,10 +248,18 @@ func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t.mu.Lock()
+	// The number of the end is one higher than that of all the output.
+	if t.told && (last == "" && t.toldNew || from > t.size()) {
+		t.mu.Unlock()
+		fail(w, http.StatusNotFound, "this terminal is closed")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
 	t.viewer++
 	me := t.viewer
 	t.watched = true
-	from = min(max(from, t.start), t.start+int64(len(t.buf)))
+	t.confirm(from)
+	from = min(max(from, t.start), t.size())
 	t.notify()
 	t.mu.Unlock()
 	defer func() {
@@ -227,7 +270,8 @@ func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 		t.mu.Unlock()
 	}()
 
-	if !put("retry: 1000\n\n") {
+	// With a number from the beginning, a browser that comes back always has one.
+	if !put("id: %d\nretry: 1000\n\n", from) {
 		return
 	}
 	beat := time.NewTicker(15 * time.Second)
@@ -239,28 +283,29 @@ func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		from = max(from, t.start)
-		b := append([]byte(nil), t.buf[from-t.start:]...)
-		b = b[:min(len(b), pieces)]
+		b := t.buf[from-t.start:]
+		b = append([]byte(nil), b[:min(len(b), pieces)]...)
 		ended, why, wait := t.ended, t.why, t.changed
+		if ended && len(b) == 0 {
+			if r.Context().Err() != nil {
+				t.mu.Unlock()
+				return
+			}
+			// Before it is sent: whoever has the end finds the terminal closed.
+			t.told = true
+			t.toldNew = t.toldNew || last == ""
+		}
 		t.mu.Unlock()
 		if len(b) > 0 {
 			from += int64(len(b))
 			if !put("id: %d\nevent: data\ndata: %s\n\n", from, base64.StdEncoding.EncodeToString(b)) {
 				return
 			}
-			t.mu.Lock()
-			if from > t.sent {
-				t.sent = from
-				t.notify()
-			}
-			t.mu.Unlock()
 			continue
 		}
 		if ended {
-			if put("event: end\ndata: %q\n\n", why) {
-				s.terminals.remove(id)
-			}
-			return
+			put("id: %d\nevent: end\ndata: %q\n\n", from+1, why)
+			return // watch forgets the shell
 		}
 		select {
 		case <-r.Context().Done():
@@ -274,20 +319,32 @@ func (s *Server) readTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeTerminal takes keys and the size of the window.
+// writeTerminal takes keys, the size of the window, and how much output arrived.
 func (s *Server) writeTerminal(w http.ResponseWriter, r *http.Request) {
-	var q terminal.Input
+	var q struct {
+		terminal.Input
+		Seen int64 `json:"seen"`
+	}
 	if !read(w, r, &q) {
 		return
 	}
 	owner, _ := s.sessions.who(r)
 	t := s.terminals.get(r.PathValue("id"), owner)
-	if t == nil {
+	if t == nil || t.over() {
 		fail(w, http.StatusNotFound, "this terminal is closed")
 		return
 	}
+	if q.Seen > 0 {
+		t.mu.Lock()
+		t.confirm(q.Seen)
+		t.mu.Unlock()
+		if len(q.Data) == 0 && q.Size == (terminal.Size{}) { // nobody pressed a key
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	t.write.Lock()
-	err := t.client.Write(q)
+	err := t.client.Write(q.Input)
 	t.write.Unlock()
 	if err != nil {
 		t.stop("")
