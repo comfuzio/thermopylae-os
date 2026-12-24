@@ -124,7 +124,7 @@ try:
     assert int(vm.run("grep -c 'DB_PASSWORD\\|a-service.* was refused' /root/report")) >= 2, "the report lacks what helps"
     apply(conf)
     # The lab has no update server, so the download of the package "system" fails.
-    failed = vm.run("systemctl --failed --no-legend --plain | grep -v 'thermo-container@hog\\|thermo-package-fetch@system' || true"); assert failed == "", failed
+    failed = vm.run("systemctl --failed --no-legend --plain | grep -v 'thermo-container@hog' || true"); assert failed == "", failed
     print("CONTAINERS TEST PASSED")
 finally:
     vm.kill(); server.shutdown()

@@ -163,7 +163,7 @@ find /run/thermopylae /etc /var/lib/thermopylae -type f -perm /044 ! -path '/etc
         wait("voice", lambda: up("voice") and dialled() == "10.99.0.50", 60); times.append(round(time.time() - t, 1))
     print("voice again after, in seconds:", times); assert session() == was, "the internet noticed"
     print(vm.run("journalctl -u thermo-wan-dhcp@isp.9 -n 9 --no-pager -o short-precise")); wait("no leftovers", lambda: count() == before, 20); print("rules, routes, interfaces:", before, count())
-    a, failed = asked("flap.ims.vodafone.gr"), vm.run("systemctl --failed --no-legend --plain"); print(a, failed); assert a == SIP and not re.search("^thermo(?!-package-fetch@system)", failed, re.M)  # no real internet here, so no news about updates
+    a, failed = asked("flap.ims.vodafone.gr"), vm.run("systemctl --failed --no-legend --plain"); print(a, failed); assert a == SIP and not re.search("^thermo", failed, re.M)
 
     step("a restart of the router")
     vm.run("sync"); vm.kill(); assert lab.up() == "running"

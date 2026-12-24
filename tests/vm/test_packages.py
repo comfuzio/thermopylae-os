@@ -70,6 +70,21 @@ try:
     vm.run(f"thermo apply {good} && thermo confirm"); lab.wans("wan1", "wan2", "wan3")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
 
+    step("no internet, or no version on the server: the page says so, and the system is not degraded")
+    def look(why):
+        """Look for an update as the web interface does, which fails. The unit really ran: systemd says so in the journal."""
+        idle = lambda: not lab.api("update")["check"]["busy"]; lab.wait("the check at the start", idle, 90)
+        ran = lambda: int(vm.run("journalctl -b -u thermo-package-fetch@system --no-pager -o cat | grep -c \"Failed with result 'exit-code'\"; true")); n = ran()
+        lab.api("update-check"); lab.wait("the check", idle, 90); lab.wait("the unit to end", lambda: ran() == n + 1, 10)
+        c = lab.api("update")["check"]; print(c); assert why in c["error"] and not c["busy"], c
+        assert vm.run("systemctl is-system-running", check=False)[1] == "running", vm.run("systemctl --failed --no-legend")
+    look("offers no version for this router yet")  # as on our server before the first release
+    vm.run("nft add table inet cut; nft 'add chain inet cut o { type filter hook output priority 0; }'; nft add rule inet cut o tcp dport 8000 reject")
+    look("refused"); vm.run("nft delete table inet cut")
+    os.makedirs(f"{ROOT}/stable/{(sd := arch.replace('amd64', 'x86-64'))}")  # a list that nobody signed
+    for f in ("SHA256SUMS", "SHA256SUMS.gpg"): open(f"{ROOT}/stable/{sd}/{f}", "w").write(f"{'0' * 64}  thermopylae-os_9.9.9.efi\n")
+    look("is refused"); shutil.rmtree(f"{ROOT}/stable/{sd}")
+
     step("images that are refused: unsigned, a stranger's, changed, not an image")
     vm.run("echo nothing > /root/empty.raw")
     for f in ("unsigned.raw", "stranger.raw", "changed.raw"): fetch(f)
@@ -183,7 +198,7 @@ ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far add
     print(vm.run("thermo package remove tailscale")); assert refused("thermo package wipe tailscale"), "undoing would bring it back"
     vm.run("thermo confirm"); assert "still here" in vm.run("thermo package") and vm.run("ls /var/lib/tailscale")
     print(vm.run("thermo package wipe tailscale")); assert vm.run("ls -d /var/lib/tailscale", check=False)[0] != 0
-    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
+    assert vm.run("systemctl --failed --no-legend", check=False)[1] == ""
     print("PACKAGES TEST PASSED")
 finally:
     vm.kill(); server.shutdown()
