@@ -1,0 +1,94 @@
+# shellcheck shell=bash disable=SC2034
+# Suricata as Fedora built it, with the libraries it needs, also from Fedora:
+# every RPM is pinned by its checksum. packages/suricata/lock found them and
+# checked Fedora's signature on each; run it again when you change the version.
+# The package holds everything but the C library, so it keeps working when the
+# system moves to a newer Fedora. If only a library changes, add .1 to version.
+version=8.0.9
+build=8.0.9-1.fc45 # Fedora's
+koji=https://kojipkgs.fedoraproject.org/packages
+rpm_arch=${arch/amd64/x86_64}; rpm_arch=${rpm_arch/arm64/aarch64}
+url=$koji/suricata/${build%-*}/${build#*-}/$rpm_arch/suricata-$build.$rpm_arch.rpm
+rpms_amd64='
+suricata 8.0.9-1.fc45 suricata c3f8b59f9f4928719f1ec8afdbb2e79069d65acbd5ef3ca228d1eaee52ac00f6
+lz4 1.10.0-5.fc45 lz4-libs b88fec13a1f2cceb0e797807ffcfbb3549f135df028be4dec185eca76c2b9f84
+libevent 2.1.13-1.fc45 libevent 5f1443542b81da144368d0fefbb238105fa08797d4dcd1bc69a106fb30eb285a
+hiredis 1.2.0-10.fc45 hiredis be5c7bee42a089746d16acd73a519002df5f68b1fd7b277fa87c7b5b8353bfac
+libmaxminddb 1.14.1-1.fc45 libmaxminddb 9c95adcc2fecab519a8c96dfe0a8db04a910c14075278958df47d886ce566172
+file 5.48-3.fc45 file-libs 1a8742172b85232af9a0f4e4ee8240623ad1d205fcf21ab8130dd0898fca471c
+libbpf 1.7.0-2.fc45 libbpf 1ae5743e86daa1794c236924951cd7bf57637f47cc2147273ddd30c0d92ae1f5
+libunwind 1.8.3-4.fc45 libunwind f4d2917f61de08634531aa439a39fdfcb1537d5ef686fd3a6ab93f6475490a77
+libcap-ng 1.0-1.fc45 libcap-ng 1488d8acd74ed5bfaaa57f1fb4ba7dd94591f0d9cf51d8c6f118a2fc9aefb0b7
+libnet 1.3-8.fc45 libnet de0fb1dd70529e50b3a262bb58ac404b057b6858199073e18cf8a3522b72c93a
+libnetfilter_queue 1.0.5-14.fc45 libnetfilter_queue 8b744c873c90008a7b210354407617d4667cc06903f5d8d4b187bae8c4812197
+libnfnetlink 1.0.2-2.fc45 libnfnetlink 819eff3fd5e74c83e82642accc0455bbe15c24c5450bead89f30ae504a51428b
+jansson 2.14-5.fc45 jansson 1c6be851b69241106991500fad72ba839e21bbf20e2eaac208488c1cc822dd9b
+libyaml 0.2.5-19.fc45 libyaml 56d5de2fddee3885e46fed408efda3cfd01926ca892e4b5faab2d365641f5395
+pcre2 10.49-1.fc45 pcre2 0270c06d0cd1b7083bc6db2e4659eaa617e9a83af749d6aba446fa6f9f467a04
+zlib-ng 2.3.3-6.fc45 zlib-ng-compat f03f1b9a8f6f7bdac47c0c6734d2afe05b06d994c05808e35380d4a4ef003d1e
+vectorscan 5.4.12-2.fc45 vectorscan 744bba3f2196e9e278be7ccc3209e35f7ce5c416edda263c216e88ab8898dd93
+libpcap 1.11.1-1.fc45 libpcap 15a7aae84585b5fdb3dd2b8ff3f5626250d5c6a8f212873ea25c4c706254e434
+gcc 16.2.1-3.fc45 libgcc 8b660dcab76ec5be98ab759d4ae827b0584b8561629ac032cf3e7c2f76b9a5a1
+elfutils 0.197-1.fc45 elfutils-libelf b290c4411ed04fa60c9a5a418c1b2c54d4566ee33c6247244ed3a32cc3a55613
+libmnl 1.0.5-10.fc45 libmnl 89779a05e16f01786e3942cf63bfb6f129d9b82962c8b7381aa334b897c3a912
+gcc 16.2.1-3.fc45 libstdc++ 9f4221f0863eb3d7d7619f5537e496cb1ed4f82b7c4683c1a97d782c622bd975
+rdma-core 64.0-3.fc45 libibverbs 7e78c208ef9465b45650e39c6857c987336841c0cc393421205476ba1f553ab6
+zstd 1.6.0-1.fc45 libzstd b7abcf165f9926484e9b4e7b15ce291a0fb150319cfe70c7dc2dc3bcf2d37888
+libnl3 3.12.0-4.fc45 libnl3 2cc6d02da4265326f47ebd16737c558e3621562afcd2a5c543ce7e228f2b027c
+'
+rpms_arm64='
+suricata 8.0.9-1.fc45 suricata 5fb988c0098a73878978694ba83feff4ebeec0aa68094d33c4dfdf8662bc4fb5
+lz4 1.10.0-5.fc45 lz4-libs fe9dd303f5def84860c293eb269a16c563ef7021f82215838c81e34b15435159
+libevent 2.1.13-1.fc45 libevent 5b825689f0e66942a1d27f8af2bebf9d064ae6bbb365709d4ee364834135a6c0
+hiredis 1.2.0-10.fc45 hiredis 4f13519bd49ef99c6fc92a2e4cd142323d831a2ed8fe05c570c0f7e0a686238b
+libmaxminddb 1.14.1-1.fc45 libmaxminddb 43d6557ca1ed03a35de7a798f69a03de3d36fa66d50953f8b84c1064a72e07a8
+file 5.48-3.fc45 file-libs 81ace88bd1745e9d9240ba3901f6428d215a135c59a250d54e4130ddb472ff81
+libunwind 1.8.3-4.fc45 libunwind c6e3393fea5bab59530203ce0ea9848ef8a73bb1673d54b9667631a11f96fe9b
+libcap-ng 1.0-1.fc45 libcap-ng 9f5568eec6c713de35bd51f7d622affecfb2e2896bd0ef19ec89798f68473344
+libnet 1.3-8.fc45 libnet 1e01c5fe545e7ba07995a978c101e01992272bc280914c5333f13da6663657f1
+libnetfilter_queue 1.0.5-14.fc45 libnetfilter_queue 6b33a24f2b388d27712ff2233a7f343cc8ed3e80b59e82eaa5360f547ff7a37d
+libnfnetlink 1.0.2-2.fc45 libnfnetlink 9c30af153013ffc13c70e8937c78a71f5f07d42553c39c01b9f22c92ba6f92b5
+jansson 2.14-5.fc45 jansson 75064da0a1cd881b8b6b55b1aed5c36ca2209fb3a8d992af56e87b4321f70556
+libyaml 0.2.5-19.fc45 libyaml 04db2877e6f4bb468fdcede88f191664fef3d82686244b66af0c40f395699d6a
+pcre2 10.49-1.fc45 pcre2 37af87c64caab08946eddb5132bb7fcf73cb72e6d59744d13d119a1c52db9895
+zlib-ng 2.3.3-6.fc45 zlib-ng-compat d8096f3db132631e3755da79def86574632e0d5a8c38a1830ead429d7b037d29
+vectorscan 5.4.12-2.fc45 vectorscan 959ebacc98d9a915d420f7c1fdbf09481b5a4712a50a538ec31a5bf7891d0be6
+libpcap 1.11.1-1.fc45 libpcap 10f4f54dba263966d453afecba9b1cb35db1465b0b47701c8005cc9d36dd9bd0
+gcc 16.2.1-3.fc45 libgcc b166bd21bb0703b2b9fbe0a9e08431f9ede8d3fae2c10a02add82d4d09969151
+libmnl 1.0.5-10.fc45 libmnl a4cf415b0f96a222839da1a2bcf6a297a75347f72fd0a0709b6d3683140dd321
+gcc 16.2.1-3.fc45 libstdc++ 069d9d0da1aa2e5c81b7ea35f7b107ba54e51ca801d5a08c73e49d22eb853012
+rdma-core 64.0-3.fc45 libibverbs 7fd3cfb8e51a0835443cc99c053711740b060dabd8c87b51aa01faebf70cc038
+libnl3 3.12.0-4.fc45 libnl3 cb215463044028716b4eeff5878bdb2ea7ca7036378807cd662830f88f51ac28
+'
+list=rpms_$arch
+sha256_amd64=$(awk '$3 == "suricata" {print $4}' <<< "$rpms_amd64")
+sha256_arm64=$(awk '$3 == "suricata" {print $4}' <<< "$rpms_arm64")
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  local root=$work/suricata-$arch src v name sum f lib seen todo
+  rm -rf "$root"; mkdir -p "$root"
+  (cd "$root" && rpm2cpio "$1" | cpio -idm --quiet)
+  while read -r src v name sum; do
+    [ -n "$src" ] && [ "$name" != suricata ] || continue
+    f=$name-$v.$rpm_arch.rpm
+    curl -fsSL --retry 3 -o "$work/$f" "$koji/$src/${v%-*}/${v#*-}/$rpm_arch/$f"
+    echo "$sum  $work/$f" | sha256sum --quiet --strict -c || { echo "$f is not what we checked" >&2; exit 1; }
+    (cd "$root" && rpm2cpio "$work/$f" | cpio -idm --quiet)
+  done <<< "${!list}"
+  install -D -m 755 "$root/usr/bin/suricata" "$2/suricata"
+  # The libraries it loads, by the names it asks for. The C library is the system's.
+  needs() { readelf -d "$(readlink -f "$1")" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'; }
+  seen=' libc.so.6 libm.so.6 ld-linux-x86-64.so.2 ld-linux-aarch64.so.1 ' todo=$(needs "$2/suricata")
+  while [ -n "$todo" ]; do
+    lib=${todo%%$'\n'*}; todo=${todo#"$lib"}; todo=${todo#$'\n'}
+    [[ $seen == *" $lib "* ]] && continue
+    seen+="$lib "
+    f=$(find "$root/lib64" "$root/usr/lib64" -name "$lib" 2>/dev/null | head -1)
+    [ -n "$f" ] || { echo "$lib is in none of the RPMs" >&2; exit 1; }
+    install -D -m 644 "$(readlink -f "$f")" "$2/lib/$lib"
+    todo+=$'\n'$(needs "$f")
+  done
+  install -m 644 "$root/etc/suricata/classification.config" "$root/etc/suricata/reference.config" "$2/"
+  for f in "$root"/usr/share/licenses/*/*; do install -D -m 644 "$f" "$2/licenses/${f#"$root/usr/share/licenses/"}"; done
+}

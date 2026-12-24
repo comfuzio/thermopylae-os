@@ -53,6 +53,19 @@ export function parsePorts(s: string): string[] | null {
   }) ? all : null
 }
 
+/** The rule of the router: private IPv4, /16 to /29, written as a network. */
+export function badWgRange(s: string) {
+  const p = parsePrefix(s)
+  return !p || p.bits < 16 || p.bits > 29 || p.ip !== p.first || !['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'].map((x) => parsePrefix(x)!).some((q) => q.first <= p.first && p.last <= q.last)
+}
+/** The next free address for a device: after the router's, which is the first. */
+export function nextPeerAddress(range: string, used: string[]) {
+  const p = parsePrefix(range)
+  if (!p) return ''
+  for (let a = p.first + 2; a < p.last; a++) if (!used.includes(formatIP(a))) return formatIP(a)
+  return ''
+}
+
 /** Where Tailscale takes its addresses from, and NetBird unless its network has another range. */
 export const TAILNET = '100.64.0.0/10'
 /** The same rule as the router's: private, /24 or larger, and written as a network. */

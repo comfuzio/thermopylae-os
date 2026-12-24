@@ -6,14 +6,21 @@
   import Front from '../ui/Front.svelte'
   import Icon from '../ui/Icon.svelte'
   import Page from '../ui/Page.svelte'
+  import PingCard from '../ui/PingCard.svelte'
   import State from '../ui/State.svelte'
   import Throughput from '../ui/Throughput.svelte'
+  import AttackCard from '../ui/AttackCard.svelte'
+  import BlockingStatus from '../ui/BlockingStatus.svelte'
+  import Copy from '../ui/Copy.svelte'
+  import LoadCard from '../ui/LoadCard.svelte'
+  import ServicesCard from '../ui/ServicesCard.svelte'
+  import UsageCard from '../ui/UsageCard.svelte'
   const wans = $derived(app.status?.wans ?? [])
   const vpns = $derived(app.status?.vpns ?? [])
   const internet = $derived(wans.filter((w) => !w.service))
   const up = $derived(internet.filter((w) => w.up).length)
   const active = $derived(app.clients.filter((c) => c.port))
-  const networks = $derived((app.base?.networks ?? []).map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
+  const networks = $derived((app.base?.networks ?? []).filter((n) => n.kind !== 'containers').map((n) => ({ name: n.name, count: active.filter((c) => c.network === n.name).length })))
   const most = $derived(Math.max(1, ...networks.map((n) => n.count)))
   const system = $derived(app.status?.system)
   const uses = (vpn: string) => (app.base ? networksVia(app.base, vpn) : [])
@@ -29,12 +36,14 @@
     {#each wans as w (w.name)}
       <article class="card pad">
         <div class="spread head"><h2>{w.name}</h2><State up={w.up} /></div>
-        <p class="soft mono address">{w.address || t.dashboard.noAddress}</p>
+        <p class="soft address">{#if w.address}<Copy text={w.address.split('/')[0]!} more={w.address.includes('/') ? `/${w.address.split('/')[1]}` : ''} />{:else}{t.dashboard.noAddress}{/if}</p>
         {#if w.problem}<p class="small warn">{t.dashboard.problems[w.problem] ?? w.problem}</p>{/if}
         {#if !w.service}<Throughput name={w.port} />{/if}
       </article>
     {/each}
   </div>
+  <div class="two"><div class="column"><LoadCard /><UsageCard /></div><div class="column"><AttackCard /><ServicesCard /></div></div>
+  <PingCard />
   <section class="card pad"><h2 class="title">{t.dashboard.ports}</h2><Front onopen={(mac) => { history.replaceState({ port: mac }, ''); place.go('/ports'); history.replaceState({ port: mac }, '') }} /></section>
   <div class="two">
     <section class="card pad">
@@ -60,12 +69,14 @@
         </ul>
       {:else}<p class="soft">{t.dashboard.noEvents}</p>{/if}
     </section>
+    {#if app.base?.dns.blocking?.networks?.length}<BlockingStatus />{/if}
   </div>
 </Page>
 <style>
   .pad { padding: 16px 18px; min-width: 0; }
   .wans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+  .column { display: grid; gap: 16px; min-width: 0; }
   .address { margin-bottom: 12px; } .title { margin-bottom: 12px; } .second { margin-top: 22px; }
   ul { list-style: none; display: grid; gap: 10px; }
   .bars li { display: grid; grid-template-columns: 90px 1fr 28px; gap: 10px; align-items: center; } .bars .numbers { text-align: right; }

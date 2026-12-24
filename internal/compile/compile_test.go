@@ -303,6 +303,37 @@ func TestTV(t *testing.T) {
 	}
 }
 
+func TestContainerRules(t *testing.T) {
+	c := load(t)
+	r := Ruleset(c)
+	for _, want := range []string{
+		`set lan_ifs { type ifname; elements = { "br0.10", "br0.20", "ct-apps" } }`,
+		`iifname { "br0.10", "br0.20" } oifname "ct-apps" ip daddr 10.89.0.10 tcp dport { 80, 8000-8100 } accept`,
+		`iifname { "br0.10", "br0.20" } oifname "ct-apps" ip daddr 10.89.0.10 udp dport { 53 } accept`,
+		`iifname "wan2" fib daddr type local tcp dport 8080 dnat ip to 10.89.0.10:80`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "10.89.0.11") {
+		t.Error("a stopped container is not reachable")
+	}
+	// Never the router's own SSH or web interface, and never another network by itself.
+	for _, l := range strings.Split(r, "\n") {
+		if strings.Contains(l, "dport { 22, 443 }") && strings.Contains(l, "ct-apps") || strings.Contains(l, `iifname "ct-apps"`) {
+			t.Errorf("too open: %s", l)
+		}
+	}
+	if !strings.Contains(string(kea(c)), "br0.10") || strings.Contains(string(kea(c)), "ct-apps") {
+		t.Error("no DHCP for containers")
+	}
+	if !strings.Contains(unbound(c), "interface: 10.89.0.1\n  access-control: 10.89.0.0/24 allow") {
+		t.Error("containers ask the router for names")
+	}
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true, "wan2": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+}
+
 func TestFastPath(t *testing.T) {
 	c := load(t)
 	only := []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}
@@ -341,6 +372,26 @@ func TestFastPath(t *testing.T) {
 	}
 }
 
+// The fast path would carry connections past the forward chain where Suricata's
+// IPS queue sits, and past what it reads off the cards in IDS mode. So while
+// Suricata is on, in either mode, no card takes the fast path.
+func TestFastPathOffWithSuricata(t *testing.T) {
+	c := load(t)
+	if p, d := FastPorts(c); len(p) == 0 || len(d) == 0 {
+		t.Fatalf("without Suricata some cards should be fast, got %v %v", p, d)
+	}
+	c.Packages = append(c.Packages, config.Package{Name: "suricata", Version: "1.0"})
+	for _, mode := range []string{"", "ids", "ips"} {
+		c.Suricata = &config.Suricata{Mode: mode}
+		if p, d := FastPorts(c); p != nil || d != nil {
+			t.Errorf("Suricata mode %q: the fast path is still on: ports=%v devs=%v", mode, p, d)
+		}
+		if strings.Contains(FastPath(FastPorts(c)), "flow add") {
+			t.Errorf("Suricata mode %q: a flow-offload rule was produced", mode)
+		}
+	}
+}
+
 // A public name must not lead into your networks, in whichever form the address is written.
 func TestResolverRefusesPrivateAnswers(t *testing.T) {
 	var refused []netip.Prefix
@@ -366,5 +417,48 @@ func TestResolverRefusesPrivateAnswers(t *testing.T) {
 		if refuses(a) {
 			t.Errorf("%s is refused", a)
 		}
+	}
+}
+
+// A device that is turned off has no way anywhere, whatever it could reach before.
+func TestPeerTurnedOff(t *testing.T) {
+	c := load(t)
+	c.WireGuard = config.WireGuards{{Name: "home", Port: 51820, Range: netip.MustParsePrefix("10.100.0.0/24"), Range6: config.WireGuardRange6,
+		Peers: []config.Peer{{Name: "phone", Address: netip.MustParseAddr("10.100.0.2"), Reach: config.ReachAll}}}}
+	has := func() bool { return strings.Contains(strings.Join(peerForward(c), "\n"), "10.100.0.2") }
+	if !has() {
+		t.Fatal("a device that may reach everything has no rule")
+	}
+	c.WireGuard[0].Peers[0].Off = true
+	if has() {
+		t.Error("a device that is turned off still has a rule")
+	}
+}
+
+// Each server has its own port, rules and count; one that is off has none.
+func TestWireGuardServers(t *testing.T) {
+	c := load(t)
+	server := func(name string, port int, net, net6, dev string) config.WireGuard {
+		return config.WireGuard{Name: name, Port: port, Range: netip.MustParsePrefix(net), Range6: netip.MustParsePrefix(net6),
+			Peers: []config.Peer{{Name: "x", Address: netip.MustParseAddr(dev), Reach: config.ReachAll}}}
+	}
+	c.WireGuard = config.WireGuards{server("family", 51820, "10.100.0.0/24", "fd3c:9e4b:1a07::/64", "10.100.0.2"), server("work", 51821, "10.101.0.0/24", "fd3c:9e4b:1a07:1::/64", "10.101.0.2"), server("old", 51822, "10.102.0.0/24", "fd3c:9e4b:1a07:2::/64", "10.102.0.2")}
+	c.WireGuard[2].Off = true
+	c.WireGuard[1].WANs = []string{c.WANs[0].ID()}
+	r := Ruleset(c)
+	program(t, r+GroupUpdate(c, map[string]bool{"wan1": true}, nil), "unshare", "-n", "nft", "--check", "-f", "-")
+	for _, want := range []string{
+		"udp dport 51820 accept", `iifname { "` + c.WANs[0].Dev() + `" } udp dport 51821 accept`,
+		"udp dport 51821 limit rate over 1000/second burst 1000 packets counter name wg_flood_work drop",
+		"udp dport 51821 update @wg_from4_work { ip saddr }", "counter wg_flood_family { }",
+		`iifname "wgs-work" ip saddr 10.101.0.2 `, `iifname { "wgs-family", "wgs-work" } oifname @egress_ifs counter drop`,
+		`iifname "wgs-work" ip saddr 10.101.0.0/24 tcp dport { 22, 443 } accept`,
+	} {
+		if !strings.Contains(r, want) {
+			t.Errorf("missing: %s", want)
+		}
+	}
+	if strings.Contains(r, "51822") || strings.Contains(r, "10.102.0") || strings.Contains(r, "wgs-old") {
+		t.Error("a server that is off has rules")
 	}
 }

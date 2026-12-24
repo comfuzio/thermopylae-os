@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""What the dashboard shows: the load, the services, and which device uses the most traffic.
+Usage: test_dashboard.py <raw dev image>"""
+import copy, sys, time
+from router_lab import CONF, W1, Lab
+from vm import step
+
+lab = Lab(sys.argv[1], "dashboard"); vm, wait = lab.vm, lab.wait
+conf = copy.deepcopy(CONF)
+for w in conf["wans"]: w.pop("down_kbit", None); w.pop("up_kbit", None)
+conf["groups"] = []; conf["rules"] = [{"network": "lan", "via": "wan1"}, {"network": "iot", "via": "wan1"}]
+conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 5201, "to": "10.0.10.50", "to_port": 5201}]
+conf["firewall"] = [{"from": "lan", "to": "iot", "action": "accept"}]
+MB = 1_000_000
+mac = lambda ns: vm.run(f"ip netns exec {ns} cat /sys/class/net/eth0/address").splitlines()[-1]
+service = lambda name: next(x for x in lab.api("services") if x["name"] == name)
+
+
+def usage(m):
+    """Down and up of a device in MB."""
+    d = next((x for x in lab.api("usage", 24)["devices"] if x.get("mac") == m), {"down": 0, "up": 0})
+    return d["down"] / MB, d["up"] / MB
+
+
+def iperf(ns, to, *more):
+    """Moves an amount of data, and returns how much arrived, in MB."""
+    vm.run(f"ip netns exec {ns} iperf3 -J -c {to} {' '.join(more)} > /root/i.json 2>&1; true", timeout=90)
+    return float(vm.run("jq '.end.sum_received.bytes' /root/i.json | cat").splitlines()[-1]) / MB
+
+
+def moves(who, way, what, move):
+    """What move() transferred is counted for the device in this direction (0: down, 1: up): all of it, and at
+    most the headers more, about 4 percent. The other direction has only the answers of TCP."""
+    time.sleep(11); before = usage(who); mb = move()
+    grew = lambda: [now - old for now, old in zip(usage(who), before)]
+    try: wait(what, lambda: mb * 0.995 <= grew()[way] <= mb * 1.06 + 2 and grew()[1 - way] < mb * 0.05 + 2, 90)  # a busy router looks once a minute
+    finally: print(f"{what}: {mb:.1f} MB arrived, counted {grew()}")
+
+
+try:
+    step("a router with two networks")
+    assert lab.up() == "running"; lab.install()
+    for ns in ("isp", "pc", "iot"): vm.run(f"systemd-run -q --unit iperf-{ns} ip netns exec {ns} iperf3 -s")
+    vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=90); lab.wans("wan1", "wan2", "wan3")
+    vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60); vm.run("ip -n pc addr add 10.0.10.50/24 dev eth0")
+    assert vm.run("sysctl -n net.netfilter.nf_conntrack_acct net.netfilter.nf_conntrack_max").split()[-2:] == ["1", "131072"]
+    pc, iot = mac("pc"), mac("iot")
+
+    step("processor and memory")
+    wait("two measurements", lambda: lab.api("load")["now"]["measured"]); n = lab.api("load")["now"]; print(n)
+    total = int(vm.run("awk '/MemTotal/ {print $2}' /proc/meminfo").split()[-1]) * 1024
+    assert n["memory_total"] == total and 0 < n["memory_used"] < total and 0 <= n["cpu"] <= 100 and n["cores"] >= 1 and n["up"] > 5
+    assert "temperature" not in n, "a virtual machine has no sensor"
+    vm.run("systemd-run -q --unit busy sh -c 'for i in $(seq $(nproc)); do timeout 60 sh -c \"while :; do :; done\" & done; wait'")
+    wait("a busy processor", lambda: lab.api("load")["now"]["cpu"] > 80, 40); vm.run("systemctl stop busy")
+
+    step("the services that this configuration needs")
+    s = lab.api("services"); print(s); assert {x["name"] for x in s} == {"dns", "dhcp", "undo", "alerts"} and all(x["state"] == "on" for x in s)
+    vm.run("systemctl stop thermo-dhcp"); assert service("dhcp")["state"] == "stopped"; vm.run("systemctl start thermo-dhcp")
+    wait("dhcp again", lambda: service("dhcp")["state"] == "on" and service("dhcp")["since"])
+    vm.run("systemctl kill -s KILL thermo-dns"); wait("it says how often it began again", lambda: service("dns")["state"] == "on" and service("dns").get("restarts", 0) >= 1)
+
+    step("a download and an upload on the fast path are counted for the device")
+    assert sum(usage(pc)) < 2, "traffic of its own"
+    vm.run("systemd-run -q sh -c 'sleep 14; conntrack -L 2>/dev/null | grep -c OFFLOAD > /root/off.txt'")
+    moves(pc, 0, "download", lambda: iperf("pc", "192.0.2.5", "-R", "-t", "5")); assert int(vm.run("cat /root/off.txt").splitlines()[-1]) >= 1, "not on the fast path"
+    moves(pc, 1, "upload", lambda: iperf("pc", "192.0.2.5", "-t", "4"))
+
+    step("through a port forward, for the device behind it")
+    moves(pc, 0, "port forward", lambda: iperf("isp", W1, "-n", "60M"))
+
+    step("connections that end between two looks")
+    def short():
+        mb = sum(iperf("iot", "192.0.2.5", "-R", "-n", "5M") for _ in range(4))
+        vm.run("conntrack -D -s $(ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local') >/dev/null 2>&1; true"); return mb
+    moves(iot, 0, "short connections", short)
+
+    step("not counted: between your own networks, and with the router")
+    time.sleep(11); a, b = usage(pc), usage(iot); to = vm.run("ip -n iot -j -4 a show eth0 | jq -r '.[0].addr_info[0].local'").splitlines()[-1]
+    assert iperf("pc", to, "-n", "50M") > 40; vm.run("systemd-run -q --unit iperf-router iperf3 -s -p 5299; nft insert rule inet thermopylae input tcp dport 5299 accept; sleep 1"); assert iperf("pc", "10.0.10.1", "-p", "5299", "-n", "50M") > 40
+    time.sleep(22); assert usage(pc)[0] - a[0] < 2 and usage(pc)[1] - a[1] < 2 and usage(iot)[0] - b[0] < 2, (a, b, usage(pc), usage(iot))
+
+    step("a restart of netd begins anew, and a connection that goes on counts from then")
+    vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); assert sum(usage(pc)) < 2
+    mb = iperf("pc", "192.0.2.5", "-R", "-n", "30M"); wait("counting again", lambda: usage(pc)[0] > mb * 0.98, 25)
+
+    step("the history has a value each minute")
+    wait("a minute", lambda: lab.api("load")["cpu"], 70); h = lab.api("load"); print(h); assert len(h["cpu"]) == len(h["memory"]) == len(h["temperature"]) and h["memory"][-1] > 0 and h["temperature"][-1] is None
+    assert vm.run("systemctl show -P NRestarts thermo-netd").splitlines()[-1] == "0"
+    print(vm.run("systemctl show -p MemoryCurrent -p CPUUsageNSec thermo-netd"))
+    print("DASHBOARD TEST PASSED")
+finally:
+    vm.kill()

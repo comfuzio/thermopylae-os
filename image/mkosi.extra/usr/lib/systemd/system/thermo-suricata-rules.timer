@@ -1,0 +1,9 @@
+# New rules for Suricata once a day, while it runs.
+[Unit]
+Description=Daily rules for Suricata
+PartOf=thermo-suricata.service
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=4h
+Persistent=true

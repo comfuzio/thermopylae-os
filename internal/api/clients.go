@@ -20,13 +20,14 @@ import (
 
 // Client is a device in one of the networks.
 type Client struct {
-	MAC      string     `json:"mac"`
-	IP       netip.Addr `json:"ip"`
-	Hostname string     `json:"hostname"`
-	Network  string     `json:"network"`
-	Port     string     `json:"port"` // empty if it has been silent for a while
-	LastSeen time.Time  `json:"last_seen"`
-	You      bool       `json:"you,omitempty"` // the device that asks
+	MAC      string       `json:"mac"`
+	IP       netip.Addr   `json:"ip"`
+	IPv6     []netip.Addr `json:"ipv6,omitempty"` // those seen lately
+	Hostname string       `json:"hostname"`
+	Network  string       `json:"network"`
+	Port     string       `json:"port"` // empty if it has been silent for a while
+	LastSeen time.Time    `json:"last_seen"`
+	You      bool         `json:"you,omitempty"` // the device that asks
 }
 
 type lease struct {
@@ -125,6 +126,21 @@ func merge(c *config.Config, near []neighbour, fdb []bridged, known map[netip.Ad
 	return out
 }
 
+// withIPv6 adds the IPv6 addresses the kernel sees behind the same hardware
+// address in the same network. A device changes them often, and has several.
+func withIPv6(c *config.Config, list []Client, near []neighbour) []Client {
+	for i := range list {
+		n := c.Network(list[i].Network)
+		for _, x := range near {
+			if n != nil && x.Dev == n.Dev() && x.MAC != "" && x.MAC == list[i].MAC && !x.IP.IsLinkLocalUnicast() && !slices.Contains(x.State, "FAILED") {
+				list[i].IPv6 = append(list[i].IPv6, x.IP)
+			}
+		}
+		slices.SortFunc(list[i].IPv6, netip.Addr.Compare)
+	}
+	return list
+}
+
 func clients(c *config.Config) ([]Client, error) {
 	var near []neighbour
 	if err := ask(&near, "ip", "-s", "-j", "-4", "neigh", "show"); err != nil {
@@ -142,7 +158,11 @@ func clients(c *config.Config) ([]Client, error) {
 		}
 		leases(string(b), now, known)
 	}
-	return merge(c, near, fdb, known, now), nil
+	var near6 []neighbour
+	if err := ask(&near6, "ip", "-s", "-j", "-6", "neigh", "show"); err != nil {
+		return nil, err
+	}
+	return withIPv6(c, merge(c, near, fdb, known, now), near6), nil
 }
 
 func ask(v any, name string, args ...string) error {

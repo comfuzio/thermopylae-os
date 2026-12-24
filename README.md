@@ -50,6 +50,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
 | Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
 | Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. None is published yet: that needs the release keys |
+| Containers | Small services on the router itself, such as a DNS filter or home automation, with Podman. Each runs in a network of its own behind the firewall, reachable only from the networks you choose, and from the internet only through a port forward. Memory and processors are capped, so the router keeps routing. A docker-compose file can be read in |
 | Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
@@ -70,7 +71,7 @@ Planned next:
 - a WireGuard server for reaching home from outside ([#34](https://github.com/comfuzio/thermopylae-os/issues/34));
 - latency, uptime, and who uses how much traffic ([#39](https://github.com/comfuzio/thermopylae-os/issues/39));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37));
-- the groundwork for an optional AI assistant that proposes changes for you to review ([#35](https://github.com/comfuzio/thermopylae-os/issues/35)).
+- an optional AI assistant that explains the router and proposes changes for you to review, with Mistral, your own model, Claude, OpenAI or Gemini ([docs/assistant.md](docs/assistant.md)).
 
 ## Use
 
@@ -153,6 +154,19 @@ CrowdSec notices who tries many ports of the router from the internet, and the r
 
 You can also block an address or a network by hand, or end a block at once: on the Packages page, or with `thermo crowdsec block -h 24 203.0.113.9` and `thermo crowdsec unblock 203.0.113.9`. With the shared list on, `thermo crowdsec enroll KEY` joins the [CrowdSec console](https://app.crowdsec.net) with a key from there; the router then also uses the blocklists you choose in the console, and still shares nothing more than you set. On a paid plan of the console, it can also block and unblock addresses on the router, with the same limits.
 
+### Containers
+
+Small services can run on the router itself, under Settings, Containers. The first click makes a network for them (`apps`, 10.89.0.1/24). Each container gets a fixed address there and says which ports which of your networks may reach. Nothing else reaches it, and the internet only through a port forward to its address. Images and volumes are kept on the data partition, so they stay when the system is updated, and together they may use half of it.
+
+```
+sudo thermo container                  # what runs, and how much memory it uses
+sudo thermo compose docker-compose.yml # a compose file as containers, to add with thermo apply
+sudo thermo container update web       # look for a newer image, and restart it if there is one
+sudo thermo container logs web
+```
+
+Containers run with Podman, as nobody on the router: root inside is an unused user outside. All of them together get at most half the memory and a small share of the processors when the router is busy, and one that takes more is stopped and started again. Settings that would give a container power over the router, such as `privileged`, host networking, devices or the Docker socket, are refused. Images are updated only when you ask. See [the settings](docs/configuration.md#containers).
+
 ### Updates of the system
 
 Once a day, the router asks our server which version is the newest. If there is a new one, the web interface and the console say so. Under Settings, Updates, you see what is new, install it and restart, or on the console:
@@ -200,6 +214,8 @@ The router answers on `https://` at its own address, for networks that may manag
 ### DNS
 
 The router is the DNS server for your networks. Setup configures it to ask DNS4EU, a European service, over an encrypted connection (`dns.tls_upstreams`). Leave that list empty and the router looks names up itself, without any service in between. That fails on networks that intercept plain DNS, because altered answers do not pass the signature check. For a DNS server of your own, such as a Pi-hole, choose "Your own server" under Settings, System (`dns.servers`).
+
+The router can also block ads, trackers and malware by name, network by network, with well-known free lists or your own, an allow list, and a pause button. It can make devices use it instead of their own DNS. See [blocking](docs/configuration.md#blocking).
 
 ## Build
 
@@ -274,8 +290,9 @@ On bare metal, Secure Boot must be off, or our certificate enrolled by hand. In 
 - PPPoE has only been tested with a simulated provider.
 - Tailscale and NetBird can be installed as packages, but those on our server carry a test signature until the first release, so only test builds take them. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
 - ZeroTier is a package built here from its source, without its network controller. It was tested in VMs, without a controller so far: ZeroTier's own service was not tried.
-- A VPN server for access from outside, dynamic routing (FRR), VRRP, inbound IPv4 blocks and container networking are designed but not built.
+- A VPN server for access from outside, dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
+- Containers: no IPv6 in their network yet, and images are not updated by themselves. The VM test makes its own image; pulling from a registry was not tried in a test.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
 - `thermo etc reset` does not exist yet.

@@ -48,6 +48,9 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/alerts/push` | `{endpoint}` | `{key, channels}`: the router's public VAPID key, base64url, for `pushManager.subscribe`; and the push channels this browser's endpoint signed up for (empty for `""`) |
 | `POST /api/alerts/subscribe` | `{channel, subscription}` | 204: this browser gets the push channel's alerts. `subscription` is `PushSubscription.toJSON()`; the endpoint must be `https://`. 422 for a channel that is not a push channel of the running configuration |
 | `POST /api/alerts/unsubscribe` | `{channel, endpoint}` | 204: this browser no longer gets that channel's alerts |
+| `GET /api/dns` | | DNS blocking: `{on, paused_until, counting, counts, lists, presets}`, see below |
+| `POST /api/dns/pause` | `{minutes}`, 1 to 1440, or 0 to block again | 204 |
+| `POST /api/dns/update` | | 204. The lists are downloaded again in the background |
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
 | `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |
@@ -59,6 +62,11 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/cloud/link` | `{code, updates}`: a code from the cloud, and whether it may start updates | 204. 422 if the cloud refuses the code or cannot be reached, 409 if the router is linked already |
 | `POST /api/cloud/unlink` | | `{told}`: the link is over either way; `told` is false if the cloud could not be told |
 | `POST /api/cloud/updates` | `{on}` | 204. Whether the cloud may start updates |
+| `GET /api/assistant` | | the assistant's settings, without keys, see below |
+| `POST /api/assistant/settings` | `{on, provider, model, url, key, forget}`: an empty key keeps the stored one | the settings. 422 if turning on lacks a key, address or model |
+| `POST /api/assistant/models` | | the provider's models, asked with the stored key |
+| `POST /api/assistant/preview` | `{question, devices}` | `{id, provider, eu, expires, request}`: the request exactly as it would be sent. Nothing is sent yet |
+| `POST /api/assistant/ask` | `{id}` | `{text, proposal}`: sends that request, once. 410 if it is older than 15 minutes or was sent already |
 | `POST /api/tailscale/login` | `{key}`, an auth key that is used once and not stored, or empty | 204. Without a key, the status gets a `login_url` after a moment |
 | `POST /api/tailscale/logout` | | 204 |
 | `POST /api/netbird/login` | `{key}`, a setup key that is used once and never stored or logged, or empty | 204. Without a key, the status gets a `login_url` after a moment |
@@ -66,7 +74,13 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/crowdsec/block` | `{address, hours}`: an address or a network (at most a /16, or a /32 for IPv6), for 1 to 8760 hours | 204. Blocked at once by hand, and never reported. 422 for your own networks, your providers' gateways, VPN servers and your exceptions |
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
 | `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
+| `POST /api/suricata/rules` | | 204: Suricata looks for new rules now |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
+| `POST /api/containers/compose` | `{text, network, config}`: a compose file, the network for containers to use (empty: the first one), and the configuration it is for, such as the draft being edited | `{containers, notes}`: entries for `containers` with free addresses, and what was left out. 422 for what is refused, such as `privileged` or the Docker socket |
+| `POST /api/containers/restart` | `{name}` | 204 |
+| `POST /api/containers/update` | `{name}` | 204. The router downloads the image again in the background and restarts the container if it changed; the status says how it ended |
+| `GET /api/containers/logs?name=NAME` | | `{text}`: the last 200 lines it wrote |
+| `GET /api/wireguard/{server}/{peer}` | | `{name, text, note}`: the WireGuard file of a device of that server, from the running configuration, and the file name to save it under. It contains the device's private key. `note`, if there, tells about the address in it: the router's current one, which may change, or one behind another router. 409 while the router has no internet address and the configuration names none |
 | `GET /api/captures` | | `{running, files}`: the recording of traffic that runs, or null, and the finished ones, newest first, see below |
 | `POST /api/captures` | `{on, address, protocol, port, filter, full, own, seconds, mb}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
 | `POST /api/captures/stop` | | 204: it ends, and the file stays |
@@ -76,12 +90,28 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/tools` | `{tool, target, via, type, server, to, protocol, port}`, see below | 204: it starts. 409 if one is running, 422 with the reason if something in it is wrong |
 | `POST /api/tools/stop` | | 204: it ends, and what it found stays |
 | `POST /api/report` | `{hide}`: also hide names and addresses, true if left out | `{made, version, hardware, hidden, sections}`, see below. Takes a few seconds |
-| `GET /api/clients` | | `[{mac, ip, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks |
+| `GET /api/clients` | | `[{mac, ip, ipv6, hostname, network, port, last_seen, you}]`; `hostname` and `port` can be empty, `you` is only there, and true, for the device that asks. `ipv6` lists the IPv6 addresses seen lately, and is left out if there are none |
+| `GET /api/load` | | `{now, step, to, cpu, memory, temperature}`. `now` is `{cpu, cores, memory_used, memory_total, temperature, up, measured}`: percent, bytes, °C, and seconds since the start; `temperature` is left out if no sensor tells it. The lists have one value per `step` seconds, the newest last, at `to` (Unix time), for at most a day; null where nothing was measured. They are in memory only and begin again with the router |
+| `GET /api/services` | | `[{name, state, since, restarts}]`: the parts that this configuration needs. `state` is `on`, `starting`, `failed` or `stopped`; `restarts` counts those after a failure |
+| `GET /api/usage?hours=24` | | `{since, devices, others}`: which devices exchanged the most with the internet in the last hour or 24 hours, at most 10, most first. A device is `{mac, addresses, down, up}`, in bytes and with their headers; without `mac` it is in a VPN. `others` adds up the rest. Traffic between your networks and with the router is not counted. Only in memory, and never with whom a device talks |
+| `GET /api/vpn-devices` | | `[{kind, name, up, problem, devices}]`, one entry per VPN: `kind` is `wireguard`, `tailscale`, `netbird` or `zerotier`, and `name` is the ZeroTier network or the WireGuard server. A device has `addresses` and `state` (`online`, `offline` or `off`), and what its VPN tells: `name`, `mac`, `seen`, `way` (`direct` or `relay`), `relay`, `from`, `latency_ms`, `rx`, `tx` (bytes from and to the device), `os`, `version`, `owner`, `id`, `added`, `expires`, `networks`. What is not known is left out. ZeroTier tells only about devices that talked to the router lately |
+| `GET /api/ping?range=1h` | | latency, jitter and loss over time, see below. `range` is `1h` (default), `1d`, `7d`, `30d` or `1y` |
+| `GET /api/ping.csv?range=1h` | | the same as CSV, one row per path, target and step |
 | `POST /api/terminal` | `{password, cols, rows}` | `{id}`. 409 if the terminal is turned off or too many are open, 422 if the password is wrong, see below |
 | `GET /api/terminal/{id}` | | Server-sent events: `data` (output, base64) and `end` (`exit`, `idle`, `off` or empty) |
 | `POST /api/terminal/{id}` | `{data, cols, rows}`: keys in base64, a new size, or both | 204. 404 if it is closed |
 | `DELETE /api/terminal/{id}` | | 204: it is closed |
 | `GET /api/events` | | Server-sent events: `status` (same as `/api/status`, on change), `traffic` (every second, bits per second: `{port or VPN name: {rx_bps, tx_bps}}`), `event` (`{id, time, level, text}`, starting with the latest 100; level is `info`, `warning` or `error`) |
+
+DNS blocking: `counts` covers the last 24 hours, `hours` is oldest first. A list's `entries` is 0 until its first download; `error` says why the last one failed, while the list in use stays. `problem` says why a downloaded list is not in use, for example because it is too large for the memory. `presets` are the well-known lists, with their licence and about how many `names` each has.
+
+```json
+{"on": true, "paused_until": "2026-12-22T10:05:00Z", "counting": true,
+ "counts": {"questions": 5120, "blocked": 830, "hours": [{"questions": 200, "blocked": 31}],
+            "top_blocked": [{"name": "ads.example.com", "count": 120}], "top_clients": [{"address": "10.0.10.100", "questions": 2100, "blocked": 400}]},
+ "lists": [{"name": "ads", "title": "HaGeZi Light", "url": "https://...", "entries": 106417, "updated": "2026-12-22T04:12:00Z", "tried": "2026-12-22T04:12:00Z"}],
+ "presets": [{"name": "hagezi_light", "title": "HaGeZi Light", "about": "...", "license": "GPL-3.0", "url": "https://...", "names": 110000}]}
+```
 
 Sending the same change again, with the same `nonce`, gives the same answer. Browsers do this by themselves if the connection breaks.
 
@@ -114,13 +144,31 @@ Packages. Installing one takes two steps: fetch it, then apply a configuration t
 
 Cloud. `/api/cloud` has `supported` (false in the Docker edition), `linked`, `account`, `since`, `contact` (when the cloud last answered), `problem`, `ended` (why there is no link any more, if the cloud ended it), `updates` (the owner's switch), `report` (what the cloud gets, or would get) and `sent` (the last message, exactly as it was sent). The link is not part of the configuration: undoing a change does not touch it. The protocol is in [cloud.md](cloud.md).
 
+The assistant is off until the owner turns it on, and is explained in [assistant.md](assistant.md). `proposal` has `title`, `explanation`, `gen` (the configuration it starts from), `config` (with the placeholders put back, ready for `POST /api/config`) and `problem` (what the router's check says, or why it cannot be used at all, in which case `config` is missing). A proposal is never applied by the API: it becomes the page's draft, and goes through review, apply and confirm like any change.
+
 Updates. `/api/update` has `supported` (false in the Docker edition), `version` (runs now), `update` (could be installed), `ready` (installed, starts at the next restart), `failed` (did not start three times, so the old one runs again; it is not offered again), `latest`, `news` (what is new in it and in every version since the one that runs, newest first, as `{version, intro, groups}`; a group is `{kind, items}`, and `kind` is `security`, `new`, `changed`, `fixed`, `removed` or empty; all of it is plain text: never show it as HTML), `history` (the same for the version that runs and those before it), `checked` (time), and `check` and `install` (`{busy, done, size, error}`; for `install`, `done` is in percent). `support_end` is the last day this version is supported, such as `2027-07-31`; `support` is `soon` in the last 30 days and `ended` after that, and nothing stops working. The status has `version`, `update`, `ready`, `failed`, `early` (an early-access version, for testing), `support_end` and `support` as `system`, for a notice on other pages. The router asks once a day, unless the configuration says `"updates": {"check": "never"}`. It never installs or restarts by itself.
 
 With Tailscale installed, the status has `tailscale`: `{state, name, tailnet, address, devices, login_url, health}`, where `state` is `starting`, `login`, `approval`, `up` or `down`. Treat `login_url` as a secret. The configuration's part is `"tailscale": {"control_url": "https://headscale.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"]}`; all of it is optional. `manage` opens SSH and this API to the tailnet, and `networks` are the ones it may reach.
 
 With NetBird installed, the status has `netbird`: `{state, name, address, devices, login_url, problem}`, where `state` is `starting`, `login`, `connecting`, `up` or `stopped`. Treat `login_url` as a secret. `stopped` means the router found one of NetBird's settings not as it set them, and stopped it; `problem` says which, and it stays off until a configuration is applied again. The configuration's part is `"netbird": {"management_url": "https://netbird.example.eu", "hostname": "gate", "manage": true, "networks": ["lan"], "range": "10.100.0.0/16"}`; all of it is optional, and without `management_url` it uses NetBird's own server. `manage` opens SSH and this API to NetBird peers, and `networks` are the ones they may reach; both only from the addresses in `range` (default 100.64.0.0/10), and NetBird is stopped if its server gives the router another one. NetBird's own access policies do not apply on the router. A configuration with both Tailscale and NetBird is refused, unless `range` is outside 100.64.0.0/10.
 
+With a network for containers, the status has `containers`: `{list, storage_limit}`. Each entry of `list` is `{name, state, memory, restarts, since, updating, update}`: `state` is `running`, `starting` (also while its image downloads), `stopping`, `stopped`, `failed` or `off` (turned off in the configuration); `memory` is in bytes; `update` is `{time, result, text}` of the last look for a newer image, with `result` `updated`, `newest` or `failed`. `storage_limit` is how many bytes images and volumes may use, 0 for no limit. See [configuration.md](configuration.md#containers).
+
+With WireGuard servers, the status has `wireguard`: `[{name, off, strangers, flood, peers: [{name, seen, off, rx, tx}]}]`. `strangers` is how many addresses tried its port in the last 24 hours that belong to none of its devices, and `flood` is true if there were so many in the last ten minutes that the router cut some off. `seen` is when the device last connected, in Unix seconds, or 0 if not since the router started. `off` is true for a device that is turned off. `rx` and `tx` are the bytes the router got from it and sent to it since the server started; they are left out while they are 0. A device that is in use connects again every two minutes.
+
 With CrowdSec installed, the status has `crowdsec`: `{state, problem, noticed, community, refused, console}`. `state` is `starting` or `on`, `noticed` lists whom this router noticed or you blocked by hand, and blocks now (`{address, reason, until}`, at most 100; `reason` is `thermopylae/manual` for blocks by hand), `console` is when the router joined the CrowdSec console, if it did, `community` counts the addresses from shared lists, and `refused` the packets refused since the last change. The configuration's part is `"crowdsec": {"community": "off", "allow": ["203.0.113.5"]}`, see [configuration.md](configuration.md#crowdsec).
+
+With Suricata installed, the status has `suricata`: `{state, mode, problem, rules, checked, update, packets, missed, blocked, alerts}`. `state` is `rules` (waiting for its first rules), `starting` or `on`. `rules` is the set in use, `{version, date, rules, failed}`; `checked` when the router last looked for new ones, and `update` why that failed, if it did. `alerts` are the latest 200, newest first: `{id, time, first, count, sid, rule, category, severity, proto, from, to, blocked}`; the same rule between the same addresses within 10 minutes counts up. Severity 1 and alerts that stopped a connection also become events, as warnings; severity 2 as information; at most 10 a minute. The configuration's part is `"suricata": {"mode": "ips", "ignore": [2100498]}`, see [configuration.md](configuration.md#suricata).
+
+Ping history. The health check pings each WAN's and VPN's `check` targets (by default DNS4EU and Quad9) every 2 seconds, and a WAN's gateway too; the gateway does not count for health, because some providers' gateways do not answer. The router keeps every 2 s for an hour, every minute for 7 days and every 15 minutes for a year, in `/var/lib/thermopylae/ping`, which survives restarts and updates. Each path and target takes 1.1 MB, and there are at most 24 (27 MB): beyond that the one written longest ago goes. Reading the history writes it out; otherwise a crash loses the last minute at most.
+
+```json
+{"range": "1h", "step": 6, "from": 1798534806, "to": 1798538406,
+ "series": [{"path": "wan1", "target": "gateway", "kind": "wan",
+             "points": [{"t": 1798538400, "sent": 3, "lost": 1, "ms": 1.5, "jitter": 0.5, "max": 2}]}]}
+```
+
+`step` is the seconds per point, chosen so that a series has at most about 720; `t` is the start of a step in Unix seconds. Steps without pings (the path had no connection, or the router was off) are left out: draw a gap where two points are more than one `step` apart. `ms` is the average time of the answers, `jitter` the average change between two answers in a row, `max` the slowest; all three are missing when every ping was lost. A series is listed for every target of the configuration that runs, also before it has points. `kind` is `wan` or `vpn`; a VPN has no gateway.
 
 Configuration. This example uses every field; everything after `wans` is optional. [configuration.md](configuration.md) describes each field, what it allows, and its default:
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=A newer image for container %i
+ConditionPathExists=/run/thermopylae/containers/%i.json
+Requires=thermo-container-setup.service
+After=thermo-container-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo container-update-run %i
+TimeoutStartSec=30min

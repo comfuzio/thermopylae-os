@@ -74,6 +74,12 @@ var Known = []Info{{
 	Service:  "Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)",
 	License:  "MIT",
 	MemoryMB: 150, Unit: "thermo-crowdsec.service", State: "/var/lib/crowdsec",
+}, {
+	Name: "suricata", Title: "Suricata",
+	About:    "Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.",
+	Service:  "Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day",
+	License:  "GPL-2.0-only; rules BSD and GPL-2.0",
+	MemoryMB: 500, Unit: "thermo-suricata.service", State: "/var/lib/suricata",
 }}
 
 func Find(name string) *Info {

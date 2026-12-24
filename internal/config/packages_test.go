@@ -11,6 +11,7 @@ func TestPackages(t *testing.T) {
 	ts := `"packages":[{"name":"tailscale","version":"1.106.6"}]`
 	cs := `"packages":[{"name":"crowdsec","version":"1.8.3"}]`
 	nb := `"packages":[{"name":"netbird","version":"0.85.2"}]`
+	su := `"packages":[{"name":"suricata","version":"8.0.9"}]`
 	both := `"packages":[{"name":"tailscale","version":"1"},{"name":"netbird","version":"1"}]`
 	for _, x := range []struct{ addr, extra, problem string }{
 		{"10.0.10.1/24", ts, ""},
@@ -50,6 +51,11 @@ func TestPackages(t *testing.T) {
 		{"10.0.10.1/24", cs + `,"crowdsec":{"community":"yes"}`, "off, receive or share"},
 		{"10.0.10.1/24", cs + `,"crowdsec":{"allow":["example.eu"]}`, "not an address"},
 		{"10.0.10.1/24", cs + `,"crowdsec":{"allow":["0.0.0.0/0"]}`, "not an address"},
+		{"10.0.10.1/24", su + `,"suricata":{"mode":"ips","ignore":[2000001,2100498]}`, ""},
+		{"10.0.10.1/24", `"suricata":{"mode":"ids"}`, "suricata: the package is not installed"},
+		{"10.0.10.1/24", su + `,"suricata":{"mode":"block"}`, "ids or ips"},
+		{"10.0.10.1/24", su + `,"suricata":{"ignore":[5,5]}`, "is there twice"},
+		{"10.0.10.1/24", su + `,"suricata":{"ignore":[0]}`, "not the number of a rule"},
 	} {
 		_, err := Parse([]byte(strings.NewReplacer("ADDR", x.addr, "EXTRA", x.extra).Replace(base)))
 		if (err == nil) != (x.problem == "") || (err != nil && !strings.Contains(err.Error(), x.problem)) {

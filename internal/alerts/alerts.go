@@ -23,12 +23,14 @@ const (
 	PortUnstable Kind = "port.unstable"   // the link of a port goes up and down
 	ConfigFailed Kind = "config.failed"   // the confirmed configuration did not start; an older one or the safe one runs
 	ChangeUndone Kind = "change.undone"   // a change nobody confirmed was undone
+	WGFlood      Kind = "wireguard.flood" // somebody floods the port of a WireGuard server
+	WGPlace      Kind = "wireguard.place" // a device connected from a network it never used before
 	TerminalOpen Kind = "terminal.opened" // someone opened the terminal in the web interface
 	Test         Kind = "test"            // "send test" in the web interface; never combined or held back
 )
 
 // Kinds are the ones a channel can choose, in the order the web interface shows them.
-var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, ConfigFailed, ChangeUndone, TerminalOpen}
+var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, WGFlood, WGPlace, ConfigFailed, ChangeUndone, TerminalOpen}
 
 // Known reports whether k is a kind a channel can choose.
 func Known(k Kind) bool {
@@ -92,6 +94,8 @@ func summary(a Alert) string {
 		return "the VPN " + a.Subject + " went up or down"
 	case PortUnstable:
 		return "the port " + a.Subject + " was unstable"
+	case WGFlood, WGPlace:
+		return "something happened at the WireGuard server, " + a.Subject + ","
 	}
 	return "this happened"
 }

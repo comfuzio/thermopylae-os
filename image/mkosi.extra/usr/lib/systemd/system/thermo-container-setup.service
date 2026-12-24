@@ -1,0 +1,13 @@
+[Unit]
+Description=User IDs and a size limit for containers
+After=local-fs.target systemd-sysusers.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/thermo container-setup
+
+[Install]
+# Not only for the first container: an image that somebody loads by hand before
+# it must be behind the limit, too.
+WantedBy=multi-user.target

@@ -127,6 +127,9 @@ ip -n isp addr add 198.18.5.1/30 dev f0; ip -n isp link set f0 up; ip -n far add
         lab.wait("the laptop's address", lambda: any(a.startswith("10.147.17.") for a in json.loads(farapi("GET", f"/network/{NW}")).get("assignedAddresses", [])), 60)
         lab.wait("a connection", lambda: vm.run(f"ip netns exec far ping -c1 -W2 {me}", check=False)[0] == 0, 60)
 
+        d = next(iter(lab.vpn_devices("zerotier", "office").values()))
+        assert d["id"] == farnode and d["state"] == "online" and d["mac"], d
+
         step("nothing is open to it, until the configuration says so")
         for port in (22, 443, 53, 9993): assert not opens("far", me, port), port
         vm.run("ip netns exec pc ncat -lk 80 </dev/null >/dev/null 2>&1 & ip netns exec iot ncat -lk 80 </dev/null >/dev/null 2>&1 &")

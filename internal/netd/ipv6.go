@@ -400,6 +400,7 @@ func (d *Daemon) mainRoute6() {
 
 // announce tells the networks about their prefixes, or stops telling.
 func (d *Daemon) announce(ras []compile.RA) error {
+	d.announces = len(ras) > 0
 	if len(ras) == 0 {
 		return service("stop", "thermo-ra.service")
 	}
