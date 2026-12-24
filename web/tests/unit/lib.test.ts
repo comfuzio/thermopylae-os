@@ -7,7 +7,7 @@ import { Commit, type Outside, type Saved, type State } from '../../src/lib/comm
 import { diff, impact } from '../../src/lib/diff.ts'
 import { address, carried, clone, complete, freeContainerAddress, makeContainerNetwork, vlans, exitOf, exits, freePath, freeSubnet, networkProblem, older, onPort, renameExit, renameList, removePackage, renameNetwork, sendNetwork, setPackage, suggestNetwork, unplug, usesOfExit, usesOfList, usesOfNetwork } from '../../src/lib/edit.ts'
 import { attack, inside, lastHours, path, reachable, user, who } from '../../src/lib/dashboard.ts'
-import { inNetwork, inVPN, matches, nameOf, vpnKey } from '../../src/lib/devices.ts'
+import { inNetwork, inVPN, keyed, matches, nameOf, oneAtATime, vpnKey } from '../../src/lib/devices.ts'
 import { grade, overhead } from '../../src/lib/queues.ts'
 import { badNetBirdRange, badWgRange, isGateway, nextPeerAddress, parseIP, parsePorts, parsePrefix, suggestRange } from '../../src/lib/ip.ts'
 import { conflictsOf, freeRange, uses } from '../../src/lib/ranges.ts'
@@ -517,6 +517,29 @@ describe('the devices', () => {
     expect(nameOf(list[0]!, [web])).toBe('printer')
     expect(inNetwork(list, 'lan', 'web', [web])).toHaveLength(1)
   })
+  it('of a VPN have a key each, also without an address or a name', () => {
+    const d = (name?: string, ...addresses: string[]) => ({ ...(name ? { name } : {}), addresses, state: 'offline' as const })
+    const l = [d('nas'), d('nas'), d(), d(), d('pc', '100.64.0.2'), d('tv', '100.64.0.2'), d('nas#2')]
+    const keys = keyed(l).map((x) => x.key)
+    expect(keys.every(Boolean)).toBe(true)
+    expect(new Set(keys).size).toBe(l.length)
+    expect(keys[4]).toBe('100.64.0.2')
+    // The search does not give a device another key.
+    expect(inVPN({ kind: 'netbird', up: true, devices: l }, 'NetBird', 'tv')[0]!.key).toBe(keys[5])
+  })
+  it('are asked for one at a time', async () => {
+    let asked = 0, answer = () => {}
+    const load = oneAtATime(() => { asked++; return new Promise<void>((r) => { answer = r }) })
+    const first = load()
+    await load(); await load()
+    expect(asked).toBe(1)
+    await load(true) // the configuration changed meanwhile
+    answer(); await Promise.resolve(); await Promise.resolve()
+    expect(asked).toBe(2)
+    answer(); await first
+    void load()
+    expect(asked).toBe(3)
+  })
   it('of a VPN are found by owner and by the name of the VPN', () => {
     const g = { kind: 'zerotier' as const, name: 'family', up: true, devices: [{ name: 'nas', addresses: ['10.147.17.9'], state: 'online' as const, owner: 'anna@example.org' }] }
     expect(vpnKey(g)).toBe('zerotier:family')
@@ -559,6 +582,7 @@ describe('the dashboard', () => {
     const say = (d: Parameters<typeof user>[0]) => user(d, clients, c)
     expect(say({ mac: '02:00:00:00:00:0a', addresses: ['2001:db8::9'], down: 1, up: 1 })).toEqual({ name: 'laptop', address: '10.0.10.42' })
     expect(say({ addresses: ['10.100.0.2'], down: 1, up: 1 }).name).toBe('phone')
+    expect(say({ addresses: ['10.100.0.2', 'fd3c:9e4b:1a07::2'], down: 1, up: 1 })).toEqual({ name: 'phone', address: '10.100.0.2' })
     expect(say({ mac: '02:00:00:00:00:99', addresses: ['10.88.0.2'], down: 1, up: 1 }).name).toBe('photos')
     expect(say({ mac: '02:00:00:00:00:98', addresses: ['10.0.10.7', '2001:db8::7'], down: 1, up: 1 })).toEqual({ name: '', address: '10.0.10.7' }) // gone, unknown
   })

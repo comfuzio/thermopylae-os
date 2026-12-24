@@ -6,8 +6,10 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/compile"
@@ -27,7 +29,10 @@ func (d *Daemon) Measure() {
 	d.traffic = traffic.New()
 	go func() {
 		for said := ""; ; time.Sleep(time.Minute) {
-			if err := d.traffic.Watch(context.Background(), d.home); err != nil && err.Error() != said {
+			d.watching.Store(true)
+			err := d.traffic.Watch(context.Background(), d.home)
+			d.watching.Store(false)
+			if err != nil && err.Error() != said {
 				said = err.Error()
 				log.Printf("the traffic of devices is not counted, trying again: %v", err)
 			}
@@ -43,7 +48,33 @@ func (d *Daemon) Usage(hours int) (*traffic.Usage, error) {
 		return nil, &rpc.Error{Text: "hours must be 1 or 24", Code: 400}
 	}
 	u := d.traffic.Top(time.Duration(hours)*time.Hour, 10)
+	u.Counting = d.watching.Load() && kernelCounts(countFile)
 	return &u, nil
+}
+
+// countFile is the kernel's switch for counting the bytes of connections. In a
+// container it begins turned off, whatever the host has.
+const countFile = "/proc/sys/net/netfilter/nf_conntrack_acct"
+
+func kernelCounts(file string) bool {
+	b, err := os.ReadFile(file)
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+// secondAddresses leads from the IPv6 address of each device of a WireGuard
+// server to its IPv4 address.
+func secondAddresses(c *config.Config) map[netip.Addr]netip.Addr {
+	out := map[netip.Addr]netip.Addr{}
+	if c == nil {
+		return out
+	}
+	for i := range c.WireGuard {
+		w := &c.WireGuard[i]
+		for _, p := range w.Peers {
+			out[w.Address6(p.Address)] = p.Address
+		}
+	}
+	return out
 }
 
 // home collects what the traffic counter must know about the networks.
@@ -51,7 +82,7 @@ func (d *Daemon) home() traffic.Home {
 	d.mu.Lock()
 	c := d.cfg
 	d.mu.Unlock()
-	h := traffic.Home{Router: map[netip.Addr]bool{}, MACs: map[netip.Addr]string{}}
+	h := traffic.Home{Router: map[netip.Addr]bool{}, MACs: map[netip.Addr]string{}, Second: secondAddresses(c)}
 	devs := homeDevs(c)
 	list, _ := net.Interfaces()
 	for _, i := range list {

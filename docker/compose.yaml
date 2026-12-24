@@ -33,6 +33,8 @@ services:
       net.ipv4.conf.default.accept_redirects: 0
       net.ipv4.conf.all.send_redirects: 0
       net.ipv4.conf.default.send_redirects: 0
+      # Counts the bytes of each connection: the dashboard shows who uses the most.
+      net.netfilter.nf_conntrack_acct: 1
       # container-start adds bridge-nf-call-*=0 where the host has br_netfilter.
     volumes:
       - state:/var/lib/thermopylae
