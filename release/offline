@@ -33,6 +33,9 @@ offline() {
 	command -v nmcli >/dev/null && nmcli networking off || true
 	command -v rfkill >/dev/null && rfkill block all || true
 	swapoff -a
+	# Or the desktop mounts every stick, and asks for its passphrase itself.
+	# What it mounted before, such as the transfer stick, stays.
+	systemctl mask --quiet --runtime --now udisks2.service 2>/dev/null || true
 	sleep 2
 	[ -z "$(ip route show default; ip -6 route show default)" ] || die "this computer still has a network. Unplug the cable, turn Wi-Fi off, and start again."
 	local i
@@ -43,6 +46,10 @@ offline() {
 	[ -z "$(swapon --show --noheadings)" ] || die "swap is still on"
 	# Unlike a normal system, a live system keeps its own files in memory.
 	findmnt -rno SOURCE / | grep -qE 'live|overlay|LiveOS' || [ -n "${TEST:-}" ] || die "this is not a live system from a USB stick"
+	# Everything is kept in memory, and without swap a full one just stops.
+	local need=7 have; [ "$what" = keys ] || need=22
+	have=$(($(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) / 1000000))
+	[ $have -ge $need ] || die "this computer has $have GB of memory, and this needs $need"
 	echo "Good: no network, no swap, a live system."
 	say "2. The clock"
 	echo "This computer says: $(date -u '+%A %-d %B %Y, %H:%M') UTC, which is $(TZ=Europe/Athens date '+%H:%M') in Greece."

@@ -14,7 +14,7 @@ There are two keys of each kind, a **primary** and a **backup**. Both Secure Boo
 
 ## What you need
 
-- **The offline computer.** Either one that has never been online and never will be, or any computer started from a USB stick with Fedora Workstation 45 (check its signature first), with the network cable unplugged and Wi-Fi off. The second is weaker in one way: its firmware has been online before. Its own disks are not mounted, and nothing is written to them. Not a virtual machine or a container on a computer that is in use: whoever controls that computer can read the keys out of its memory. 8 GB of memory is not enough, 16 GB is.
+- **The offline computer.** Either one that has never been online and never will be, or any computer started from a USB stick with Fedora Workstation 45 (check its signature first), with the network cable unplugged and Wi-Fi off. The second is weaker in one way: its firmware has been online before. Its own disks are not mounted, and nothing is written to them. Not a virtual machine or a container on a computer that is in use: whoever controls that computer can read the keys out of its memory. Everything stays in its memory, so signing needs 24 GB of it, and making the keys 8 GB.
 - **Two USB sticks**, encrypted with LUKS, with a long passphrase. Label them "keys A" and "keys B", and keep them in different places.
 - **One sheet of paper:** the passphrase, the fingerprints and the date. Keep it with neither stick.
 - **One more stick**, the transfer stick, at least 16 GB, to carry files to the offline computer and back.
