@@ -100,6 +100,35 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+func TestClear(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	s.now, _ = clock(start)
+	k := Key{"wan1", "gateway"}
+	add := func() int {
+		s.Add(Sample{Key: k, RTT: 5})
+		h, err := s.Read("1h", []Want{{k, "wan"}})
+		if err != nil || len(h.Series[0].Points) != 1 {
+			t.Fatalf("%+v, %v", h, err)
+		}
+		return h.Series[0].Points[0].Sent
+	}
+	os.WriteFile(filepath.Join(dir, "old~gateway.ring"), []byte("of a connection that is gone"), 0o600)
+	add()
+	if n := add(); n != 2 {
+		t.Errorf("%d pings", n)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := filepath.Glob(filepath.Join(dir, "*")); len(l) != 0 {
+		t.Errorf("still there: %v", l)
+	}
+	if n := add(); n != 1 {
+		t.Errorf("%d pings after clearing", n)
+	}
+}
+
 func TestWrapAround(t *testing.T) {
 	s := open(t, t.TempDir())
 	now, tick := clock(start)

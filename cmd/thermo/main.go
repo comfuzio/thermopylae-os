@@ -109,6 +109,11 @@ const usage = `thermo: manage this router
   thermo queues test [-server URL] WAN
                                 measure the delay without and under load, about
                                 25 seconds; it loads the line from a speed test server
+  thermo service                the parts of the router, and how they are
+  thermo service start|stop|restart NAME
+                                one that is stopped stays so until you start it,
+                                change a setting it needs, or restart the router
+  thermo statistics clear       forget the load, traffic, latency and DNS counts so far
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -136,7 +141,7 @@ func main() {
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
-		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
+		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -250,6 +255,16 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			return d.PeerFile(q.Server, q.Peer)
+		case "statistics-clear":
+			return nil, d.ClearStatistics()
+		case "services":
+			return d.Services(), nil
+		case "service":
+			var w netd.ServiceWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Service(w)
 		case "dns":
 			return d.DNS(), nil
 		case "dns-pause":
@@ -288,7 +303,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "dns", "dns-pause", "dns-update":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "dns", "dns-pause", "dns-update":
 			return serve(op, decode)
 		case "config":
 			var gen int
@@ -299,9 +314,11 @@ func runNetd([]string) error {
 		case "lists":
 			return d.Lists(), nil
 		case "load":
-			return d.Load(), nil
-		case "services":
-			return d.Services(), nil
+			var hours int
+			if err := decode(&hours); err != nil {
+				return nil, err
+			}
+			return d.Load(hours)
 		case "usage":
 			var hours int
 			if err := decode(&hours); err != nil {

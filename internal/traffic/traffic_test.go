@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"testing"
@@ -146,14 +147,14 @@ func TestTimeAndLimits(t *testing.T) {
 		t.Errorf("a day later: %+v", u)
 	}
 	*now = now.Add(100 * time.Hour)
-	if u := c.Top(24*time.Hour, 10); len(u.Devices) != 0 || len(c.names) != 0 {
+	if u := c.Top(24*time.Hour, 10); len(u.Devices) != 0 || len(c.names) != 2 { // the sums of the days still have both
 		t.Errorf("after days: %+v, %d names", u, len(c.names))
 	}
 	for i := range 100_000 { // a device that changes its address all the time
 		c.Add(Conn{uint64(i), netip.AddrFrom16([16]byte{0x20, 1, 0xd, 0xb8, 0, 1, 10: byte(i >> 16), 11: byte(i >> 8), 12: byte(i)}), a("192.0.2.80"), 0, 1}, true)
 	}
 	u := c.Top(time.Hour, 10)
-	if len(c.names) > maxDevices || len(u.Devices) != 10 || u.Others.Down != 100_000-10 {
+	if len(c.names) > maxDevices+2 || len(u.Devices) != 10 || u.Others.Down != 100_000-10 {
 		t.Errorf("%d names, %d devices, others %d", len(c.names), len(u.Devices), u.Others.Down)
 	}
 }
@@ -210,4 +211,98 @@ func TestParse(t *testing.T) {
 func FuzzParse(f *testing.F) {
 	f.Add(message("10.0.10.5", "192.0.2.80"))
 	f.Fuzz(func(t *testing.T, b []byte) { parse(b) })
+}
+
+func TestDays(t *testing.T) {
+	const day = 24 * time.Hour
+	c, now := start()
+	id, web := uint64(0), a("192.0.2.80")
+	use := func(who string, down uint64) { id++; c.Add(Conn{id, a(who), web, 0, down}, true) }
+	for range 10 { // the same every day
+		use("10.0.10.5", 100)
+		*now = now.Add(day)
+	}
+	use("10.0.20.7", 7)
+	down := func(span time.Duration) (out []uint64) {
+		for _, d := range c.Top(span, 10).Devices {
+			out = append(out, d.Down)
+		}
+		return
+	}
+	check := func(what, want string) {
+		t.Helper()
+		if got := fmt.Sprint(down(time.Hour), down(day), down(7*day), down(30*day)); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	check("counted", "[7] [7] [600 7] [1000 7]")
+	if u := c.Top(7*day, 1); !u.Since.Equal(now.Add(-6*day)) || u.Devices[0].MAC != "02:00:00:00:00:05" || len(u.Devices[0].Addresses) != 1 || u.Others.Down != 7 {
+		t.Errorf("%+v", u)
+	}
+
+	// Through a file, after two hours and then five days without power.
+	store := func(days int, ago time.Duration) {
+		t.Helper()
+		b, err := json.Marshal(c.State(days))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s State
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		home := c.home
+		*now = now.Add(ago)
+		c = New()
+		c.now = func() time.Time { return *now }
+		c.Restore(s, ago)
+		c.Know(home)
+		c.Listed()
+	}
+	store(30, 2*time.Hour)
+	check("two hours later", "[] [7] [600 7] [1000 7]")
+	use("10.0.20.7", 3)
+	check("goes on", "[3] [10] [600 10] [1000 10]")
+	store(30, 5*day)
+	check("five days later", "[] [] [100 10] [1000 10]")
+	store(8, 0)
+	check("eight days kept", "[] [] [100 10] [200 10]")
+	*now = now.Add(400 * day)
+	if c.State(365); len(c.days)+len(c.names) != 0 {
+		t.Errorf("nothing of that is in the last year: %v %v", c.days, c.names)
+	}
+	use("10.0.10.5", 5)
+	c.Clear()
+	check("cleared", "[] [] [] []")
+	if u := c.Top(day, 1); !u.Since.Equal(*now) {
+		t.Errorf("since %s", u.Since)
+	}
+	c.Restore(State{Seconds: -1}, 0)
+	c.Restore(State{Seconds: 1 << 62}, 0)
+	c.Restore(State{Seconds: 600, Steps: map[int64]map[string][2]uint64{-3: {}, 1 << 40: {}}, Days: map[int64]map[string][2]uint64{-1: {}, 99: {}}}, -time.Hour)
+	if len(c.days) != 0 {
+		t.Error("nonsense was taken")
+	}
+}
+
+func TestADayKeepsTheBiggest(t *testing.T) {
+	c, now := start()
+	for i := range 700 { // devices without a hardware address
+		c.Add(Conn{uint64(i), netip.AddrFrom4([4]byte{10, 0, byte(10 + 10*(i/250%2)), byte(i % 250)}), a("192.0.2.80"), 0, uint64(1000 + i)}, true)
+		if i%100 == 0 {
+			*now = now.Add(step)
+		}
+	}
+	before := c.Top(48*time.Hour, 1000)
+	*now = now.Add(24 * time.Hour)
+	after := c.Top(48*time.Hour, 1000)
+	sum := func(u Usage) (n uint64) {
+		for _, d := range append(u.Devices, u.Others) {
+			n += d.Down
+		}
+		return
+	}
+	if len(before.Devices) <= dayDevices || len(after.Devices) != dayDevices || sum(before) != sum(after) {
+		t.Errorf("%d then %d devices, %d then %d bytes", len(before.Devices), len(after.Devices), sum(before), sum(after))
+	}
 }

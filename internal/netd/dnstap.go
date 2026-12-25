@@ -95,6 +95,12 @@ func (c *counter) add(now time.Time, client, name string, blocked bool) {
 	}
 }
 
+func (c *counter) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hours = [24]hour{}
+}
+
 func (c *counter) report() Counts {
 	c.mu.Lock()
 	defer c.mu.Unlock()
