@@ -56,8 +56,10 @@ try:
     assert {x["name"]: x["ranges"] for x in ok("GET", "/api/lists")}["cloudflare"] > 5
 
     step("the web interface")
-    page = call("GET", "/settings/networks")[1]; files = re.findall(r'(?:src|href)="(/[^"]+)"', page); print(files); assert len(files) == 3
-    for f, kind in zip(files, ("image/svg+xml", "text/javascript", "text/css")):
+    page = call("GET", "/settings/networks")[1]; files = re.findall(r'(?:src|href)="(/[^"]+)"', page); print(files)
+    kinds = {"svg": "image/svg+xml", "js": "text/javascript", "css": "text/css"}; assert {f.rpartition(".")[2] for f in files} == set(kinds)
+    for f in files:
+        kind = kinds[f.rpartition(".")[2]]
         head = vm.run(f"ip netns exec pc curl -sk -D- -o /root/file https://10.0.10.1{f}; wc -c < /root/file"); assert " 200" in head and kind in head, head
         print(f, head.splitlines()[-1], "bytes"); assert f == "/icon.svg" or "immutable" in head
     assert "HTTP/1.1" in vm.run("ip netns exec pc curl -skI https://10.0.10.1/")

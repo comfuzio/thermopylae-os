@@ -4,6 +4,7 @@
   import { attack, who } from '../lib/dashboard.ts'
   import { ago, exact } from '../lib/format.ts'
   import { t } from '../texts.ts'
+  import Emergency from './Emergency.svelte'
   import Icon from './Icon.svelte'
   const a = $derived(attack(app.status ?? {}, app.clients))
   const name = (x: string) => who(x, app.clients, app.base?.containers)
@@ -11,7 +12,7 @@
   const T = t.dashboard.attack
 </script>
 <section class="card pad stack" aria-label={T.title}>
-  <div class="spread"><h2>{T.title}</h2><a href="/security">{T.more}</a></div>
+  <div class="spread"><h2>{T.title}</h2><div class="row"><a href="/security">{T.more}</a><Emergency /></div></div>
   <div class="verdict {a.level}" role="status"><Icon name={a.level === 'look' || a.level === 'blind' ? 'warning' : 'shield'} size={22} /><div><strong>{T.says[a.level][0]}</strong><p class="small">{T.says[a.level][1]}</p></div></div>
   {#each a.problems as p (p)}<p class="note warn small">{p}</p>{/each}
   {#if a.look.length}

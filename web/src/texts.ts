@@ -1,4 +1,5 @@
-// Every text of the interface, so that it can be translated in one place.
+// Every text of the interface, so that it can be translated in one place. The
+// translations are in languages/, see the README there.
 // Messages that come from the router itself are not here.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -8,6 +9,7 @@ export const t = {
   on: 'on', off: 'off', automatic: 'automatic',
   hours: (n: number) => s(Math.round(n * 10) / 10, 'hour', 'hours'),
   loading: 'Loading…',
+  language: { title: 'Language', hint: 'For this browser. Texts that nobody has translated yet are in English.', waits: 'Apply or discard your changes first.' },
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History', terminal: 'Terminal', more: 'More',
@@ -22,6 +24,13 @@ export const t = {
     title: 'Log in', user: 'User name', password: 'Password', go: 'Log in', busy: 'Checking…',
     hint: 'Use the administrator account that you created during the setup on the console.',
     confirm: 'Log in to keep the change you just made.',
+  },
+  emergency: {
+    button: 'Under attack?', title: 'Cut every connection?', go: 'Cut everything now',
+    what: 'The router ends every connection at once and refuses new ones. Only this device stays connected, and only with the router itself.',
+    points: ['Everybody at home is offline until you end it, this device included.', 'Every other login to the router ends.', 'Stay on this connection: if you change from cable to Wi-Fi, the router takes this device for a stranger.', 'It lasts through a restart. You end it here, or on the console with: sudo thermo emergency off', 'It cannot stop a flood that fills your internet line. Only your provider can.'],
+    on: (since: string, who: string) => `Emergency since ${since}. Every connection is cut, ${who ? `only ${who} reaches the router` : 'only the console is left'}.`,
+    end: 'End the emergency',
   },
   banner: {
     early: 'Early access', earlyHint: 'This version is for testing. Do not depend on it, and keep another router ready.',
@@ -501,9 +510,9 @@ export const t = {
     // What a channel can be sent, in the words of the settings.
     kinds: {
       'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'wireguard.flood': 'Somebody floods a WireGuard server', 'wireguard.place': 'A WireGuard device connects from a network it never used before', 'port.unstable': 'A port goes up and down',
-      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface',
+      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface', emergency: 'Someone cuts every connection in an emergency, or ends it',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', emergency: 'Emergency', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',

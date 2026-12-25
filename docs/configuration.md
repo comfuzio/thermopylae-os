@@ -43,7 +43,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
-| `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies to new connections, with or without it. |
+| `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies at once, with or without it: see [Firewall](#firewall). |
 | `terminal` | *Optional.* `on` or `off` (the default). `on` allows a terminal in the web interface: a shell of the administrator who is logged in, without the password again. `sudo` in it still asks for it. See [the API](api.md#apiterminal). |
 | `statistics_days` | *Optional.* For how many days the router keeps its load and how much each device exchanged with the internet: 1 to 365, or 30 if left out. Fewer days delete what is older, some minutes after you keep the change. With whom a device talks is never kept, and what it asks the DNS server stays in memory for 24 hours. The latency history has its own, fixed length of a year. |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
@@ -322,6 +322,24 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 
 A list in use by a rule cannot be deleted.
 
+**Open connections.** A change works at once: connections that the old rules allowed and the new ones refuse are cut, and everything else goes on. The same happens after a port forward is removed or limited, after a network loses `management`, and when a change is undone. When an address list gets new entries by itself, they apply to new connections.
+
+## Emergency
+
+If the router is under attack, one button cuts every connection at once and refuses new ones: **Under attack?** on the dashboard and the Security page, or on the console:
+
+```
+sudo thermo emergency on                    # over SSH: your own address stays connected
+sudo thermo emergency on -keep 10.0.10.5    # this one does
+sudo thermo emergency on -console           # nobody does
+sudo thermo emergency off
+```
+
+- **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends. A device in your network is recognised by its hardware address (MAC), so stay on the same connection: over Wi-Fi instead of the cable, it is a stranger.
+- **Everybody else is offline,** the internet for your own devices included. The router keeps its own connections, for its health checks, alerts, updates, and the VPN that you come through.
+- **It lasts until you end it,** also through a restart.
+- **What it cannot do:** devices in the same network reach each other through a switch, without the router. And a flood that fills your internet line still fills it; only your provider can stop that.
+
 ## DNS
 
 | Field | What it is |
@@ -348,7 +366,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface), `emergency` (someone cut every connection, or ended that). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.

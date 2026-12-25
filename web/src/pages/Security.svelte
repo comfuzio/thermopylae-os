@@ -5,6 +5,7 @@
   import type { Suricata } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Check from '../ui/Check.svelte'
+  import Emergency from '../ui/Emergency.svelte'
   import Page from '../ui/Page.svelte'
   const d = $derived(app.draft!)
   const s = $derived(app.status?.suricata)
@@ -32,6 +33,7 @@
   const date = (x: string) => new Date(x).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 </script>
 <Page title={t.security.title} intro={t.security.intro}>
+  <div class="row"><Emergency /></div>
   {#if !planned}
     <section class="card pad stack"><p>{t.security.none}</p><div class="row"><a class="button primary" href="/settings/packages">{t.security.install}</a></div></section>
   {:else}

@@ -1941,6 +1941,30 @@ test('the dashboard when something is wrong or missing', async ({ page: p }) => 
   await expect(card('Attacks').getByRole('status')).toContainText('Somebody tried, and was kept out', { timeout: 15_000 })
 })
 
+test('under attack: cut everybody else off, and end it', async ({ page: p, browser }) => {
+  await open(p, '/')
+  const other = await (await browser.newContext()).newPage()
+  await open(other, '/')
+  await button(p, 'Under attack?').click()
+  await expect(p.getByRole('dialog')).toContainText('Everybody at home is offline')
+  await button(p, 'Cancel').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await button(p, 'Under attack?').click()
+  await button(p, 'Cut everything now').click()
+  await expect(p.getByRole('alert')).toContainText('only 10.0.10.23 reaches the router')
+  await expect(button(p, 'Under attack?')).toHaveCount(0)
+  await other.reload()
+  await expect(other.getByLabel('Password')).toBeVisible()
+  await other.context().close()
+  // It is seen on every page, also after a reload.
+  await menu(p, 'Security')
+  await expect(p.getByRole('alert')).toContainText('Emergency since')
+  await p.reload()
+  await button(p, 'End the emergency').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await expect(button(p, 'Under attack?')).toBeVisible()
+})
+
 test('a service that misbehaves: restart, stop and start it', async ({ page: p }) => {
   await steer(p, { broken: 'dhcp', packages: ['netbird'], vpns: true })
   await open(p, '/')

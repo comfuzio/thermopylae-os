@@ -114,6 +114,10 @@ const usage = `thermo: manage this router
                                 one that is stopped stays so until you start it,
                                 change a setting it needs, or restart the router
   thermo statistics clear       forget the load, traffic, latency and DNS counts so far
+  thermo emergency on [-keep ADDRESS | -console]
+                                the router is under attack: cut every connection
+                                at once, except yours, until you end it
+  thermo emergency off          work as configured again
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -141,7 +145,7 @@ func main() {
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
-		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
+		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -257,6 +261,12 @@ func runNetd([]string) error {
 			return d.PeerFile(q.Server, q.Peer)
 		case "statistics-clear":
 			return nil, d.ClearStatistics()
+		case "emergency":
+			var w netd.EmergencyWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Emergency(w)
 		case "services":
 			return d.Services(), nil
 		case "service":
@@ -303,7 +313,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "dns", "dns-pause", "dns-update":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update":
 			return serve(op, decode)
 		case "config":
 			var gen int
@@ -637,6 +647,13 @@ func status(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(s)
 	}
 	fmt.Printf("Configuration %d (%s)\n", s.Gen, s.Mode)
+	if e := s.Emergency; e != nil {
+		who := "nobody"
+		if e.Keeps.IsValid() {
+			who = "only " + e.Keeps.String()
+		}
+		fmt.Printf("EMERGENCY since %s: %s stays connected. End it with: thermo emergency off\n", e.Since.Local().Format("15:04, 2 January"), who)
+	}
 	if s.Pending != nil {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
 	}

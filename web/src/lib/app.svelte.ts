@@ -134,6 +134,12 @@ class App {
     if (this.base) this.draft = complete(this.base)
   }
 
+  /** Cuts every connection except that of this device, or ends that. */
+  async emergency(on: boolean) {
+    await post('/api/emergency', { on }, 30)
+    this.status = await get<Status>('/api/status', 10)
+  }
+
   async undoOther() {
     await post('/api/config/rollback').catch(() => {})
   }

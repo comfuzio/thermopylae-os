@@ -211,6 +211,21 @@ func (s *Server) Handler() http.Handler {
 			answer(w, nil, s.Call(rpc.NetdAPI, "service", q, nil, quick))
 		}
 	})
+	// The router is under attack: only the device that asks stays connected, and
+	// only its login stays valid.
+	private.HandleFunc("POST /api/emergency", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			On bool `json:"on"`
+		}
+		if !read(w, r, &q) {
+			return
+		}
+		err := s.Call(rpc.NetdAPI, "emergency", netd.EmergencyWish{On: q.On, Address: address(r)}, nil, slow)
+		if err == nil && q.On {
+			s.sessions.only(r)
+		}
+		answer(w, nil, err)
+	})
 	private.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
 		var u *traffic.Usage
 		err := s.Call(rpc.NetdAPI, "usage", hours(r), &u, quick)
