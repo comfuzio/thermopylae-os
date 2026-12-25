@@ -19,7 +19,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 )
 
-func gb(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
+func gb(n int64) string {
+	if n < 1e9 {
+		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+}
 
 func diskCommand(args []string) error {
 	var all []netd.DiskInfo

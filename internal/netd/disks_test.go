@@ -91,3 +91,9 @@ func TestMountSource(t *testing.T) {
 		t.Error(a, b, c)
 	}
 }
+
+func TestMemoryOf(t *testing.T) {
+	if n := memoryOf("anon 100\nfile 5000\nkernel 20\nshmem 3\ninactive_file 4000\nanon_thp 7\n"); n != 123 {
+		t.Error(n)
+	}
+}
