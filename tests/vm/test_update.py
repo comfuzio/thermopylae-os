@@ -118,7 +118,7 @@ try:
         assert f"Version {bad} did not start" in txt and "nothing newer" in txt, "a version that failed here must not be offered again"
 
     step("older versions stay on the server, and it keeps no visitor logs")
-    pool = sorted(os.path.basename(f) for f in glob.glob(f"{root}/pool/*")); print(pool)
+    pool = sorted(os.path.basename(f) for f in glob.glob(f"{root}/pool/{arch}/*")); print(pool)
     assert any("0.1.1" in f for f in pool) and any("0.1.3" in f for f in pool)
     assert subprocess.run(["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:8000/snapshots/"]).returncode != 0, "only the channels and the pool are served"
     logged = open("/work/vm/caddy.log").read(); print(logged[-500:])
