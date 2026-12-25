@@ -137,6 +137,9 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)
 		return nil
+	case "emergency":
+		f.asked = fmt.Sprintf("%s %+v", op, args)
+		return nil
 	case "capture-stop", "tool-stop":
 		f.asked = op
 		return nil
@@ -492,5 +495,25 @@ func TestDashboard(t *testing.T) {
 		if got := b.want(200, "GET", "/api/usage"+q, ""); !strings.Contains(got, `"down":`+hours+",") {
 			t.Errorf("%q: %s", q, got)
 		}
+	}
+}
+
+func TestEmergency(t *testing.T) {
+	f, s, b := start(t)
+	b.want(401, "POST", "/api/emergency", `{"on":true}`)
+	b.want(204, "POST", "/api/login", `{"user":"admin","password":"correct"}`)
+	other := s.sessions.create("admin", "")
+	b.want(204, "POST", "/api/emergency", `{"on":true}`)
+	if !strings.Contains(f.asked, "emergency") || !strings.Contains(f.asked, "192.0.2.1") && !strings.Contains(f.asked, "127.0.0.1") {
+		t.Error(f.asked)
+	}
+	if s.sessions.open[other] != nil || len(s.sessions.open) != 1 {
+		t.Error("another login is still valid")
+	}
+	b.want(200, "GET", "/api/status", "")
+	s.sessions.create("admin", "")
+	b.want(204, "POST", "/api/emergency", `{"on":false}`)
+	if len(s.sessions.open) != 2 {
+		t.Error("the end of an emergency logged somebody out")
 	}
 }

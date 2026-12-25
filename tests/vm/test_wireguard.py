@@ -159,6 +159,14 @@ with open(sys.argv[2], "a", buffering=1) as f:
     lab.wait("the phone's connection ends", lambda: last("roam1", pc) == "dead", 15)
     assert vm.run(f"tail -n 3 /root/hold-roam3-{pc}.log").split() == ["ok"] * 3, "the laptop lost its connection"
 
+    step("an emergency keeps a device that manages the router through the VPN, and nobody else")
+    vm.run("thermo emergency on -keep 10.100.0.4")
+    lab.wait("the laptop's connection ends", lambda: last("roam3", pc) == "dead", 15)
+    assert opens("roam3", SERVER, 443) and not opens("roam3", pc, 7000) and not opens("roam1", SERVER, 443) and not opens("pc", "10.0.10.1", 443)
+    vm.run("ip netns exec roam3 wg set wg0 listen-port 40404")   # it moves to another network
+    lab.wait("the laptop is back", lambda: opens("roam3", SERVER, 443))
+    vm.run("thermo emergency off; systemctl stop 'hold-roam3-*'"); hold("roam3", pc)
+
     step("the undo after 60 seconds ends them, too")
     vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
     vm.run("thermo apply /root/wide.json")   # and no confirm

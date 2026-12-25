@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -102,6 +103,17 @@ func (s *sessions) valid(r *http.Request) bool {
 	}
 	x.used = now
 	return true
+}
+
+// only ends every session except that of this request.
+func (s *sessions) only(r *http.Request) {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.open, func(t string, _ *session) bool { return t != c.Value })
 }
 
 // who returns the session of a request, its user, and what opens terminals.

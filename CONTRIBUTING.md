@@ -33,6 +33,8 @@ bash build/in-container.sh bash tests/vm/run-all.sh    # needs KVM, about 25 min
 
 For the web interface, see `web/` in the [README](README.md#test). All its texts are in `web/src/texts.ts`.
 
+**To translate it into your language**, add one file, no programming needed: see [`web/src/languages/`](web/src/languages/README.md).
+
 For network changes, the router lab alone takes 5 minutes:
 
 ```

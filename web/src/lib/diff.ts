@@ -1,6 +1,7 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
+import { keeps } from './dashboard.ts'
 import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edit.ts'
 import { link } from './format.ts'
 import { host } from './ip.ts'
@@ -157,6 +158,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...(b.fast_path === 'off' === (a.fast_path === 'off') ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, t.fast.title, onOff(b.fast_path !== 'off'), onOff(a.fast_path !== 'off')) }]),
     ...((b.terminal === 'on') === (a.terminal === 'on') ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, t.terminal.title, onOff(b.terminal === 'on'), onOff(a.terminal === 'on')) }]),
     ...(resolver(b) === resolver(a) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.resolver, resolver(b), resolver(a)) }]),
+    ...(keeps(b) === keeps(a) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, t.statistics.title, t.dashboard.days(keeps(b)), t.dashboard.days(keeps(a))) }]),
     ...(b.updates.check === a.updates.check ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.diff.router, f.updates, onOff(b.updates.check !== 'never'), onOff(a.updates.check !== 'never')) }]),
   ]
   // Whatever the lines above miss still shows that something changes.

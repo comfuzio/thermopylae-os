@@ -26,11 +26,12 @@ const (
 	WGFlood      Kind = "wireguard.flood" // somebody floods the port of a WireGuard server
 	WGPlace      Kind = "wireguard.place" // a device connected from a network it never used before
 	TerminalOpen Kind = "terminal.opened" // someone opened the terminal in the web interface
+	Emergency    Kind = "emergency"       // somebody cut every connection, or ended that
 	Test         Kind = "test"            // "send test" in the web interface; never combined or held back
 )
 
 // Kinds are the ones a channel can choose, in the order the web interface shows them.
-var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, WGFlood, WGPlace, ConfigFailed, ChangeUndone, TerminalOpen}
+var Kinds = []Kind{WANDown, WANUp, VPNDown, VPNUp, PortUnstable, WGFlood, WGPlace, ConfigFailed, ChangeUndone, TerminalOpen, Emergency}
 
 // Known reports whether k is a kind a channel can choose.
 func Known(k Kind) bool {

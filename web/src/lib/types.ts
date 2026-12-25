@@ -53,8 +53,8 @@ export interface List { name: string; presets?: string[]; entries?: string[] }
 export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
-export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened'
-export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone', 'terminal.opened']
+export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency'
+export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone', 'terminal.opened', 'emergency']
 export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
 export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
 /**
@@ -96,6 +96,7 @@ export interface Config {
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
+  statistics_days?: number
   containers?: Container[]
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
@@ -118,6 +119,8 @@ export interface Status {
   suricata?: SuricataStatus
   containers?: { list: ContainerState[]; storage_limit: number }
   system?: System
+  /** Every connection is cut, except that of one device. Without keeps, only the console is left. */
+  emergency?: { since: string; keeps?: string }
   pending: { from: number; to: number } | null
   left: number
 }

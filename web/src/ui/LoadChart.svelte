@@ -1,13 +1,14 @@
 <script lang="ts">
   // One measure of the router over the last hours: its value now, and a line.
   import { path } from '../lib/dashboard.ts'
-  import { timeLabel, timeTicks } from '../lib/ping.ts'
+  import { moment, timeLabel, timeTicks } from '../lib/ping.ts'
   import { t } from '../texts.ts'
   let { title, now, more = '', high = false, unit, points, from, to, step }: {
     title: string; now: string; more?: string; high?: boolean; unit: string
     points: { t: number; v: number | null }[]; from: number; to: number; step: number
   } = $props()
   let width = $state(0), hover = $state<number | null>(null)
+  const days = $derived(to - from > 2 * 86400)
   const height = 96, left = 40, bottom = 18, up = 6
   const plotW = $derived(Math.max(10, width - left - 8)), plotH = height - bottom - up
   const x = (at: number) => left + ((at - from) / (to - from)) * plotW
@@ -19,7 +20,7 @@
     if (hover === null || !points.length) return null
     const at = from + ((hover - left) / plotW) * (to - from)
     const p = points.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a))
-    return Math.abs(p.t - at) > step * 2 || p.v === null ? null : { left: x(p.t), top: y(p.v), when: timeLabel(p.t, '1d'), v: say(p.v) }
+    return Math.abs(p.t - at) > step * 2 || p.v === null ? null : { left: x(p.t), top: y(p.v), when: days ? moment(p.t) : timeLabel(p.t, '1d'), v: say(p.v) }
   })
   function move(e: PointerEvent) {
     const px = e.clientX - (e.currentTarget as SVGElement).getBoundingClientRect().left
@@ -32,7 +33,7 @@
     {#if width}
       <svg {width} {height} role="img" aria-label={label} onpointermove={move} onpointerdown={move} onpointerleave={() => (hover = null)}>
         {#each [0, 50, 100] as v (v)}<line class="grid" x1={left} x2={left + plotW} y1={y(v)} y2={y(v)} /><text class="axis" x={left - 6} y={y(v) + 4} text-anchor="end">{v} {unit}</text>{/each}
-        {#each timeTicks(from, to).filter((_, i, a) => width > 420 || a.length < 5 || i % 2 === 0) as tt (tt)}<text class="axis" x={x(tt)} y={height - 3} text-anchor={x(tt) > width - 26 ? 'end' : x(tt) < left + 16 ? 'start' : 'middle'}>{timeLabel(tt, '1d')}</text>{/each}
+        {#each timeTicks(from, to).filter((_, i, a) => width > 420 || a.length < 5 || i % 2 === 0) as tt (tt)}<text class="axis" x={x(tt)} y={height - 3} text-anchor={x(tt) > width - 26 ? 'end' : x(tt) < left + 16 ? 'start' : 'middle'}>{timeLabel(tt, days ? '7d' : '1d')}</text>{/each}
         <path d={path(points, x, y)} />
         {#if tip}<line class="cursor" x1={tip.left} x2={tip.left} y1={up} y2={up + plotH} /><circle cx={tip.left} cy={tip.top} r="4" />{/if}
       </svg>

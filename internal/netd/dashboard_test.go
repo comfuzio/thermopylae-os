@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -23,6 +24,29 @@ func TestServicesOf(t *testing.T) {
 	}
 	if got := fmt.Sprint(homeDevs(&config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}, {Name: "apps", Kind: "containers"}}, WireGuard: config.WireGuards{{Name: "home"}, {Name: "old", Off: true}}})); got != "[br0.10 ct-apps wgs-home]" {
 		t.Error(got)
+	}
+}
+
+func TestServiceUnit(t *testing.T) {
+	c := &config.Config{Networks: []config.Network{{Name: "home", VLAN: 10}}, Packages: []config.Package{{Name: "netbird"}}}
+	for _, x := range []struct{ name, action, unit, why string }{
+		{"dns", "restart", "thermo-dns.service", ""},
+		{"netbird", "stop", "thermo-netbird.service", ""},
+		{"undo", "restart", "thermo-guard.service", ""},
+		{"undo", "stop", "", "locks you out"},
+		{"dhcp", "start", "", "no service"}, // not in this configuration
+		{"wireguard", "stop", "", "no service"},
+		{"thermo-netd.service", "stop", "", "no service"},
+		{"dns", "mask", "", "start, stop or restart"},
+		{"dns", "", "", "start, stop or restart"},
+	} {
+		unit, err := serviceUnit(c, false, ServiceWish{x.name, x.action})
+		if unit != x.unit || (err == nil) != (x.why == "") || err != nil && !strings.Contains(err.Error(), x.why) {
+			t.Errorf("%s %s: %q, %v", x.action, x.name, unit, err)
+		}
+	}
+	if _, err := serviceUnit(nil, false, ServiceWish{"dns", "stop"}); err == nil {
+		t.Error("a router without a configuration")
 	}
 }
 

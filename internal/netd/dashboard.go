@@ -1,8 +1,10 @@
 package netd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -25,8 +27,14 @@ import (
 // Measure begins to record. Routing needs nothing of it: if it fails, the
 // dashboard says so and everything else goes on.
 func (d *Daemon) Measure() {
-	go d.load.Run(context.Background())
 	d.traffic = traffic.New()
+	d.readStatistics()
+	go d.load.Run(context.Background())
+	go func() {
+		for range time.Tick(saveEvery) {
+			d.saveStatistics()
+		}
+	}()
 	go func() {
 		for said := ""; ; time.Sleep(time.Minute) {
 			d.watching.Store(true)
@@ -40,12 +48,27 @@ func (d *Daemon) Measure() {
 	}()
 }
 
-func (d *Daemon) Load() load.History { return d.load.History() }
+// span checks how far back somebody wants to look: an hour, or whole days.
+func span(hours int) error {
+	if hours != 1 && (hours < 24 || hours%24 != 0 || hours > config.MaxStatisticsDays*24) {
+		return &rpc.Error{Text: fmt.Sprintf("hours must be 1, or 24 for each day, up to %d days", config.MaxStatisticsDays), Code: 400}
+	}
+	return nil
+}
+
+// Load tells how busy the router was; 0 hours are a day.
+func (d *Daemon) Load(hours int) (*load.History, error) {
+	if err := span(cmp.Or(hours, 24)); err != nil {
+		return nil, err
+	}
+	h := d.load.History(hours / 24)
+	return &h, nil
+}
 
 // Usage tells which devices exchanged the most with the internet.
 func (d *Daemon) Usage(hours int) (*traffic.Usage, error) {
-	if hours != 1 && hours != 24 {
-		return nil, &rpc.Error{Text: "hours must be 1 or 24", Code: 400}
+	if err := span(hours); err != nil {
+		return nil, err
 	}
 	u := d.traffic.Top(time.Duration(hours)*time.Hour, 10)
 	u.Counting = d.watching.Load() && kernelCounts(countFile)
@@ -181,6 +204,49 @@ func (d *Daemon) Services() []ServiceState {
 		out = append(out, w)
 	}
 	return out
+}
+
+// ServiceWish is what somebody wants a service to do.
+type ServiceWish struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // start, stop, restart
+}
+
+// Service starts, stops or restarts one part of the router by hand. One that was
+// stopped stays so until somebody starts it, a change of the settings needs it
+// again, or the router restarts.
+func (d *Daemon) Service(w ServiceWish) error {
+	d.mu.Lock()
+	c, ipv6 := d.cfg, d.announces
+	d.mu.Unlock()
+	unit, err := serviceUnit(c, ipv6, w)
+	if err != nil {
+		return err
+	}
+	if w.Action != "stop" {
+		// Or systemd refuses one that failed too often in a short time.
+		run("", "systemctl", "reset-failed", unit)
+	}
+	log.Printf("service %s: %s, asked by hand", w.Name, w.Action)
+	return service(w.Action, unit)
+}
+
+func serviceUnit(c *config.Config, ipv6 bool, w ServiceWish) (string, error) {
+	if !slices.Contains([]string{"start", "stop", "restart"}, w.Action) {
+		return "", &rpc.Error{Text: "the action must be start, stop or restart", Code: 400}
+	}
+	if c != nil {
+		for _, x := range servicesOf(c, ipv6) {
+			if x.name != w.Name {
+				continue
+			}
+			if x.name == "undo" && w.Action == "stop" {
+				return "", &rpc.Error{Text: "undo cannot be stopped: it takes back a change that locks you out", Code: 422}
+			}
+			return x.unit, nil
+		}
+	}
+	return "", &rpc.Error{Text: fmt.Sprintf("this router has no service %q", w.Name), Code: 404}
 }
 
 func serviceStates(want []wanted, props map[string]map[string]string) []ServiceState {

@@ -73,8 +73,13 @@ step "the web interface answers on the LAN, not on the WAN"
 wait_for 30 "port 443 on the LAN" client nc -z -w2 10.0.10.1 443
 if outside nc -z -w2 192.168.250.2 443 2>/dev/null; then fail "web interface open to the WAN"; fi
 page() { client wget -q --no-check-certificate -O- "https://10.0.10.1$1"; }
-script=$(page / | grep -o '/assets/[^"]*\.js') || fail "no web page"
-[ "$(page "$script" | wc -c)" -gt 50000 ] || fail "$script is not served"
+scripts=$(page / | grep -o '/assets/[^"]*\.js') || fail "no web page"
+size=0  # the first script is small, and loads the others
+for script in $scripts; do
+  n=$(page "$script" | wc -c) && [ "$n" -gt 0 ] || fail "$script is not served"
+  size=$((size + n))
+done
+[ "$size" -gt 50000 ] || fail "the scripts of the page are only $size bytes"
 r sh -c 'useradd -m -G wheel admin && echo admin:test-only-pw | chpasswd 2>/dev/null'
 api() { r curl -sk -o /dev/null -w '%{http_code}' -b /tmp/jar -c /tmp/jar "$@"; }
 login() { api -H 'Content-Type: application/json' -d "{\"user\":\"admin\",\"password\":\"$1\"}" https://10.0.10.1/api/login; }

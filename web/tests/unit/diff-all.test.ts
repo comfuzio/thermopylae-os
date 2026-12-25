@@ -52,7 +52,7 @@ const everything: Config = {
   zerotier: [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24', manage: true, networks: ['lan'] }],
   crowdsec: { community: 'receive', allow: ['192.0.2.7'] },
   suricata: { mode: 'ids', ignore: [2100498] },
-  updates: { check: 'daily' },
+  updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
     command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true,

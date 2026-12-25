@@ -1,4 +1,5 @@
-// Every text of the interface, so that it can be translated in one place.
+// Every text of the interface, so that it can be translated in one place. The
+// translations are in languages/, see the README there.
 // Messages that come from the router itself are not here.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -8,6 +9,7 @@ export const t = {
   on: 'on', off: 'off', automatic: 'automatic',
   hours: (n: number) => s(Math.round(n * 10) / 10, 'hour', 'hours'),
   loading: 'Loading…',
+  language: { title: 'Language', hint: 'For this browser. Texts that nobody has translated yet are in English.', waits: 'Apply or discard your changes first.' },
   nav: {
     main: 'Main menu', skip: 'Skip to the content',
     dashboard: 'Dashboard', ports: 'Ports', devices: 'Devices', alerts: 'Alerts', settings: 'Settings', history: 'History', terminal: 'Terminal', more: 'More',
@@ -22,6 +24,13 @@ export const t = {
     title: 'Log in', user: 'User name', password: 'Password', go: 'Log in', busy: 'Checking…',
     hint: 'Use the administrator account that you created during the setup on the console.',
     confirm: 'Log in to keep the change you just made.',
+  },
+  emergency: {
+    button: 'Under attack?', title: 'Cut every connection?', go: 'Cut everything now',
+    what: 'The router ends every connection at once and refuses new ones. Only this device stays connected, and only with the router itself.',
+    points: ['Everybody at home is offline until you end it, this device included.', 'Every other login to the router ends.', 'Stay on this connection: if you change from cable to Wi-Fi, the router takes this device for a stranger.', 'It lasts through a restart. You end it here, or on the console with: sudo thermo emergency off', 'It cannot stop a flood that fills your internet line. Only your provider can.'],
+    on: (since: string, who: string) => `Emergency since ${since}. Every connection is cut, ${who ? `only ${who} reaches the router` : 'only the console is left'}.`,
+    end: 'End the emergency',
   },
   banner: {
     early: 'Early access', earlyHint: 'This version is for testing. Do not depend on it, and keep another router ready.',
@@ -47,10 +56,10 @@ export const t = {
     download: 'Download', upload: 'Upload', chart: (name: string) => `Throughput of ${name} during the last 5 minutes`,
     ports: 'Ports', events: 'Recent events', noEvents: 'Nothing has happened yet.',
     devices: 'Devices', allDevices: 'Show all', vpn: 'VPN', connections: 'Internet connections',
-    load: 'Router', runs: (time: string) => `running for ${time}`, days: (n: number) => `${n} days`, hours: (n: number) => `${n} hours`, minutes: (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`,
+    load: 'Router', runs: (time: string) => `running for ${time}`, days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, hours: (n: number) => `${n} hours`, minutes: (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`,
     cpu: 'Processor', memory: 'Memory', temperature: 'Temperature', cores: (n: number) => `${n} ${n === 1 ? 'core' : 'cores'}`, of: (used: string, total: string) => `${used} of ${total}`, high: 'High',
     noSensor: 'This machine does not tell its temperature.', soon: 'The history begins a minute after the router started.', between: (a: string, b: string) => `between ${a} and ${b}`,
-    span: 'Time range', hoursShort: (n: number) => `${n} h`, noAnswer: 'The router does not answer this at the moment.',
+    span: 'Time range', hoursShort: (n: number) => (n === 8760 ? '1 y' : n > 24 ? `${n / 24} d` : `${n} h`), later: 'The first hour is not over yet.', noAnswer: 'The router does not answer this at the moment.',
     usage: 'Most traffic', noUsage: 'No device has used the internet yet.', notCounting: 'The router does not count traffic at the moment, so new traffic is missing here.', notCountingHint: 'If it runs in a container, set net.netfilter.nf_conntrack_acct to 1 in its sysctls, as our compose.yaml does, and create the container again.', rest: (n: string) => `All others together: ${n}`,
     usageHint: 'Traffic with the internet, also through VPNs. Traffic between your own networks is not counted.', since: (time: string) => `Counted since ${time}, when the router started counting.`,
     attack: {
@@ -76,6 +85,18 @@ export const t = {
       names: { dns: 'DNS', dhcp: 'Addresses (DHCP)', ipv6: 'IPv6 addresses', tv: 'TV', undo: 'Undo of changes', alerts: 'Alerts', wireguard: 'WireGuard server', tailscale: 'Tailscale', netbird: 'NetBird', zerotier: 'ZeroTier', crowdsec: 'CrowdSec', suricata: 'Suricata' } as Record<string, string>,
       states: { on: 'Running', starting: 'Starting…', failed: 'Failed, trying again', stopped: 'Not running' } as Record<string, string>,
       container: (name: string) => `Container ${name}`, since: (time: string) => `Running since ${time}`, restarts: (n: number) => `began again ${n === 1 ? 'once' : `${n} times`}`,
+      restart: 'Restart', stop: 'Stop', start: 'Start', stopIt: 'Stop it now', manage: (name: string) => `${name}: start, stop or restart`,
+      about: 'Restart it if it misbehaves. That takes a few seconds, and changes no settings.',
+      undo: 'It takes back a change that locks you out, so it can be restarted but not stopped.',
+      stopped: 'It stays stopped until you start it, change a setting it needs, or restart the router.',
+      effect: {
+        dns: 'Your devices will not find any website or server by its name, so for them the internet stops working.',
+        dhcp: 'Devices that join get no address. Those that are connected lose theirs when it runs out.',
+        ipv6: 'After a while, your devices have no IPv6 any more.',
+        tv: 'TV channels stop.', alerts: 'You get no alerts, whatever happens.',
+        crowdsec: 'Addresses known for attacks are no longer blocked.', suricata: 'Nobody looks for attacks in your traffic any more.',
+        tailscale: 'If you reach the router through Tailscale now, you lose this connection.', netbird: 'If you reach the router through NetBird now, you lose this connection.', zerotier: 'If you reach the router through ZeroTier now, you lose this connection.',
+      } as Record<string, string>,
       open: 'Containers that the internet can reach', none: 'None of your containers.', noContainers: 'You have no containers.', off: 'Turned off',
       way: (wan: string, port: number, protocol: string) => `${wan}, port ${port} (${protocol})`, everyone: 'open to everyone', only: (lists: string) => `only for ${lists}`,
       closed: (n: number) => `${n} other ${n === 1 ? 'container is' : 'containers are'} closed to the internet.`, others: (n: number) => `${n} port ${n === 1 ? 'forward goes' : 'forwards go'} to other devices.`,
@@ -279,6 +300,11 @@ export const t = {
     lost: 'The connection is interrupted. Trying again… The last keys may be missing.',
     ended: { exit: 'The terminal has ended.', idle: 'The terminal was closed after 15 minutes without a key press.', off: 'The terminal was turned off in the settings.', unknown: 'The terminal was closed.' } as Record<string, string>,
     several: (n: number) => `Paste ${n} lines?`, severalHint: 'Each line may run at once as a command. Check that this is what you copied:',
+  },
+  statistics: {
+    title: 'Statistics', keep: 'Keep them for', hint: 'How busy the router was, and how much each device exchanged with the internet. Never with whom. Fewer days delete what is older. The latency history always goes back a year, and what devices ask the DNS server is counted for 24 hours only.',
+    clear: 'Clear statistics', ask: 'Clear them now?', what: 'This deletes the load, the traffic of all devices, the latency and the DNS counts, up to now. The router keeps no copy. Your settings stay as they are.',
+    sure: 'Clear them', cleared: 'Cleared. The router counts from now.',
   },
   fast: {
     title: 'Fast path', on: 'Let known connections skip the firewall rules',
@@ -484,9 +510,9 @@ export const t = {
     // What a channel can be sent, in the words of the settings.
     kinds: {
       'wan.down': 'An internet connection or a provider service goes down', 'wan.up': 'An internet connection or a provider service is back', 'vpn.down': 'A VPN goes down', 'vpn.up': 'A VPN is back', 'wireguard.flood': 'Somebody floods a WireGuard server', 'wireguard.place': 'A WireGuard device connects from a network it never used before', 'port.unstable': 'A port goes up and down',
-      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface',
+      'config.failed': 'A configuration does not start, so an older one runs', 'change.undone': 'A change is undone because nobody confirmed it', 'terminal.opened': 'Someone opens the terminal in the web interface', emergency: 'Someone cuts every connection in an emergency, or ends it',
     } as Record<string, string>,
-    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', test: 'Test' } as Record<string, string>,
+    short: { 'wan.down': 'Internet down', 'wan.up': 'Internet back', 'vpn.down': 'VPN down', 'vpn.up': 'VPN back', 'port.unstable': 'Port unstable', 'wireguard.flood': 'WireGuard flooded', 'wireguard.place': 'Device in a new network', 'config.failed': 'Configuration failed', 'change.undone': 'Change undone', 'terminal.opened': 'Terminal opened', emergency: 'Emergency', test: 'Test' } as Record<string, string>,
     channels: 'Channels', setUp: 'Set up channels', alone: 'Alerts are only listed here. To get them by Discord, Telegram, email or as browser notifications, add a channel.',
     state: { ok: 'Working', retrying: 'Trying again', refused: 'Refused' } as Record<string, string>,
     waiting: (n: number) => `${n} waiting`, lastSent: (w: string) => `last sent ${w}`, never: 'nothing sent yet',
