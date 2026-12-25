@@ -2,7 +2,7 @@
 
 **Nobody has started thermopylae-os on a Raspberry Pi yet.** This page is for someone who likes to experiment, with a Pi that may fail to start. It is too early to use one as your router. Keep the router you have.
 
-State of this page: 23 December 2026.
+State of this page: 25 December 2026, for version 0.2.0. Older versions don't start this way.
 
 ## Is it too early?
 
@@ -15,7 +15,7 @@ For daily use, yes. For a try, no: Fedora 45 starts on a Pi 5 since autumn 2026,
 | Start from a USB stick or USB disk | Does not work, says Fedora. So our installer cannot be used, and this page writes the disk directly. |
 | Built-in network port | Works with Fedora 45. Our kernel has the same drivers, but it is the plain Linux kernel, and we don't know whether Fedora adds something that is missing here. |
 | Network adapters on USB | The drivers and their firmware are in the image: Realtek RTL8153 (1 Gbit/s) and RTL8156 (2.5 Gbit/s), ASIX AX88179. |
-| Our image with U-Boot | Not confirmed yet. In an emulated machine, U-Boot does not yet find the boot loader on our disk; this is being worked out. On the Pi itself, U-Boot comes from the Fedora card (step 2), which is a different, tested build. |
+| Our image with U-Boot | Starts in an emulated machine, from an NVMe disk. That says nothing about the Pi's own chips. On the Pi itself, U-Boot comes from the Fedora card (step 2), which is a different build. |
 
 ## What to buy
 
@@ -57,7 +57,7 @@ U-Boot then finds nothing to start on the card, and goes on to the NVMe disk.
 
 ## 3. Write thermopylae-os to the NVMe disk
 
-1. Get the file `thermopylae-os_VERSION_arm64.qcow2` from the person who gave you this page. There is no public release yet.
+1. Get the file `thermopylae-os_VERSION_arm64.qcow2`, version 0.2.0 or newer, from [our releases](https://github.com/comfuzio/thermopylae-os/releases). Not the ISO: a Pi can't start it. Until 0.2.0 is published there, please wait for it.
 2. Connect the NVMe disk to the PC, and find its name with `lsblk`. **It is erased.**
 3. Write it, with your own names:
 
