@@ -1,0 +1,13 @@
+# The VM tests in parts, for CI: each part runs on a machine of its own, in the
+# order of run-all.sh. The minutes are from CI on 23 December 2026. A new test
+# goes into the shortest part. tests/vm/parts.py checks that each test of
+# run-all.sh is in exactly one part, and that CI runs all parts.
+#
+# Nearly all of zerotier's time is building ZeroTier from its source code.
+1: zerotier                                                   # 31 min
+2: netbird crowdsec suricata report                           # 31 min
+# update uses the packages that packages made.
+3: packages update keys cloud signing                         # 33 min
+4: router services etc cloudinit container_walls failure iso  # 31 min
+5: boot ipv6 api tools ping wireguard containers dns_blocking attack  # 30 min
+6: net wanflap vpn pppoe queues vlans switch dns fast dashboard terminal capture alerts assistant dns_limits  # 30 min

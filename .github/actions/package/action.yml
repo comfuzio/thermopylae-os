@@ -1,0 +1,40 @@
+name: package
+description: Builds the image that people can try, and on a release tag the unsigned release build, and uploads them.
+inputs:
+  arch: { description: amd64 or arm64, required: true }
+runs:
+  using: composite
+  steps:
+    - name: Build and package
+      shell: bash
+      run: |
+        docker exec thermopylae-build bash -c 'rm -rf /work/out /work/vm'
+        build/in-container.sh bash -c 'bash build/image.sh && bash packaging/package.sh'
+        docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
+    - uses: actions/upload-artifact@v4
+      with: { name: "thermopylae-os-${{ inputs.arch }}", path: dist, retention-days: 14 }
+    # A release tag: the same build, unsigned, with the public release keys.
+    # The owner signs it offline, see release/README.md.
+    - name: Unsigned release build
+      if: startsWith(github.ref, 'refs/tags/v')
+      shell: bash
+      run: |
+        [ -s release/keys/import-pubring.pgp ] || { echo "release/keys/ has no public keys yet, see release/README.md"; exit 1; }
+        v=${GITHUB_REF_NAME#v}
+        build/in-container.sh bash -c "rm -rf /work/release && OUT=/work/release VERSION=$v SIGN=no PUBLIC_KEYS=release/keys bash build/image.sh &&
+          OUT=/work/release VERSION=$v bash packaging/package.sh installer"
+        docker cp "thermopylae-build:/work/release/$v" unsigned
+        echo "commit $GITHUB_SHA"; echo "check before signing: $(sha256sum unsigned/BUNDLE.SHA256SUMS)"
+    - uses: actions/upload-artifact@v4
+      if: startsWith(github.ref, 'refs/tags/v')
+      with: { name: "thermopylae-os-${{ github.ref_name }}-${{ inputs.arch }}-unsigned", path: unsigned, retention-days: 30 }
+    # Its source code, about 2 GB, while Fedora still has all of it.
+    - name: Source of the release build
+      if: startsWith(github.ref, 'refs/tags/v')
+      shell: bash
+      run: |
+        build/in-container.sh bash release/sources "/work/release/${GITHUB_REF_NAME#v}" /work/sources
+        docker cp thermopylae-build:/work/sources sources
+    - uses: actions/upload-artifact@v4
+      if: startsWith(github.ref, 'refs/tags/v')
+      with: { name: "thermopylae-os-${{ github.ref_name }}-${{ inputs.arch }}-source", path: sources, retention-days: 30, compression-level: 0 }

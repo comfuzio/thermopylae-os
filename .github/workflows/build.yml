@@ -34,87 +34,93 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash tests/docker/run.sh
 
-  image:
+  # The VM tests take three hours one after another, so they run in parts, each on
+  # a machine of its own. The four development images are built once, for all.
+  vm-images:
     needs: [checks, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/kernel
+        with: { arch: amd64 }
+      - name: Build the images for the VM tests
+        run: build/in-container.sh bash tests/vm/run-all.sh build
+      # With the keys that signed them, which some tests need. They were made in
+      # this job, for these images only: what people can download is built below,
+      # with other keys.
+      - name: Pack them
+        run: |
+          mkdir vm-images vm-updates
+          docker exec thermopylae-build bash -o pipefail -c "tar -C /work --sparse --exclude='*.root.raw' --exclude='*.verity.raw' -cf - keys rpms out/0.1.0-dev | zstd -q -T0 -3" > vm-images/images.tar.zst
+          docker exec thermopylae-build bash -o pipefail -c "tar -C /work -cf - out/0.1.{1,2,3}-dev/update | zstd -q -T0 -3" > vm-updates/updates.tar.zst
+      - uses: actions/upload-artifact@v4
+        with: { name: vm-images, path: vm-images, retention-days: 1, compression-level: 0, overwrite: true }
+      - uses: actions/upload-artifact@v4
+        with: { name: vm-updates, path: vm-updates, retention-days: 1, compression-level: 0, overwrite: true }
+
+  vm:
+    needs: vm-images
+    name: VM tests, part ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 350
+        part: [1, 2, 3, 4, 5, 6] # as in tests/vm/parts, which tests/lint.sh checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      # Restored here and saved right after the build, not at the end of the job,
-      # so that a failed test does not throw away an hour of building. A pull
-      # request finds the kernels of its own runs and those of main.
-      - id: kernel
-        uses: actions/cache/restore@v4
-        with:
-          path: rpms
-          key: kernel-${{ matrix.arch }}-${{ hashFiles('kernel/**') }}
-      - name: Build the kernel
-        if: steps.kernel.outputs.cache-hit != 'true'
+      - run: build/in-container.sh # before the download, which it would copy, too
+      - uses: actions/download-artifact@v4
+        with: { pattern: "vm-*", merge-multiple: true, path: vm }
+      - name: Unpack the images
         run: |
-          build/in-container.sh bash kernel/build.sh /work/rpms
-          # Exactly one package, and whole: what is saved below is used for weeks.
-          build/in-container.sh bash -c 'set -- /work/rpms/kernel-*.rpm; [ $# = 1 ] && rpm -K --nosignature "$1"'
-          docker cp thermopylae-build:/work/rpms ./rpms
-      # Only reached if the step above succeeded: a failed or cancelled build saves nothing.
-      - name: Save the kernel
-        if: steps.kernel.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: rpms
-          key: ${{ steps.kernel.outputs.cache-primary-key }}
-      - name: Use the cached kernel
-        if: steps.kernel.outputs.cache-hit == 'true'
-        run: |
-          build/in-container.sh mkdir -p /work/rpms
-          docker cp ./rpms/. thermopylae-build:/work/rpms
+          for f in vm/*.tar.zst; do docker exec -i thermopylae-build tar -C /work --zstd -xf - < "$f"; done
+          rm -r vm
       - name: VM tests
-        if: matrix.arch == 'amd64'
         run: |
           sudo chmod 666 /dev/kvm
-          build/in-container.sh bash tests/vm/run-all.sh
-      - name: Build and package
-        run: |
-          docker exec thermopylae-build bash -c 'rm -rf /work/out /work/vm'
-          build/in-container.sh bash -c 'bash build/image.sh && bash packaging/package.sh'
-          docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
-      - uses: actions/upload-artifact@v4
-        with: { name: "thermopylae-os-${{ matrix.arch }}", path: dist, retention-days: 14 }
-      # A release tag: the same build, unsigned, with the public release keys.
-      # The owner signs it offline, see release/README.md.
-      - name: Unsigned release build
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          [ -s release/keys/import-pubring.pgp ] || { echo "release/keys/ has no public keys yet, see release/README.md"; exit 1; }
-          v=${GITHUB_REF_NAME#v}
-          build/in-container.sh bash -c "rm -rf /work/release && OUT=/work/release VERSION=$v SIGN=no PUBLIC_KEYS=release/keys bash build/image.sh &&
-            OUT=/work/release VERSION=$v bash packaging/package.sh installer"
-          docker cp "thermopylae-build:/work/release/$v" unsigned
-          echo "commit $GITHUB_SHA"; echo "check before signing: $(sha256sum unsigned/BUNDLE.SHA256SUMS)"
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
-        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-unsigned", path: unsigned, retention-days: 30 }
-      # Its source code, about 2 GB, while Fedora still has all of it.
-      - name: Source of the release build
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          build/in-container.sh bash release/sources "/work/release/${GITHUB_REF_NAME#v}" /work/sources
-          docker cp thermopylae-build:/work/sources sources
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
-        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-source", path: sources, retention-days: 30, compression-level: 0 }
+          build/in-container.sh bash tests/vm/run-all.sh ${{ matrix.part }}
+
+  # It runs even if a job before it failed, and then fails itself: GitHub counts
+  # a required check that was skipped as passed.
+  image-amd64:
+    name: image (amd64, ubuntu-24.04)
+    needs: [checks, web, vm-images, vm]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Every part of the VM tests passed
+        env: { RESULTS: "${{ join(needs.*.result, ' ') }}" }
+        run: echo "$RESULTS"; [ "$RESULTS" = "success success success success" ]
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/kernel
+        with: { arch: amd64 }
+      - uses: ./.github/actions/package
+        with: { arch: amd64 }
+
+  image-arm64:
+    name: image (arm64, ubuntu-24.04-arm)
+    needs: [checks, web]
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - name: The checks before it passed
+        env: { RESULTS: "${{ join(needs.*.result, ' ') }}" }
+        run: echo "$RESULTS"; [ "$RESULTS" = "success success" ]
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/kernel
+        with: { arch: arm64 }
+      - uses: ./.github/actions/package
+        with: { arch: arm64 }
       # After the upload, so that an image that does not boot can still be looked at.
       # Without KVM on the runner, the VM is emulated and takes much longer.
       # BOOT_RUNS repeats it, to find out how reliable the emulated boot is.
       - name: Boot test
-        if: matrix.arch == 'arm64'
         env: { BOOT_RUNS: 1 }
         run: |
           [ ! -e /dev/kvm ] || sudo chmod 666 /dev/kvm
@@ -123,7 +129,6 @@ jobs:
               python3 tests/vm/test_boot.py /work/out/0.1.0-dev/thermopylae-os_0.1.0.raw 0.1.0 || exit 1; echo "::endgroup::"; done'
       # From the ISO, as a stick, onto an empty disk, and then from that disk.
       - name: Installation test
-        if: matrix.arch == 'arm64'
         run: |
           build/in-container.sh bash -c 'rm -f /work/vm/boot.qcow2* && VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso > /work/iso-dev.log 2>&1 || { tail -30 /work/iso-dev.log; exit 1; }
             python3 -u tests/vm/test_iso.py /work/out/0.1.0-dev/dist/thermopylae-os_0.1.0_arm64.iso 0.1.0 usb'
@@ -131,14 +136,13 @@ jobs:
       # U-Boot does not yet find the boot loader on the image's disk under QEMU
       # (0 bootflows), so this does not fail the build while it is worked out.
       - name: Start with U-Boot
-        if: matrix.arch == 'arm64'
         continue-on-error: true
         run: |
           build/in-container.sh bash -c 'rm -f /work/vm/*.qcow2* && dnf -y -q install uboot-images-armv8 &&
             python3 -u tests/vm/test_uboot.py /work/out/0.1.0-dev/thermopylae-os_0.1.0.raw 0.1.0'
       - name: Serial console of the failed boot
-        if: failure() && matrix.arch == 'arm64'
+        if: failure()
         run: docker cp thermopylae-build:/work/vm vm-logs && find vm-logs -name '*.log' -printf '%s %p\n'
       - uses: actions/upload-artifact@v4
-        if: failure() && matrix.arch == 'arm64'
+        if: failure()
         with: { name: "vm-logs-arm64", path: "vm-logs/*.log", retention-days: 14 }
