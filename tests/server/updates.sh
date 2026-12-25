@@ -22,11 +22,13 @@ docker volume create $vol >/dev/null
 docker cp server/updates/publish thermopylae-build:/tmp/publish-under-test
 docker cp server/updates/publish-keys thermopylae-build:/tmp/publish-keys
 docker exec thermopylae-build bash -c '
-    set -e; r=$(mktemp -d) root=$(mktemp -d)
-    cd "$r" && echo boot > thermopylae-os_0.2.0.efi && sha256sum thermopylae-os_0.2.0.efi > SHA256SUMS
+    set -e; r=$(mktemp -d) root=$(mktemp -d); cd "$r"
     echo "{\"statements\": [{\"statement\": \"e30=\", \"signatures\": []}]}" > thermopylae-keys.json
-    GNUPGHOME=/work/keys/gnupg gpg --batch --yes --detach-sign -o SHA256SUMS.gpg SHA256SUMS 2>/dev/null
-    PUBRING=/work/keys/import-pubring.pgp bash /tmp/publish-under-test "$r" "$root" >&2
+    for arch in x86-64 arm64; do # the boot file has the same name for both
+      echo "boot $arch" > thermopylae-os_0.2.0.efi && sha256sum thermopylae-os_0.2.0.efi > SHA256SUMS
+      GNUPGHOME=/work/keys/gnupg gpg --batch --yes --detach-sign -o SHA256SUMS.gpg SHA256SUMS 2>/dev/null
+      PUBRING=/work/keys/import-pubring.pgp bash /tmp/publish-under-test "$r" "$root" stable $arch >&2
+    done
     tar -C "$root" -cf - . ; rm -rf "$r" "$root" /tmp/publish-under-test /tmp/publish-keys' |
   docker run --rm -i -v "$vol:/srv/updates" alpine:3 tar -C /srv/updates -xf -
 
@@ -46,9 +48,10 @@ EOF
 check() {  # check URL-BASE: what routers fetch is there, and nothing else
   local base=$1 code
   for _ in $(seq 30); do curl -s -o "$t/body" "$base/" && break; sleep 1; done
-  for u in stable/keys.json stable/x86-64/SHA256SUMS stable/x86-64/SHA256SUMS.gpg stable/x86-64/thermopylae-os_0.2.0.efi pool/thermopylae-os_0.2.0.efi; do
+  for u in stable/keys.json stable/x86-64/SHA256SUMS stable/x86-64/SHA256SUMS.gpg stable/{x86-64,arm64}/thermopylae-os_0.2.0.efi pool/{x86-64,arm64}/thermopylae-os_0.2.0.efi; do
     code=$(curl -s -o "$t/body" -w '%{http_code}' "$base/$u"); [ "$code" = 200 ] || fail "$u: $code"
   done
+  for u in x86-64 arm64; do [ "$(curl -s "$base/stable/$u/thermopylae-os_0.2.0.efi")" = "boot $u" ] || fail "$u has the boot file of the other one"; done
   for u in "" stable/ snapshots/ Caddyfile ../../etc/passwd; do
     code=$(curl -s -o "$t/body" -w '%{http_code}' --path-as-is "$base/$u"); [ "$code" = 404 ] || fail "/$u should be 404, is $code"
   done
