@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 )
@@ -38,7 +39,8 @@ type fakeNetBird struct {
 	status  string
 	calls   []string
 	login   msg
-	loginOK bool // false: it asks for a link
+	loginOK bool   // false: it asks for a link
+	noLogin string // why Login fails
 }
 
 func (f *fakeNetBird) answer(method string, in msg) (*pb, string) {
@@ -82,6 +84,10 @@ func (f *fakeNetBird) answer(method string, in msg) (*pb, string) {
 		f.login = in
 		if in.str(1) == "bad-key-123" {
 			return nil, "failed registering peer: key bad-key-123 is not valid"
+		}
+		if f.noLogin != "" {
+			f.status = "LoginFailed"
+			return nil, f.noLogin
 		}
 		if f.loginOK || in.str(1) != "" {
 			return &pb{}, ""
@@ -212,6 +218,38 @@ func TestNetBirdConnectsOnlyWhenLoggedIn(t *testing.T) {
 	if err != nil || s.State != "login" || s.LoginURL != "" || slicesContains(f.calls, "Up") {
 		t.Errorf("%+v %v %v", s, err, f.calls)
 	}
+}
+
+// The router starts before the internet is there, and NetBird gives up.
+func TestNetBirdTriesAgain(t *testing.T) {
+	f := &fakeNetBird{status: "Idle", loginOK: true, noLogin: "create connection: dial context: context deadline exceeded"}
+	g := newGRPC(f.serve(t), "daemon.DaemonService")
+	fakeSystem(t, "41", "")
+	r, w := &netbirdRun{}, netbirdWanted(&config.Config{})
+	step := func(state, problem string, logins int) {
+		t.Helper()
+		s, err := r.step(context.Background(), g, w)
+		n := 0
+		for _, c := range f.calls {
+			if c == "Login" {
+				n++
+			}
+		}
+		if err != nil || s.State != state || !strings.Contains(s.Problem, problem) || n != logins {
+			t.Errorf("%+v %v, %d logins", s, err, n)
+		}
+	}
+	step("connecting", "deadline", 1)
+	step("connecting", "deadline", 1) // not at once again
+	r.asked = time.Time{}
+	step("connecting", "deadline", 2)
+	f.noLogin = ""
+	r.asked = time.Time{}
+	step("connecting", "", 3)
+	step("up", "", 3)
+	// The server does answer, and does not know this router any more.
+	f.noLogin, f.status, r.asked = "rpc error: code = PermissionDenied desc = peer is not registered", "LoginFailed", time.Time{}
+	step("login", "", 4)
 }
 
 func TestNetBirdLoginKeepsNoKey(t *testing.T) {
