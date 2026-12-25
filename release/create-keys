@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make the signing keys: for Secure Boot, updates and optional packages, each a
 # primary and a backup, in the layout release/lib.sh describes.
-#   release/create-keys DIR          release keys: on the offline computer, onto the encrypted stick
+#   release/create-keys DIR          release keys: on the offline computer, into the encrypted key file
 #   release/create-keys --test DIR   throwaway keys for development and tests; adds what DIR lacks
 # GENERATION   which generation of keys these are (default 1); see release/rotate-keys
 # PREVIOUS     from generation 2 on: the keys of the generation before. Its
@@ -135,4 +135,4 @@ fi
 	echo "updates primary: $(cat "$dir/gnupg/primary.fpr")"
 	echo "updates backup:  $(cat "$dir/gnupg/backup.fpr")"
 } > "$dir/FINGERPRINTS"
-[ $test = yes ] || { cat "$dir/FINGERPRINTS"; echo; echo "Write these down. Then copy $dir to the second stick: see release/README.md."; }
+[ $test = yes ] || { cat "$dir/FINGERPRINTS"; echo; echo "Write these down. Then lock $dir away: see release/README.md."; }

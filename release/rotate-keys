@@ -3,7 +3,7 @@
 # statement goes into the chain that every update and every image carries. A
 # router follows the chain from the keys it has, however old they are.
 #   release/rotate-keys OLD-KEYS NEW-KEYS CHAIN [both|primary|backup]
-# OLD-KEYS  the current keys (stick A), see release/lib.sh
+# OLD-KEYS  the current keys, see release/lib.sh
 # NEW-KEYS  the next generation, made with GENERATION=<n> release/create-keys
 # CHAIN     release/keys/chain.json; it is made if it does not exist
 # Which old keys sign: both by default; only one if the other is lost.

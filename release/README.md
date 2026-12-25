@@ -1,6 +1,6 @@
 # Signing releases
 
-Releases are signed with keys that exist only on two encrypted USB sticks and on an offline computer while it signs. CI never has them. It builds the release **unsigned**, with only the public keys. The owner signs it offline, and publishes it.
+Releases are signed with keys that exist only in one encrypted file, and in the memory of an offline computer while it signs. CI never has them. It builds the release **unsigned**, with only the public keys. The owner signs it offline, and publishes it.
 
 | What | Signed with | Checked by |
 |---|---|---|
@@ -15,9 +15,9 @@ There are two keys of each kind, a **primary** and a **backup**. Both Secure Boo
 ## What you need
 
 - **The offline computer.** Either one that has never been online and never will be, or any computer started from a USB stick with Fedora Workstation 45 (check its signature first), with the network cable unplugged and Wi-Fi off. The second is weaker in one way: its firmware has been online before. Its own disks are not mounted, and nothing is written to them. Not a virtual machine or a container on a computer that is in use: whoever controls that computer can read the keys out of its memory. Everything stays in its memory, so signing needs 24 GB of it, and making the keys 8 GB.
-- **Two USB sticks**, encrypted with LUKS, with a long passphrase. Label them "keys A" and "keys B", and keep them in different places.
-- **One sheet of paper:** the passphrase, the fingerprints and the date. Keep it with neither stick.
-- **One more stick**, the transfer stick, at least 16 GB, to carry files to the offline computer and back.
+- **The key file**, `thermopylae-keys.luks`: 32 MB, encrypted with LUKS2 (Argon2id). It's safe to keep where others might read it, such as a password manager or a cloud drive, because without the passphrase it's of no use. Keep it in at least three places that don't depend on each other, and not only in ones that sync with each other: a file deleted or damaged in one is soon gone from the other too.
+- **The passphrase**, which `release/offline` makes: 24 random signs, about 119 bits. Whoever gets a copy of the file can try passphrases for as long as they like, so it must not be one that a person thought up. It's written on **two papers, in two places**, and never typed into a computer that has a network, nor stored in one. Whoever has the file and the passphrase has the keys; if the passphrase is lost, so are the keys.
+- **One USB stick**, the transfer stick, at least 32 GB, to carry files to the offline computer and back.
 
 ## The short way: one script
 
@@ -31,11 +31,11 @@ release/kit KIT unsigned/0.2.0 [packages.tar]          # to sign a release
 `packages.tar` is made in the build container: `packages/build /tmp/p && tar cf packages.tar -C /tmp/p .` Copy what is in `KIT` onto the transfer stick. On the offline computer, open a terminal in the transfer stick's folder:
 
 ```
-sudo bash offline keys       # once: makes the keys, onto two sticks that it erases and encrypts
-sudo bash offline sign       # each release: leaves the signed files in "signed" on the transfer stick
+sudo bash offline keys       # once: makes the keys, and leaves them locked in thermopylae-keys.luks
+sudo bash offline sign       # each release, with thermopylae-keys.luks on the stick: leaves the signed files in "signed" on the transfer stick
 ```
 
-It checks that there is no network and no swap, asks about the clock and the checksum, keeps everything in memory, compares both sticks, and tries every key once. `offline keys` leaves the public half in `public` on the transfer stick: that goes into `release/keys/`. The checksum on the paper protects the files on their way. It can't protect against a build machine that was already taken over when it made them.
+It checks that there is no network and no swap, asks about the clock and the checksum, keeps everything in memory, reads the key file back from the stick, and tries every key in it once. `offline keys` leaves the public half in `public` on the transfer stick: that goes into `release/keys/`. The checksum on the paper protects the files on their way. It can't protect against a build machine that was already taken over when it made them.
 
 The rest of this page explains the same steps one by one, by hand.
 
@@ -50,18 +50,25 @@ Before keys are made or used:
 
 ## Once: make the keys
 
-On the offline computer, with stick A opened at `/mnt/keys-a`:
+On the offline computer, make the key file and open it at `/mnt/keys`. Use a random passphrase, as above:
 
 ```
-docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src thermopylae-builder:f45 \
+cd /dev/shm
+truncate -s 32M thermopylae-keys.luks
+sudo cryptsetup luksFormat --type luks2 --pbkdf argon2id thermopylae-keys.luks
+sudo cryptsetup open thermopylae-keys.luks thermo-keys
+sudo mkfs.ext4 -O ^has_journal /dev/mapper/thermo-keys
+sudo mkdir -p /mnt/keys && sudo mount /dev/mapper/thermo-keys /mnt/keys
+docker run --rm -it --network none -v /mnt/keys:/keys -v "$PWD":/src -w /src thermopylae-builder:f45 \
   bash release/create-keys /keys/thermopylae
 ```
 
-`--network none`: the container has no network either. `release/create-keys` refuses to make release keys if it finds a route, but in such a container it never does, so that check proves nothing: the unplugged cable does. It refuses an existing directory too: release keys are made exactly once. The keys are written straight onto the encrypted stick.
+`--network none`: the container has no network either. `release/create-keys` refuses to make release keys if it finds a route, but in such a container it never does, so that check proves nothing: the unplugged cable does. It refuses an existing directory too: release keys are made exactly once. The keys are written straight into the encrypted file. That file is in memory (`/dev/shm`) while it is made.
 
 1. **Write down what it prints**, the six fingerprints and the date until which they may sign, on the paper. They are generation 1: see "Keys over the years".
-2. **Copy the whole directory to stick B**, then compare: `diff -r /mnt/keys-a/thermopylae /mnt/keys-b/thermopylae` prints nothing. Close both sticks.
-3. **Put the public half into the repository**, with a third stick: copy `secureboot.crt`, `secureboot-backup.crt`, `packages.crt`, `packages-backup.crt`, `import-pubring.pgp`, `generation.json`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
+2. **Copy the public half** for step 4 to the transfer stick, then close the file: `sudo umount /mnt/keys && sudo cryptsetup close thermo-keys`.
+3. **Copy `thermopylae-keys.luks` to the transfer stick**, compare it with `cmp`, and open the copy once with the passphrase from the paper. Then keep it in its places.
+4. **Put the public half into the repository**: copy `secureboot.crt`, `secureboot-backup.crt`, `packages.crt`, `packages-backup.crt`, `import-pubring.pgp`, `generation.json`, `auto/` and `FINGERPRINTS` into `release/keys/`. **Never** copy the `.key` files or `gnupg/`. Commit, and compare the fingerprints in the pull request with the paper.
 
 From then on, CI builds every image with these public keys, so the image's keyring and enrollment files are the real ones.
 
@@ -99,13 +106,13 @@ Removed:
 
 Copy the directory onto a freshly formatted transfer stick.
 
-**3. Sign it, offline.** Open stick A, then:
+**3. Sign it, offline.** Open the key file at `/mnt/keys`, read-only (`cryptsetup open --readonly`, `mount -o ro`), then:
 
 ```
 mkdir -p /tmp/release && cp -r /media/transfer/0.2.0 /tmp/release/
 docker run --rm -it --network none --tmpfs /tmp/keys:rw,size=16m,mode=0700 \
-  -v /mnt/keys-a/thermopylae:/stick:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
-  thermopylae-builder:f45 bash -c 'cp -a /stick/. /tmp/keys/ &&
+  -v /mnt/keys/thermopylae:/keys:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
+  thermopylae-builder:f45 bash -c 'cp -a /keys/. /tmp/keys/ &&
     release/sign /out/0.2.0 /tmp/keys && OUT=/out VERSION=0.2.0 KEYS_DIR=/tmp/keys packaging/package.sh'
 ```
 
@@ -121,7 +128,7 @@ The keys are mounted read-only and copied into `/tmp/keys`, a tmpfs: memory only
 
 `packaging/package.sh` makes the qcow2, the Proxmox vma and the ISO, and signs their `SHA256SUMS`.
 
-Close stick A **before** copying `/tmp/release/0.2.0/update` and `/tmp/release/0.2.0/dist` to the transfer stick. Then delete `/tmp/release`.
+Close the key file **before** copying `/tmp/release/0.2.0/update` and `/tmp/release/0.2.0/dist` to the transfer stick. Then delete `/tmp/release`.
 
 **Boot it before publishing.** On the build machine, restore the signed `vzdump-qemu-*.vma.zst` from `dist/` into a new Proxmox VM (or start the qcow2 under QEMU with OVMF's Secure Boot firmware) with **blank** firmware variables, the way a new router starts. It must enroll our keys on the first boot, start, and show `Secure Boot: enabled (user)` in `bootctl status`. If it doesn't, don't publish.
 
@@ -190,22 +197,22 @@ Other systems have stopped updating because a key expired, or because a router t
 **Limits.**
 - Someone who controls the network between the server and a router can hide new statements. The router then just doesn't move on: it never trusts less than it did. A router that never heard of a revocation, or of a newer generation, still trusts the old key, so a copied old key works against routers kept away from the server. That is why the keys stay offline, and why a revocation goes out at once, without waiting for a release.
 - A copied key can sign anything its generation may, until routers see its revocation.
-- If the backup itself is copied, its holder can revoke the primary and introduce keys of their own. Two keys can't protect against that; the backup never leaves the offline sticks.
+- If the backup itself is copied, its holder can revoke the primary and introduce keys of their own. Two keys can't protect against that; the backup is never outside the key file, except in the offline computer's memory.
 - systemd checks a package image with every certificate in `/usr/lib/verity.d`, the image's own included, so a certificate revoked after an image was built stays usable for package images already on routers running it. The router no longer accepts a list of packages signed with it, and the next image leaves it out (`build/package-certs`).
 - `systemd-sysupdate` only checks that the key is in its keyring, not the date. The router checks the date before, at every look for updates, and installs only what that check found.
 
 ### Making the next generation
 
-On the offline computer, prepared as above, with stick A open at `/mnt/keys-a` and the repository there:
+On the offline computer, prepared as above, with a copy of the key file in `/dev/shm`, open at `/mnt/keys`, and the repository there:
 
 ```
-docker run --rm -it --network none -v /mnt/keys-a:/keys -v "$PWD":/src -w /src thermopylae-builder:f45 bash -c '
+docker run --rm -it --network none -v /mnt/keys:/keys -v "$PWD":/src -w /src thermopylae-builder:f45 bash -c '
   GENERATION=2 PREVIOUS=/keys/thermopylae release/create-keys /keys/thermopylae-2 &&
   release/rotate-keys /keys/thermopylae /keys/thermopylae-2 release/keys/chain.json'
 ```
 
 1. Write the new fingerprints on the paper, with the generation's number and its date. The Secure Boot fingerprints are the same as before: compare them.
-2. Copy `/mnt/keys-a/thermopylae-2` to stick B, and compare with `diff -r`. Keep the old generation on both sticks too: it signs revocations.
+2. Close the key file, copy it to the transfer stick, and replace the copies in all its places. The old generation stays in it too: it signs revocations.
 3. Put the public half of the new generation into `release/keys/` as in "Once: make the keys", with its `generation.json` and the changed `chain.json`. Commit.
 4. **The new keys go out with the next release, and only then.** Build it with the new `chain.json`, sign it with the new keys (`release/sign /build /keys/thermopylae-2`) and publish it: `server/updates/publish` publishes the chain with it. Right after, sign the list of packages and the packages again with the new `packages.key`, and publish them. Don't publish the chain alone before: a router that reads it refuses what the old generation signs, the version on the server included.
 
@@ -213,12 +220,12 @@ If one key of the old generation is lost, sign with the other: `release/rotate-k
 
 ## Optional packages
 
-They're signed the same way, but not with every release: only when a package gets a new version. On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with stick A open and the directory in `/tmp/release/packages`:
+They're signed the same way, but not with every release: only when a package gets a new version. On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with the key file open at `/mnt/keys` and the directory in `/tmp/release/packages`:
 
 ```
 docker run --rm --network none --tmpfs /tmp/keys:rw,size=16m,mode=0700 \
-  -v /mnt/keys-a/thermopylae:/stick:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
-  thermopylae-builder:f45 bash -c 'cp /stick/packages* /tmp/keys/ &&
+  -v /mnt/keys/thermopylae:/keys:ro -v /tmp/release:/out -v "$PWD":/src -w /src \
+  thermopylae-builder:f45 bash -c 'cp /keys/packages* /tmp/keys/ &&
     packages/sign /out/packages /out/packages-signed /tmp/keys/packages.key /tmp/keys/packages.crt'
 ```
 
@@ -234,12 +241,13 @@ If the primary package key is lost, use `packages-backup.key` and `packages-back
 
 | What happened | What to do |
 |---|---|
-| A stick is lost or broken | Open the other one, copy it to a new stick, check with `diff -r`. The keys never left your hands. |
-| The passphrase is forgotten | The paper has it. Without it, both sticks are lost: see the last row. |
+| A copy of the key file is lost or damaged | Take another one, and put a new copy in its place. Compare its SHA-256 with `thermopylae-keys.luks.sha256`. |
+| Someone else may have a copy of the key file | Without the passphrase it's of no use to them. If they may have the passphrase too, the keys count as copied: see below. |
+| The passphrase is forgotten | The papers have it. Without them, the key file can't be opened by anyone: see the last row. |
 | The primary keys are lost or destroyed | Sign with the backup: `release/sign /build /keys backup` and `SIGNING_KEY=backup packaging/package.sh`. Routers in the field accept it. Make the next generation, signed with the backup: `release/rotate-keys OLD NEW CHAIN backup`. |
 | A key may have been copied by someone else | Revoke it, and publish that at once: `release/revoke-key KEYS release/keys/chain.json FINGERPRINT SINCE "copied" backup` for a copied primary (both keys otherwise), then `server/updates/publish-keys release/keys/chain.json user@updates.thermopylae-os.eu:/srv/updates`. Routers then refuse everything that key signed, also what it signed honestly before: sign the current version again with the other key. Then make the next generation, signed with the other key, and sign the next release with it. Don't publish the OpenPGP revocation certificate in `gnupg/openpgp-revocs.d/`: routers don't read it, and ours is enough. A stolen **Secure Boot** key stays trusted by routers that enrolled it, until a signed update of `db` removes it. That isn't built yet (issue #25). |
 | A **package** key may have been copied | Revoke it as above, with its SHA-256 from `generation.json`, and sign the list of packages and the packages again with the other key: routers refuse the list, and systemd the packages, signed with the revoked one. |
-| Both keys of one kind are lost | Routers can't verify what comes next. Updates: each router has to be installed again by hand. Secure Boot: Secure Boot has to be reset on each router. That is why there are two sticks in two places. |
+| Both keys of one kind are lost | Routers can't verify what comes next. Updates: each router has to be installed again by hand. Secure Boot: Secure Boot has to be reset on each router. That is why the key file is kept in several places, and the passphrase on two papers. |
 
 **Replacing a key** means making the next generation, as in "Keys over the years": all keys for updates and packages are replaced together. Secure Boot keys stay as they are: `release/create-keys` takes them over from the generation before.
 
