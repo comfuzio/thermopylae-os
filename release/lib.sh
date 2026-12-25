@@ -57,6 +57,19 @@ unsigned() {
 	! sbverify --list "$1" 2>/dev/null | grep -q "signature 1"
 }
 
+# efi_arch FILE: what a boot file is for, amd64 or arm64, as our downloads name
+# it. Never ask the computer instead: offline, one PC signs both.
+efi_arch() {
+	local at machine
+	at=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
+	machine=$(od -An -tx2 -j$((at + 4)) -N2 "$1" | tr -d ' ')
+	case $machine in
+	8664) echo amd64 ;;
+	aa64) echo arm64 ;;
+	*) echo "$1 is not a boot file for amd64 or arm64" >&2; return 1 ;;
+	esac
+}
+
 # esp_mtools RAW: point mtools at the boot partition of a disk image, as drive e:.
 esp_mtools() {
 	local start

@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 version=${VERSION:-$(cat VERSION)}; out=${OUT:-/work/out}/$version${PROFILE:+-$PROFILE}; keys=${KEYS_DIR:-/work/keys}
 which=${SIGNING_KEY:-primary}; installer=$out/installer/thermopylae-installer.efi
 raw=$out/thermopylae-os_$version.raw; dist=$out/dist; tmp=$out/tmp
-arch=$(uname -m); case $arch in x86_64) arch=amd64 efi=BOOTX64.EFI;; aarch64) arch=arm64 efi=BOOTAA64.EFI;; esac
+arch=$(efi_arch "$out/thermopylae-os_$version.efi") # not this computer's: one PC signs both
+case $arch in amd64) efi=BOOTX64.EFI;; arm64) efi=BOOTAA64.EFI;; esac
 name=thermopylae-os_${version}_$arch
 [ $# -gt 0 ] || set -- qcow2 vma iso
 mkdir -p "$dist" "$tmp"; trap 'rm -rf "$tmp"' EXIT
@@ -60,6 +61,6 @@ iso)
 *) echo "unknown format: $kind" >&2; exit 1;;
 esac; echo "built $kind"; done
 [ "$*" = installer ] && exit 0
-(cd "$dist" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS)
-sign_file "$keys" "$which" "$dist/SHA256SUMS"
+(cd "$dist" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -printf '%P\n' | sort | xargs sha256sum > "SHA256SUMS_$arch")
+sign_file "$keys" "$which" "$dist/SHA256SUMS_$arch"
 ls -lh "$dist"

@@ -1,6 +1,6 @@
 The first public version of thermopylae-os, an operating system that turns a small computer into your router. It has a firewall, separate networks, DHCP, DNS and VPN, for IPv4 and IPv6, over one or several internet connections. You set it up on the console, then use the web interface. A change that nobody confirms is undone after 60 seconds. Updates are installed only when you say so, and if a new version does not start, the old one comes back.
 
-EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server.
+EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server. The version for ARM computers (arm64) has only been installed and started in an emulator so far, never on a real ARM computer.
 
 This is not a finished product. It comes as it is, without any warranty, and you use it at your own risk. If your telephone runs through this router, keep another way to call for help. This version is supported until 31 July 2027. After that it keeps working, but problems are no longer fixed in it: please update before.
 
@@ -8,13 +8,18 @@ Security:
 - More than one try at a time to guess the password is refused, for each address. Very many or very slow requests can no longer use up the memory of the web interface.
 - Names on the internet that point to this router, to your networks or to other private addresses are not answered in any form, also over IPv6.
 - The keys that sign updates can be replaced and withdrawn. Routers follow the new ones by themselves.
+- A new firewall rule also cuts the open connections it refuses, at once, and leaves the others alone. The same happens when you remove a port forward, and when a change is undone.
+- "Under attack?": one button cuts every connection except that of the device you press it on, which then reaches only the router. This lasts until you end it, also through a restart. It cannot stop a flood that fills your internet line. We tried it on a real router, over NetBird and WireGuard.
 
 New:
 - WireGuard servers: your phone or laptop reaches home from anywhere. You can have several, each with its own port, keys and devices. For each device you choose what it reaches: only the router, some networks, or everything and the internet through home. It gets a QR code or a file, and can be turned off without losing its keys.
 - The router watches these servers. It cuts off a flood of packets from strangers, and tells you about it. It also tells when a device connects from a network it never used before.
 - Alerts, when an internet connection or a VPN fails or comes back, when a change is undone, when a port keeps losing its link, and more. You see them in the web interface, and get them by Discord, Telegram, email or as notifications of your browser. You choose which, for each of them.
 - The dashboard shows processor, memory and temperature, whether all services run, who tried to get in, which containers the internet can reach, and which devices use the most traffic. It never keeps with whom a device talked.
+- Load, traffic and latency figures survive a restart. You choose for how many days they are kept, and can clear them.
+- Start, stop and restart the parts of the router from the dashboard, or with "thermo service".
 - The Devices page groups devices by network, and shows the devices of each VPN: WireGuard server, Tailscale, NetBird and ZeroTier. ZeroTier does not tell the router who else is in a network, so its list shows only members that talked to the router lately.
+- NetBird connects to a device only when it is needed. While you look at the Devices page, the router asks such devices whether they are there, instead of calling them offline.
 - One click copies any IP or MAC address on that page.
 - Block ads and other unwanted names, for each network, with lists you choose. You can pause it, and allow single names.
 - Your own DNS server, such as a Pi-hole. Then nobody else is asked.
@@ -34,6 +39,7 @@ New:
 - A terminal in the web interface, for administrators. It is off until you allow it. An alert tells you whenever somebody opens it.
 - An assistant that explains the router and proposes changes. It is off, and needs a key of an AI provider or a model of your own. You see what is sent before it is sent, and it never changes anything itself. We tested it with a pretend provider only.
 - What changed in a version is shown before you install it, also for the versions you skipped.
+- The web interface can be translated. So far there is only English: if you would like to help with your language, see CONTRIBUTING.md.
 - See what you changed in /etc, and go back, with "thermo etc".
 - More ready-made address lists, for services that check your website and for webhooks.
 
@@ -45,6 +51,7 @@ Changed:
 
 Fixed:
 - An internet connection whose cable or card failed for a moment comes back by itself.
+- NetBird logs in again by itself if its server could not be reached while the router started.
 - When a provider takes back an IPv6 prefix, the networks keep IPv6 from another provider.
 - A router whose clock is slightly behind can install updates.
 - The web interface opens when the disk is full.

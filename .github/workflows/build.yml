@@ -34,6 +34,74 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash tests/docker/run.sh
 
+  # A release tag: the build that the owner signs offline, see release/README.md.
+  # Next to the tests, not after them, so sign only once the whole run is green.
+  # A pull request from a branch "release-..." rehearses it, with throwaway keys.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release-')
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      NAME: thermopylae-os-${{ github.ref_type == 'tag' && github.ref_name || 'REHEARSAL' }}-${{ matrix.arch }}
+      DAYS: ${{ github.ref_type == 'tag' && 30 || 1 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version, notes and keys
+        run: |
+          v=$(cat VERSION); echo "v=$v" >> "$GITHUB_ENV"
+          [ -s "release/notes/$v.txt" ] || { echo "release/notes/$v.txt is missing"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "the tag is $GITHUB_REF_NAME, but VERSION says $v"; exit 1; }
+            [ -s release/keys/import-pubring.pgp ] || { echo "release/keys/ has no public keys yet, see release/README.md"; exit 1; }
+            ! grep -q 'TEST, NOT FOR RELEASES' release/keys/FINGERPRINTS || { echo "release/keys/ has test keys"; exit 1; }
+          fi
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - id: kernel
+        uses: actions/cache/restore@v4
+        with:
+          path: rpms
+          key: kernel-${{ matrix.arch }}-${{ hashFiles('kernel/**') }}
+      - name: Kernel
+        run: |
+          if [ "${{ steps.kernel.outputs.cache-hit }}" = true ]; then
+            build/in-container.sh mkdir -p /work/rpms
+            docker cp ./rpms/. thermopylae-build:/work/rpms; rm -rf rpms
+          else
+            build/in-container.sh bash kernel/build.sh /work/rpms
+          fi
+      - name: Unsigned build
+        run: |
+          keys=release/keys
+          if [ ! -s release/keys/import-pubring.pgp ]; then # only in a rehearsal
+            build/in-container.sh release/create-keys --test /work/rehearsal
+            keys=/work/rehearsal
+          fi
+          build/in-container.sh bash -c "OUT=/work/release VERSION=$v SIGN=no PUBLIC_KEYS=$keys bash build/image.sh &&
+            OUT=/work/release VERSION=$v bash packaging/package.sh installer"
+          docker cp "thermopylae-build:/work/release/$v" unsigned
+          # Second names of the same files, which the upload would store twice.
+          find unsigned -type l -delete
+          (cd unsigned && sha256sum --quiet -c BUNDLE.SHA256SUMS); df -h . | tail -1
+          echo "commit $GITHUB_SHA"; echo "check before signing: $(sha256sum unsigned/BUNDLE.SHA256SUMS)"
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.NAME }}-unsigned", path: unsigned, retention-days: "${{ env.DAYS }}" }
+      # Its source code, about 2 GB, while Fedora still has all of it.
+      - name: Source of the build
+        run: |
+          rm -rf unsigned
+          build/in-container.sh bash release/sources "/work/release/$v" /work/sources
+          docker cp thermopylae-build:/work/sources sources; df -h . | tail -1
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.NAME }}-source", path: sources, retention-days: "${{ env.DAYS }}", compression-level: 0 }
+
   image:
     needs: [checks, web]
     strategy:
@@ -87,29 +155,6 @@ jobs:
           docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
       - uses: actions/upload-artifact@v4
         with: { name: "thermopylae-os-${{ matrix.arch }}", path: dist, retention-days: 14 }
-      # A release tag: the same build, unsigned, with the public release keys.
-      # The owner signs it offline, see release/README.md.
-      - name: Unsigned release build
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          [ -s release/keys/import-pubring.pgp ] || { echo "release/keys/ has no public keys yet, see release/README.md"; exit 1; }
-          v=${GITHUB_REF_NAME#v}
-          build/in-container.sh bash -c "rm -rf /work/release && OUT=/work/release VERSION=$v SIGN=no PUBLIC_KEYS=release/keys bash build/image.sh &&
-            OUT=/work/release VERSION=$v bash packaging/package.sh installer"
-          docker cp "thermopylae-build:/work/release/$v" unsigned
-          echo "commit $GITHUB_SHA"; echo "check before signing: $(sha256sum unsigned/BUNDLE.SHA256SUMS)"
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
-        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-unsigned", path: unsigned, retention-days: 30 }
-      # Its source code, about 2 GB, while Fedora still has all of it.
-      - name: Source of the release build
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          build/in-container.sh bash release/sources "/work/release/${GITHUB_REF_NAME#v}" /work/sources
-          docker cp thermopylae-build:/work/sources sources
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
-        with: { name: "thermopylae-os-${{ github.ref_name }}-${{ matrix.arch }}-source", path: sources, retention-days: 30, compression-level: 0 }
       # After the upload, so that an image that does not boot can still be looked at.
       # Without KVM on the runner, the VM is emulated and takes much longer.
       # BOOT_RUNS repeats it, to find out how reliable the emulated boot is.
@@ -127,15 +172,14 @@ jobs:
         run: |
           build/in-container.sh bash -c 'rm -f /work/vm/boot.qcow2* && VERSION=0.1.0 PROFILE=dev bash packaging/package.sh iso > /work/iso-dev.log 2>&1 || { tail -30 /work/iso-dev.log; exit 1; }
             python3 -u tests/vm/test_iso.py /work/out/0.1.0-dev/dist/thermopylae-os_0.1.0_arm64.iso 0.1.0 usb'
-      # The way a Raspberry Pi 5 starts, see docs/raspberry-pi-5.md. Experimental:
-      # U-Boot does not yet find the boot loader on the image's disk under QEMU
-      # (0 bootflows), so this does not fail the build while it is worked out.
+      # The way a Raspberry Pi 5 starts, see docs/raspberry-pi-5.md. Experimental,
+      # so a failure is only a warning.
       - name: Start with U-Boot
         if: matrix.arch == 'arm64'
-        continue-on-error: true
         run: |
           build/in-container.sh bash -c 'rm -f /work/vm/*.qcow2* && dnf -y -q install uboot-images-armv8 &&
-            python3 -u tests/vm/test_uboot.py /work/out/0.1.0-dev/thermopylae-os_0.1.0.raw 0.1.0'
+            python3 -u tests/vm/test_uboot.py /work/out/0.1.0-dev/thermopylae-os_0.1.0.raw 0.1.0' ||
+            echo "::warning::arm64 does not start with U-Boot, the way a Raspberry Pi 5 does"
       - name: Serial console of the failed boot
         if: failure() && matrix.arch == 'arm64'
         run: docker cp thermopylae-build:/work/vm vm-logs && find vm-logs -name '*.log' -printf '%s %p\n'

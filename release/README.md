@@ -25,14 +25,14 @@ There are two keys of each kind, a **primary** and a **backup**. Both Secure Boo
 
 ```
 release/kit KIT                                        # to make the keys, once
-release/kit KIT unsigned/0.2.0 [packages.tar]          # to sign a release
+release/kit KIT amd64/0.2.0 arm64/0.2.0 [packages.tar]  # to sign a release: one build or both
 ```
 
 `packages.tar` is made in the build container: `packages/build /tmp/p && tar cf packages.tar -C /tmp/p .` Copy what is in `KIT` onto the transfer stick. On the offline computer, open a terminal in the transfer stick's folder:
 
 ```
 sudo bash offline keys       # once: makes the keys, and leaves them locked in thermopylae-keys.luks
-sudo bash offline sign       # each release, with thermopylae-keys.luks on the stick: leaves the signed files in "signed" on the transfer stick
+sudo bash offline sign       # each release, with thermopylae-keys.luks on the stick: leaves the signed files in "signed/amd64" and "signed/arm64" on the transfer stick
 ```
 
 It checks that there is no network and no swap, asks about the clock and the checksum, keeps everything in memory, reads the key file back from the stick, and tries every key in it once. `offline keys` leaves the public half in `public` on the transfer stick: that goes into `release/keys/`. The checksum on the paper protects the files on their way. It can't protect against a build machine that was already taken over when it made them.
@@ -97,9 +97,12 @@ Removed:
 
 `build/changelog <version>` puts the notes of all versions together, at most 64 KiB. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
 
-**1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It uploads the result as `thermopylae-os-<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
+**1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It stops at once if the tag and `VERSION` differ, or if `release/keys/` holds no release keys. It uploads the result as `thermopylae-os-v<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
+
+The build is ready long before the tests are, because they run side by side. A pull request from a branch named `release-...` rehearses it with throwaway keys; its results are named `REHEARSAL` and are never signed.
 
 **2. Check the build before it goes anywhere near the keys.** On the build machine:
+- **the whole run for the tag is green**, the tests included;
 - the commit is the one you mean to release;
 - `sha256sum BUNDLE.SHA256SUMS` in the downloaded artifact matches the hash in the CI log;
 - `sha256sum -c BUNDLE.SHA256SUMS` passes.
@@ -126,7 +129,7 @@ The keys are mounted read-only and copied into `/tmp/keys`, a tmpfs: memory only
 3. makes and signs the update payload;
 4. signs the installer last, after putting the signed disk's SHA-256 into it.
 
-`packaging/package.sh` makes the qcow2, the Proxmox vma and the ISO, and signs their `SHA256SUMS`.
+`packaging/package.sh` makes the qcow2, the Proxmox vma and the ISO, and signs their checksums, `SHA256SUMS_amd64` or `SHA256SUMS_arm64`. A PC can sign both: the architecture comes from the boot file, not from the computer.
 
 Close the key file **before** copying `/tmp/release/0.2.0/update` and `/tmp/release/0.2.0/dist` to the transfer stick. Then delete `/tmp/release`.
 
@@ -144,10 +147,10 @@ server/updates/publish-sources /work/sources root@download.thermopylae-os.eu:/sr
 **5. Publish**, from the build machine. `server/updates/publish` checks the signature again with the public key before anything goes online:
 
 ```
-PUBRING=release/keys/import-pubring.pgp server/updates/publish 0.2.0/update user@updates.thermopylae-os.eu:/srv/updates stable x86-64
+PUBRING=release/keys/import-pubring.pgp server/updates/publish 0.2.0/update user@updates.thermopylae-os.eu:/srv/updates stable x86-64   # and the arm64 build: ... stable arm64
 ```
 
-Upload `dist/` with its `SHA256SUMS.gpg` to a release on GitHub. That is free: each file must be smaller than 2 GB, and there is no limit for all of them together or for the downloads. It doesn't matter that GitHub is not in Europe: the files hold no personal data, and the signature shows whether they were changed. Do steps 1 to 5 once per architecture.
+Upload `dist/` with its signed checksums to a release on GitHub. That is free: each file must be smaller than 2 GB, and there is no limit for all of them together or for the downloads. It doesn't matter that GitHub is not in Europe: the files hold no personal data, and the signature shows whether they were changed. Do steps 1 to 5 once per architecture.
 
 **Which versions stay online:** the newest and the one before it. Nothing older than 0.1.0 is ever published, because the link to the cloud starts there. Whoever needs an older version builds it from its tag. After a release:
 

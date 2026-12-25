@@ -3,7 +3,7 @@
 # sign each release. Runs on a Fedora live system without a network, from the
 # transfer stick that release/kit filled. See release/README.md.
 #   sudo bash offline keys       make the keys, into one encrypted file
-#   sudo bash offline sign       sign the build on this stick, with that file
+#   sudo bash offline sign       sign the builds on this stick, with that file
 # It writes to the transfer stick only. The disks of the computer are never
 # mounted. The keys are made and used in memory; what leaves it is locked with a
 # passphrase that this script makes, so that the file may be kept anywhere.
@@ -51,7 +51,8 @@ offline() {
 	# Unlike a normal system, a live system keeps its own files in memory.
 	findmnt -rno SOURCE / | grep -qE 'live|overlay|LiveOS' || [ -n "${TEST:-}" ] || die "this is not a live system from a USB stick"
 	# Everything is kept in memory, and without swap a full one just stops.
-	local need=7 have; [ "$what" = keys ] || need=22
+	# One build after the other, but the signed files of each stay.
+	local need=7 have; [ "$what" = keys ] || need=$((18 + 4 * ${#builds[@]}))
 	have=$(($(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) / 1000000))
 	[ $have -ge $need ] || die "this computer has $have GB of memory, and this needs $need"
 	echo "Good: no network, no swap, a live system."
@@ -124,6 +125,15 @@ open_keys() { # $file as it is on the stick, read only
 	[ -s "$keys/generation.json" ] || die "there are no release keys in ${file##*/}"
 }
 
+if [ "$what" = sign ]; then
+	builds=("$kit"/unsigned/*/*/BUNDLE.SHA256SUMS)
+	[ -s "${builds[0]}" ] || die "there is no build in \"unsigned\" on the transfer stick"
+	for i in "${builds[@]}"; do
+		i=${i#"$kit/unsigned/"}
+		[[ $i =~ ^(amd64|arm64)/([0-9]+\.[0-9]+\.[0-9]+)/BUNDLE.SHA256SUMS$ ]] || die "strange build: $i"
+		[ "${v:=${BASH_REMATCH[2]}}" = "${BASH_REMATCH[2]}" ] || die "the builds in \"unsigned\" are of different versions"
+	done
+fi
 offline
 load
 if [ "$what" = keys ]; then
@@ -160,12 +170,7 @@ if [ "$what" = keys ]; then
 else
 	[ -s "$file" ] || die "copy ${file##*/} onto the transfer stick first"
 	[ ! -s "$file.sha256" ] || (cd "$kit" && sha256sum --quiet -c "${file##*/}.sha256") || die "${file##*/} is damaged. Take another copy of it."
-	builds=("$kit"/unsigned/*/BUNDLE.SHA256SUMS)
-	[ ${#builds[@]} = 1 ] && [ -s "${builds[0]}" ] || die "there must be exactly one build in \"unsigned\" on the transfer stick"
-	build=$(dirname "${builds[0]}"); v=$(basename "$build")
-	[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "strange version: $v"
-	echo "Copying version $v into memory."
-	rm -rf "${work:?}/out"; mkdir $work/out; cp -r "$build" $work/out/
+	rm -rf "${work:?}/out"; mkdir $work/out
 	[ ! -f "$kit/packages.tar" ] || { mkdir $work/out/packages; tar xpf "$kit/packages.tar" -C $work/out/packages; }
 	say "4. The keys"
 	while :; do
@@ -176,16 +181,27 @@ else
 		echo "It does not open with that. Check each sign, and that the keyboard writes English letters."
 	done
 	# The keys are copied into memory: OpenPGP writes next to its keys.
-	pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src -w /src \
-		--tmpfs /tmp/keys:rw,size=16m,mode=0700 -v "$keys:/keys:ro" -v $work/out:/out -e V="$v" "$image" bash -c '
-		set -e; cp -a /keys/. /tmp/keys/
-		release/sign "/out/$V" /tmp/keys
-		OUT=/out VERSION=$V KEYS_DIR=/tmp/keys packaging/package.sh
-		[ ! -d /out/packages ] || packages/sign /out/packages /out/packages-signed /tmp/keys/packages.key /tmp/keys/packages.crt'
+	with_keys() {
+		pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src -w /src \
+			--tmpfs /tmp/keys:rw,size=16m,mode=0700 -v "$keys:/keys:ro" -v $work/out:/out -e V="$v" -e A="${1:-}" "$image" \
+			bash -c "set -e; cp -a /keys/. /tmp/keys/; $2"
+	}
+	for build in "${builds[@]}"; do
+		build=$(dirname "$build"); arch=$(basename "$(dirname "$build")"); d=$work/out/$arch
+		say "Signing version $v for $arch"
+		mkdir "$d"; cp -r "$build" "$d/"
+		# shellcheck disable=SC2016
+		with_keys "$arch" '. release/lib.sh; [ "$(efi_arch "/out/$A/$V/thermopylae-os_$V.efi")" = "$A" ]
+			release/sign "/out/$A/$V" /tmp/keys
+			OUT=/out/$A VERSION=$V KEYS_DIR=/tmp/keys packaging/package.sh'
+		# Only what goes back to the stick stays in memory.
+		mv "$d/$v/update" "$d/$v/dist" "$d/"; rm -rf "${d:?}/$v"
+	done
+	[ ! -d $work/out/packages ] || with_keys "" 'packages/sign /out/packages /out/packages-signed /tmp/keys/packages.key /tmp/keys/packages.crt'
 	close_keys
 	say "Copying the signed version to the transfer stick"
 	rm -rf "$kit/signed"; mkdir "$kit/signed"
-	cp -r "$work/out/$v/update" "$work/out/$v/dist" "$kit/signed/"
+	for build in "${builds[@]}"; do arch=$(basename "$(dirname "$(dirname "$build")")"); cp -r "$work/out/$arch" "$kit/signed/"; done
 	[ ! -d $work/out/packages-signed ] || cp -r $work/out/packages-signed "$kit/signed/packages"
 	(cd "$kit/signed" && find . -type f ! -name SIGNED.SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SIGNED.SHA256SUMS); sync
 	echo 3 > /proc/sys/vm/drop_caches
