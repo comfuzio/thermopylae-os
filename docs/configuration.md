@@ -53,6 +53,8 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
+| `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
+| `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
@@ -534,7 +536,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
 | `command` | *Optional.* A list of words, instead of the image's own command. |
 | `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
-| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
+| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. `"name@disk:/path"` keeps it on one of your [disks](#disks) instead. Folders of the router cannot be given to a container. |
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
 | `shm_mb` | *Optional*, default 64. The size of `/dev/shm` in MB, the memory that the programs in the container share with each other. Video recorders and some databases need more, and otherwise stop with "Bus error". It counts towards `memory_mb`, and can't be more. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
@@ -548,3 +550,48 @@ How the router keeps routing:
 - Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.
+
+## Disks
+
+A second disk keeps the data of containers that need much room, such as a [game cache](#game-cache) or video recordings. What is on it does not count towards the limit for containers on the router's own disk.
+
+```json
+"disks": [{"name": "games", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100"}]
+```
+
+| Field | What it is |
+|---|---|
+| `name` | Like a network name. Unique. Volumes use it: `"cache@games:/data/cache"`. |
+| `uuid` | The UUID of the disk's file system. `thermo disk prepare` and the web interface tell it. |
+
+**A new disk is erased first.** Under Settings, Containers, or with `thermo disk prepare /dev/sdb games`, the router deletes everything on it and makes one btrfs file system. It never offers a disk that it uses itself, and asks for the name before it erases one. This happens at once, and undoing the configuration does not bring the data back. A disk that was made ready before, also by another router, can be used again without erasing it.
+
+`thermo disk` lists the disks in the router. If a disk is missing, routing goes on, and only the containers that keep data on it wait for it. The disk is mounted under `/run/thermo-disks/<name>`; a container's data is in `containers/<container>/<volume>` there. There is no RAID and no copy: if the disk breaks, what is on it is lost. A backup of the settings does not contain it.
+
+## Game cache
+
+Keeps downloads of games on the router, so that a second PC, or a new installation, gets them from there and not from the internet. It is [LanCache](https://lancache.net), in a [container](#containers) that the page Settings, Game cache makes for you. `game_cache` tells the router's DNS server to answer the address of that container for the names of the game services.
+
+```json
+"disks": [{"name": "games", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100"}],
+"containers": [{"name": "lancache", "image": "docker.io/lancachenet/monolithic:latest", "network": "apps", "address": "10.89.0.20",
+  "ports": ["80", "443"], "from": ["lan"], "volumes": ["cache@games:/data/cache", "logs@games:/data/logs"], "memory_mb": 1024, "cpus": 2,
+  "env": {"UPSTREAM_DNS": "10.89.0.1", "CACHE_DISK_SIZE": "900g", "MIN_FREE_DISK": "50g", "CACHE_INDEX_SIZE": "225m", "NGINX_WORKER_PROCESSES": "2"}}],
+"game_cache": {"container": "lancache", "networks": ["lan"]}
+```
+
+| Field | What it is |
+|---|---|
+| `container` | The container with LanCache. It needs the ports 80 and 443, and every network below in its `from`. `UPSTREAM_DNS` must be the router's address in the container's own network: there, names have their real answers. |
+| `networks` | The networks whose devices use the cache. Not one for containers. |
+| `services` | *Optional.* Only these: `steam`, `epicgames`, `blizzard`, `riot`, `origin` (EA), `uplay`, `rockstar`, `cod`, `xboxlive`, `sony`, `nintendo`, `wsus` (Windows Update), `wargaming`, `warframe`, `pathofexile`, `square`, `arenanet`, `teso`, `bsg`, `frontier`, `daybreak`, `nexusmods`, `neverwinter`, `cityofheroes`, `renegadex`, `blur`. Left out: all. |
+
+What to know:
+- **If the cache fails, games come from the internet.** The router asks it every five seconds. When it does not answer twice, or its disk is gone, names get their real answers again. Devices notice within about a minute; a download that is running may stop and must be continued.
+- **Only the second download is faster,** and only what a service sends without encryption is kept. Encrypted downloads pass through unchanged and are not kept. Which is which is up to each service.
+- Devices must ask the router for names. One with its own encrypted DNS does not use the cache; [`force` and `block_bypass`](#blocking) help there. A network whose DNS questions go to a VPN does not use it either.
+- What the cache fetches leaves through the default WAN, also for a network with a [routing rule](#routing-rules) of its own.
+- LanCache exists for x86-64 only, not for ARM. It gets its image from Docker Hub, and lists of names from [uklans/cache-domains](https://github.com/uklans/cache-domains) on GitHub, as the router does.
+- A name in `allow` of [DNS blocking](#blocking) gets its real answer, so it bypasses the cache.
+
+`thermo cache` shows whether it works, and how much came from the cache and from the internet, by service. The router reads that from LanCache's log, which also has the addresses of the devices and what they downloaded; it is emptied when it reaches 32 MB.

@@ -37,6 +37,14 @@ const (
 func serveContainers(d *netd.Daemon, op string, decode func(any) error) (any, error) {
 	var name string
 	switch op {
+	case "disks":
+		return d.Disks()
+	case "disk-prepare":
+		var w netd.DiskWish
+		if err := decode(&w); err != nil {
+			return nil, err
+		}
+		return d.PrepareDisk(w)
 	case "container-restart", "container-update", "container-logs":
 		if err := decode(&name); err != nil {
 			return nil, err
@@ -129,6 +137,9 @@ func containerRun(args []string) error {
 	}
 	s, err := readSpec(args[0])
 	if err != nil {
+		return err
+	}
+	if err := waitForDisks(s.Args); err != nil {
 		return err
 	}
 	// The folders of its volumes must exist; Podman hands them to the container's own root.

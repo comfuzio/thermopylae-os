@@ -1,0 +1,16 @@
+[Unit]
+Description=Empty the logs of the game cache (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/cache-logs
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo cache-trim
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/containers -/run/thermo-disks
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes

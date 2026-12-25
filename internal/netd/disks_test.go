@@ -1,0 +1,86 @@
+package netd
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/gamecache"
+)
+
+const lsblk = `{"blockdevices":[
+ {"name":"sda","path":"/dev/sda","size":120000000000,"model":"Own ","serial":"A","tran":"sata","rota":false,"ro":false,"type":"disk","fstype":null,"uuid":null,"label":null,"mountpoints":[null],"children":[
+   {"name":"sda1","path":"/dev/sda1","size":1000000000,"model":null,"serial":null,"tran":null,"rota":false,"ro":false,"type":"part","fstype":"vfat","uuid":"1","label":"ESP","mountpoints":["/boot"]}]},
+ {"name":"sdb","path":"/dev/sdb","size":2000000000000,"model":"Big","serial":"B","tran":"sata","rota":true,"ro":false,"type":"disk","fstype":null,"uuid":null,"label":null,"mountpoints":[null],"children":[
+   {"name":"sdb1","path":"/dev/sdb1","size":1000000000,"model":null,"serial":null,"tran":null,"rota":true,"ro":false,"type":"part","fstype":"ntfs","uuid":"2","label":"Photos","mountpoints":[null]}]},
+ {"name":"sdc","path":"/dev/sdc","size":2000000000000,"model":"Raid","serial":"C","tran":"sata","rota":true,"ro":false,"type":"disk","fstype":null,"uuid":null,"label":null,"mountpoints":[null],"children":[
+   {"name":"md0","path":"/dev/md0","size":1000000000,"model":null,"serial":null,"tran":null,"rota":true,"ro":false,"type":"raid1","fstype":null,"uuid":null,"label":null,"mountpoints":[null]}]},
+ {"name":"nvme1n1","path":"/dev/nvme1n1","size":2000000000000,"model":"Games","serial":"D","tran":"nvme","rota":false,"ro":false,"type":"disk","fstype":"btrfs","uuid":"0f0e0d0c-0b0a-4908-8706-050403020100","label":"thermo-games","mountpoints":["/run/thermo-disks/games"]},
+ {"name":"zram0","path":"/dev/zram0","size":8000000000,"model":null,"serial":null,"tran":null,"rota":false,"ro":false,"type":"disk","fstype":"swap","uuid":null,"label":null,"mountpoints":["[SWAP]"]},
+ {"name":"sr0","path":"/dev/sr0","size":8000000000,"model":"DVD","serial":"E","tran":"sata","rota":true,"ro":false,"type":"rom","fstype":null,"uuid":null,"label":null,"mountpoints":[null]}]}`
+
+func TestDisks(t *testing.T) {
+	c := &config.Config{Disks: []config.Disk{{Name: "games", UUID: "0f0e0d0c-0b0a-4908-8706-050403020100"}}}
+	l, err := parseDisks([]byte(lsblk), c)
+	if err != nil || len(l) != 4 {
+		t.Fatal(l, err)
+	}
+	if !l[0].System || l[1].System || !l[2].System || l[3].System {
+		t.Errorf("system: %+v", l)
+	}
+	if l[1].Empty || !slices.Equal(l[1].Holds, []string{"ntfs Photos"}) || !l[1].Spins {
+		t.Errorf("%+v", l[1])
+	}
+	if l[3].Name != "games" || l[3].Label != "games" || l[3].Ready == "" {
+		t.Errorf("%+v", l[3])
+	}
+	for _, x := range l {
+		_, err := findDisk(l, DiskWish{Path: x.Path, Serial: x.Serial, Size: x.Size})
+		if (err == nil) != (x.Path == "/dev/sdb") {
+			t.Errorf("%s: %v", x.Path, err)
+		}
+	}
+	// The path belongs to another disk now.
+	if _, err := findDisk(l, DiskWish{Path: "/dev/sdb", Serial: "Z", Size: l[1].Size}); err == nil {
+		t.Error("another disk was accepted")
+	}
+}
+
+func TestOfDisk(t *testing.T) {
+	if got := ofDisk("/dev/sda", []string{"/dev/sda", "/dev/sda1", "/dev/sda12", "/dev/sdaa", "/dev/sdaa1"}); !slices.Equal(got, []string{"/dev/sda", "/dev/sda1", "/dev/sda12"}) {
+		t.Error(got)
+	}
+	if got := ofDisk("/dev/nvme0n1", []string{"/dev/nvme0n1", "/dev/nvme0n1p2", "/dev/nvme0n10", "/dev/nvme0n10p1", "/dev/nvme0n1p"}); !slices.Equal(got, []string{"/dev/nvme0n1", "/dev/nvme0n1p2"}) {
+		t.Error(got)
+	}
+	if u := newUUID(); len(u) != 36 || u == newUUID() || u[14] != '4' {
+		t.Error(u)
+	}
+}
+
+func TestReadLog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "access.log")
+	line := `[steam] 10.0.0.2 / - - - [x] "GET / HTTP/1.1" 200 100 "-" "a" "HIT" "h" "-"` + "\n"
+	os.WriteFile(path, []byte(line+line+line[:20]), 0o644)
+	n := cacheCount{Traffic: map[string]gamecache.Traffic{}}
+	read := func() { readLog(dir, &n) }
+	read()
+	read()
+	if n.Traffic["steam"].Hit != 200 || n.Offset != int64(2*len(line)) {
+		t.Error("half a line, or a line twice", n)
+	}
+	os.WriteFile(path, []byte(line), 0o644) // emptied, and written again
+	read()
+	if n.Traffic["steam"].Hit != 300 {
+		t.Error(n)
+	}
+	os.Remove(path)
+	os.Symlink("/etc/passwd", path)
+	if _, err := readLog(dir, &n); err == nil || strings.Contains(err.Error(), "no such") {
+		t.Error("a link was followed", err)
+	}
+}

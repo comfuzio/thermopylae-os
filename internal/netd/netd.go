@@ -120,6 +120,8 @@ type Daemon struct {
 	blockUse           map[string]listUse
 	pausedPID          string  // the DNS server process that has blocking paused
 	counts             counter // DNS questions and blocked answers
+	cache              cacheState
+	preparing          sync.Mutex // one disk is erased at a time
 }
 
 func New(s store.Store) *Daemon {
@@ -535,6 +537,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := d.services(c, files); err != nil {
 		return err
 	}
+	disks(c)
 	containers(c)
 	if err := verify(c, nics); err != nil {
 		return err
@@ -1167,6 +1170,7 @@ func (d *Daemon) factory() error {
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
 	containers(new(config.Config))
+	disks(new(config.Config))
 	if ls, err := links(); err == nil {
 		var s script
 		bridges(&s, new(config.Config), ls)

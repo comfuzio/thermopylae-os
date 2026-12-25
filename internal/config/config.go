@@ -45,6 +45,8 @@ type Config struct {
 	Suricata  *Suricata     `json:"suricata,omitempty"`
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
+	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go
+	GameCache  *GameCache  `json:"game_cache,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 	// FastPath lets known connections skip the rules: on (default), off.
@@ -723,6 +725,8 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateAlerts()...)
 	errs = append(errs, c.validateBlocking(nets)...)
+	errs = append(errs, c.validateDisks()...)
+	errs = append(errs, c.validateGameCache()...)
 	return errors.Join(errs...)
 }
 

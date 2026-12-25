@@ -311,6 +311,20 @@ func (s *Server) Handler() http.Handler {
 			}
 		})
 	}
+	private.HandleFunc("GET /api/disks", func(w http.ResponseWriter, r *http.Request) {
+		var l []netd.DiskInfo
+		err := s.Call(rpc.NetdAPI, "disks", nil, &l, quick)
+		answer(w, l, err)
+	})
+	// Erases a disk. The page asks for its name first.
+	private.HandleFunc("POST /api/disks/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.DiskWish
+		if read(w, r, &q) {
+			var k config.Disk
+			err := s.Call(rpc.NetdAPI, "disk-prepare", q, &k, 3*time.Minute)
+			answer(w, &k, err)
+		}
+	})
 	private.HandleFunc("GET /api/containers/logs", func(w http.ResponseWriter, r *http.Request) {
 		var text string
 		err := s.Call(rpc.NetdAPI, "container-logs", r.URL.Query().Get("name"), &text, quick)

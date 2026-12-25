@@ -54,6 +54,9 @@ func wantedLists(c *config.Config) map[string]string {
 		out[blocklists.BypassNames.Name] = blocklists.BypassNames.URL
 		out[blocklists.BypassAddresses.Name] = blocklists.BypassAddresses.URL
 	}
+	for _, s := range c.GameServices() {
+		out[s.List()] = s.URL()
+	}
 	return out
 }
 
@@ -186,7 +189,13 @@ func (d *Daemon) writeZones(c *config.Config) ([]string, error) {
 			entries = zoneEntries(c, z)
 		}
 		keep = append(keep, z.File())
-		more, err := writeFile(z.File(), blocklists.Zone(entries, z.Pass))
+		text := []byte(nil)
+		if z.Name == compile.CacheZone {
+			text = d.cacheZone(c)
+		} else {
+			text = blocklists.Zone(entries, z.Pass)
+		}
+		more, err := writeFile(z.File(), text)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +340,7 @@ func (d *Daemon) DNS() *DNSStatus {
 	c, use := d.cfg, maps.Clone(d.blockUse)
 	d.mu.Unlock()
 	s := &DNSStatus{Presets: blocklists.Presets, Lists: []BlockListStatus{}, Counts: d.counts.report(), Counting: d.counts.connected()}
-	if c == nil || len(compile.Zones(c)) == 0 {
+	if c == nil || !compile.HasBlocking(c) {
 		return s
 	}
 	s.On = true

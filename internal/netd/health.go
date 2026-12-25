@@ -239,6 +239,8 @@ type Status struct {
 	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
+	Disks      []DiskStatus      `json:"disks,omitempty"` // for the data of containers
+	GameCache  *GameCacheStatus  `json:"game_cache,omitempty"`
 	Emergency  *Emergency        `json:"emergency,omitempty"`
 }
 
@@ -292,6 +294,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
+		s.Disks, s.GameCache = diskStatus(d.cfg), d.gameCacheStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {
