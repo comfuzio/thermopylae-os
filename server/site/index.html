@@ -47,7 +47,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <section class="band hero"><div>
   <h1>A router you can’t lock yourself out of</h1>
   <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC. It is in early development, for testing only.</p>
-  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#today">What works today</a></div>
+  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Download 0.2.0, early access</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a></div>
 </div></section>
 <svg class="pass" viewBox="0 0 1600 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A narrow pass between steep cliffs and the sea, closed by a wall with one gate. A road runs through the gate.">
   <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)"/><stop offset="1" stop-color="var(--s2)"/></linearGradient>
@@ -69,7 +69,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <path d="M852 352V276a36 36 0 0 1 72 0V352Z" fill="var(--rock2)"/>
   <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
 </svg>
-<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server, on one mini PC for a short time, and in many automated tests. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
+<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server, on one mini PC for a short time, and in many automated tests. Version 0.2.0 is the first one you can download, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
 <section class="band"><div>
   <h2>Internet, telephone and TV on one port</h2>
   <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. thermopylae-os takes as many as your provider uses, with the numbers you enter, on Proxmox VE or a PC you choose. No account, no licence to buy, and no cloud needed.</p>
@@ -125,18 +125,17 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
     <li>Alerts, for example when an internet connection fails: in the web interface and your browser, by Discord, Telegram or email. Tested with pretend services</li>
     <li>Blocking ads for each network, with lists you choose</li>
     <li>Small services in containers on the router, behind its firewall</li>
-    <li>Tailscale, NetBird, CrowdSec and Suricata as optional packages, tested in virtual machines. They come with the first release. ZeroTier too, but its connection to a real ZeroTier network is not part of our regular tests yet</li>
+    <li>Tailscale, NetBird, CrowdSec and Suricata as optional packages, tested in virtual machines. ZeroTier too, but its connection to a real ZeroTier network is not part of our regular tests yet</li>
     <li>Secure Boot on Proxmox VE</li>
     <li>14 to 19 Gbit/s on one processor core, measured with large packets in virtual machines on a laptop</li>
   </ul></div>
   <div><h2>Being built now</h2><ul>
-    <li>The first early-access release, signed on a computer that is never online</li>
     <li>A cloud, to see and update your routers from anywhere. It will be optional, and part of it paid. The router stays free and works without it</li>
   </ul><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#being-worked-on">Follow the work on GitHub</a></p></div>
 </div></section>
 <section class="band"><div class="two">
   <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
-  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul></div>
+  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul><p style="margin-top:14px">There is a version for ARM computers too. It has only run in an emulator so far.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Which file to download</a></p></div>
 </div></section>
 </main>
 <footer class="band"><div><p>thermopylae-os is a free project in development, not a finished product. It comes as it is, <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#no-warranty">without any warranty</a>, and you use it at your own risk.</p><p>This site sets no cookies, has no trackers, and its server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>

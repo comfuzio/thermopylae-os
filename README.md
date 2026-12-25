@@ -18,7 +18,7 @@ Based on **Fedora 45**, built with mkosi, with our own build of the upstream Lin
 > [!WARNING]
 > **Early access: for testing only.** Do not put it in front of anything you depend on, and keep another router ready. It has run on one real mini PC so far, and only for a short time. Every version before 1.0 is early access. Version 0.2.0 will be supported until 31 July 2027, and keeps working after that.
 
-**Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. There is no signed release yet: we are preparing the first one. You set it up on the console, and then use the web interface.
+**Status:** It routes IPv4 and IPv6, shares and switches between several internet connections, serves DHCP and DNS, undoes changes nobody confirms, and can update itself. Optional programs, such as Tailscale, NetBird and CrowdSec, can be added as packages. The first public version is [0.2.0](https://github.com/comfuzio/thermopylae-os/releases/tag/v0.2.0). You set it up on the console, and then use the web interface.
 
 ![The dashboard of a real router](docs/images/dashboard.png)
 
@@ -57,12 +57,12 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Problem report | One button collects version, hardware, status, settings and logs, without passwords, keys and tokens, and on request without names and addresses. You read it before you save it, and nothing is sent |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration. Under attack, one button cuts every connection except the administrator's |
 | Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
-| Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
+| Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. |
 | End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |
 | Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
-| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. None is published yet: that needs the release keys |
+| Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. Signed like the releases |
 | Containers | Small services on the router itself, such as a DNS filter or home automation, with Podman. Each runs in a network of its own behind the firewall, reachable only from the networks you choose, and from the internet only through a port forward. Memory and processors are capped, so the router keeps routing. A docker-compose file can be read in |
-| Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). The keys have not been made yet |
+| Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |
 
@@ -70,7 +70,6 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | What | Where |
 |---|---|
-| The first early-access release: the owner's keys, and a test of the signed image on Proxmox and on a mini PC | |
 | The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | The graphics chip for a container, such as a video server: off by default, and only after a trial on a real mini PC | [the plan](docs/plan-graphics.md) |
 
@@ -78,6 +77,27 @@ Planned next:
 
 - NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
 - Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
+
+## Download
+
+**[Version 0.2.0](https://github.com/comfuzio/thermopylae-os/releases/tag/v0.2.0)**, early access. Choose one file:
+
+| Your computer | File |
+|---|---|
+| Proxmox VE | `vzdump-qemu-thermopylae-os_0.2.0_amd64.vma.zst`, then [Install on Proxmox VE](docs/proxmox.md) |
+| A PC or mini PC with two or more network ports | `thermopylae-os_0.2.0_amd64.iso`, on a USB stick or a DVD. **It erases the disk you choose** |
+| Another virtual machine host (KVM) | `thermopylae-os_0.2.0_amd64.qcow2` |
+| An ARM computer with UEFI | `thermopylae-os_0.2.0_arm64.iso`. Never tried on a real one yet |
+| Raspberry Pi 5 Model B | `thermopylae-os_0.2.0_arm64.qcow2`, only with [this guide](docs/raspberry-pi-5.md). Never tried on a real one yet |
+
+To check a download on Linux, take `SHA256SUMS_amd64` and `SHA256SUMS_amd64.gpg` (or `_arm64`) from the same page, and our [public keys](release/keys/import-pubring.pgp):
+
+```
+gpgv --keyring ./import-pubring.pgp SHA256SUMS_amd64.gpg SHA256SUMS_amd64
+sha256sum --ignore-missing -c SHA256SUMS_amd64
+```
+
+The first must say "Good signature", the second "OK". The source of everything in the image is at <https://download.thermopylae-os.eu/source/>.
 
 ## Use
 
@@ -294,7 +314,7 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - Docker networks with `enable_icc=false` are refused on the router: the kernel module they need takes the LAN offline.
 - The web interface is tested automatically in Chrome only. In Firefox on Linux it has been used by hand, and worked; other browsers have not been tried. The first setup is on the console only.
 - PPPoE has only been tested with a simulated provider.
-- Tailscale and NetBird can be installed as packages, but those on our server carry a test signature until the first release, so only test builds take them. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
+- Tailscale and NetBird can be installed as packages. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
 - ZeroTier is a package built here from its source, without its network controller. It was tested in VMs, without a controller so far: ZeroTier's own service was not tried.
 - A VPN server for access from outside, dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
 - IPv6 comes only from the provider by DHCPv6 with prefix delegation: no fixed IPv6 on a WAN, no inbound IPv6 rules, and no DHCPv6 server in your networks.
@@ -305,7 +325,6 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner; cloud-init is tested with an imitation of its metadata service.
-- `updates.thermopylae-os.eu` is online, but has no release yet. Update checks fail harmlessly until then.
 - Suricata, Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier and CrowdSec are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
