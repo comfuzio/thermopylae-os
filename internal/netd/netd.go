@@ -65,6 +65,7 @@ type Daemon struct {
 	watching atomic.Bool
 
 	vpnAsks   vpnQuestions
+	sleepers  sleepers   // devices that NetBird calls idle
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 

@@ -23,7 +23,8 @@ type VPNDevice struct {
 	Name      string   `json:"name,omitempty"`
 	Addresses []string `json:"addresses"`
 	MAC       string   `json:"mac,omitempty"` // only ZeroTier has them
-	// State: online, offline, or off for one that was turned off on the router.
+	// State: online, offline, off for one that was turned off on the router, or
+	// idle while the router finds out whether a sleeping one is there.
 	State string `json:"state"`
 	// Seen is the last sign of life; left out if there was none.
 	Seen time.Time `json:"seen,omitzero"`
@@ -171,7 +172,9 @@ func (d *Daemon) VPNDevices() []VPNDevices {
 			if err != nil {
 				return nil, err
 			}
-			return netbirdDevices(st.sub(2)), nil
+			l := netbirdDevices(st.sub(2))
+			d.sleepers.settle(l, time.Now())
+			return l, nil
 		}})
 	}
 	if c.Package("zerotier") != "" {
@@ -310,6 +313,9 @@ func netbirdDevices(full msg) []VPNDevice {
 			if b, ok := n.([]byte); ok {
 				x.Networks = append(x.Networks, string(b))
 			}
+		}
+		if p.str(3) == "Idle" {
+			x.State = "idle" // see sleepers
 		}
 		if p.str(3) == "Connected" {
 			x.State = "online"

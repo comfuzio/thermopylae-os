@@ -152,7 +152,7 @@ export interface Usage { /** false: nothing is counted now */ counting: boolean;
 export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
 /** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */
 export interface VPNDevice {
-  name?: string; addresses: string[]; mac?: string; state: 'online' | 'offline' | 'off'; seen?: string; way?: 'direct' | 'relay'; relay?: string; from?: string
+  name?: string; addresses: string[]; mac?: string; state: 'online' | 'offline' | 'off' | 'idle'; seen?: string; way?: 'direct' | 'relay'; relay?: string; from?: string
   latency_ms?: number; rx?: number; tx?: number; os?: string; version?: string; owner?: string; id?: string; added?: string; expires?: string; networks?: string[]
 }
 export interface VPNDevices { kind: VPNKind; name?: string; up: boolean; problem?: string; devices: VPNDevice[] }
