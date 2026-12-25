@@ -50,12 +50,12 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Dashboard | Load, services, attacks, latency, and which devices use the most traffic. Never with whom they talk |
 | DNS blocking | Ads and other names, for each network, with lists you choose |
 | Your networks | VLANs, DHCP and DNS. Networks can't reach each other unless a rule allows it |
-| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules |
+| Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules. A new rule also cuts the open connections it refuses |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Packet capture | Record the traffic of a network, connection, VPN or port as a file for Wireshark, and watch a part of it live. It ends by itself, records only the start of each packet unless you want everything, and deletes the files after a day |
 | Fault finding | Ping, route trace, DNS and port checks over any connection or VPN; a list of the devices in a network that also finds addresses used twice; speed to a device; the switches plugged in. "Why is this blocked?" follows real packets through the firewall and names the rule that stops them |
 | Problem report | One button collects version, hardware, status, settings and logs, without passwords, keys and tokens, and on request without names and addresses. You read it before you save it, and nothing is sent |
-| Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration |
+| Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration. Under attack, one button cuts every connection except the administrator's |
 | Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
 | Updates | A read-only system in two slots. The router looks for a new version once a day and tells you. You install it and restart when it suits you, in the web interface or on the console, and the old version returns if the new one doesn't start. The update server is online, but empty until the first signed release |
 | End of support | Each early version says until when it is supported, from 30 days before. Nothing stops working after that |

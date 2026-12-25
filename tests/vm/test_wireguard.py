@@ -165,7 +165,7 @@ with open(sys.argv[2], "a", buffering=1) as f:
     assert opens("roam3", SERVER, 443) and not opens("roam3", pc, 7000) and not opens("roam1", SERVER, 443) and not opens("pc", "10.0.10.1", 443)
     vm.run("ip netns exec roam3 wg set wg0 listen-port 40404")   # it moves to another network
     lab.wait("the laptop is back", lambda: opens("roam3", SERVER, 443))
-    vm.run("thermo emergency off; systemctl stop hold-roam3-*"); hold("roam3", pc)
+    vm.run("thermo emergency off; systemctl stop 'hold-roam3-*'"); hold("roam3", pc)
 
     step("the undo after 60 seconds ends them, too")
     vm.run("""thermo show | jq '(.wireguard[0].peers[] | select(.name == "phone")) |= (.reach = "all")' > /root/wide.json""")
