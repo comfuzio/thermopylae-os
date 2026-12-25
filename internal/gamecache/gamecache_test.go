@@ -1,7 +1,9 @@
 package gamecache
 
 import (
+	"fmt"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 )
@@ -35,5 +37,20 @@ func TestServices(t *testing.T) {
 			t.Error(s)
 		}
 		seen[s.Name] = true
+	}
+}
+
+// The web interface shows the same services.
+func TestServicesInTheWebInterface(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/lib/games.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want strings.Builder
+	for _, s := range Services {
+		fmt.Fprintf(&want, "  ['%s', '%s'],\n", s.Name, s.Title)
+	}
+	if !strings.Contains(strings.ReplaceAll(string(src), "\r\n", "\n"), "= [\n"+want.String()+"]\n") {
+		t.Errorf("web/src/lib/games.ts lacks\n%s", want.String())
 	}
 }

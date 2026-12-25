@@ -2,11 +2,12 @@
   // Containers on the router itself. SPDX-License-Identifier: AGPL-3.0-or-later
   import { get, message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { clone, freeContainerAddress, imageName, makeContainerNetwork, vlans } from '../lib/edit.ts'
+  import { clone, freeContainerAddress, diskOf, imageName, makeContainerNetwork, usesOfContainer, vlans } from '../lib/edit.ts'
   import type { Container, ContainerState } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from '../ui/Add.svelte'
   import Check from '../ui/Check.svelte'
+  import Disks from '../ui/Disks.svelte'
   import Editor from '../ui/Editor.svelte'
   import Field from '../ui/Field.svelte'
   import Page from '../ui/Page.svelte'
@@ -54,8 +55,10 @@
       env[m[1]!] = m[2]!
     }
     const volumes = lines(x.volumes)
-    const badVol = volumes.find((v) => !/^[a-z0-9][a-z0-9_.-]{0,62}:\/\S*?(:ro)?$/.test(v))
+    const badVol = volumes.find((v) => !/^[a-z0-9][a-z0-9_.-]{0,62}(@[a-z][a-z0-9_]{0,23})?:\/\S*?(:ro)?$/.test(v))
+    const noDisk = volumes.map(diskOf).find((n) => n && !d.disks.some((k) => k.name === n))
     if (badVol) e.volumes = c.badVolume(badVol)
+    else if (noDisk) e.volumes = c.badDisk(noDisk)
     errors = e
     if (Object.keys(e).length) return false
     const next: Container = {
@@ -66,7 +69,10 @@
       memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.stopped ? { stopped: true } : {}),
     }
     if (x.at < 0) d.containers.push(next)
-    else d.containers[x.at] = next
+    else {
+      if (d.game_cache?.container === d.containers[x.at]!.name) d.game_cache.container = name
+      d.containers[x.at] = next
+    }
     return true
   }
 
@@ -116,10 +122,11 @@
             <button class="button" onclick={(e) => { e.stopPropagation(); void showLogs(x.name) }}>{c.logs}</button>
           {/if}</div></td>
       </tr>{/each}</tbody></table>{:else}<p class="empty">{c.empty}</p>{/if}</div>
+    <Disks />
   {/if}
 </Page>
 {#if f}
-  <Editor title={f.at < 0 ? c.add : f.name} onclose={() => (f = null)} onsave={save} onremove={f.at >= 0 ? () => { d.containers.splice(f!.at, 1) } : undefined}>
+  <Editor title={f.at < 0 ? c.add : f.name} onclose={() => (f = null)} onsave={save} uses={f.at >= 0 ? usesOfContainer(d, d.containers[f.at]!.name) : []} onremove={f.at >= 0 ? () => { d.containers.splice(f!.at, 1) } : undefined}>
     <Field label={c.name} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={f!.name} autocomplete="off" />{/snippet}</Field>
     <Field label={c.image} hint={c.imageHint} error={errors.image}>{#snippet children(a)}<input {...a} bind:value={f!.image} autocomplete="off" spellcheck="false" />{/snippet}</Field>
     <Field label={c.address} error={errors.address}>{#snippet children(a)}<input {...a} bind:value={f!.address} inputmode="decimal" />{/snippet}</Field>

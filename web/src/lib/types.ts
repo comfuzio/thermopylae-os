@@ -9,6 +9,11 @@ export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
   command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean
 }
+/** A disk for the data of containers, and one that is in the router now, used or not. */
+export interface Disk { name: string; uuid: string }
+export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean }
+/** Downloads of games are kept in a container. No services: all of them. */
+export interface GameCache { container: string; networks: string[]; services?: string[] }
 export interface ContainerState {
   name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
   update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }
@@ -98,6 +103,8 @@ export interface Config {
   updates?: { check?: 'daily' | 'never' }
   statistics_days?: number
   containers?: Container[]
+  disks?: Disk[]
+  game_cache?: GameCache
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
 }
@@ -118,6 +125,11 @@ export interface Status {
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   suricata?: SuricataStatus
   containers?: { list: ContainerState[]; storage_limit: number }
+  /** Of the processor, as Go says it. */
+  arch?: string
+  disks?: { name: string; state: 'ready' | 'missing' | 'starting'; size: number; free: number }[]
+  /** traffic: bytes from the cache and from the internet, by service. */
+  game_cache?: { working: boolean; problem?: 'container' | 'disk' | 'names'; traffic: Record<string, { hit: number; miss: number }>; since?: string }
   system?: System
   /** Every connection is cut, except that of one device. Without keeps, only the console is left. */
   emergency?: { since: string; keeps?: string }
