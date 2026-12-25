@@ -1,0 +1,3 @@
+New:
+- Game cache: the router keeps downloads of games and Windows updates, and gives them to the next PC that wants them as fast as your network is. Set it up under Settings, Game cache. It runs LanCache in a container, on x86-64 only. If it fails, games come from the internet as before. The first download is not faster, and what a service sends encrypted cannot be kept.
+- A second disk for the data of containers. The router erases it for you, after you type its name, and never offers the disk it runs on. If the disk is missing or pulled out, routing goes on, and only the containers that need it wait.

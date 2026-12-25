@@ -2,7 +2,7 @@
 // "serve" answers HTTP on port 80 with its version and the content of /data/note;
 // "eat" takes memory until it is stopped. The others try to get out: "dial" tells
 // which addresses answer, "fill" writes until the disk says no, "subvolume" makes a
-// btrfs subvolume. SPDX-License-Identifier: AGPL-3.0-or-later
+// btrfs subvolume, "cache" is a small LanCache. SPDX-License-Identifier: AGPL-3.0-or-later
 package main
 
 import (
@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -76,6 +78,34 @@ func main() {
 			err = subvolume(dir, os.Args[3], len(os.Args) > 4)
 		}
 		fmt.Println("subvolume:", err)
+	case "cache": // what the router needs of LanCache: a sign of life, a log, and files that are kept
+		var mu sync.Mutex
+		http.HandleFunc("/lancache-heartbeat", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-LanCache-Processed-By", "test")
+			w.WriteHeader(http.StatusNoContent)
+		})
+		http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			path, state := "/data/cache/"+strings.ReplaceAll(r.URL.Path, "/", "_"), "HIT"
+			b, err := os.ReadFile(path)
+			if err != nil {
+				b, state = make([]byte, 1<<20), "MISS"
+				err = os.WriteFile(path, b, 0o644)
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if f, err := os.OpenFile("/data/logs/access.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+				fmt.Fprintf(f, "[steam] %s / - - - [x] \"GET %s HTTP/1.1\" 200 %d \"-\" \"test\" \"%s\" \"%s\" \"-\"\n", r.RemoteAddr, r.URL.Path, len(b), state, r.Host)
+				f.Close()
+			}
+			w.Header().Set("X-Cache", state)
+			w.Write(b)
+		})
+		fmt.Println(http.ListenAndServe(":80", nil))
+		os.Exit(1)
 	case "serve":
 		if note := os.Getenv("NOTE"); note != "" {
 			if _, err := os.Stat("/data/note"); err != nil {

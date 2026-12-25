@@ -566,7 +566,7 @@ A second disk keeps the data of containers that need much room, such as a [game 
 
 **A new disk is erased first.** Under Settings, Containers, or with `thermo disk prepare /dev/sdb games`, the router deletes everything on it and makes one btrfs file system. It never offers a disk that it uses itself, and asks for the name before it erases one. This happens at once, and undoing the configuration does not bring the data back. A disk that was made ready before, also by another router, can be used again without erasing it.
 
-`thermo disk` lists the disks in the router. If a disk is missing, routing goes on, and only the containers that keep data on it wait for it. The disk is mounted under `/run/thermo-disks/<name>`; a container's data is in `containers/<container>/<volume>` there. There is no RAID and no copy: if the disk breaks, what is on it is lost. A backup of the settings does not contain it.
+`thermo disk` lists the disks in the router. If a disk is missing, also when it is pulled out while in use, routing goes on, and only the containers that keep data on it wait for it. The disk is mounted under `/run/thermo-disks/<name>`; a container's data is in `containers/<container>/<volume>` there. There is no RAID and no copy: if the disk breaks, what is on it is lost. A backup of the settings does not contain it.
 
 ## Game cache
 

@@ -84,3 +84,10 @@ func TestReadLog(t *testing.T) {
 		t.Error("a link was followed", err)
 	}
 }
+
+func TestMountSource(t *testing.T) {
+	const info = "36 35 0:30 / /run/thermo-disks/games rw,noatime shared:1 - btrfs /dev/sdb rw\n37 35 0:31 / /run/thermo-disks/games2 rw - btrfs /dev/sdc rw\n"
+	if a, b, c := mountSource(info, "/run/thermo-disks/games"), mountSource(info, "/run/thermo-disks/games2"), mountSource(info, "/run"); a != "/dev/sdb" || b != "/dev/sdc" || c != "" {
+		t.Error(a, b, c)
+	}
+}

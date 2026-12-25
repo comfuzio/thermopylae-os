@@ -223,6 +223,7 @@ func runNetd([]string) error {
 	go func() { // apart from the others: it waits for an answer of the cache
 		for range time.Tick(5 * time.Second) {
 			d.WatchCache()
+			d.WatchDisks()
 		}
 	}()
 	d.Measure()

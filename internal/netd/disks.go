@@ -79,6 +79,11 @@ type block struct {
 
 // Disks lists the disks in the router. c may be nil.
 func Disks(c *config.Config) ([]DiskInfo, error) {
+	// systemd writes this where it runs in a container itself. There, the disks
+	// are those of another computer, and nothing says that it uses them.
+	if _, err := os.Stat("/run/systemd/container"); err == nil {
+		return []DiskInfo{}, nil
+	}
 	out, err := exec.Command("lsblk", "--json", "--bytes", "--output", "NAME,PATH,SIZE,MODEL,SERIAL,TRAN,ROTA,RO,TYPE,FSTYPE,UUID,LABEL,MOUNTPOINTS").Output()
 	if err != nil {
 		return nil, fmt.Errorf("the disks cannot be read: %w", err)
@@ -300,13 +305,59 @@ func DiskMounted(name string) bool {
 	return syscall.Stat(config.DiskDir+"/"+name, &on) == nil && syscall.Stat(config.DiskDir, &parent) == nil && on.Dev != parent.Dev
 }
 
-// DiskThere tells whether a disk is mounted and still in the router.
+// DiskThere tells whether a disk is mounted and still in the router: not
+// unplugged, and not another copy of it that was plugged in again.
 func DiskThere(k *config.Disk) bool {
 	if k == nil || !DiskMounted(k.Name) {
 		return false
 	}
-	_, err := os.Stat(byUUID(k.UUID))
-	return err == nil
+	dev, err := filepath.EvalSymlinks(byUUID(k.UUID))
+	b, merr := os.ReadFile("/proc/self/mountinfo")
+	return err == nil && merr == nil && mountSource(string(b), config.DiskDir+"/"+k.Name) == dev
+}
+
+// mountSource is the device that is mounted on dir, "" if there is none.
+func mountSource(mountinfo, dir string) (source string) {
+	for l := range strings.Lines(mountinfo) {
+		front, back, _ := strings.Cut(l, " - ")
+		if f, b := strings.Fields(front), strings.Fields(back); len(f) > 4 && len(b) > 1 && f[4] == dir {
+			source = b[1] // the last one is on top
+		}
+	}
+	return source
+}
+
+// WatchDisks notices a disk that was unplugged while it was in use. Its
+// containers stop, so that it can be mounted again when it is back.
+func (d *Daemon) WatchDisks() {
+	d.mu.Lock()
+	c := d.cfg
+	d.mu.Unlock()
+	if c == nil {
+		return
+	}
+	for i := range c.Disks {
+		k := &c.Disks[i]
+		if !DiskMounted(k.Name) || DiskThere(k) {
+			continue
+		}
+		d.news.add("warning", "The disk %s is gone. The containers that need it stop until it is back", k.Name)
+		var units []string
+		for j := range c.Containers {
+			if x := &c.Containers[j]; !x.Stopped && slices.Contains(x.DisksOf(), k.Name) {
+				units = append(units, unitOf(x.Name))
+			}
+		}
+		if len(units) > 0 {
+			if _, err := run("", "systemctl", append([]string{"stop"}, units...)...); err != nil {
+				log.Print(err)
+			}
+		}
+		// It keeps trying to mount the disk, and the containers to start.
+		if _, err := run("", "systemctl", append([]string{"restart", "--no-block", diskUnit(k.Name)}, units...)...); err != nil {
+			log.Print(err)
+		}
+	}
 }
 
 // MountDisk is thermo-disk@NAME.service.
