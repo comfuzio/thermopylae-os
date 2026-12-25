@@ -67,6 +67,7 @@ type Daemon struct {
 	measures bool       // what was stored is read; under stats
 
 	vpnAsks   vpnQuestions
+	sleepers  sleepers   // devices that NetBird calls idle
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 

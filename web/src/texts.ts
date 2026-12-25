@@ -499,7 +499,7 @@ export const t = {
     router: 'The router:', count: (n: number, active: number) => `${n} ${n === 1 ? 'device' : 'devices'}, ${active} connected`, none: 'No devices yet.',
     networks: 'Networks', vpns: 'VPNs', kinds: { wireguard: 'WireGuard server', tailscale: 'Tailscale', netbird: 'NetBird', zerotier: 'ZeroTier' } as Record<string, string>,
     vpnDown: 'This VPN is not connected, so its devices are not known.', vpnProblem: 'The router could not ask for the devices:', only: 'Only the devices that talked to this router lately: ZeroTier does not tell it about others.',
-    states: { online: 'Connected', offline: 'Not connected', off: 'Turned off' } as Record<string, string>, never: 'Not yet',
+    states: { online: 'Connected', offline: 'Not connected', off: 'Turned off', idle: 'Checking…' } as Record<string, string>, never: 'Not yet',
     way: 'Connection', direct: 'Direct', relay: 'Through a relay', from: 'Comes from', latency: 'Latency', traffic: 'Traffic', down: 'Sent to the device', up: 'Received from the device', os: 'System', version: 'Version', owner: 'Owner', id: 'ZeroTier ID',
     added: 'Added', expires: 'Must log in again', behind: 'Networks behind it', mayReach: 'May reach', addresses: 'Addresses', address: 'Address',
   },

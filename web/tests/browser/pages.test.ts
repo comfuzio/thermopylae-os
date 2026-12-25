@@ -1832,7 +1832,7 @@ test('VPN devices without an address, and a router that is slow to answer', asyn
     asked++
     await new Promise<void>((done) => { answer = done })
     await r.fulfill({ json: [
-      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }] },
+      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }, { name: 'phone', addresses: ['100.92.0.8'], state: 'idle' }] },
       { kind: 'tailscale', up: true, problem: 'no answer within 5s', devices: [] }] })
   })
   await p.clock.install()
@@ -1842,7 +1842,8 @@ test('VPN devices without an address, and a router that is slow to answer', asyn
   expect(asked).toBe(1) // not again while the answer is awaited
   answer()
   const group = (name: string) => p.getByRole('region', { name, exact: true })
-  await expect(group('NetBird').getByRole('row')).toHaveCount(4) // with the heading
+  await expect(group('NetBird').getByRole('row')).toHaveCount(5) // with the heading
+  await expect(group('NetBird').getByRole('row', { name: 'phone' })).toContainText('Checking…')
   await expect(group('Tailscale').getByText('no answer within 5s')).toBeVisible()
   await p.clock.runFor(11_000)
   await expect.poll(() => asked).toBe(2)
