@@ -239,6 +239,7 @@ type Status struct {
 	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
+	Emergency  *Emergency        `json:"emergency,omitempty"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -264,7 +265,7 @@ func (d *Daemon) Status() (*Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg)}
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg), Emergency: d.emergency}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State, Speeds: d.speeds(l.Name)}

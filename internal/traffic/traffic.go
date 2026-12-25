@@ -1,11 +1,13 @@
 // Package traffic adds up how much each device exchanges with the internet,
-// from the counters of the kernel's list of connections. It keeps a day, in
-// memory only, and never with whom a device talks.
+// from the counters of the kernel's list of connections. It keeps the last day
+// in short steps and sums of the days before, and never with whom a device talks.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package traffic
 
 import (
+	"cmp"
 	"encoding/binary"
+	"maps"
 	"net/netip"
 	"slices"
 	"sync"
@@ -15,9 +17,13 @@ import (
 const (
 	step    = 5 * time.Minute
 	buckets = 24 * 12
+	// MaxDays is how long the days are kept at most.
+	MaxDays = 365
 	// More devices than this in one step are added up without their addresses:
 	// one that changes its address all the time must not fill the memory.
 	maxDevices = 500
+	// A day that is over keeps this many devices, and adds up the others.
+	dayDevices = 100
 )
 
 // Conn is a connection as the kernel lists it.
@@ -69,6 +75,23 @@ func (h *Home) who(a netip.Addr) string {
 
 type sum struct{ down, up uint64 }
 
+// add counts for a device in one span of time.
+func add(b map[string]*sum, who string, down, up uint64) {
+	if b[who] == nil {
+		b[who] = &sum{}
+	}
+	b[who].down += down
+	b[who].up += up
+}
+
+// State is what survives a restart.
+type State struct {
+	Seconds int64                          `json:"seconds"` // counted for so long
+	Steps   map[int64]map[string][2]uint64 `json:"steps"`   // by their number: down and up of each device
+	Days    map[int64]map[string][2]uint64 `json:"days"`
+	Names   map[string][]netip.Addr        `json:"names"`
+}
+
 type last struct {
 	sent, received uint64
 	round          int
@@ -79,7 +102,8 @@ type Counter struct {
 	now    func() time.Time // the clock that never jumps
 	began  time.Time
 	ring   [buckets]map[string]*sum
-	at     int64 // number of the newest step
+	at     int64                     // number of the newest step
+	days   map[int64]map[string]*sum // by number, a day being so many steps; empty ones are left out
 	home   Home
 	names  map[string][]netip.Addr // newest last
 	conns  map[uint64]last
@@ -88,7 +112,7 @@ type Counter struct {
 }
 
 func New() *Counter {
-	c := &Counter{now: time.Now, names: map[string][]netip.Addr{}, conns: map[uint64]last{}}
+	c := &Counter{now: time.Now, names: map[string][]netip.Addr{}, conns: map[uint64]last{}, days: map[int64]map[string]*sum{}}
 	c.began = c.now()
 	return c
 }
@@ -121,17 +145,17 @@ func (c *Counter) join(a netip.Addr) {
 	if from == to || len(c.names[from]) == 0 {
 		return
 	}
+	give := func(b map[string]*sum) {
+		if s := b[from]; s != nil {
+			delete(b, from)
+			add(b, to, s.down, s.up)
+		}
+	}
 	for _, b := range c.ring {
-		s := b[from]
-		if s == nil {
-			continue
-		}
-		delete(b, from)
-		if b[to] == nil {
-			b[to] = &sum{}
-		}
-		b[to].down += s.down
-		b[to].up += s.up
+		give(b)
+	}
+	for _, b := range c.days {
+		give(b)
 	}
 	delete(c.names, from)
 	c.name(to, a)
@@ -188,18 +212,21 @@ func (c *Counter) Add(x Conn, ended bool) {
 
 func (c *Counter) count(a netip.Addr, down, up uint64) {
 	b := c.bucket()
-	who := c.home.who(a)
-	if b[who] == nil {
-		if len(b) >= maxDevices {
-			who = ""
-		}
-		if b[who] == nil {
-			b[who] = &sum{}
-		}
+	day := c.days[c.at/buckets]
+	if day == nil {
+		day = map[string]*sum{}
+		c.days[c.at/buckets] = day
 	}
-	b[who].down += down
-	b[who].up += up
-	if who != "" {
+	who, named := c.home.who(a), false
+	for _, b := range []map[string]*sum{b, day} {
+		if b[who] == nil && len(b) >= maxDevices {
+			add(b, "", down, up)
+			continue
+		}
+		add(b, who, down, up)
+		named = true
+	}
+	if named {
 		c.name(who, a)
 	}
 }
@@ -211,7 +238,12 @@ func (c *Counter) bucket() map[string]*sum {
 		for i := max(c.at+1, n-buckets+1); i <= n; i++ {
 			c.ring[i%buckets] = nil
 		}
+		old := c.at / buckets
 		c.at = n
+		if n/buckets > old {
+			shorten(c.days[old])
+			c.trim(MaxDays)
+		}
 		c.forget()
 	}
 	i := c.at % buckets
@@ -221,13 +253,116 @@ func (c *Counter) bucket() map[string]*sum {
 	return c.ring[i]
 }
 
-// forget drops the addresses of devices without traffic in the whole day.
-func (c *Counter) forget() {
-	for who := range c.names {
-		if !slices.ContainsFunc(c.ring[:], func(b map[string]*sum) bool { return b[who] != nil }) {
-			delete(c.names, who)
+// shorten keeps the devices that used the most in a day, and adds up the others.
+func shorten(day map[string]*sum) {
+	if len(day) <= dayDevices {
+		return
+	}
+	all := slices.SortedFunc(maps.Keys(day), func(a, b string) int {
+		return cmp.Or(cmp.Compare(day[b].down+day[b].up, day[a].down+day[a].up), cmp.Compare(a, b))
+	})
+	for _, who := range all[dayDevices:] {
+		if who != "" {
+			add(day, "", day[who].down, day[who].up)
+			delete(day, who)
 		}
 	}
+}
+
+// trim drops what is older than so many days.
+func (c *Counter) trim(days int) {
+	for n := range c.days {
+		if n <= c.at/buckets-int64(days) {
+			delete(c.days, n)
+		}
+	}
+}
+
+// State returns what to store, and forgets what is older than so many days.
+func (c *Counter) State(days int) State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bucket()
+	c.trim(days)
+	c.forget()
+	out := State{Seconds: int64(c.now().Sub(c.began) / time.Second), Steps: map[int64]map[string][2]uint64{}, Days: map[int64]map[string][2]uint64{}, Names: map[string][]netip.Addr{}}
+	flat := func(b map[string]*sum) map[string][2]uint64 {
+		m := map[string][2]uint64{}
+		for who, s := range b {
+			m[who] = [2]uint64{s.down, s.up}
+		}
+		return m
+	}
+	for i := max(0, c.at-buckets+1); i <= c.at; i++ {
+		if b := c.ring[i%buckets]; len(b) > 0 {
+			out.Steps[i] = flat(b)
+		}
+	}
+	for n, b := range c.days {
+		out.Days[n] = flat(b)
+	}
+	for who, l := range c.names {
+		out.Names[who] = slices.Clone(l)
+	}
+	return out
+}
+
+// Restore continues what was stored this long ago. Call it before counting.
+func (c *Counter) Restore(s State, ago time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.Seconds < 0 || s.Seconds > 100*365*24*3600 {
+		return
+	}
+	then := time.Duration(s.Seconds) * time.Second
+	c.began, c.at = c.now().Add(-then-max(0, ago)), int64(then/step)
+	fill := func(m map[string][2]uint64) map[string]*sum {
+		b := map[string]*sum{}
+		for who, v := range m {
+			b[who] = &sum{v[0], v[1]}
+		}
+		return b
+	}
+	for i, m := range s.Steps {
+		if i >= 0 && i <= c.at && i > c.at-buckets {
+			c.ring[i%buckets] = fill(m)
+		}
+	}
+	for n, m := range s.Days {
+		if n >= 0 && n <= c.at/buckets {
+			c.days[n] = fill(m)
+		}
+	}
+	for who, l := range s.Names {
+		if len(l) > 0 {
+			c.names[who] = l
+		}
+	}
+	c.bucket()
+}
+
+// Clear forgets all sums, and counts on from now.
+func (c *Counter) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ring, c.days, c.names = [buckets]map[string]*sum{}, map[int64]map[string]*sum{}, map[string][]netip.Addr{}
+	c.began, c.at = c.now(), 0
+}
+
+// forget drops the addresses of devices without traffic in all that is kept.
+func (c *Counter) forget() {
+	used := map[string]bool{}
+	for _, b := range c.ring {
+		for who := range b {
+			used[who] = true
+		}
+	}
+	for _, b := range c.days {
+		for who := range b {
+			used[who] = true
+		}
+	}
+	maps.DeleteFunc(c.names, func(who string, _ []netip.Addr) bool { return !used[who] })
 }
 
 // Listed is called when the whole list was read. A connection that is missing
@@ -244,23 +379,32 @@ func (c *Counter) Listed() {
 	c.primed = true
 }
 
-// Top returns who used the most in the last hours, at most n devices.
+// Top returns who used the most in this time, at most n devices. More than a day
+// is counted in days, and the one that runs is the last of them.
 func (c *Counter) Top(span time.Duration, n int) Usage {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bucket()
-	steps := min(int64(span/step), buckets)
 	all := map[string]*sum{}
-	for i := max(0, c.at-steps+1); i <= c.at; i++ {
-		for who, s := range c.ring[i%buckets] {
-			if all[who] == nil {
-				all[who] = &sum{}
+	first := max(0, c.at-min(int64(span/step), buckets)+1)
+	if days := int64(span / (buckets * step)); days > 1 {
+		day := max(0, c.at/buckets-days+1)
+		first = day * buckets
+		for ; day <= c.at/buckets; day++ {
+			for who, s := range c.days[day] {
+				add(all, who, s.down, s.up)
 			}
-			all[who].down += s.down
-			all[who].up += s.up
+		}
+	} else {
+		for i := first; i <= c.at; i++ {
+			for who, s := range c.ring[i%buckets] {
+				add(all, who, s.down, s.up)
+			}
 		}
 	}
-	u := Usage{Since: c.began.Add(time.Duration(max(0, c.at-steps+1)) * step), Devices: []Device{}}
+	// Told from now, as the clock may have been wrong when counting began.
+	now := c.now()
+	u := Usage{Since: now.Add(time.Duration(first)*step - now.Sub(c.began)), Devices: []Device{}}
 	for who, s := range all {
 		if who == "" {
 			u.Others.Down += s.down

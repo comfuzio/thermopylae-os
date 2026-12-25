@@ -1832,7 +1832,7 @@ test('VPN devices without an address, and a router that is slow to answer', asyn
     asked++
     await new Promise<void>((done) => { answer = done })
     await r.fulfill({ json: [
-      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }] },
+      { kind: 'netbird', up: true, devices: [{ name: 'nas', addresses: [], state: 'offline' }, { name: 'nas', addresses: [], state: 'online', way: 'direct', from: '192.0.2.83:51820' }, { addresses: [], state: 'offline' }, { name: 'phone', addresses: ['100.92.0.8'], state: 'idle' }] },
       { kind: 'tailscale', up: true, problem: 'no answer within 5s', devices: [] }] })
   })
   await p.clock.install()
@@ -1842,7 +1842,8 @@ test('VPN devices without an address, and a router that is slow to answer', asyn
   expect(asked).toBe(1) // not again while the answer is awaited
   answer()
   const group = (name: string) => p.getByRole('region', { name, exact: true })
-  await expect(group('NetBird').getByRole('row')).toHaveCount(4) // with the heading
+  await expect(group('NetBird').getByRole('row')).toHaveCount(5) // with the heading
+  await expect(group('NetBird').getByRole('row', { name: 'phone' })).toContainText('Checking…')
   await expect(group('Tailscale').getByText('no answer within 5s')).toBeVisible()
   await p.clock.runFor(11_000)
   await expect.poll(() => asked).toBe(2)
@@ -1939,6 +1940,93 @@ test('the dashboard when something is wrong or missing', async ({ page: p }) => 
   await looks(p, 'dashboard-wrong')
   await steer(p, { packages: ['crowdsec'] })
   await expect(card('Attacks').getByRole('status')).toContainText('Somebody tried, and was kept out', { timeout: 15_000 })
+})
+
+test('under attack: cut everybody else off, and end it', async ({ page: p, browser }) => {
+  await open(p, '/')
+  const other = await (await browser.newContext()).newPage()
+  await open(other, '/')
+  await button(p, 'Under attack?').click()
+  await expect(p.getByRole('dialog')).toContainText('Everybody at home is offline')
+  await button(p, 'Cancel').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await button(p, 'Under attack?').click()
+  await button(p, 'Cut everything now').click()
+  await expect(p.getByRole('alert')).toContainText('only 10.0.10.23 reaches the router')
+  await expect(button(p, 'Under attack?')).toHaveCount(0)
+  await other.reload()
+  await expect(other.getByLabel('Password')).toBeVisible()
+  await other.context().close()
+  // It is seen on every page, also after a reload.
+  await menu(p, 'Security')
+  await expect(p.getByRole('alert')).toContainText('Emergency since')
+  await p.reload()
+  await button(p, 'End the emergency').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await expect(button(p, 'Under attack?')).toBeVisible()
+})
+
+test('a service that misbehaves: restart, stop and start it', async ({ page: p }) => {
+  await steer(p, { broken: 'dhcp', packages: ['netbird'], vpns: true })
+  await open(p, '/')
+  const card = p.getByRole('region', { name: 'Services', exact: true }), box = p.getByRole('dialog')
+  const pick = (name: string) => card.getByRole('button', { name: `${name}: start, stop or restart` }).click()
+  await pick('Addresses (DHCP)')
+  await expect(box.getByRole('status')).toContainText('Failed, trying again, began again 7 times')
+  await box.getByRole('button', { name: 'Restart' }).click()
+  await expect(box.getByRole('status')).toContainText('Running since')
+  await box.getByRole('button', { name: 'Close' }).click()
+  await expect(card.getByRole('status')).toHaveText('Everything runs')
+  // Stopping says what it means, and asks once more.
+  await pick('NetBird')
+  await box.getByRole('button', { name: 'Stop' }).click()
+  await expect(box).toContainText('If you reach the router through NetBird now, you lose this connection. It stays stopped until')
+  await looks(p, 'service')
+  await box.getByRole('button', { name: 'Stop it now' }).click()
+  await expect(box.getByRole('status')).toHaveText('Not running')
+  await box.getByRole('button', { name: 'Start' }).click()
+  await expect(box.getByRole('status')).toContainText('Running since')
+  await box.getByRole('button', { name: 'Close' }).click()
+  // What takes back a bad change cannot be stopped.
+  await pick('Undo of changes')
+  await expect(box.getByRole('button', { name: 'Restart' })).toBeVisible()
+  await expect(box.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+})
+
+test('statistics: longer spans, how long they stay, and clearing them', async ({ page: p }) => {
+  await open(p, '/')
+  const load = p.getByRole('region', { name: 'Router', exact: true }), usage = p.getByRole('region', { name: 'Most traffic', exact: true })
+  await expect(load.getByRole('group').getByRole('button')).toHaveText(['1 h', '6 h', '24 h', '7 d', '30 d'])
+  await usage.getByRole('button', { name: '7 d' }).click()
+  await expect(usage.getByRole('listitem').first()).toContainText('↓ 150 GB')
+  await load.getByRole('button', { name: '30 d' }).click()
+  await expect(load.getByRole('img', { name: /^Processor: between/ })).toBeVisible()
+  await looks(p, 'statistics-dashboard')
+  await load.getByRole('button', { name: 'Table' }).click()
+  await expect(load.getByRole('row')).toHaveCount(13)
+  // Fewer days: a change like any other, and the longer spans go away.
+  await menu(p, 'Settings')
+  await tab(p, 'System')
+  await p.getByLabel('Keep them for').selectOption('7 days')
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/Statistics.*30 days.*7 days/i).first()).toBeVisible()
+  await looks(p, 'statistics-review')
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  // Clearing asks first.
+  await button(p, 'Clear statistics').click()
+  const box = p.getByRole('dialog')
+  await expect(box).toContainText('Your settings stay as they are.')
+  await looks(p, 'statistics-clear')
+  await box.getByRole('button', { name: 'Cancel' }).click()
+  await expect(p.getByText('The router counts from now.')).toHaveCount(0)
+  await button(p, 'Clear statistics').click()
+  await box.getByRole('button', { name: 'Clear them' }).click()
+  await expect(p.getByText('The router counts from now.')).toBeVisible()
+  await menu(p, 'Dashboard')
+  await expect(load.getByRole('group').getByRole('button')).toHaveText(['1 h', '6 h', '24 h', '7 d'])
+  await expect(usage).toContainText('No device has used the internet yet.')
 })
 
 test('the terminal: off, allowed, password, copy, paste, and its end', async ({ page: p, context }) => {

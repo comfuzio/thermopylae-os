@@ -72,7 +72,7 @@
           <tbody>
             {#each shown as x (x.key)}
               <tr class="open" onclick={() => (chosen = { vpn: vpnKey(g), device: x.key })}>
-                <td><span class="row"><span class="dot" class:up={online(x)}></span><button class="link">{label(x.name ?? '')}</button>{#if x.state === 'off'}<span class="tag">{t.devices.states.off}</span>{/if}</span></td>
+                <td><span class="row"><span class="dot" class:up={online(x)}></span><button class="link">{label(x.name ?? '')}</button>{#if x.state === 'off' || x.state === 'idle'}<span class="tag">{t.devices.states[x.state]}</span>{/if}</span></td>
                 <td data-label={t.devices.ip}>{#if x.addresses[0]}<Copy text={x.addresses[0]} />{:else}–{/if}</td>
                 {#if g.kind === 'zerotier'}<td data-label={t.devices.macShort}>{#if x.mac}<Copy text={x.mac} />{:else}–{/if}</td>{:else}<td data-label={t.devices.traffic} class="numbers">{x.rx || x.tx ? t.wg.traffic(bytes(x.tx ?? 0), bytes(x.rx ?? 0)) : '–'}</td>{/if}
                 <td data-label={t.devices.way}>{online(x) && x.way ? t.devices[x.way] : '–'}</td>

@@ -279,6 +279,7 @@ class Router {
     const c = this.config
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
+      ...(this.emergency ? { emergency: this.emergency } : {}),
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role, speeds: [10, 100, 1000, 2500], ...(p.name === 'spare' || p.name === 'lan2' ? {} : { speed: p.speed || (p.name === 'lan1' ? 100 : p.name === 'wan1' ? 2500 : 1000) }), ...(this.control.loop && p.name === 'trunk1' ? { loop: { with: 'lan1', networks: ['home'] } } : {}) })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
       wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       lines: [...c.wans.map((w) => { const down = this.down.has(w.name ?? w.port); return { name: w.name ?? w.port, port: w.port, role: w.only || w.dhcp?.routes ? 'service' as const : 'internet' as const, vlan_id: w.vlan ?? 0, mode: w.addressing, pbit: w.pbit ?? 0, state: down ? 'down' as const : 'up' as const, ...(down ? {} : { up_since: new Date(Date.now() - 3600_000).toISOString() }) } }),
@@ -414,19 +415,23 @@ class Router {
   }
 
   /** A day of measurements, with a busy hour and a gap. */
-  load(): Load {
-    const n = 1440, wave = (i: number, size: number, phase = 0) => Math.sin(i / 45 + phase) * size + Math.sin(i / 7) * size * 0.3
+  cleared = false
+  load(hours: number): Load {
+    const n = this.cleared ? 0 : hours > 24 ? hours : 1440, wave = (i: number, size: number, phase = 0) => Math.sin(i / 45 + phase) * size + Math.sin(i / 7) * size * 0.3
     const each = (f: (i: number) => number) => Array.from({ length: n }, (_, i) => (i > 1180 && i < 1200 ? null : Math.round(f(i) * 10) / 10))
-    return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: 60, to: Math.floor(Date.now() / 1000),
+    return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: hours > 24 ? 3600 : 60, to: Math.floor(Date.now() / 1000),
       cpu: each((i) => 14 + wave(i, 6) + (i > 1290 && i < 1340 ? 48 : 0)), memory: each((i) => 33 + wave(i, 1.5, 2) + i / 700), temperature: this.control.cool ? Array(n).fill(null) : each((i) => 50 + wave(i - 8, 3) + (i > 1295 && i < 1350 ? 13 : 0)) }
   }
+  halted = new Set<string>()
+  emergency: Status['emergency']
   services(): ServiceState[] {
     const since = new Date(Date.now() - 93 * 3600_000).toISOString()
     return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard?.some((w) => !w.off) ? ['wireguard'] : [])]
-      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : { name, state: 'on', since }))
+      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : this.halted.has(name) ? { name, state: 'stopped' } : { name, state: 'on', since }))
   }
   usage(hours: number): Usage {
-    const part = hours === 1 ? 1 / 19 : 1, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
+    if (this.cleared) return { counting: true, since: new Date().toISOString(), devices: [], others: { down: 0, up: 0 } }
+    const part = hours === 1 ? 1 / 19 : hours / 24, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
     const d = (name: string, down: number, up: number) => ({ mac: mac(name).mac, addresses: [mac(name).ip], down: Math.round(down * GB * part), up: Math.round(up * GB * part) })
     if (this.control.uncounted) return { counting: false, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [], others: { down: 0, up: 0 } }
     return { counting: true, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
@@ -714,8 +719,16 @@ export function mock(): Plugin {
         return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
       }
       case 'GET /api/clients': return send(200, r.clients())
-      case 'GET /api/load': return send(200, r.load())
+      case 'GET /api/load': return send(200, r.load(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
+      case 'POST /api/statistics/clear': r.cleared = true; return send(204)
+      case 'POST /api/emergency':
+        if (body.on) { r.emergency = { since: new Date().toISOString(), keeps: '10.0.10.23' }; for (const s of r.sessions) if (s !== id) r.sessions.delete(s) } else r.emergency = undefined
+        return send(204)
       case 'GET /api/services': return send(200, r.services())
+      case 'POST /api/services':
+        if (body.name === 'undo' && body.action === 'stop') return fail(422, 'undo cannot be stopped')
+        if (body.action === 'stop') r.halted.add(body.name); else { r.halted.delete(body.name); if (r.control.broken === body.name) r.control.broken = undefined }
+        return send(204)
       case 'GET /api/usage': return send(200, r.usage(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })

@@ -65,6 +65,12 @@ export function user(d: UsageDevice, clients: Client[], c: Pick<Config, 'contain
   return { address, name: (known && nameOf(known, c.containers)) || c.containers?.find((x) => x.address === address)?.name || c.wireguard?.flatMap((w) => w.peers ?? []).find((p) => p.address === address)?.name || '' }
 }
 
+/** For how many days the router keeps its statistics. */
+export const keeps = (c: Pick<Config, 'statistics_days'>) => c.statistics_days || 30
+
+/** Up to a day in hours, then what is kept: a week, a month, and everything. */
+export const spans = (short: number[], days: number) => [...short, ...[7, 30].filter((n) => n < days), ...(days > 1 ? [days] : [])].map((n, i) => (i < short.length ? n : n * 24))
+
 /** The part of a history that a chart shows: the last hours, with their times. */
 export function lastHours(h: { step: number; to: number }, values: (number | null)[], hours: number): { t: number; v: number | null }[] {
   const l = values.slice(-Math.round((hours * 3600) / h.step))

@@ -24,6 +24,9 @@ func (d *Daemon) fastPath(c *config.Config) {
 		}
 		return i == ""
 	})
+	if d.emergency != nil {
+		ports, now = nil, []string{"none, an emergency"}
+	}
 	key := strings.Join(now, ", ")
 	if key == d.fast {
 		return

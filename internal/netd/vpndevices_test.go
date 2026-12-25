@@ -128,7 +128,7 @@ func TestNetBirdDevices(t *testing.T) {
 	want := []VPNDevice{
 		{Name: "phone", Addresses: []string{"100.92.0.5", "fd00::5"}, State: "online", Seen: time.Unix(1_800_000_000, 0).UTC(), Way: "relay", Relay: "rels://relay.example:443", Latency: 25.5, RX: 5, TX: 7, Networks: []string{"192.168.5.0/24"}},
 		{Name: "laptop", Addresses: []string{"100.92.0.6"}, State: "online", Way: "direct", From: "192.0.2.9:51820"},
-		{Name: "nas", Addresses: []string{"100.92.0.7"}, State: "offline"},
+		{Name: "nas", Addresses: []string{"100.92.0.7"}, State: "idle"},
 	}
 	if got := netbirdDevices(m); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

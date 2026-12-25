@@ -90,6 +90,7 @@
   "rules[].protocol",
   "rules[].source",
   "rules[].via",
+  "statistics_days",
   "suricata.ignore[]",
   "suricata.mode",
   "tailscale.control_url",

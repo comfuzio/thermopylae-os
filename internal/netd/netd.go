@@ -63,8 +63,11 @@ type Daemon struct {
 	traffic *traffic.Counter // nil: not counted
 	// The counter of traffic is at work.
 	watching atomic.Bool
+	stats    sync.Mutex // held while the statistics are written or cleared
+	measures bool       // what was stored is read; under stats
 
 	vpnAsks   vpnQuestions
+	sleepers  sleepers   // devices that NetBird calls idle
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 
@@ -95,6 +98,7 @@ type Daemon struct {
 	sessions, problems map[string]string
 	listed             string            // version of the premade lists in use
 	stop               func()            // ends the health checks
+	emergency          *Emergency        // nil: none
 	guard              loop.Guard        // networks blocked on ports that make a loop
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
@@ -155,6 +159,7 @@ func New(s store.Store) *Daemon {
 func (d *Daemon) Boot() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.resumeEmergency()
 	first := d.Store.Confirmed()
 	if first == 0 {
 		if err := d.factory(); err != nil {
@@ -483,7 +488,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			stale = append(stale, e.Path)
 		}
 	}
-	cut := cutOff(d.cfg, c) // WireGuard devices that may reach less now
+	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c)); err != nil {
@@ -507,6 +512,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		forget(path)
 	}
 	forgetDevices(cut)
+	d.cutRefused(was, c)
 	d.stamp()
 	d.mainRoute()
 	d.blocking(c)
