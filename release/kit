@@ -1,28 +1,36 @@
 #!/bin/bash
 # Fill a directory for the transfer stick, for release/offline. On the build
 # computer, not in the build container: it saves that container's image.
-#   release/kit OUT [UNSIGNED-BUILD [PACKAGES]]
-# UNSIGNED-BUILD  the directory <version> of an unsigned release build from CI
+#   release/kit OUT [UNSIGNED-BUILD... [PACKAGES]]
+# UNSIGNED-BUILD  the directory <version> of an unsigned release build from CI,
+#                 one for each architecture
 # PACKAGES        a tar archive of what packages/build made: a USB stick keeps no
 #                 links and no permissions, and neither does Windows
 # Prints the checksum to write on paper. No key is needed here.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
-out=$1; mkdir -p "$out"; out=$(cd "$out" && pwd); build=${2:-}; packages=${3:-}
+[ $# -ge 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
+out=$1; mkdir -p "$out"; out=$(cd "$out" && pwd); shift
+builds=(); packages=
+for i in "$@"; do
+	if [ -d "$i" ]; then builds+=("$(cd "$i" && pwd)"); else packages=$(realpath -e "$i"); fi
+done
 [ -z "$(ls -A "$out")" ] || { echo "$out is not empty" >&2; exit 1; }
-[ -z "$build" ] || build=$(cd "$build" && pwd)
-[ -z "$packages" ] || packages=$(realpath "$packages")
 cd "$(dirname "$0")/.."
+# shellcheck source=release/lib.sh
+. release/lib.sh
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first: the kit holds a commit" >&2; exit 1; }
 commit=$(git rev-parse HEAD)
 # The shell on Windows would change the path.
 MSYS_NO_PATHCONV=1 docker save thermopylae-builder:f45 > "$out/builder.tar"
 git -c core.autocrlf=false archive --format=tar HEAD > "$out/source.tar"
 git show HEAD:release/offline > "$out/offline"
-if [ -n "$build" ]; then
+for build in "${builds[@]}"; do
 	(cd "$build" && sha256sum --quiet -c BUNDLE.SHA256SUMS)
-	mkdir "$out/unsigned"; cp -r "$build" "$out/unsigned/"
-fi
+	arch=$(efi_arch "$build/thermopylae-os_$(basename "$build").efi")
+	mkdir -p "$out/unsigned"
+	mkdir "$out/unsigned/$arch" || { echo "two builds for $arch" >&2; exit 1; }
+	cp -r "$build" "$out/unsigned/$arch/"
+done
 [ -z "$packages" ] || cp "$packages" "$out/packages.tar"
 cd "$out"
 find . -type f ! -name KIT.SHA256SUMS -print0 | sort -z | xargs -0 sha256sum | sed 's/ \*/  /' > KIT.SHA256SUMS

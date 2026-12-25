@@ -118,8 +118,8 @@ try:
     for f in (f"{b}/thermopylae-os_0.2.0.efi", f"{b}/installer/thermopylae-installer.efi"):
         sh(f"sbverify --cert {keys}/secureboot.crt {f}")
         assert sh(f"sbverify --cert {stranger}/secureboot.crt {f}", check=False).returncode, "verified by another key"
-    for d in (f"{b}/update", f"{b}/dist"):
-        sh(f"gpgv --quiet --keyring {keys}/import-pubring.pgp {d}/SHA256SUMS.gpg {d}/SHA256SUMS")
+    for d in (f"{b}/update/SHA256SUMS", f"{b}/dist/SHA256SUMS_{'arm64' if ARCH == 'aarch64' else 'amd64'}"):
+        sh(f"gpgv --quiet --keyring {keys}/import-pubring.pgp {d}.gpg {d}")
     digest = sh(f"sha256sum {b}/thermopylae-os_0.2.0.raw").stdout.split()[0]
     assert f"thermopylae.image_sha256={digest}".encode() in open(f"{b}/installer/thermopylae-installer.efi", "rb").read()
     esp = sh(f". release/lib.sh && esp_mtools {b}/thermopylae-os_0.2.0.raw && mdir -/ -b e:/loader/keys/auto/ && "
