@@ -28,7 +28,7 @@ export const t = {
   emergency: {
     button: 'Under attack?', title: 'Cut every connection?', go: 'Cut everything now',
     what: 'The router ends every connection at once and refuses new ones. Only this device stays connected, and only with the router itself.',
-    points: ['Everybody at home is offline until you end it, this device included.', 'Every other login to the router ends.', 'It lasts through a restart. You end it here, or on the console with: sudo thermo emergency off', 'It cannot stop a flood that fills your internet line. Only your provider can.'],
+    points: ['Everybody at home is offline until you end it, this device included.', 'Every other login to the router ends.', 'Stay on this connection: if you change from cable to Wi-Fi, the router takes this device for a stranger.', 'It lasts through a restart. You end it here, or on the console with: sudo thermo emergency off', 'It cannot stop a flood that fills your internet line. Only your provider can.'],
     on: (since: string, who: string) => `Emergency since ${since}. Every connection is cut, ${who ? `only ${who} reaches the router` : 'only the console is left'}.`,
     end: 'End the emergency',
   },

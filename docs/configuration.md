@@ -335,7 +335,7 @@ sudo thermo emergency on -console           # nobody does
 sudo thermo emergency off
 ```
 
-- **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends.
+- **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends. A device in your network is recognised by its hardware address (MAC), so stay on the same connection: over Wi-Fi instead of the cable, it is a stranger.
 - **Everybody else is offline,** the internet for your own devices included. The router keeps its own connections, for its health checks, alerts, updates, and the VPN that you come through.
 - **It lasts until you end it,** also through a restart.
 - **What it cannot do:** devices in the same network reach each other through a switch, without the router. And a flood that fills your internet line still fills it; only your provider can stop that.
