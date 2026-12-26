@@ -5,6 +5,7 @@
   import { disks } from '../lib/disks.svelte.ts'
   import { label, usesOfDisk } from '../lib/edit.ts'
   import { bytes } from '../lib/format.ts'
+  import type { DiskInfo } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Add from './Add.svelte'
   import Check from './Check.svelte'
@@ -14,7 +15,7 @@
   const T = t.disks
   const id = $props.id()
   const d = $derived(app.draft!)
-  $effect(() => { void disks.load() })
+  $effect(() => { void disks.load(); const i = setInterval(() => void disks.load(), 10_000); return () => clearInterval(i) }) // one may be plugged in
   const stateOf = (name: string) => app.status?.disks?.find((x) => x.name === name)
   const choices = $derived((disks.list ?? []).filter((x) => !x.system && !x.name && !d.disks.some((k) => k.uuid === x.ready)))
 
@@ -23,10 +24,14 @@
   let shown = $state<string | null>(null)
   const x = $derived(choices.find((c) => c.path === path) ?? choices[0])
   const erase = $derived(!x?.ready || what === 'erase')
-  function open() {
-    adding = true; errors = {}; again = ''; what = 'keep'; path = ''
+  const found = $derived(choices.filter((c) => c.asks))
+  const about = (c: DiskInfo) => T.about(bytes(c.size), [c.model, c.spins ? T.spins : ''].filter(Boolean).join(', '), c.path)
+  let failed = $state('')
+  async function leave(c: DiskInfo) { try { failed = ''; await disks.leave(c) } catch (e) { failed = message(e) } }
+  function open(c?: DiskInfo, how = 'keep') {
+    adding = true; errors = {}; again = ''; what = how; path = c?.path ?? ''
     name = d.disks.some((k) => k.name === 'data') ? `data${d.disks.length + 1}` : 'data'
-    void disks.load()
+    if (!c) void disks.load()
   }
   async function save(e: SubmitEvent) {
     e.preventDefault()
@@ -44,8 +49,21 @@
     } catch (e) { errors = { all: message(e) } } finally { busy = false }
   }
 </script>
-<section class="stack" aria-labelledby={id}>
-  <div class="spread"><div><h2 {id}>{T.title}</h2><p class="soft small">{T.intro}</p></div><Add label={T.add} onclick={open} /></div>
+<section class="stack" id="disks" aria-labelledby={id}>
+  <div class="spread"><div><h2 {id}>{T.title}</h2><p class="soft small">{T.intro}</p></div><Add label={T.add} onclick={() => open()} /></div>
+  {#if failed}<p class="note bad" role="alert">{failed}</p>{/if}
+  {#each found as c (c.path)}<div class="card pad stack" role="group" aria-label={T.found(about(c))}>
+    <h3>{T.found(about(c))}</h3>
+    <p>{c.ready ? T.known(c.label ?? '') : c.data ? T.data : c.empty ? T.blank : T.foundData}</p>
+    {#if c.parts?.length}<ul class="small">{#each c.parts as k, i (i)}<li>{bytes(k.size)}{k.holds ? ` · ${k.holds}` : ''}</li>{/each}</ul>{:else if c.holds.length && !c.ready}<p class="small">{T.holds(c.holds.join(', '))}</p>{/if}
+    <p class="soft small">{T.ask}</p>
+    <div class="row">
+      {#if c.ready}<button class="button primary" onclick={() => open(c)}>{T.keep}</button>{/if}
+      <button class="button" onclick={() => open(c, 'erase')}>{T.eraseUse}</button>
+      <button class="button" onclick={() => leave(c)}>{T.leave}</button>
+    </div>
+    <p class="soft small">{T.leaveHint}</p>
+  </div>{/each}
   <div class="card">{#if d.disks.length}<table class="table">
     <thead><tr><th>{T.name}</th><th>{T.state}</th><th>{T.free}</th></tr></thead>
     <tbody>{#each d.disks as k (k.name)}{@const s = stateOf(k.name)}<tr class="open" onclick={() => (shown = k.name)}>
@@ -61,8 +79,8 @@
       {#if !disks.list}<p class="soft">{t.loading}</p>
       {:else if !x}<p>{T.none}</p><div><button type="button" class="button" onclick={() => disks.load()}>{T.again}</button></div>
       {:else}
-        <Field label={T.choose} hint={x.ready ? T.known(x.label ?? '') : x.empty ? T.blank : x.holds.length ? T.holds(x.holds.join(', ')) : T.unknown}>{#snippet children(a)}<select {...a} value={x!.path} disabled={busy} onchange={(e) => { path = e.currentTarget.value; what = 'keep'; again = '' }}>
-          {#each choices as c (c.path)}<option value={c.path}>{T.about(bytes(c.size), [c.model, c.spins ? T.spins : ''].filter(Boolean).join(', '), c.path)}</option>{/each}
+        <Field label={T.choose} hint={x.ready ? T.known(x.label ?? '') : x.data ? T.data : x.empty ? T.blank : x.holds.length ? T.holds(x.holds.join(', ')) : T.unknown}>{#snippet children(a)}<select {...a} value={x!.path} disabled={busy} onchange={(e) => { path = e.currentTarget.value; what = 'keep'; again = '' }}>
+          {#each choices as c (c.path)}<option value={c.path}>{about(c)}</option>{/each}
         </select>{/snippet}</Field>
         {#if x.ready}<fieldset><Check type="radio" value="keep" label={T.keep} hint={T.keepHint} bind:group={what} /><Check type="radio" value="erase" label={T.erase} bind:group={what} /></fieldset>{/if}
         <Field label={T.name} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={name} disabled={busy} autocomplete="off" />{/snippet}</Field>
@@ -84,3 +102,7 @@
     <p class="soft small">{T.removeHint}</p>
   </Editor>
 {/if}
+<style>
+  .pad { padding: 16px 18px; }
+  .pad ul { padding-left: 18px; }
+</style>

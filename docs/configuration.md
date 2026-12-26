@@ -564,7 +564,11 @@ A second disk keeps the data of containers that need much room, such as a [game 
 | `name` | Like a network name. Unique. Volumes use it: `"cache@games:/data/cache"`. |
 | `uuid` | The UUID of the disk's file system. `thermo disk prepare` and the web interface tell it. |
 
-**A new disk is erased first.** Under Settings, Containers, or with `thermo disk prepare /dev/sdb games`, the router deletes everything on it and makes one btrfs file system. It never offers a disk that it uses itself, and asks for the name before it erases one. This happens at once, and undoing the configuration does not bring the data back. A disk that was made ready before, also by another router, can be used again without erasing it.
+**A new, blank disk is taken into use by itself.** The router finds it, also while it runs, makes it ready, and adds it to the configuration as `data`, `data2` and so on. Blank means: no partitions and no file system, and only zeros (or only ones) at its start, at its end, and in 256 places between. A USB disk is never taken by itself.
+
+**About every other disk, the router asks.** The page Game cache shows what is on it. You choose: use it as it is (if a router made it ready before), erase it and use it, or leave it alone. Until then nothing on it is touched. A disk that you take out of the settings is not taken again by itself.
+
+**What erasing does.** On the page Game cache, or with `thermo disk prepare /dev/sdb games`, the router deletes everything on it and makes one btrfs file system. It never offers a disk that it uses itself, and asks for the name before it erases one. This happens at once, and undoing the configuration does not bring the data back. A disk that was made ready before, also by another router, can be used again without erasing it.
 
 `thermo disk` lists the disks in the router. If a disk is missing, also when it is pulled out while in use, routing goes on, and only the containers that keep data on it wait for it. The disk is mounted under `/run/thermo-disks/<name>`; a container's data is in `containers/<container>/<volume>` there. There is no RAID and no copy: if the disk breaks, what is on it is lost. A backup of the settings does not contain it.
 

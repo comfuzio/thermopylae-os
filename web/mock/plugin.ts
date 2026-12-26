@@ -183,7 +183,7 @@ class Router {
   // Containers: what their last image update found.
   disks: DiskInfo[] = [
     { path: '/dev/nvme0n1', size: 128_035_676_160, model: 'System SSD', serial: 'A1', bus: 'nvme', system: true, holds: ['vfat ESP'], empty: false },
-    { path: '/dev/sda', size: 2_000_398_934_016, model: 'Big SSD 2TB', serial: 'B2', bus: 'sata', holds: ['ntfs Photos'], empty: false },
+    { path: '/dev/sda', size: 2_000_398_934_016, model: 'Big SSD 2TB', serial: 'B2', bus: 'sata', holds: ['ntfs Photos'], empty: false, asks: true, parts: [{ size: 16_777_216 }, { size: 2_000_380_000_000, holds: 'ntfs Photos' }] },
     { path: '/dev/sdb', size: 4_000_787_030_016, model: 'Hard Disk 4TB', serial: 'C3', bus: 'sata', spins: true, holds: [], empty: true },
   ]
   ahead: Record<string, { games: Game[]; since?: number; last?: Preload['last'] }> = {}
@@ -931,10 +931,11 @@ export function mock(): Plugin {
       case 'POST /api/preload/start': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: Date.now() }; return send(204)
       case 'POST /api/preload/stop': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: 0, last: { time: new Date().toISOString(), stopped: true } }; return send(204)
       case 'GET /api/disks': return send(200, r.disks.map((x) => ({ ...x, name: r.config.disks?.find((k) => k.uuid === x.ready)?.name })))
+      case 'POST /api/disks/leave': r.disks.find((y) => y.path === body.path)!.asks = false; return send(204)
       case 'POST /api/disks/prepare': {
         const x = r.disks.find((y) => y.path === body.path && y.serial === body.serial && y.size === body.size)
         if (!x || x.system) return fail(409, 'the router uses this disk itself, so it cannot be erased')
-        Object.assign(x, { ready: `0f0e0d0c-0b0a-4908-8706-0504030201${r.disks.indexOf(x)}0`, label: body.name, holds: [`btrfs thermo-${body.name}`], empty: false })
+        Object.assign(x, { ready: `0f0e0d0c-0b0a-4908-8706-0504030201${r.disks.indexOf(x)}0`, label: body.name, holds: [`btrfs thermo-${body.name}`], empty: false, parts: [] })
         return send(200, { name: body.name, uuid: x.ready })
       }
       case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
