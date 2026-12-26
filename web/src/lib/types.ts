@@ -11,7 +11,7 @@ export interface Container {
 }
 /** A disk for the data of containers, and one that is in the router now, used or not. */
 export interface Disk { name: string; uuid: string }
-export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean }
+export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean; parts?: { size: number; holds?: string }[]; asks?: boolean; data?: boolean }
 /** Downloads of games are kept in a container. No services: all of them. */
 export interface GameCache { container: string; networks: string[]; services?: string[]; preload?: { from: string[]; at?: string } }
 export interface Game { id: string; name?: string }

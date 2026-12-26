@@ -231,6 +231,11 @@ func runNetd([]string) error {
 			d.WatchPreload()
 		}
 	}()
+	go func() { // apart from the others: making a disk ready takes a while
+		for range time.Tick(5 * time.Second) {
+			d.WatchNewDisks()
+		}
+	}()
 	d.Measure()
 	go netd.TidyCaptures()
 	go d.WatchMoves()

@@ -49,6 +49,17 @@ type DiskInfo struct {
 	Label string   `json:"label,omitempty"` // the name it had then
 	Holds []string `json:"holds"`           // the file systems on it, which would be lost
 	Empty bool     `json:"empty"`           // no partition and no file system
+	Parts []Part   `json:"parts,omitempty"`
+	// Asks: it was found, and nobody said yet what to do with it.
+	Asks bool `json:"asks,omitempty"`
+	// Data: it looks empty, but something is written on it.
+	Data bool `json:"data,omitempty"`
+}
+
+// Part is a partition.
+type Part struct {
+	Size  int64  `json:"size"`
+	Holds string `json:"holds,omitempty"` // its file system and label
 }
 
 // DiskStatus is a disk of the configuration as it is now.
@@ -67,6 +78,8 @@ type DiskWish struct {
 	Size   int64  `json:"size"`
 	Name   string `json:"name"`
 	UUID   string `json:"uuid"`
+	// Blank: only if nothing was ever written on it. Nobody was asked.
+	Blank bool `json:"blank,omitempty"`
 }
 
 type block struct {
@@ -126,6 +139,9 @@ func parseDisks(b []byte, c *config.Config) ([]DiskInfo, error) {
 			if b.FSType != "" {
 				x.Holds = append(x.Holds, strings.TrimSpace(b.FSType+" "+b.Label))
 			}
+			if b.Type == "part" {
+				x.Parts = append(x.Parts, Part{Size: b.Size, Holds: strings.TrimSpace(b.FSType + " " + b.Label)})
+			}
 			for _, k := range b.Children {
 				look(k, false)
 			}
@@ -141,7 +157,16 @@ func (d *Daemon) Disks() ([]DiskInfo, error) {
 	d.mu.Lock()
 	c := d.cfg
 	d.mu.Unlock()
-	return Disks(c)
+	all, err := Disks(c)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range all {
+		if x := &all[i]; !x.System && x.Name == "" {
+			s := d.seenDisk(x)
+			x.Asks, x.Data = s.Asked && !s.Done, s.Data && x.Empty
+		}
+	}
+	return all, err
 }
 
 // findDisk returns the disk of a wish, if nothing uses it.
@@ -193,7 +218,9 @@ func (d *Daemon) PrepareDisk(w DiskWish) (*config.Disk, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.news.add("info", "The disk %s was erased and is ready", w.Name)
+	if !w.Blank {
+		d.news.add("info", "The disk %s was erased and is ready", w.Name)
+	}
 	return &config.Disk{Name: w.Name, UUID: w.UUID}, nil
 }
 
@@ -237,6 +264,11 @@ func prepare() (string, error) {
 	}
 	if !config.DiskName(w.Name) || !strings.HasPrefix(x.Path, "/dev/") {
 		return "", errors.New("the name of the disk is not valid")
+	}
+	if w.Blank {
+		if new, err := blank(x.Path); err != nil || !new || !x.Empty {
+			return "", fmt.Errorf("%s is not blank: %v", x.Path, err)
+		}
 	}
 	log.Printf("erasing %s, %s %s, %d bytes", x.Path, x.Model, x.Serial, x.Size)
 	parts, _ := filepath.Glob(x.Path + "*")
