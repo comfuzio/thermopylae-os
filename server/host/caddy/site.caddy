@@ -5,7 +5,11 @@ www.thermopylae-os.eu {
 thermopylae-os.eu {
 	import common
 	root * /srv/site
-	header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	@calculates path /proxmox/*
+	@plain not path /proxmox/*
+	header @plain Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	# One page calculates, with scripts of this site only. It may not send anything.
+	header @calculates Content-Security-Policy "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	header Referrer-Policy no-referrer
 	file_server
 }

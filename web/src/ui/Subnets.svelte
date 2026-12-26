@@ -60,7 +60,7 @@
 </script>
 <section class="card pad stack" aria-labelledby="subnets">
   <div><h2 id="subnets">{T.title}</h2><p class="soft text">{T.intro}</p></div>
-  <Field label={T.yours} hint={T.yoursHint} error={parsed.wrong.length ? T.wrong(parsed.wrong.join(', ')) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} rows="3" spellcheck="false" placeholder={'45.0.0.40/29\n45.0.1.7'}></textarea>{/snippet}</Field>
+  <Field label={T.yours} hint={T.yoursHint} error={parsed.wrong.length ? T.wrong(parsed.wrong.join(', ')) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} rows="3" spellcheck="false" placeholder={'203.0.113.40/29\n192.0.2.7'}></textarea>{/snippet}</Field>
   {#if parsed.moved.length}<p class="small soft">{T.moved(parsed.moved.join(', '))}</p>{/if}
   {#if parsed.six}<p class="note small">{T.six}</p>{/if}
   {#each odd as o (o)}<p class="note warn small">{T.odd[o]}</p>{/each}

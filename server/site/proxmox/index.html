@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Public addresses for a new Proxmox server: thermopylae-os</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Paste the subnet or the single IPv4 addresses that you got from Hetzner or another provider. See which can be used and why not, and get the network configuration for Proxmox VE.">
+<link rel="icon" href="/icon.svg">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
+  --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --field: light-dark(#e6eff9, #14233a); --go: #f2662b;
+  --warn: light-dark(#fff1d6, #3a2c10); --bad: light-dark(#b3261e, #ff9d94); }
+* { box-sizing: border-box; min-width: 0; } [hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; border: 0; }
+h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.08; letter-spacing: -.02em; max-width: 22ch; text-wrap: balance; } h2 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.15; margin-top: 34px; } h3 { font-size: 18px; }
+a { color: var(--blue); } p, li { max-width: 72ch; } ul { padding-left: 1.1em; } li { margin-top: 8px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px max(5vw, 16px); } header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.brand { gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+main, footer > div { max-width: 1000px; margin: 0 auto; } main { padding: 24px max(5vw, 16px) 60px; display: grid; gap: 16px; } main > div { display: grid; gap: 14px; }
+.soft { color: var(--soft); } .small { font-size: 15px; } .bad { color: var(--bad); font-size: 15px; } .note { background: var(--warn); border-radius: 8px; padding: 12px 16px; max-width: none; }
+label, legend { font-weight: 600; } .field { display: grid; gap: 6px; align-content: start; } .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; }
+input:not([type=radio]), textarea { width: 100%; font: 16px/1.5 ui-monospace, monospace; color: inherit; background: var(--bg); border: 1px solid var(--soft); border-radius: 8px; padding: 10px 12px; }
+fieldset { display: grid; gap: 10px; } .way { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-weight: 400; cursor: pointer; } .way input { width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--blue); } .way b { font-weight: 600; } .way span { grid-column: 2; }
+.code { position: relative; background: var(--field); border: 1px solid var(--line); border-radius: 8px; } pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 14px/1.55 ui-monospace, monospace; } .code pre { padding-right: 90px; }
+button { font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--blue); cursor: pointer; } .code button { position: absolute; top: 7px; right: 7px; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; } th { text-align: left; font-size: 14px; color: var(--soft); } th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); } .list { max-height: 560px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.mono, code { font-family: ui-monospace, monospace; font-size: .94em; } .tag { display: inline-block; min-width: 40px; padding: 0 9px; border-radius: 20px; background: var(--field); font-size: 14px; font-weight: 600; text-align: center; } .tag.no { background: var(--warn); }
+summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
+footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
+</style>
+<script type="module" src="/proxmox/page.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
+<main>
+  <h1>Public addresses for a new Proxmox server</h1>
+  <p class="soft">You rented a server, at Hetzner for example, and got a subnet or some single IPv4 addresses. Paste them here: you see which can be used and why others cannot, and what to write on the Proxmox host.</p>
+  <p class="soft small">Everything is calculated in your browser. What you type is not sent anywhere.</p>
+  <noscript><p class="note">This page needs JavaScript to calculate.</p></noscript>
+
+  <div class="field"><label for="yours">What you got</label><textarea id="yours" rows="4" spellcheck="false" aria-describedby="yourshint wrong" placeholder="203.0.113.40/29"></textarea>
+    <p class="soft small" id="yourshint">A subnet or single addresses, one per line. Leave it empty if the server has only its own address.</p>
+    <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="note small" id="six" hidden>This is only about IPv4.</p><p class="note small" id="odd" hidden></p>
+    <div><button type="button" id="example">Show an example</button></div></div>
+
+  <fieldset><legend>How the addresses reach your machines</legend>
+    <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">Such as thermopylae-os. The Proxmox host passes every address on to it. None is lost. Right for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>
+    <label class="way"><input type="radio" name="way" value="bridge"><b>Straight to virtual machines</b><span class="soft small">The Proxmox host is the gateway of a bridge. Of every subnet, three addresses are lost.</span></label>
+    <label class="way"><input type="radio" name="way" value="line"><b>The provider’s gateway is in the subnet</b><span class="soft small">The addresses are on the cable, as in an office. The provider names a gateway that is one of them.</span></label>
+  </fieldset>
+  <div class="three">
+    <div class="field"><label for="host">Address of the Proxmox host</label><input id="host" autocomplete="off" spellcheck="false" aria-describedby="hosthint badhost"><p class="soft small" id="hosthint">The server’s main address.</p><p class="bad" id="badhost" hidden></p></div>
+    <div class="field"><label for="gateway">Its gateway</label><input id="gateway" autocomplete="off" spellcheck="false" aria-describedby="gatewayhint badgateway"><p class="soft small" id="gatewayhint">From your provider.</p><p class="bad" id="badgateway" hidden></p></div>
+    <div class="field"><label for="port">Its network card</label><input id="port" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="eno1" aria-describedby="porthint"><p class="soft small" id="porthint">The command <code>ip link</code> shows its name.</p></div>
+  </div>
+  <p class="note" id="notinside" hidden>In this case, the address of the host and the gateway are both in the subnet.</p>
+  <p class="soft" id="fill">Fill in the address of the host and its gateway to see what to configure.</p>
+
+  <div id="config" hidden>
+    <h2>1. On the Proxmox host</h2>
+    <p id="what"></p>
+    <p class="note">A mistake here cuts the server off from the internet. Before you start, keep a copy of the file, and make sure that you can reach the console of the server at your provider. If the file has more in it than this, such as other bridges or IPv6, keep that.</p>
+    <p class="note" id="noport" hidden>Replace PORT with the name of your network card.</p>
+    <p>Contents of <code>/etc/network/interfaces</code></p>
+    <div class="code"><pre id="interfaces" tabindex="0"></pre><button type="button" data-copy="interfaces">Copy</button></div>
+    <div id="sysctl"><p>Contents of <code>/etc/sysctl.d/90-forward.conf</code></p><div class="code" style="margin-top:14px"><pre id="forward">net.ipv4.ip_forward = 1</pre><button type="button" data-copy="forward">Copy</button></div></div>
+    <p>Then apply it:</p>
+    <div class="code"><pre id="apply"></pre><button type="button" data-copy="apply">Copy</button></div>
+    <div id="torouter"><h2>2. In the router</h2><p style="margin:12px 0">Connect the network card of the virtual machine that is the router’s WAN to <code id="bridge"></code>. Then set a fixed address:</p>
+      <p>Address <strong class="mono" id="address"></strong><br>Gateway <strong class="mono" id="via"></strong></p>
+      <p class="soft small" style="margin-top:10px">thermopylae-os takes a gateway outside the address’s own range as it is. Other routers may need a setting for that.</p></div>
+    <div id="toguests"><h2>2. In your virtual machines</h2><p style="margin-top:12px">Connect their network card to <code>vmbr1</code>. In a subnet, the gateway is its first usable address. A single address gets the length /32, and the gateway <span class="mono" id="hostagain"></span>.</p></div>
+    <details id="later"><summary>You get another address later</summary>
+      <p>Add it above, below the ones you have. The file on the host gets one more line.</p>
+      <div id="now"><p>To use it at once without interrupting anything, also run on the host:</p><div class="code" style="margin-top:10px"><pre id="routes"></pre><button type="button" data-copy="routes">Copy</button></div></div>
+      <ul><li>Keep the order: the router keeps the first address, and the new ones are passed on to it.</li><li>Going from one shared address to a first one of its own changes the router’s address and gateway. Do both sides at the same time, with the console of the virtual machine open.</li></ul></details>
+  </div>
+
+  <div id="all" hidden><h2>Your addresses</h2><p id="count" role="status"></p>
+    <div class="list"><table><thead><tr><th>Address</th><th>Can it be used?</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+
+  <h2>At Hetzner</h2>
+  <ul><li>A subnet is always sent to the main address of the server. That fits “Through a router” as it is.</li>
+    <li>A single additional address is sent to the server as well, as long as you do not order a separate MAC address for it in Robot. This way needs none.</li>
+    <li>Never connect a virtual machine to the network card of the server with a MAC address that Hetzner did not give you: they may block the server.</li>
+    <li>This follows Hetzner’s documents. We tested the way through a router in virtual machines, but not on one of Hetzner’s servers yet. <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Tell us how it went</a>.</li></ul>
+  <p class="small"><a target="_blank" rel="noopener" href="https://docs.hetzner.com/robot/dedicated-server/ip/additional-ip-adresses/">Hetzner about additional addresses</a>, <a target="_blank" rel="noopener" href="https://community.hetzner.com/tutorials/install-and-configure-proxmox_ve">Hetzner about Proxmox VE</a></p>
+</main>
+<footer><div><p>Free and without any warranty. Not connected with Hetzner or Proxmox. This site sets no cookies and has no trackers.</p></div></footer>
+</body>
+</html>

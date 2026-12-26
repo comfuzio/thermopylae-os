@@ -613,7 +613,7 @@ export const t = {
   tools: { title: 'Tools', intro: 'To find out what is wrong in a network.' },
   subnets: {
     title: 'Addresses from your provider', intro: 'For a server at a hosting provider, such as Hetzner, with Proxmox VE and this router in a virtual machine. Paste the subnet or the single addresses you got, or will get: this shows which can be used, and what to write on the Proxmox host.',
-    yours: 'What you got', yoursHint: 'A subnet such as 45.0.0.40/29, or single addresses. One per line. Leave it empty if the server has only its own address.', wrong: (x: string) => `Not an IPv4 address or a subnet of /20 to /32: ${x}`, moved: (x: string) => `Corrected to the start of the subnet: ${x}`,
+    yours: 'What you got', yoursHint: 'A subnet such as 203.0.113.40/29, or single addresses. One per line. Leave it empty if the server has only its own address.', wrong: (x: string) => `Not an IPv4 address or a subnet of /20 to /32: ${x}`, moved: (x: string) => `Corrected to the start of the subnet: ${x}`,
     six: 'This is only about IPv4. An IPv6 subnet that a provider sends to a fixed address, as Hetzner does, is not supported by the router yet.',
     odd: { private: 'Some of these addresses are private. Nobody reaches them from the internet.', shared: 'Some of these addresses are of 100.64.0.0/10, which providers share between customers. Nobody reaches them from the internet.', example: 'Some of these addresses are only for examples in documents. No provider hands them out.', special: 'Some of these addresses have a special meaning. No provider hands them out.' },
     how: 'How the addresses reach your machines', ways: {
