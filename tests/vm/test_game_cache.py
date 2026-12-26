@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A second disk and the game cache: a disk is erased only when it is safe and meant, names lead to the cache
+"""A second disk and the game cache: a blank disk is taken into use, any other is erased only when it is safe and meant, names lead to the cache
 only while it works, games are loaded ahead, and a disk that is pulled out or missing stops nothing but its containers.
 Usage: test_game_cache.py <raw dev image>   Needs no internet: a small program stands in for LanCache."""
 import copy, functools, http.server, json, os, shutil, subprocess, sys, threading
@@ -75,14 +75,31 @@ def refused(cmd, why):
 
 
 try:
-    step("a router with a second disk that holds something")
+    step("a new, blank disk is taken into use by itself")
     lab.up(); lab.install(); lab.put("/root/answer.py", ANSWER); apply(CONF); devices()
+    lab.wait("the new disk", lambda: second().get("name") == "data" and disk()["state"] == "ready", 90)
+    print(second(), lab.status()["disks"]); assert not lab.status().get("pending"), lab.status()
+    apply(CONF); vm.run("sleep 12")  # taken out again: it is not new any more
+    x = second(); assert x["ready"] and x["label"] == "data" and not x.get("name") and not x.get("asks"), x
+
+    step("something is written on a disk: it is not touched, and the router asks")
     dev = second()["path"]
+    forget = "rm -f /var/lib/thermopylae/disks-seen.json && systemctl restart thermo-netd"
+    vm.run(f"wipefs -aq {dev} && blkdiscard -f {dev} && head -c 1M /dev/urandom > /root/odd && dd if=/root/odd of={dev} bs=1M seek=3 conv=fsync status=none; {forget}"); names()
+    lab.wait("the question", lambda: second().get("asks"), 60)
+    x = second(); print(x); assert x["empty"] and x["data"] and not x.get("ready"), x
+    vm.run(f"dd if={dev} bs=1M skip=3 count=1 status=none iflag=direct | cmp - /root/odd")
+
+    step("a router with a second disk that holds something")
     vm.run(f"echo 'type=linux' | sfdisk -q {dev} && udevadm settle && mkfs.ext4 -q -L photos {dev}1 && udevadm settle")
     x = second(); print(x)
     assert x["holds"] == ["ext4 photos"] and not x.get("system") and not x["empty"], x
     own = next(x for x in lab.api("disks") if x["serial"] != "SECOND"); print(own)
     assert own["system"], own
+    vm.run(forget); names(); lab.wait("the question", lambda: second().get("asks"), 60)
+    x = second(); assert x["holds"] == ["ext4 photos"] and [k.get("holds") for k in x["parts"]] == ["ext4 photos"], x
+    lab.put("/root/ask", json.dumps({"op": "disk-leave", "args": {"path": dev, "serial": "SECOND", "size": x["size"]}}))
+    vm.run("ncat -U /run/thermopylae/api/netd.sock < /root/ask"); assert not second().get("asks"), second()
     print(vm.run("thermo disk"))
 
     step("it is erased only when that is safe, and meant")

@@ -42,6 +42,8 @@ func diskCommand(args []string) error {
 				what = "your disk " + x.Name
 			case x.Ready != "":
 				what = fmt.Sprintf("made ready before, as %s: uuid %s", x.Label, x.Ready)
+			case x.Data:
+				what = "has no partitions, but something is written on it"
 			case x.Empty:
 				what = "empty"
 			case len(x.Holds) == 0:

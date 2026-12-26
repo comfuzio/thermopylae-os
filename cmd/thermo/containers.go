@@ -39,11 +39,15 @@ func serveContainers(d *netd.Daemon, op string, decode func(any) error) (any, er
 	switch op {
 	case "disks":
 		return d.Disks()
-	case "disk-prepare":
+	case "disk-prepare", "disk-leave":
 		var w netd.DiskWish
 		if err := decode(&w); err != nil {
 			return nil, err
 		}
+		if op == "disk-leave" {
+			return nil, d.LeaveDisk(w)
+		}
+		w.Blank = false // that is only for disks that the router takes by itself
 		return d.PrepareDisk(w)
 	case "container-restart", "container-update", "container-logs":
 		if err := decode(&name); err != nil {

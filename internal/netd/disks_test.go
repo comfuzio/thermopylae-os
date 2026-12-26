@@ -1,6 +1,8 @@
 package netd
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,5 +109,38 @@ func TestLastWords(t *testing.T) {
 		if got := lastWords(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
+	}
+}
+
+func TestBlank(t *testing.T) {
+	const size = 600 << 20
+	for name, c := range map[string]struct {
+		at    int64
+		write []byte
+		want  bool
+	}{
+		"zeros":             {want: true},
+		"a partition table": {at: 510, write: []byte{0x55, 0xaa}},
+		"a GPT copy":        {at: size - 512, write: []byte("EFI PART")},
+		"a RAID superblock": {at: size - 65536, write: []byte{0xfc, 0x4e, 0x2b, 0xa9}},
+		"data in between":   {at: 100 << 20, write: bytes.Repeat([]byte{7}, 20<<20)},
+	} {
+		f, err := os.Create(filepath.Join(t.TempDir(), "disk"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.Truncate(size), func() error { _, err := f.WriteAt(c.write, c.at); return err }()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := blankAt(f, size); err != nil || got != c.want {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+		f.Close()
+	}
+	if got, _ := blankAt(bytes.NewReader(bytes.Repeat([]byte{0xff}, 40<<20)), 40<<20); !got {
+		t.Error("only ones: not blank")
+	}
+	if got, _ := blankAt(bytes.NewReader(bytes.Repeat([]byte{0x42}, 40<<20)), 40<<20); got {
+		t.Error("only 0x42: blank")
 	}
 }
