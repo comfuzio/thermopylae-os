@@ -159,7 +159,8 @@ try:
     ask_("start", service="steam"); lab.wait("the next", lambda: ahead("steam")["state"] == "idle" and ahead("steam").get("last", {}).get("run"), 120)
     assert fetch("/depot/730") == "HIT 1048576" and vm.run("podman ps -aq | wc -l") == "1", vm.run("podman ps -a")
     print(vm.run("thermo preload")); vm.run("thermo preload forget steam")
-    assert not ahead("steam")["signed_in"] and vm.run("ls /var/lib/containers/thermo-preload") == "blizzard"
+    assert not ahead("steam")["signed_in"], ahead("steam")
+    left = vm.run("ls --color=never /var/lib/containers/thermo-preload"); assert left == "blizzard", left
     # Every day at a set time: the next minute but one.
     before = ahead()["last"]["time"]; ask_("games", service="blizzard", games=[{"id": "s1"}])
     conf["game_cache"]["preload"]["at"] = vm.run("date -d '+90 seconds' +%H:%M").splitlines()[-1]
