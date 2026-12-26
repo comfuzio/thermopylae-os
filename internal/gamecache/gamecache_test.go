@@ -95,3 +95,15 @@ func TestSummary(t *testing.T) {
 		t.Error("not at its end yet")
 	}
 }
+
+func TestTrouble(t *testing.T) {
+	for in, want := range map[string]string{
+		"[1:02 AM] Prefilling 1 products\n\x1b[38;5;7mSystem.\x1b[0mUnauthorizedAccessException: Access to '/app.log' is denied.\n   at Program.Main()\nthermo: exit status 139\n": "System.UnauthorizedAccessException: Access to '/app.log' is denied.",
+		"Starting\nStopped here\n": "Stopped here",
+		"":                         "",
+	} {
+		if got := Trouble(in); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+}

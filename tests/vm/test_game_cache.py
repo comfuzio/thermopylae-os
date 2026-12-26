@@ -160,6 +160,12 @@ try:
     assert fetch("/depot/730") == "HIT 1048576" and vm.run("podman ps -aq | wc -l") == "1", vm.run("podman ps -a")
     print(vm.run("thermo preload")); vm.run("thermo preload forget steam")
     assert not ahead("steam")["signed_in"] and vm.run("ls /var/lib/containers/thermo-preload") == "blizzard"
+    # Every day at a set time: the next minute but one.
+    before = ahead()["last"]["time"]; ask_("games", service="blizzard", games=[{"id": "s1"}])
+    conf["game_cache"]["preload"]["at"] = vm.run("date -d '+90 seconds' +%H:%M").splitlines()[-1]
+    apply(conf)
+    lab.wait("the daily run", lambda: ahead()["last"]["time"] != before, 200)
+    assert ahead()["last"]["run"]["games"] == 1, ahead()["last"]
     kept = cache()["traffic"]["steam"]["hit"]
 
     step("its log is emptied when it is large, and a link in its place is not followed")

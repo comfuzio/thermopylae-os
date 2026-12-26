@@ -296,7 +296,7 @@ func (d *Daemon) Preloads() []PreloadStatus {
 			}
 		}
 		if s.State == "running" && !since.IsZero() {
-			b, _ := run("", "journalctl", "--unit="+preloadUnit(s.Service), fmt.Sprintf("--since=@%d", since.Unix()), "--lines=20", "--output=cat", "--no-pager", "--quiet")
+			b, _ := run("", "journalctl", "--unit="+preloadUnit(s.Service), "--identifier=preload-"+s.Service, fmt.Sprintf("--since=@%d", since.Unix()), "--lines=20", "--output=cat", "--no-pager", "--quiet")
 			s.Progress = lastWords(string(b))
 		}
 	}

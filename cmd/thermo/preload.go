@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -60,7 +59,7 @@ func preloadCommand(args []string) error {
 			if s.Progress != "" {
 				fmt.Print("  " + s.Progress)
 			}
-			if l := s.Last; l != nil {
+			if l := s.Last; l != nil && s.State == "idle" {
 				fmt.Print("  last: " + l.Time.Local().Format("2006-01-02 15:04") + " ")
 				switch {
 				case l.Stopped:
@@ -172,12 +171,13 @@ func preloadArgs(p *gamecache.Preloader, cache string, terminal bool, args ...st
 	a := []string{"run", "--rm", "--replace", "--quiet", "--pull=newer", "--network=container:" + cache,
 		"--userns=auto", "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=512",
 		"--cap-drop=all", "--security-opt=no-new-privileges", "--security-opt=seccomp=" + config.ContainerCalls,
-		"--label=thermopylae=1", "--volume=" + filepath.Join(netd.PreloadDir, p.Name) + ":" + p.Folder + ":U"}
+		// They write a log where they are.
+		"--workdir=/tmp", "--label=thermopylae=1", "--volume=" + filepath.Join(netd.PreloadDir, p.Name) + ":" + p.Folder + ":U"}
 	if terminal {
 		name, mode = "thermo-choose-"+p.Name, "--interactive"
 		a = append(a, "--tty")
 	} else {
-		a = append(a, "--log-driver=none")
+		a = append(a, "--log-driver=none", "--env=TERM=dumb", "--env=NO_COLOR=1")
 	}
 	return append(append(a, mode, "--name="+name, "--", p.Image), args...)
 }
@@ -204,7 +204,7 @@ func preloadRun(args []string) error {
 		cmd.Stderr = cmd.Stdout
 		err = cmd.Run()
 		if r.Run = gamecache.Summary(end.String()); r.Run == nil {
-			r.Problem = end.last()
+			r.Problem = gamecache.Trouble(end.String())
 		}
 	}
 	if err != nil && r.Problem == "" {
@@ -223,14 +223,3 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 func (t *tail) String() string { return string(t.b) }
-
-// last is the last line with letters in it.
-func (t *tail) last() string {
-	l := strings.Split(string(t.b), "\n")
-	for _, s := range slices.Backward(l) {
-		if s = strings.TrimSpace(s); strings.ContainsAny(s, "aeiou") {
-			return s[:min(len(s), 300)]
-		}
-	}
-	return ""
-}

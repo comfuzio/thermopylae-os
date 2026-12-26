@@ -146,3 +146,30 @@ func Summary(out string) *PreloadRun {
 	}
 	return r
 }
+
+var (
+	colours = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	bad     = regexp.MustCompile(`(?i)exception|error|unable|fail|denied|timed out|expired|invalid`)
+)
+
+// Trouble is the line that says best why a run did not come to its end.
+func Trouble(out string) string {
+	first, last := "", ""
+	for line := range strings.Lines(colours.ReplaceAllString(out, "")) {
+		line = strings.ToValidUTF8(strings.Join(strings.Fields(line), " "), "")
+		if !strings.ContainsAny(line, "aeiou") || strings.HasPrefix(line, "at ") {
+			continue // where in the program it happened helps nobody here
+		}
+		if first == "" && bad.MatchString(line) {
+			first = line
+		}
+		last = line
+	}
+	if first != "" {
+		last = first
+	}
+	if r := []rune(last); len(r) > 300 {
+		last = string(r[:300])
+	}
+	return last
+}
