@@ -4,8 +4,9 @@ import { t } from '../texts.ts'
 import { keeps } from './dashboard.ts'
 import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edit.ts'
 import { link } from './format.ts'
+import { title } from './games.ts'
 import { host } from './ip.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
+import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -127,6 +128,10 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.shm, (x) => `${x.shm_mb ?? 64} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
       [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
     ], b.containers, a.containers),
+    ...named(t.diff.disk, (x) => x.name, (x) => x.name, [['UUID', (x) => x.uuid]], b.disks, a.disks),
+    ...named(() => t.cache.title, () => 'x', () => 'x', [
+      [f.container, (x: GameCache) => x.container], [f.cacheFor, (x) => list(x.networks)], [f.games, (x) => (x.services?.length ? x.services.map(title).join(', ') : t.cache.all)],
+    ], b.game_cache ? [b.game_cache] : [], a.game_cache ? [a.game_cache] : []),
     // Variables may hold passwords: the review names a changed one, but not its value.
     ...a.containers.flatMap((x) => {
       const o = b.containers.find((y) => y.name === x.name)?.env

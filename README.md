@@ -62,6 +62,8 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Cloud link | Optional, and not open yet. A linked router can be seen and updated from anywhere. It sends only its name, version and state, and shows you each message ([what exactly](docs/cloud.md)) |
 | Packages | Optional programs as signed images, apart from the system, installed and undone like any other change. Tailscale, also with your own Headscale server, NetBird and CrowdSec. Signed like the releases |
 | Containers | Small services on the router itself, such as a DNS filter or home automation, with Podman. Each runs in a network of its own behind the firewall, reachable only from the networks you choose, and from the internet only through a port forward. Memory and processors are capped, so the router keeps routing. A docker-compose file can be read in |
+| Game cache | Keeps downloads of games and Windows updates on the router, for the next PC that wants them, with [LanCache](https://lancache.net) in a container. On x86-64 only. In the next version, 0.2.1 |
+| Second disk | More room for the data of containers. If it is pulled out, only the containers that need it stop. In the next version, 0.2.1 |
 | Signing | Releases and packages are signed on a computer that is never online, each with a main and a backup key ([how](release/README.md)). |
 | Speed | Measured in virtual machines on one laptop: one processor core routed 14 to 19 Gbit/s with large packets, about 300,000 small packets a second, and 2 to 3 Gbit/s through WireGuard ([how and all numbers](https://github.com/comfuzio/thermopylae-os/pull/32)) |
 | Images | Proxmox backup (`.vma.zst`), `.qcow2`, an ISO installer, and a Docker edition for trying it out |

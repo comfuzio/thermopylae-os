@@ -5,9 +5,9 @@ import { against, describe, short, uses } from './ranges.ts'
 import type { Config, Network, Rule, WAN, WireGuard } from './types.ts'
 
 /** A configuration in which every list exists, so that forms can simply add to them. */
-export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates' | 'containers'>>
+export type Draft = Config & Required<Pick<Config, 'through' | 'vpns' | 'groups' | 'rules' | 'lists' | 'forwards' | 'firewall' | 'dns' | 'packages' | 'updates' | 'containers' | 'disks'>>
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, containers: [], ...clone(c) })
+export const complete = (c: Config): Draft => ({ through: [], vpns: [], groups: [], rules: [], lists: [], forwards: [], firewall: [], dns: {}, packages: [], updates: {}, containers: [], disks: [], ...clone(c) })
 
 export const portName = /^[a-z][a-z0-9_-]{0,11}$/
 export const label = /^[a-z][a-z0-9_]{0,23}$/
@@ -63,8 +63,13 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
     ...(c.wireguard ?? []).flatMap((w) => w.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
     ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
+    ...(c.game_cache?.networks.includes(name) ? [t.uses.cache] : []),
   ]
 }
+/** The disk that a volume is on, if it is not the router's own. */
+export const diskOf = (volume: string) => /^[^:@]+@([^:]+):/.exec(volume)?.[1]
+export const usesOfDisk = (c: Draft, name: string) => c.containers.filter((x) => x.volumes?.some((v) => diskOf(v) === name)).map((x) => t.uses.container(x.name))
+export const usesOfContainer = (c: Draft, name: string) => (c.game_cache?.container === name ? [t.uses.cache] : [])
 export const usesOfList = (c: Draft, name: string) => [
   ...c.forwards.filter((f) => f.from?.includes(name)).map((f) => t.uses.forward(f.port)),
   ...c.firewall.flatMap((r, i) => (r.to_lists?.includes(name) ? [t.uses.firewall(i + 1)] : [])),
@@ -87,6 +92,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   }
   for (const p of (c.wireguard ?? []).flatMap((w) => w.peers ?? [])) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
   for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
+  if (c.game_cache) c.game_cache.networks = c.game_cache.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
     if (r.to === from) r.to = to

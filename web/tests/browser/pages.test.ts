@@ -472,6 +472,52 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await expect(p.getByRole('row').filter({ hasText: 'apps' })).toHaveCount(0)
 })
 
+test('a game cache on a second disk', async ({ page: p }) => {
+  await open(p, '/settings/cache')
+  await expect(p.getByLabel('Keep the games on')).toHaveValue('')
+  await button(p, 'Add a disk').click()
+  const box = p.getByRole('dialog')
+  // Not the router's own disk; and one that holds something says so.
+  await expect(box.getByLabel('Disk', { exact: true }).locator('option')).toHaveCount(2)
+  await expect(box.getByText('On it now: ntfs Photos.')).toBeVisible()
+  await box.getByLabel('Name', { exact: true }).fill('games')
+  await box.getByLabel(/To erase the disk/).fill('photos')
+  await button(p, 'Erase the disk').click()
+  await expect(box.getByText('This is not the name above.')).toBeVisible()
+  await box.getByLabel(/To erase the disk/).fill('games')
+  await button(p, 'Erase the disk').click()
+  await expect(box).toHaveCount(0)
+  await expect(p.getByLabel('Keep the games on')).toHaveValue('games')
+  await expect(p.getByLabel('Most space, in GB')).toHaveValue('1676')
+  await p.getByLabel('Most space, in GB').fill('5')
+  await button(p, 'Set up the cache').click()
+  await expect(p.getByText('Enter a number from 10 to')).toBeVisible()
+  await p.getByLabel('Most space, in GB').fill('1500')
+  await p.getByRole('radio', { name: 'Only these' }).check()
+  await p.getByRole('checkbox', { name: 'Steam' }).check()
+  await button(p, 'Set up the cache').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Disk games: new')).toBeVisible()
+  await expect(p.getByText('Game cache: new, container lancache, for networks home, games Steam')).toBeVisible()
+  await expect(p.getByText(/Container lancache: new.*cache@games:\/data\/cache/)).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await expect(p.getByText('The cache works')).toBeVisible()
+  await expect(p.getByRole('row').filter({ hasText: 'Steam' })).toContainText('81 %')
+  const c = (await (await p.request.get('/api/config')).json()).config
+  expect(c.containers[0].env.UPSTREAM_DNS).toBe('10.89.0.1')
+  // What it needs cannot go away before it does.
+  await button(p, 'games').click()
+  await expect(p.getByText('In use by container lancache.')).toBeVisible()
+  await button(p, 'Cancel').click()
+  await steer(p, { cacheDown: true })
+  await expect(p.getByText('The cache does not answer')).toBeVisible()
+  await button(p, 'Remove the cache').click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Remove the cache' }).click()
+  await expect(button(p, 'Set up the cache')).toBeVisible()
+})
+
 test('go back to an older configuration', async ({ page: p }) => {
   await steer(p, { someoneElse: true })
   await open(p, '/history')
@@ -506,7 +552,7 @@ test('ports that work as a switch, and a loop', async ({ page: p }) => {
 test('a phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 700 })
   await open(p, '/')
-  for (const path of ['/', '/ports', '/devices', '/vpn', '/history', '/terminal', ...['networks', 'internet', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'containers', 'updates', 'cloud', 'assistant', 'system'].map((x) => `/settings/${x}`)]) {
+  for (const path of ['/', '/ports', '/devices', '/vpn', '/history', '/terminal', ...['networks', 'internet', 'routing', 'firewall', 'forwards', 'lists', 'packages', 'containers', 'cache', 'updates', 'cloud', 'assistant', 'system'].map((x) => `/settings/${x}`)]) {
     await p.goto(path)
     await expect(p.locator('main h1')).toBeVisible()
     await p.waitForTimeout(200)

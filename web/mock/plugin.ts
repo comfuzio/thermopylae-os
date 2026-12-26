@@ -4,9 +4,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { DiskInfo, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
-export interface Control {
+export interface Control { arch?: string; cacheDown?: boolean;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -181,6 +181,11 @@ class Router {
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
   // Containers: what their last image update found.
+  disks: DiskInfo[] = [
+    { path: '/dev/nvme0n1', size: 128_035_676_160, model: 'System SSD', serial: 'A1', bus: 'nvme', system: true, holds: ['vfat ESP'], empty: false },
+    { path: '/dev/sda', size: 2_000_398_934_016, model: 'Big SSD 2TB', serial: 'B2', bus: 'sata', holds: ['ntfs Photos'], empty: false },
+    { path: '/dev/sdb', size: 4_000_787_030_016, model: 'Hard Disk 4TB', serial: 'C3', bus: 'sata', spins: true, holds: [], empty: true },
+  ]
   ct: Record<string, { result: 'updated' | 'newest'; restarts: number }> = {}
   version = '0.1.0'
   ready = ''
@@ -295,6 +300,9 @@ class Router {
       ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
         ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
       ...(c.wireguard ? { wireguard: c.wireguard.map((w, n) => ({ name: w.name, ...(w.off ? { off: true } : {}), strangers: w.off ? 0 : n ? 0 : 23, ...(this.control.flood === w.name ? { flood: true } : {}), peers: (w.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off || w.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off || w.off ? {} : i === 0 ? { rx: 820 * 2 ** 20, tx: 5.4 * 2 ** 30 } : {}) })) })) } : {}),
+      arch: this.control.arch ?? 'amd64',
+      ...(c.disks?.length ? { disks: c.disks.map((k) => ({ name: k.name, state: 'ready' as const, size: 2_000_398_934_016, free: 1_400_000_000_000 })) } : {}),
+      ...(c.game_cache ? { game_cache: this.control.cacheDown ? { working: false, problem: 'container' as const, traffic: {} } : { working: true, since: new Date(Date.now() - 9 * 86400_000).toISOString(), traffic: { steam: { hit: 412 * 2 ** 30, miss: 96 * 2 ** 30 }, wsus: { hit: 9.5 * 2 ** 30, miss: 4.2 * 2 ** 30 } } } } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -515,7 +523,9 @@ class Router {
       if (!c.networks.some((n) => n.name === x.network && n.kind === 'containers')) out.push(`container ${x.name}: "${x.network}" is not a network for containers`)
       if (used.has(x.address)) out.push(`container ${x.name}: the address ${x.address} is used twice`)
       used.add(x.address)
+      for (const v of x.volumes ?? []) { const k = /^[^:@]+@([^:]+):/.exec(v)?.[1]; if (k && !c.disks?.some((y) => y.name === k)) out.push(`container ${x.name}: there is no disk "${k}"`) }
     }
+    if (c.game_cache && !c.containers?.some((x) => x.name === c.game_cache!.container)) out.push(`game cache: there is no container "${c.game_cache.container}"`)
     return out
   }
   run(gen: number) {
@@ -904,6 +914,13 @@ export function mock(): Plugin {
         const qualify = (i: string) => (i.split('/')[0]!.includes('.') ? i : `docker.io/${i.includes('/') ? '' : 'library/'}${i}`)
         return send(200, { containers: services.map(([, name, image]) => ({ name: name!.replace(/-/g, '_'), image: qualify(image!), network: net.name, address: free(), memory_mb: 256, cpus: 1 })),
           notes: /volumes:\s*\n\s*- \.\//.test(text) ? ['a folder on your computer became a volume on the router: copy its files there'] : [] })
+      }
+      case 'GET /api/disks': return send(200, r.disks.map((x) => ({ ...x, name: r.config.disks?.find((k) => k.uuid === x.ready)?.name })))
+      case 'POST /api/disks/prepare': {
+        const x = r.disks.find((y) => y.path === body.path && y.serial === body.serial && y.size === body.size)
+        if (!x || x.system) return fail(409, 'the router uses this disk itself, so it cannot be erased')
+        Object.assign(x, { ready: `0f0e0d0c-0b0a-4908-8706-0504030201${r.disks.indexOf(x)}0`, label: body.name, holds: [`btrfs thermo-${body.name}`], empty: false })
+        return send(200, { name: body.name, uuid: x.ready })
       }
       case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
       case 'POST /api/containers/update': r.ct[body.name] = { restarts: r.ct[body.name]?.restarts ?? 0, result: r.ct[body.name] ? 'newest' : 'updated' }; return send(204)

@@ -28,7 +28,8 @@ type Container struct {
 	Command []string          `json:"command,omitempty"` // instead of the image's
 	Env     map[string]string `json:"env,omitempty"`
 	// Volumes keep data over restarts and updates: "name:/path", or "name:/path:ro".
-	// Their folders are under /var/lib/containers/thermo/NAME.
+	// Their folders are under /var/lib/containers/thermo/NAME, and with
+	// "name@disk:/path" on another disk, see disks.go.
 	Volumes  []string `json:"volumes,omitempty"`
 	MemoryMB int      `json:"memory_mb,omitempty"` // 256 if not set
 	// ShmMB is the size of /dev/shm, the memory that its programs share with each
@@ -91,6 +92,7 @@ func ParseContainerPort(s string) (ContainerPort, error) {
 // Volume is one entry of Volumes.
 type Volume struct {
 	Name, Path string
+	Disk       string // empty: the router's own
 	ReadOnly   bool
 }
 
@@ -101,9 +103,14 @@ func ParseVolume(s string) (Volume, error) {
 	case len(f) == 3 && f[2] == "ro":
 		v.ReadOnly = true
 	case len(f) != 2:
-		return v, fmt.Errorf("volume %q must look like name:/path or name:/path:ro", s)
+		return v, fmt.Errorf("volume %q must look like name:/path, name:/path:ro or name@disk:/path", s)
 	}
 	v.Name, v.Path = f[0], f[1]
+	name, disk, other := strings.Cut(v.Name, "@")
+	if other && !DiskName(disk) {
+		return v, fmt.Errorf("volume %q: %q is not the name of a disk", s, disk)
+	}
+	v.Name, v.Disk = name, disk
 	if !volumeRe.MatchString(v.Name) {
 		return v, fmt.Errorf("volume %q: the name may have lower case letters, digits and . _ -", s)
 	}
@@ -202,6 +209,8 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 				bad("%s: %w", what, err)
 			} else if seen[v.Path] {
 				bad("%s: two volumes at %s", what, v.Path)
+			} else if v.Disk != "" && c.Disk(v.Disk) == nil {
+				bad("%s: there is no disk %q", what, v.Disk)
 			}
 			seen[v.Path] = true
 		}
@@ -275,10 +284,15 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 	for _, s := range x.Volumes {
 		v, _ := ParseVolume(s) // validated
 		opt := "U"             // owned by the container's own root
+		if v.Disk != "" {
+			// Large disks have millions of files, and U changes the owner of each at
+			// every start. The kernel shows them with other owners instead.
+			opt = "idmap"
+		}
 		if v.ReadOnly {
 			opt += ",ro"
 		}
-		a = append(a, fmt.Sprintf("--volume=%s/%s/%s:%s:%s", ContainerDir, x.Name, v.Name, v.Path, opt))
+		a = append(a, fmt.Sprintf("--volume=%s:%s:%s", x.VolumeDir(v), v.Path, opt))
 	}
 	// After "--" nothing is an option of Podman any more.
 	return append(append(a, "--", x.Image), x.Command...)

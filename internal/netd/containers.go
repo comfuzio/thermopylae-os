@@ -211,8 +211,8 @@ func containerStatus(c *config.Config) *ContainersStatus {
 		if x.Stopped {
 			st.State = "off"
 		}
-		if b, err := os.ReadFile("/sys/fs/cgroup/containers.slice/" + unitOf(x.Name) + "/memory.current"); err == nil {
-			st.Memory, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if b, err := os.ReadFile("/sys/fs/cgroup/containers.slice/" + unitOf(x.Name) + "/memory.stat"); err == nil {
+			st.Memory = memoryOf(string(b))
 		}
 		u := props["thermo-container-update@"+x.Name+".service"]
 		st.Updating = u["ActiveState"] == "activating" || u["ActiveState"] == "active"
@@ -225,6 +225,19 @@ func containerStatus(c *config.Config) *ContainersStatus {
 		s.List = append(s.List, st)
 	}
 	return s
+}
+
+// memoryOf is what a container needs: its own memory, also the shared one, and
+// the kernel's for it. Files that are kept in memory while it is free are left
+// out: they made a cache look as if it used more than it may.
+func memoryOf(stat string) (n int64) {
+	for l := range strings.Lines(stat) {
+		if f := strings.Fields(l); len(f) == 2 && (f[0] == "anon" || f[0] == "shmem" || f[0] == "kernel") {
+			v, _ := strconv.ParseInt(f[1], 10, 64)
+			n += v
+		}
+	}
+	return n
 }
 
 // ContainerAction restarts a container or looks for a newer image of it.

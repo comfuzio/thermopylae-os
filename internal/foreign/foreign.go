@@ -22,21 +22,33 @@ func ReadFile(name string) ([]byte, error) { return ReadLarge(name, Most) }
 
 // ReadLarge is ReadFile for files that may have more bytes than Most.
 func ReadLarge(name string, most int64) ([]byte, error) {
-	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if s, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !s.Mode().IsRegular() {
-		return nil, errors.New(name + " is no regular file")
-	}
 	b, err := io.ReadAll(io.LimitReader(f, most+1))
 	if err == nil && int64(len(b)) > most {
 		err = errors.New(name + " is too large")
 	}
 	return b, err
+}
+
+// Open opens a regular file for reading, never through a link.
+func Open(name string) (*os.File, error) {
+	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	s, err := f.Stat()
+	if err == nil && !s.Mode().IsRegular() {
+		err = errors.New(name + " is no regular file")
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // ReadJSON reads a file with JSON in it, and tells whether that worked. If not,

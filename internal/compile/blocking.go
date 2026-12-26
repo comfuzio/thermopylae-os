@@ -7,6 +7,7 @@ package compile
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -33,24 +34,31 @@ func (z Zone) File() string { return BlockDir + "/" + z.Name + ".zone" }
 // Zones returns the zones, in the order unbound applies them: the first that
 // knows a name decides.
 func Zones(c *config.Config) []Zone {
-	b := c.DNS.Blocking
-	if b == nil || len(b.Networks) == 0 {
-		return nil
-	}
-	var all, bypass []string
-	for _, n := range b.Networks {
-		all = append(all, tag(n.Network))
-		if n.Bypass {
-			bypass = append(bypass, tag(n.Network))
+	var out []Zone
+	if HasBlocking(c) {
+		var all, bypass []string
+		for _, n := range c.DNS.Blocking.Networks {
+			all = append(all, tag(n.Network))
+			if n.Bypass {
+				bypass = append(bypass, tag(n.Network))
+			}
+		}
+		out = []Zone{{Name: "allow", Pass: true, Tags: all}, {Name: "own", Tags: all}}
+		if len(bypass) > 0 {
+			out = append(out, Zone{Name: "bypass", Tags: bypass})
 		}
 	}
-	out := []Zone{{Name: "allow", Pass: true, Tags: all}, {Name: "own", Tags: all}}
-	if len(bypass) > 0 {
-		out = append(out, Zone{Name: "bypass", Tags: bypass})
+	// Before the lists: some have a name that a game downloads from.
+	if g := c.GameCache; g != nil {
+		var tags []string
+		for _, n := range g.Networks {
+			tags = append(tags, tag(n))
+		}
+		out = append(out, Zone{Name: CacheZone, Tags: tags})
 	}
 	for _, l := range c.BlockLists() {
 		var tags []string
-		for _, n := range b.Networks {
+		for _, n := range c.DNS.Blocking.Networks {
 			for _, x := range n.Lists {
 				if x == l.Name {
 					tags = append(tags, tag(n.Network))
@@ -60,6 +68,14 @@ func Zones(c *config.Config) []Zone {
 		out = append(out, Zone{Name: "list_" + l.Name, List: l.Name, Tags: tags})
 	}
 	return out
+}
+
+// CacheZone has the names that lead to the game cache.
+const CacheZone = "gamecache"
+
+// HasBlocking tells whether a network blocks names.
+func HasBlocking(c *config.Config) bool {
+	return c.DNS.Blocking != nil && len(c.DNS.Blocking.Networks) > 0
 }
 
 // Paused are the zones a pause turns off. Allowed names and the bypass stay.
@@ -73,26 +89,26 @@ func Paused(c *config.Config) []string {
 	return out
 }
 
-// unboundBlocking is the part of the server clause for blocking.
+// unboundBlocking is the part of the server clause for the zones.
 func unboundBlocking(c *config.Config, p func(string, ...any)) {
-	b := c.DNS.Blocking
-	if len(Zones(c)) == 0 {
+	zones := Zones(c)
+	if len(zones) == 0 {
 		return
 	}
-	p("  # Blocking: the respip module applies the zones, each to the networks with its tag.")
+	p("  # Blocking and the game cache: the respip module applies the zones, each to the networks with its tag.")
 	modules := "respip validator iterator"
 	if len(c.DNS.Servers) > 0 {
 		modules = "respip iterator" // see unbound
 	}
 	p("  module-config: %q", modules)
-	var tags []string
-	for _, n := range b.Networks {
-		tags = append(tags, tag(n.Network))
+	var tags, access []string
+	for _, n := range c.Networks {
+		if t := tag(n.Name); slices.ContainsFunc(zones, func(z Zone) bool { return slices.Contains(z.Tags, t) }) {
+			tags = append(tags, t)
+			access = append(access, fmt.Sprintf("  access-control-tag: %s %q", n.Address.Masked(), t))
+		}
 	}
-	p("  define-tag: %q", strings.Join(tags, " "))
-	for _, n := range b.Networks {
-		p("  access-control-tag: %s %q", c.Network(n.Network).Address.Masked(), tag(n.Network))
-	}
+	p("  define-tag: %q\n%s", strings.Join(tags, " "), strings.Join(access, "\n"))
 }
 
 // unboundZones are the clauses after the server clause.
@@ -103,10 +119,13 @@ func unboundZones(c *config.Config, p func(string, ...any)) {
 	}
 	for _, z := range zones {
 		p("rpz:\n  name: \"%s.rpz.thermopylae\"\n  zonefile: %q\n  tags: %q", z.Name, z.File(), strings.Join(z.Tags, " "))
-		if !z.Pass {
+		if !z.Pass && z.Name != CacheZone {
 			// Blocked answers carry no "recursion available": that is how the counters know them.
 			p("  rpz-signal-nxdomain-ra: yes")
 		}
+	}
+	if !HasBlocking(c) {
+		return // nothing to count
 	}
 	p("dnstap:\n  dnstap-enable: yes\n  dnstap-socket-path: %q\n  dnstap-bidirectional: yes", DNSTap)
 	p("  dnstap-send-identity: no\n  dnstap-send-version: no\n  dnstap-log-client-response-messages: yes")

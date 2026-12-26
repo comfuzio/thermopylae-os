@@ -4,6 +4,8 @@ ConditionPathExists=/run/thermopylae/containers/%i.json
 Requires=thermo-container-setup.service
 After=thermo-container-setup.service thermo-netd.service
 StartLimitIntervalSec=0
+# Many programs end with an error when they are told to stop: that is no failure to keep.
+CollectMode=inactive-or-failed
 
 [Service]
 # Like a unit that Podman's quadlet makes, with our limits.

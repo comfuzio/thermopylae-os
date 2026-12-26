@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -239,6 +240,9 @@ type Status struct {
 	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
+	Arch       string            `json:"arch"`
+	Disks      []DiskStatus      `json:"disks,omitempty"` // for the data of containers
+	GameCache  *GameCacheStatus  `json:"game_cache,omitempty"`
 	Emergency  *Emergency        `json:"emergency,omitempty"`
 }
 
@@ -264,7 +268,7 @@ func (d *Daemon) Status() (*Status, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
+	s := &Status{Arch: runtime.GOARCH, Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
 		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg), Emergency: d.emergency}
 	for _, l := range ls {
 		if l.nic() {
@@ -292,6 +296,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
+		s.Disks, s.GameCache = diskStatus(d.cfg), d.gameCacheStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {

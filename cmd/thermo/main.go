@@ -105,6 +105,10 @@ const usage = `thermo: manage this router
   thermo compose [-network NAME] FILE
                                 print the containers of a compose file, for the
                                 configuration
+  thermo disk                   the disks in this router
+  thermo disk prepare PATH NAME ERASE a disk, and make it ready for the data of
+                                containers
+  thermo cache                  the game cache: whether it works, and what it saved
   thermo queues                 the last tests of the delay under load
   thermo queues test [-server URL] WAN
                                 measure the delay without and under load, about
@@ -145,6 +149,8 @@ func main() {
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
+		"disk": diskCommand, "disk-mount": oneName(netd.MountDisk), "disk-unmount": oneName(netd.UnmountDisk), "disk-prepare-run": func([]string) error { return netd.RunPrepare() },
+		"cache": cacheCommand, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
 		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
@@ -212,6 +218,12 @@ func runNetd([]string) error {
 			d.Reconcile()
 			d.Updates()
 			d.Console()
+		}
+	}()
+	go func() { // apart from the others: it waits for an answer of the cache
+		for range time.Tick(5 * time.Second) {
+			d.WatchCache()
+			d.WatchDisks()
 		}
 	}()
 	d.Measure()
