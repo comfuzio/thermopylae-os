@@ -2333,7 +2333,7 @@ test('addresses from a provider: a subnet, what to configure, and what arrives',
   // The next step of the guide, the address of the connection, keeps them.
   await tab(p, 'Internet')
   await button(p, 'wan1').click()
-  await p.getByLabel('Address', { exact: true }).fill('45.0.0.40/32')
+  await p.getByLabel('Address with size').fill('45.0.0.40/32')
   await p.getByLabel('Gateway', { exact: true }).fill('45.0.9.10')
   await button(p, 'Done').click()
   await button(p, 'Review and apply').click()
