@@ -171,6 +171,24 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/dns/update", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "dns-update", nil, nil, quick))
 	})
+	private.HandleFunc("GET /api/countries", func(w http.ResponseWriter, r *http.Request) {
+		var c netd.CountriesStatus
+		err := s.Call(rpc.NetdAPI, "countries", nil, &c, quick)
+		answer(w, &c, err)
+	})
+	private.HandleFunc("POST /api/countries/find", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Address string `json:"address"`
+		}
+		if read(w, r, &q) {
+			var c netd.CountryAnswer
+			err := s.Call(rpc.NetdAPI, "country", q.Address, &c, quick)
+			answer(w, &c, err)
+		}
+	})
+	private.HandleFunc("POST /api/countries/update", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "countries-update", nil, nil, quick))
+	})
 	private.HandleFunc("GET /api/clients", func(w http.ResponseWriter, r *http.Request) {
 		var c netd.Configuration
 		if err := s.Call(rpc.NetdAPI, "config", 0, &c, quick); err != nil {

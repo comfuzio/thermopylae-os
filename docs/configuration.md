@@ -40,6 +40,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
 | `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
+| `countries` | *Optional.* Countries that your networks cannot reach, see [Countries](#countries). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
@@ -230,6 +231,7 @@ There can be up to 16 servers, for groups of devices that have nothing to do wit
 | `port` | *Optional.* The UDP port. Left out: the first from 51820 on that no other server has. With the package `netbird`, whose own WireGuard uses 51820, from 51821 on. |
 | `wans` | *Optional.* The names of the WANs on which the port is open. Left out: all of them. |
 | `quiet` | *Optional.* `true`: no message when a device connects from a network it never used before. |
+| `countries` | *Optional.* From which countries its port can be reached, see [Countries](#countries). |
 | `host` | *Optional.* The name or address that devices connect to, `home.example.eu`. Left out: the router's internet address at the moment the file is made. If that address changes, as most home connections' do now and then, use a name that follows it (dynamic DNS). |
 | `range` | *Optional.* Private IPv4 addresses for the devices, from /16 to /29. The router has the first. Left out: the first free /24 from `10.100.0.0/24` on, chosen once and then stored. Like every range, it must not overlap anything else, see [Addresses used twice](#addresses-used-twice). |
 | `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`, or the next one that is free, `fd3c:9e4b:1a07:1::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
@@ -304,6 +306,7 @@ A list needs at least one preset or entry. A list in use cannot be deleted.
 | `to` | A device in one of your networks, not the router itself: `10.0.10.5`. |
 | `to_port` | Its port, 1 to 65535. |
 | `from` | *Optional.* Names of address lists that may connect. Left out: everyone. |
+| `countries` | *Optional.* From which countries it can be reached, see [Countries](#countries). With `from` as well, a visitor must pass both. |
 
 Forwards are IPv4 only.
 
@@ -325,6 +328,41 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 A list in use by a rule cannot be deleted.
 
 **Open connections.** A change works at once: connections that the old rules allowed and the new ones refuse are cut, and everything else goes on. The same happens after a port forward is removed or limited, after a network loses `management`, and when a change is undone. When an address list gets new entries by itself, they apply to new connections.
+
+## Countries
+
+Choose from which countries your open ports can be reached, and which countries your networks cannot reach. A country is its two-letter code in capitals, such as `GR` or `DE` ([ISO 3166](https://www.iso.org/iso-3166-country-codes.html); `XK` is Kosovo).
+
+**Coming in.** A port forward and a WireGuard server each have an optional `countries`, with one of these:
+
+| Field | What it is |
+|---|---|
+| `only` | Only these countries: `{"only": ["GR", "CY"]}`. An address in no country is refused, too. |
+| `except` | Everyone but these: `{"except": ["XX"]}`. |
+
+**Going out.** The object `countries` of the configuration:
+
+```json
+"countries": {
+  "networks": [{"network": "iot", "block": ["XX", "YY"]}],
+  "allow": ["203.0.113.0/24"]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `networks` | *Optional.* For each `network`, the countries it cannot reach in `block`. IPv4 and IPv6. |
+| `allow` | *Optional.* Addresses and networks that no country rule refuses, in either direction. At most 200. |
+
+- **It is a filter, not a proof.** Anybody can rent a server or use a VPN in a country you allow. Passwords and keys must be as good as before.
+- **It can lock you out abroad.** If a WireGuard server only accepts Greece, you cannot reach home from a hotel in Italy.
+- **Blocking a country going out can break websites.** Large services answer from many countries, and the data is sometimes wrong. The device is told at once that the connection is refused.
+- **Never refused:** your own networks, private addresses, the gateways of your providers, VPN servers given by address, and `allow`. The router's own traffic is not filtered, nor is what your WireGuard devices send to the internet through home.
+- **Open connections:** when you change the countries, those that no longer fit are ended. New data applies to new connections.
+
+**The data** is [IP Geolocation by DB-IP](https://db-ip.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The router downloads it once a month, and only if you use countries or ask for it; DB-IP then sees the router's address. Data that cannot be read, has shrunk or grown a lot, or lacks a country you chose is not used, and the last good one stays. **Until the first download, `only` refuses everyone from the internet**, and the other rules nobody. Without the internet, get `dbip-country-lite` as CSV [from DB-IP](https://db-ip.com/db/download/ip-to-country-lite) and use `thermo countries update FILE`.
+
+`thermo countries` shows how much each rule refused, and whom in the last hour; `thermo countries find ADDRESS` in which country an address is, and which rules refuse it. Many countries at once take memory: the router says so if your choice does not fit.
 
 ## Emergency
 

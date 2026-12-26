@@ -28,11 +28,16 @@ type Judge struct {
 	preset func(string) []netip.Prefix
 	lists  map[string][]netip.Prefix
 	forced []string // networks whose DNS goes to the router only
+	// Countries, see CountryTable.
+	country func(netip.Addr) string
+	abroad  []CountryRule
+	never   []netip.Prefix
 }
 
-// NewJudge needs the IPv6 ranges of each network, and the premade lists.
-func NewJudge(c *config.Config, nets6 map[string][]netip.Prefix, preset func(string) []netip.Prefix) *Judge {
-	j := &Judge{c: c, nets6: nets6, preset: preset, lists: map[string][]netip.Prefix{}}
+// NewJudge needs the IPv6 ranges of each network, the premade lists, and in
+// which country an address is.
+func NewJudge(c *config.Config, nets6 map[string][]netip.Prefix, preset func(string) []netip.Prefix, country func(netip.Addr) string) *Judge {
+	j := &Judge{c: c, nets6: nets6, preset: preset, lists: map[string][]netip.Prefix{}, country: country, abroad: CountryRules(c), never: CountryAllow(c)}
 	j.forced, _ = forced(c)
 	return j
 }
@@ -72,8 +77,27 @@ func (j *Judge) anyList(names []string, a netip.Addr) bool {
 	return slices.ContainsFunc(names, func(l string) bool { return j.listed(l, a) })
 }
 
-// Allows tells whether the connection may begin.
+// refused tells whether the countries of a rule keep this address out.
+func (j *Judge) refused(r *CountryRule, a netip.Addr) bool {
+	return !slices.ContainsFunc(j.never, func(p netip.Prefix) bool { return p.Contains(a) }) && r.Refuses(j.country(a))
+}
+
+// Allows tells whether the connection may begin. The port of a WireGuard server
+// is not here: the firewall looks at each of its packets.
 func (j *Judge) Allows(x Conn) bool {
+	if !j.allows(x) {
+		return false
+	}
+	from := j.network(x.From)
+	if from == nil || x.Target != x.To || j.network(x.To) != nil {
+		return true
+	}
+	return !slices.ContainsFunc(j.abroad, func(r CountryRule) bool {
+		return r.Kind == "network" && r.Name == from.Name && j.refused(&r, x.To)
+	})
+}
+
+func (j *Judge) allows(x Conn) bool {
 	from := j.network(x.From)
 	if x.Target != x.To {
 		return j.forwarded(x, from)
@@ -137,6 +161,12 @@ func (j *Judge) forwarded(x Conn, from *config.Network) bool {
 	}
 	for _, f := range j.c.Forwards {
 		if f.Protocol != x.Protocol || f.Port != x.Port || f.To != x.Target {
+			continue
+		}
+		// Countries count only for who comes from the internet.
+		if from == nil && slices.ContainsFunc(j.abroad, func(r CountryRule) bool {
+			return r.Kind == "forward" && r.forward.WAN == f.WAN && r.forward.Protocol == f.Protocol && r.port == f.Port && j.refused(&r, x.From)
+		}) {
 			continue
 		}
 		if len(f.From) == 0 || from != nil && from.Management || j.anyList(f.From, x.From) {

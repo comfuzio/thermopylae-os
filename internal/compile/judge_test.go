@@ -25,7 +25,7 @@ func TestJudge(t *testing.T) {
 			{From: "any", To: "lan", Action: "drop"}},
 	}
 	six := map[string][]netip.Prefix{"iot": {netip.MustParsePrefix("2001:db8:20::/64")}}
-	j := NewJudge(c, six, func(string) []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")} })
+	j := NewJudge(c, six, func(string) []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")} }, nil)
 	for _, x := range []struct {
 		proto, from, to string
 		port            int
