@@ -124,6 +124,7 @@ type Daemon struct {
 	preload            preloadState
 	preloading         sync.Mutex // one run is started at a time
 	preparing          sync.Mutex // one disk is erased at a time
+	adopting           adoption
 }
 
 func New(s store.Store) *Daemon {

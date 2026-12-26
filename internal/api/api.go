@@ -325,6 +325,12 @@ func (s *Server) Handler() http.Handler {
 			answer(w, &k, err)
 		}
 	})
+	private.HandleFunc("POST /api/disks/leave", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.DiskWish
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "disk-leave", q, nil, quick))
+		}
+	})
 	private.HandleFunc("GET /api/preload", func(w http.ResponseWriter, r *http.Request) {
 		var l []netd.PreloadStatus
 		err := s.Call(rpc.NetdAPI, "preload", nil, &l, quick)

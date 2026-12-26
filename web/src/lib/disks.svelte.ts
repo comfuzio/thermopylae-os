@@ -16,5 +16,10 @@ class Disks {
     await this.load()
     return d
   }
+  /** Stops asking about x, which stays as it is. */
+  async leave(x: DiskInfo) {
+    await post('/api/disks/leave', { path: x.path, serial: x.serial, size: x.size })
+    await this.load()
+  }
 }
 export const disks = new Disks()

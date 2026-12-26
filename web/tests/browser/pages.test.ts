@@ -472,6 +472,25 @@ test('a container on the router, reachable from one network', async ({ page: p }
   await expect(p.getByRole('row').filter({ hasText: 'apps' })).toHaveCount(0)
 })
 
+test('a disk that holds something: the router asks', async ({ page: p }) => {
+  await open(p, '/cache')
+  const card = p.getByRole('group', { name: /Disk found: .*Big SSD 2TB/ })
+  await expect(card.getByText('the router did not touch it')).toBeVisible()
+  await expect(card.getByText('ntfs Photos')).toBeVisible()
+  await button(p, 'Decide what to do with it').click()
+  await expect(card).toBeInViewport()
+  // Erasing still needs the name twice, for this disk.
+  await card.getByRole('button', { name: 'Erase it and use it' }).click()
+  const box = p.getByRole('dialog')
+  await expect(box.getByLabel('Disk', { exact: true })).toHaveValue('/dev/sda')
+  await expect(box.getByLabel(/To erase the disk/)).toHaveValue('')
+  await button(p, 'Cancel').click()
+  await card.getByRole('button', { name: 'Leave it alone' }).click()
+  await expect(card).toHaveCount(0)
+  await button(p, 'Add a disk').click()
+  await expect(box.getByLabel('Disk', { exact: true }).locator('option')).toHaveCount(2)
+})
+
 test('a game cache on a second disk', async ({ page: p }) => {
   await open(p, '/cache')
   await expect(p.getByLabel('Keep the games on')).toHaveValue('')

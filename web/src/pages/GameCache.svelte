@@ -59,6 +59,7 @@
 </script>
 <Page title={T.title} intro={T.intro}>
   {#if arm}<p class="note warn">{T.arm}</p>{/if}
+  {#if disks.list?.some((x) => x.asks)}<p class="note">{t.disks.waits} <button class="link" onclick={() => document.getElementById('disks')?.scrollIntoView({ behavior: 'smooth' })}>{t.disks.decide}</button></p>{/if}
   {#if now}
     <section class="card pad stack" aria-label={t.containers.state}>
       <p role="status"><span class="state"><span class="dot" class:up={s?.working} class:down={s && !s.working}></span>{saying}</span></p>
