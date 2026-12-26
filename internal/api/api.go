@@ -325,6 +325,20 @@ func (s *Server) Handler() http.Handler {
 			answer(w, &k, err)
 		}
 	})
+	private.HandleFunc("GET /api/preload", func(w http.ResponseWriter, r *http.Request) {
+		var l []netd.PreloadStatus
+		err := s.Call(rpc.NetdAPI, "preload", nil, &l, quick)
+		answer(w, l, err)
+	})
+	for _, op := range []string{"games", "start", "stop"} {
+		private.HandleFunc("POST /api/preload/"+op, func(w http.ResponseWriter, r *http.Request) {
+			var q netd.PreloadWish
+			if read(w, r, &q) {
+				q.SignedIn = nil // `thermo preload` says that
+				answer(w, nil, s.Call(rpc.NetdAPI, "preload-"+op, q, nil, quick))
+			}
+		})
+	}
 	private.HandleFunc("GET /api/containers/logs", func(w http.ResponseWriter, r *http.Request) {
 		var text string
 		err := s.Call(rpc.NetdAPI, "container-logs", r.URL.Query().Get("name"), &text, quick)

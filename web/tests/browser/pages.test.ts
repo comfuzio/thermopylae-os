@@ -473,7 +473,7 @@ test('a container on the router, reachable from one network', async ({ page: p }
 })
 
 test('a game cache on a second disk', async ({ page: p }) => {
-  await open(p, '/settings/cache')
+  await open(p, '/cache')
   await expect(p.getByLabel('Keep the games on')).toHaveValue('')
   await button(p, 'Add a disk').click()
   const box = p.getByRole('dialog')
@@ -493,7 +493,7 @@ test('a game cache on a second disk', async ({ page: p }) => {
   await button(p, 'Set up the cache').click()
   await expect(p.getByText('Enter a number from 10 to')).toBeVisible()
   await p.getByLabel('Most space, in GB').fill('1500')
-  await p.getByRole('radio', { name: 'Only these' }).check()
+  await p.getByRole('radio', { name: 'My own choice' }).check()
   await p.getByRole('checkbox', { name: 'Steam' }).check()
   await button(p, 'Set up the cache').click()
   await button(p, 'Review and apply').click()
@@ -503,7 +503,7 @@ test('a game cache on a second disk', async ({ page: p }) => {
   await button(p, 'Apply changes').click()
   await button(p, 'Keep changes').click()
   await p.getByRole('dialog').getByText('Close', { exact: true }).click()
-  await expect(p.getByText('The cache works')).toBeVisible()
+  await expect(p.getByText('The cache works', { exact: true })).toBeVisible()
   await expect(p.getByRole('row').filter({ hasText: 'Steam' })).toContainText('81 %')
   const c = (await (await p.request.get('/api/config')).json()).config
   expect(c.containers[0].env.UPSTREAM_DNS).toBe('10.89.0.1')
@@ -516,6 +516,50 @@ test('a game cache on a second disk', async ({ page: p }) => {
   await button(p, 'Remove the cache').click()
   await p.getByRole('dialog').getByRole('button', { name: 'Remove the cache' }).click()
   await expect(button(p, 'Set up the cache')).toBeVisible()
+})
+
+test('load games into the cache ahead', async ({ page: p }) => {
+  await open(p, '/')
+  const menu = p.getByRole('navigation', { name: 'Main menu' })
+  await menu.getByRole('link', { name: 'DNS' }).click()
+  await expect(p.getByRole('heading', { name: 'DNS blocking', level: 1 })).toBeVisible()
+  await menu.getByRole('link', { name: 'Game cache' }).click()
+  await expect(p.getByRole('heading', { name: 'The router must be the DNS server of your devices' })).toBeVisible()
+  await expect(p.getByText(/^home: 10\./)).toBeVisible()
+  // Consoles have nothing that can be loaded ahead.
+  await p.getByRole('radio', { name: 'Only games for consoles' }).check()
+  await expect(p.getByText('Not for this choice', { exact: false })).toBeVisible()
+  await p.getByRole('radio', { name: /^Only games ?Everything/ }).check()
+  for (const n of ['Steam', 'Epic Games', 'Battle.net']) await p.getByRole('checkbox', { name: n }).check()
+  await p.getByRole('checkbox', { name: 'Get new versions' }).check()
+  await p.getByLabel('Time of day').fill('05:30')
+  await button(p, 'Set up the cache').click()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/loaded ahead Steam, Epic Games, Battle\.net 05:30/)).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  const steam = p.getByRole('region', { name: 'Steam' }), epic = p.getByRole('region', { name: 'Epic Games' }), blizzard = p.getByRole('region', { name: 'Battle.net' })
+  await expect(epic.getByText('sudo thermo preload choose epicgames')).toBeVisible()
+  await expect(steam.getByRole('button', { name: 'Load now' })).toBeDisabled()
+  await steam.getByLabel('Add a game').fill('Valheim')
+  await steam.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(steam.getByText('This is not the address')).toBeVisible()
+  await steam.getByLabel('Add a game').fill('https://store.steampowered.com/app/892970/Valheim/')
+  await steam.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(steam.getByRole('link', { name: 'Valheim' })).toBeVisible()
+  await steam.getByRole('button', { name: 'Load now' }).click()
+  await expect(steam.getByText(/Loading….*Downloading/)).toBeVisible()
+  await blizzard.getByLabel('Add a game').selectOption('StarCraft Remastered')
+  await blizzard.getByRole('button', { name: 'Load now' }).click()
+  await blizzard.getByRole('button', { name: 'Stop' }).click()
+  await expect(blizzard.getByText('you stopped it', { exact: false })).toBeVisible()
+  await expect(steam.getByText('1 game checked, 1.42 GB loaded.', { exact: false })).toBeVisible({ timeout: 12_000 })
+  await steam.getByRole('button', { name: 'Delete: Valheim' }).click()
+  await expect(steam.getByText('No games are chosen yet.')).toBeVisible()
+  // The form still has the same choice, and nothing waits to be applied.
+  await expect(p.getByRole('radio', { name: /^Only games ?Everything/ })).toBeChecked()
+  await expect(button(p, 'Review and apply')).toHaveCount(0)
 })
 
 test('go back to an older configuration', async ({ page: p }) => {
@@ -1418,7 +1462,8 @@ test('a WireGuard server: a phone reaches home, with a QR code and a file', asyn
 })
 
 test('block ads on one network, pause, and allow a name', async ({ page: p }) => {
-  await open(p, '/settings/blocking')
+  await open(p, '/settings/blocking') // an old bookmark
+  await expect(p).toHaveURL(/\/dns$/)
   await expect(p.getByText('No network blocks names yet.')).toBeVisible()
   // Very large lists say so, and nothing is on until a network blocks.
   await expect(p.getByText('Very large: needs a lot of memory', { exact: false })).toBeVisible()

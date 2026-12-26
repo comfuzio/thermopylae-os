@@ -56,6 +56,8 @@
   "forwards[].wan",
   "game_cache.container",
   "game_cache.networks[]",
+  "game_cache.preload.at",
+  "game_cache.preload.from[]",
   "game_cache.services[]",
   "groups[].members[].tier",
   "groups[].members[].wan",

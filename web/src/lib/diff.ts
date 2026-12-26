@@ -130,7 +130,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ], b.containers, a.containers),
     ...named(t.diff.disk, (x) => x.name, (x) => x.name, [['UUID', (x) => x.uuid]], b.disks, a.disks),
     ...named(() => t.cache.title, () => 'x', () => 'x', [
-      [f.container, (x: GameCache) => x.container], [f.cacheFor, (x) => list(x.networks)], [f.games, (x) => (x.services?.length ? x.services.map(title).join(', ') : t.cache.all)],
+      [f.container, (x: GameCache) => x.container], [f.cacheFor, (x) => list(x.networks)], [f.games, (x) => (x.services?.length ? x.services.map(title).join(', ') : t.cache.all)], [f.ahead, (x) => (x.preload ? x.preload.from.map(title).join(', ') + (x.preload.at ? ` ${x.preload.at}` : '') : '')],
     ], b.game_cache ? [b.game_cache] : [], a.game_cache ? [a.game_cache] : []),
     // Variables may hold passwords: the review names a changed one, but not its value.
     ...a.containers.flatMap((x) => {

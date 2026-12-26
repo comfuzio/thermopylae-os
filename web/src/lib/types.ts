@@ -13,7 +13,13 @@ export interface Container {
 export interface Disk { name: string; uuid: string }
 export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean }
 /** Downloads of games are kept in a container. No services: all of them. */
-export interface GameCache { container: string; networks: string[]; services?: string[] }
+export interface GameCache { container: string; networks: string[]; services?: string[]; preload?: { from: string[]; at?: string } }
+export interface Game { id: string; name?: string }
+/** Games of one service that are loaded into the cache ahead. */
+export interface Preload {
+  service: string; login: boolean; signed_in: boolean; games: Game[]; choice?: Game[]; what: ('chosen' | 'recent' | 'bought' | 'all')[]; state: 'idle' | 'waiting' | 'running'; progress?: string
+  last?: { time: string; run?: { games: number; failed: number; size: string }; stopped?: boolean; problem?: string }
+}
 export interface ContainerState {
   name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
   update?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string }

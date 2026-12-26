@@ -97,3 +97,15 @@ func TestMemoryOf(t *testing.T) {
 		t.Error(n)
 	}
 }
+
+func TestLastWords(t *testing.T) {
+	for in, want := range map[string]string{
+		"[10:15:20 AM] Retrieved product metadata      07.8\nDownloading..: 0%\nDownloading..: 27%\n\n": "Downloading..: 27%",
+		"[10:15:13 AM] Starting Starcraft Remastered\n────────\n":                                       "Starting Starcraft Remastered",
+		"": "",
+	} {
+		if got := lastWords(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

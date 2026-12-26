@@ -102,6 +102,9 @@ func Count(log []byte, into map[string]Traffic) {
 			name = "other"
 		}
 		t := into[name]
+		if strings.HasPrefix(rest, "127.") && q[7] == "HIT" {
+			continue // loading ahead what is there already saves nobody anything
+		}
 		if q[7] == "HIT" {
 			t.Hit += n
 		} else {

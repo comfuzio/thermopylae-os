@@ -33,12 +33,12 @@
   import Terminal from './pages/Terminal.svelte'
   import { shell } from './lib/shell.svelte.ts'
 
-  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/terminal', t.nav.terminal, 'terminal'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
+  const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/terminal', t.nav.terminal, 'terminal'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/dns', t.nav.blocking, 'dns'], ['/cache', t.nav.cache, 'cache'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/blocking', t.nav.blocking, Blocking], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/cache', t.nav.cache, GameCache], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
-  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/history': History, '/latency': Latency, '/terminal': Terminal }
+  const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/dns': Blocking, '/cache': GameCache, '/history': History, '/latency': Latency, '/terminal': Terminal }
   /** A phone has room for the first four. The others open above the bar. */
   const extra = main.slice(4)
   let more = $state(false)
@@ -134,8 +134,11 @@
   .skip { position: absolute; left: -999px; top: 0; z-index: 9; padding: 8px 14px; background: var(--card); }
   .skip:focus { left: 0; }
   .shell { display: flex; min-height: 100dvh; }
-  .rail { position: sticky; top: 0; height: 100dvh; width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--line); }
+  .rail { position: sticky; top: 0; height: 100dvh; width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
+  .rail > * { flex-shrink: 0; }
   .rail img { margin-bottom: 12px; }
+  /* A low window has room for all of them without scrolling, down to 600 pixels. */
+  @media (max-height: 740px) and (min-width: 641px) { .rail { gap: 0; padding: 6px 0; } .rail img { margin-bottom: 4px; width: 26px; height: 26px; } .rail a { padding: 5px 0 4px; gap: 0; } }
   .extra { display: contents; }
   .rail a, .more { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
   .more { display: none; border: 0; background: none; }
@@ -155,7 +158,8 @@
   .note { margin: 0; }
   @media (max-width: 640px) {
     .shell { flex-direction: column-reverse; }
-    .rail { position: fixed; inset: auto 0 0; top: auto; width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); z-index: 3; }
+    .rail { position: fixed; inset: auto 0 0; top: auto; width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); z-index: 3; overflow: visible; }
+    .rail > * { flex-shrink: 1; }
     .rail img { display: none; }
     .more { display: grid; }
     .rail a, .more { flex: 1; width: auto; min-width: 0; }
