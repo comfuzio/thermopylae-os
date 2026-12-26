@@ -570,7 +570,7 @@ A second disk keeps the data of containers that need much room, such as a [game 
 
 ## Game cache
 
-Keeps downloads of games on the router, so that a second PC, or a new installation, gets them from there and not from the internet. It is [LanCache](https://lancache.net), in a [container](#containers) that the page Settings, Game cache makes for you. `game_cache` tells the router's DNS server to answer the address of that container for the names of the game services.
+Keeps downloads of games on the router, so that a second PC, or a new installation, gets them from there and not from the internet. It is [LanCache](https://lancache.net), in a [container](#containers) that the page Game cache makes for you. `game_cache` tells the router's DNS server to answer the address of that container for the names of the game services.
 
 ```json
 "disks": [{"name": "games", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100"}],
@@ -584,14 +584,34 @@ Keeps downloads of games on the router, so that a second PC, or a new installati
 |---|---|
 | `container` | The container with LanCache. It needs the ports 80 and 443, and every network below in its `from`. `UPSTREAM_DNS` must be the router's address in the container's own network: there, names have their real answers. |
 | `networks` | The networks whose devices use the cache. Not one for containers. |
-| `services` | *Optional.* Only these: `steam`, `epicgames`, `blizzard`, `riot`, `origin` (EA), `uplay`, `rockstar`, `cod`, `xboxlive`, `sony`, `nintendo`, `wsus` (Windows Update), `wargaming`, `warframe`, `pathofexile`, `square`, `arenanet`, `teso`, `bsg`, `frontier`, `daybreak`, `nexusmods`, `neverwinter`, `cityofheroes`, `renegadex`, `blur`. Left out: all. |
+| `services` | *Optional.* Only these: `steam`, `epicgames`, `blizzard`, `riot`, `origin` (EA), `uplay`, `rockstar`, `cod`, `xboxlive`, `sony`, `nintendo`, `wsus` (Windows Update), `wargaming`, `warframe`, `pathofexile`, `square`, `arenanet`, `teso`, `bsg`, `frontier`, `daybreak`, `nexusmods`, `neverwinter`, `cityofheroes`, `renegadex`, `blur`. Left out: all. The page has ready-made choices: only games, only for PCs, only for consoles, only Windows updates. |
+| `preload` | *Optional.* Loads games ahead, see below: `from` are the services, `steam`, `epicgames` and `blizzard` (Battle.net), and `at` is a time of day, such as `"04:00"`, to get new versions of the chosen games. Without `at`: only when you ask. |
+
+The cache works through DNS, and the router's own DNS server does that part: you need no `lancache-dns` or other second server. The router must be the only DNS server of a device, as it is when the device gets its address from the router. A Pi-hole or AdGuard Home in between must ask the router. To test it, `nslookup lancache.steamcontent.com` on a PC must answer the address of the container.
 
 What to know:
 - **If the cache fails, games come from the internet.** The router asks it every five seconds. When it does not answer twice, or its disk is gone, names get their real answers again. Devices notice within about a minute; a download that is running may stop and must be continued.
 - **Only the second download is faster,** and only what a service sends without encryption is kept. Encrypted downloads pass through unchanged and are not kept. Which is which is up to each service.
+- Only these services can be kept, not all traffic: websites, videos and most apps are encrypted between the device and the server.
 - Devices must ask the router for names. One with its own encrypted DNS does not use the cache; [`force` and `block_bypass`](#blocking) help there. A network whose DNS questions go to a VPN does not use it either.
 - What the cache fetches leaves through the default WAN, also for a network with a [routing rule](#routing-rules) of its own.
 - LanCache exists for x86-64 only, not for ARM. It gets its image from Docker Hub, and lists of names from [uklans/cache-domains](https://github.com/uklans/cache-domains) on GitHub, as the router does.
 - A name in `allow` of [DNS blocking](#blocking) gets its real answer, so it bypasses the cache.
 
 `thermo cache` shows whether it works, and how much came from the cache and from the internet, by service. The router reads that from LanCache's log, which also has the addresses of the devices and what they downloaded; it is emptied when it reaches 32 MB.
+
+### Loading games ahead
+
+The router can fill the cache with a game before anybody wants it: ask for it on the page Game cache, for example from a phone over your VPN, and your PC gets it from the router later. This uses programs of [tpill90](https://github.com/tpill90) (MIT), one for each service. They run in a container that shares the network of the cache, and throw away what they download, because the cache keeps it.
+
+```json
+"game_cache": {"container": "lancache", "networks": ["lan"], "preload": {"from": ["steam", "blizzard"], "at": "04:00"}}
+```
+
+- **Steam and Epic Games** give out only games that you own, so log in once, in a terminal of the router: `sudo thermo preload choose steam`. You also choose games there. What you type goes to that program. It keeps a key for the login in `/var/lib/containers/thermo-preload`, which only root can read; `sudo thermo preload forget steam` deletes it. A game of Steam can also be added on the page, with its address in the shop.
+- **Battle.net** needs no login.
+- The chosen games are not part of the configuration: a change works at once, and an exported configuration does not have them.
+- One service loads at a time. What is new in a chosen game is loaded, the rest is skipped.
+- What was loaded ahead counts as "from the internet" in the numbers of the cache.
+
+`thermo preload` shows what is chosen and how the last run ended.

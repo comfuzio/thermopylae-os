@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A second disk and the game cache: a disk is erased only when it is safe and meant, names lead to the cache
-only while it works, and a disk that is pulled out or missing stops nothing but its containers.
+only while it works, games are loaded ahead, and a disk that is pulled out or missing stops nothing but its containers.
 Usage: test_game_cache.py <raw dev image>   Needs no internet: a small program stands in for LanCache."""
 import copy, functools, http.server, json, os, shutil, subprocess, sys, threading
 from router_lab import CONF, Lab
@@ -129,11 +129,51 @@ try:
     print(vm.run("thermo cache")); print(vm.run("thermo disk"))
     refused(f"echo games | thermo disk prepare {dev} games", "your disk games")
 
+    step("games are loaded ahead: on request, one service after the other, and stopped")
+    ahead = lambda name="blizzard": next(x for x in lab.api("preload") if x["service"] == name)
+    ask_ = lambda op, **a: (lab.put("/root/ask", json.dumps({"op": f"preload-{op}", "args": a})), vm.run("ncat -U /run/thermopylae/api/netd.sock < /root/ask"))[1]
+    assert "not turned on" in ask_("start", service="blizzard")
+    for x in ("steam", "battlenet"): vm.run(f"podman tag {REF} docker.io/tpill90/{x}-lancache-prefill:latest")
+    conf["game_cache"] |= {"services": ["steam", "blizzard", "wsus"], "preload": {"from": ["steam", "blizzard"]}}
+    apply(conf); lab.wait("the cache", lambda: cache()["working"], 60)
+    assert "no games are chosen" in ask_("start", service="blizzard")
+    assert "not the ID" in ask_("games", service="blizzard", games=[{"id": "../x"}])
+    assert "log in first" in ask_("start", service="steam")
+    ask_("games", service="blizzard", games=[{"id": "s1"}, {"id": "d3"}])
+    assert ahead()["games"][0]["name"] == "StarCraft Remastered", ahead()
+    ask_("start", service="blizzard")
+    lab.wait("its end", lambda: ahead()["state"] == "idle" and ahead().get("last"), 150)
+    print(ahead()); r = ahead()["last"]; assert r["run"] == {"games": 2, "failed": 1, "size": "1.05 MB"}, r
+    assert fetch("/depot/s1") == "HIT 1048576", "it was not loaded ahead"
+    # The login: only root sees what the program keeps, and the games come back from it.
+    print(vm.run("thermo preload choose steam </dev/null", timeout=150))
+    assert ahead("steam")["signed_in"] and [g["id"] for g in ahead("steam")["games"]] == ["440", "730"], ahead("steam")
+    assert vm.run("stat -c '%a %U' /var/lib/containers/thermo-preload") == "700 root"
+    ask_("games", service="blizzard", games=[{"id": "wow"}]); ask_("start", service="blizzard"); ask_("start", service="steam")
+    lab.wait("a run", lambda: ahead()["state"] == "running" and "wow" in ahead().get("progress", ""), 120)
+    assert ahead("steam")["state"] == "waiting", ahead("steam")
+    vm.run("systemctl restart thermo-netd"); names()
+    lab.wait("the same run", lambda: ahead()["state"] == "running", 30)
+    ask_("stop", service="blizzard")
+    lab.wait("stopped", lambda: ahead()["state"] == "idle" and ahead()["last"].get("stopped"), 60)
+    ask_("start", service="steam"); lab.wait("the next", lambda: ahead("steam")["state"] == "idle" and ahead("steam").get("last", {}).get("run"), 120)
+    assert fetch("/depot/730") == "HIT 1048576" and vm.run("podman ps -aq | wc -l") == "1", vm.run("podman ps -a")
+    print(vm.run("thermo preload")); vm.run("thermo preload forget steam")
+    assert not ahead("steam")["signed_in"], ahead("steam")
+    left = vm.run("ls --color=never /var/lib/containers/thermo-preload"); assert left == "blizzard", left
+    # Every day at a set time: the next minute but one.
+    before = ahead()["last"]["time"]; ask_("games", service="blizzard", games=[{"id": "s1"}])
+    conf["game_cache"]["preload"]["at"] = vm.run("date -d '+90 seconds' +%H:%M").splitlines()[-1]
+    apply(conf)
+    lab.wait("the daily run", lambda: ahead()["state"] == "idle" and ahead()["last"]["time"] != before, 200)
+    assert ahead()["last"]["run"]["games"] == 1, ahead()["last"]
+    kept = cache()["traffic"]["steam"]["hit"]
+
     step("its log is emptied when it is large, and a link in its place is not followed")
     log = f"{MNT}/containers/lancache/logs/access.log"
     vm.run(f"head -c 40000000 /dev/zero | tr '\\0' 'x' | fold -w 199 >> {log}; echo >> {log}")
     lab.wait("an empty log", lambda: int(vm.run(f"stat -c %s {log}")) < 1000, 90)
-    fetch("/depot/1"); lab.wait("it still counts", lambda: cache()["traffic"]["steam"]["hit"] == 3 << 20, 20)
+    fetch("/depot/1"); lab.wait("it still counts", lambda: cache()["traffic"]["steam"]["hit"] == kept + (1 << 20), 20)
     vm.run(f"rm {log}; head -c 40000000 /dev/zero > /root/precious; ln -s /root/precious {log}; sleep 12")
     assert vm.run("stat -c %s /root/precious") == "40000000"
     vm.run(f"echo {MNT}/containers/lancache/logs > /run/thermopylae/cache-logs; systemctl start thermo-cache-trim", check=False)

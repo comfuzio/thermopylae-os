@@ -36,7 +36,12 @@ func TestGameCache(t *testing.T) {
 		"would find itself":             func(c *Config) { c.GameCache.Networks = []string{"apps"} },
 		"must have port 443":            func(c *Config) { c.Containers[0].Ports = []string{"80"} },
 		`no service "warez"`:            func(c *Config) { c.GameCache.Services = []string{"warez"} },
-		"choose at least one network":   func(c *Config) { c.GameCache.Networks = nil },
+		`"origin" cannot be loaded`:     func(c *Config) { c.GameCache.Preload = &Preload{From: []string{"origin"}} },
+		"must look like 04:00":          func(c *Config) { c.GameCache.Preload = &Preload{From: []string{"steam"}, At: "4:00"} },
+		"the cache is not for them": func(c *Config) {
+			c.GameCache.Services, c.GameCache.Preload = []string{"wsus"}, &Preload{From: []string{"steam"}}
+		},
+		"choose at least one network": func(c *Config) { c.GameCache.Networks = nil },
 	} {
 		if err := cached(t, edit); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)

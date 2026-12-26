@@ -109,6 +109,10 @@ const usage = `thermo: manage this router
   thermo disk prepare PATH NAME ERASE a disk, and make it ready for the data of
                                 containers
   thermo cache                  the game cache: whether it works, and what it saved
+  thermo preload                games that are loaded into the cache ahead
+  thermo preload choose SERVICE log in to steam or epicgames and choose games
+  thermo preload start|stop|forget SERVICE
+                                load now, stop, or delete the login
   thermo queues                 the last tests of the delay under load
   thermo queues test [-server URL] WAN
                                 measure the delay without and under load, about
@@ -150,7 +154,7 @@ func main() {
 		"suricata-rules": suricataRules,
 		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
 		"disk": diskCommand, "disk-mount": oneName(netd.MountDisk), "disk-unmount": oneName(netd.UnmountDisk), "disk-prepare-run": func([]string) error { return netd.RunPrepare() },
-		"cache": cacheCommand, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
+		"cache": cacheCommand, "preload": preloadCommand, "preload-run": preloadRun, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
 		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
@@ -224,6 +228,7 @@ func runNetd([]string) error {
 		for range time.Tick(5 * time.Second) {
 			d.WatchCache()
 			d.WatchDisks()
+			d.WatchPreload()
 		}
 	}()
 	d.Measure()

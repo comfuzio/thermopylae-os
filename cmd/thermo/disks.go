@@ -98,7 +98,7 @@ func cacheCommand([]string) error {
 	}
 	g := s.GameCache
 	if g == nil {
-		fmt.Println("There is no game cache. Set it up in the web interface, under Settings, Game cache.")
+		fmt.Println("There is no game cache. Set it up in the web interface, on the page Game cache.")
 		return nil
 	}
 	switch {

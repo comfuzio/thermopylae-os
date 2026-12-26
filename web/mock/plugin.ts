@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { DiskInfo, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
 export interface Control { arch?: string; cacheDown?: boolean;
   reset?: boolean
@@ -186,6 +186,17 @@ class Router {
     { path: '/dev/sda', size: 2_000_398_934_016, model: 'Big SSD 2TB', serial: 'B2', bus: 'sata', holds: ['ntfs Photos'], empty: false },
     { path: '/dev/sdb', size: 4_000_787_030_016, model: 'Hard Disk 4TB', serial: 'C3', bus: 'sata', spins: true, holds: [], empty: true },
   ]
+  ahead: Record<string, { games: Game[]; since?: number; last?: Preload['last'] }> = {}
+  /** Epic has no login yet, and each run takes five seconds. */
+  preloads(): Preload[] {
+    return (this.config.game_cache?.preload?.from ?? []).map((service) => {
+      const x = (this.ahead[service] ??= { games: [] }), gone = x.since ? Date.now() - x.since : 0
+      if (gone > 5000) { x.since = 0; x.last = { time: new Date().toISOString(), run: { games: x.games.length, failed: 0, size: '1.42 GB' } } }
+      return { service, login: service !== 'blizzard', signed_in: service === 'steam', games: x.games, what: service === 'blizzard' ? ['chosen'] : service === 'steam' ? ['chosen', 'recent', 'bought', 'all'] : ['chosen', 'all'],
+        ...(service === 'blizzard' ? { choice: [{ id: 'd3', name: 'Diablo III' }, { id: 's1', name: 'StarCraft Remastered' }, { id: 'wow', name: 'World of Warcraft' }] } : {}),
+        state: x.since ? 'running' : 'idle', ...(x.since ? { progress: `Downloading..: ${Math.min(99, Math.round(gone / 50))}%` } : {}), ...(x.last ? { last: x.last } : {}) }
+    })
+  }
   ct: Record<string, { result: 'updated' | 'newest'; restarts: number }> = {}
   version = '0.1.0'
   ready = ''
@@ -915,6 +926,10 @@ export function mock(): Plugin {
         return send(200, { containers: services.map(([, name, image]) => ({ name: name!.replace(/-/g, '_'), image: qualify(image!), network: net.name, address: free(), memory_mb: 256, cpus: 1 })),
           notes: /volumes:\s*\n\s*- \.\//.test(text) ? ['a folder on your computer became a volume on the router: copy its files there'] : [] })
       }
+      case 'GET /api/preload': return send(200, r.preloads())
+      case 'POST /api/preload/games': r.ahead[body.service] = { ...r.ahead[body.service], games: body.games }; return send(204)
+      case 'POST /api/preload/start': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: Date.now() }; return send(204)
+      case 'POST /api/preload/stop': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: 0, last: { time: new Date().toISOString(), stopped: true } }; return send(204)
       case 'GET /api/disks': return send(200, r.disks.map((x) => ({ ...x, name: r.config.disks?.find((k) => k.uuid === x.ready)?.name })))
       case 'POST /api/disks/prepare': {
         const x = r.disks.find((y) => y.path === body.path && y.serial === body.serial && y.size === body.size)

@@ -2,12 +2,14 @@
 // "serve" answers HTTP on port 80 with its version and the content of /data/note;
 // "eat" takes memory until it is stopped. The others try to get out: "dial" tells
 // which addresses answer, "fill" writes until the disk says no, "subvolume" makes a
-// btrfs subvolume, "cache" is a small LanCache. SPDX-License-Identifier: AGPL-3.0-or-later
+// btrfs subvolume, "cache" is a small LanCache, and "prefill"
+// and "select-apps" are what the programs that fill it do. SPDX-License-Identifier: AGPL-3.0-or-later
 package main
 
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -106,6 +108,31 @@ func main() {
 		})
 		fmt.Println(http.ListenAndServe(":80", nil))
 		os.Exit(1)
+	case "select-apps": // as after a login
+		fmt.Println(os.WriteFile("/Config/account.config", []byte("token"), 0o644), os.WriteFile("/Config/selectedAppsToPrefill.json", []byte("[440,730]"), 0o644))
+	case "prefill": // loads /depot/ID of each game; "wow" takes a minute, "d3" fails
+		b, err := os.ReadFile("/app/Config/selectedAppsToPrefill.json")
+		if err != nil {
+			b, err = os.ReadFile("/Config/selectedAppsToPrefill.json")
+		}
+		var ids []any
+		if err != nil || json.Unmarshal(b, &ids) != nil || len(os.Args) < 3 || os.Args[2] != "--no-ansi" {
+			fmt.Println("no games:", err, os.Args)
+			os.Exit(1)
+		}
+		failed := 0
+		for i, id := range ids {
+			fmt.Printf("[01:02:03 AM] Downloading %v\n", id)
+			if id == "wow" {
+				time.Sleep(time.Minute)
+			}
+			r, err := http.Get(fmt.Sprint("http://127.0.0.1/depot/", id))
+			if err != nil || r.StatusCode != 200 || id == "d3" {
+				failed++
+			}
+			fmt.Printf("Downloading..: %d%%\n", (i+1)*100/len(ids))
+		}
+		fmt.Printf("  Prefilled %d apps totaling 1.05 MB in 00.5\n\n   Updated │ Up To Date │ Failed \n  ━━━━┿━━━━┿━━━━\n    %d    │     0     │   %d   \n", len(ids), len(ids)-failed, failed)
 	case "serve":
 		if note := os.Getenv("NOTE"); note != "" {
 			if _, err := os.Stat("/data/note"); err != nil {

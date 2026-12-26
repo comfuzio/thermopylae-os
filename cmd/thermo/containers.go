@@ -50,7 +50,7 @@ func serveContainers(d *netd.Daemon, op string, decode func(any) error) (any, er
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePreload(d, op, decode)
 	}
 	if op == "container-logs" {
 		return d.ContainerLogs(name)

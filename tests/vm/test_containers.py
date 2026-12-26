@@ -89,7 +89,7 @@ try:
     assert ct("web")["update"]["result"] == "newest", ct("web")
 
     step("shared memory: 64 MB, or the size that is set, and it counts towards the container's memory")
-    fill = lambda name: vm.run(f"podman exec {name} /app fill /dev/shm/x 200")
+    fill = lambda name: vm.run(f"podman exec {name} /thermo-test fill /dev/shm/x 200")
     shared = copy.deepcopy(conf); shared["containers"][0]["memory_mb"] = 192
     apply(shared); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
     # "fill" writes 1 MB at a time, and also counts the one that did not fit.

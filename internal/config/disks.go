@@ -62,7 +62,19 @@ type GameCache struct {
 	Networks  []string `json:"networks"`
 	// Services are those of the cache, see package gamecache. Empty: all.
 	Services []string `json:"services,omitempty"`
+	Preload  *Preload `json:"preload,omitempty"`
 }
+
+// Preload loads games into the cache before somebody wants them. Which games is
+// not part of the configuration: thermo-netd keeps that.
+type Preload struct {
+	From []string `json:"from"` // services, see gamecache.Preloaders
+	// At is the time of day for new versions of the chosen games, such as "04:00".
+	// Empty: only when you ask for it.
+	At string `json:"at,omitempty"`
+}
+
+var clockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 // GameServices are the services whose downloads go to the cache.
 func (c *Config) GameServices() []gamecache.Service {
@@ -88,6 +100,21 @@ func (c *Config) validateGameCache() (errs []error) {
 	for i, s := range g.Services {
 		if gamecache.Find(s) == nil || slices.Contains(g.Services[:i], s) {
 			bad("there is no service %q, or it is there twice", s)
+		}
+	}
+	if p := g.Preload; p != nil {
+		for i, s := range p.From {
+			if gamecache.FindPreloader(s) == nil || slices.Contains(p.From[:i], s) {
+				bad("games of %q cannot be loaded ahead, or it is there twice", s)
+			} else if len(g.Services) > 0 && !slices.Contains(g.Services, s) {
+				bad("games of %s are loaded ahead, but the cache is not for them: add it to services", s)
+			}
+		}
+		if len(p.From) == 0 {
+			bad("preload needs at least one service in from")
+		}
+		if p.At != "" && !clockRe.MatchString(p.At) {
+			bad("the time %q must look like 04:00", p.At)
 		}
 	}
 	if len(g.Networks) == 0 {
