@@ -91,6 +91,10 @@ func updateCountries(args []string) error {
 		if err != nil {
 			return err
 		}
+		// A download that waits for the internet would keep the file waiting, too.
+		if out, err := exec.Command("systemctl", "stop", "thermo-countries.service").CombinedOutput(); err != nil {
+			return errors.New(strings.TrimSpace(string(out)))
+		}
 		if err := os.WriteFile(countries.Import, b, 0o644); err != nil {
 			return rootHint(err)
 		}

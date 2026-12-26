@@ -1,6 +1,7 @@
 // Says in words what a draft changes, and what that means for the person making
 // the change. SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from '../texts.ts'
+import { sayCodes, sayWho } from './country.ts'
 import { keeps } from './dashboard.ts'
 import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edit.ts'
 import { link } from './format.ts'
@@ -59,7 +60,7 @@ export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === '
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
 const peersOf = (c: { wireguard?: WireGuard[] }) => (c.wireguard ?? []).flatMap((w) => (w.peers ?? []).map((p) => ({ ...p, server: w.name })))
 export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
-export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, f.from?.length ? f.from.join(', ') : t.rules.everyone)
+export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, [f.from?.length ? f.from.join(', ') : f.countries ? '' : t.rules.everyone, f.countries ? sayWho(f.countries) : ''].filter(Boolean).join('; '))
 
 const resolver = (c: { dns: { tls_upstreams?: string[]; servers?: string[] } }) => [...(c.dns.servers ?? []), ...(c.dns.tls_upstreams ?? [])].join(', ') || t.system.direct
 
@@ -103,7 +104,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.wg.titled, (x) => serverIn(x, b.wireguard)?.name ?? x.name, (x) => x.name, [
       [f.name, (x) => x.name], [f.wgState, (x) => (x.off ? t.wg.deviceOff : t.wg.on)],
       [f.port, (x) => String(x.port ?? 51820)], [f.wans, (x) => (x.wans?.length ? list(x.wans) : t.wg.everyWan)], [f.host, (x) => x.host || t.wg.hostAuto], [f.range, (x) => x.range || t.automatic], [f.range6, (x) => x.range6 || t.automatic],
-      [f.key, (x) => secret(x.private_key)], [f.newPlace, (x) => (x.quiet ? t.wg.silent : t.wg.on)],
+      [f.key, (x) => secret(x.private_key)], [f.newPlace, (x) => (x.quiet ? t.wg.silent : t.wg.on)], [f.countries, (x) => (x.countries ? sayWho(x.countries) : t.diff.none)],
     ], b.wireguard ?? [], a.wireguard ?? []),
     ...named(t.diff.peer, (p) => p.public_key || `new ${p.server}/${p.name}`, (p) => ((b.wireguard?.length ?? 0) > 1 || (a.wireguard?.length ?? 0) > 1 ? `${p.name} (${p.server})` : p.name), [
       [f.name, (p) => p.name], [f.address, (p) => p.address || t.automatic], [f.mayReach, (p) => sayReach(p)], [f.wgState, (p) => (p.off ? t.wg.deviceOff : t.wg.on)], [f.key, (p) => secret(p.private_key)], [f.psk, (p) => (!p.preshared_key ? t.diff.none : p.preshared_key === 'hidden' ? t.diff.sameKey : t.diff.newKey)],
@@ -132,6 +133,8 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => t.cache.title, () => 'x', () => 'x', [
       [f.container, (x: GameCache) => x.container], [f.cacheFor, (x) => list(x.networks)], [f.games, (x) => (x.services?.length ? x.services.map(title).join(', ') : t.cache.all)], [f.ahead, (x) => (x.preload ? x.preload.from.map(title).join(', ') + (x.preload.at ? ` ${x.preload.at}` : '') : '')],
     ], b.game_cache ? [b.game_cache] : [], a.game_cache ? [a.game_cache] : []),
+    ...named(t.diff.countries, (n: { network: string; block: string[] }) => n.network, (n) => n.network, [[f.unreachable, (n) => sayCodes(n.block)]], b.countries?.networks ?? [], a.countries?.networks ?? []),
+    ...(list(b.countries?.allow) === list(a.countries?.allow) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.countries.title, f.never, list(b.countries?.allow), list(a.countries?.allow)) }]),
     // Variables may hold passwords: the review names a changed one, but not its value.
     ...a.containers.flatMap((x) => {
       const o = b.containers.find((y) => y.name === x.name)?.env
