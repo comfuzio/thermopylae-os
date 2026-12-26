@@ -7,6 +7,8 @@ Type=oneshot
 # A new router may still be waiting for its internet connection. If it fails,
 # the data that is there stays.
 ExecStart=/bin/sh -c 'for i in 1 2 3; do /usr/bin/thermo countries-update "$STATE_DIRECTORY" && exit; [ -e /run/thermopylae/countries-import ] && exit; sleep 20; done; exit 0'
+# Your own file takes the place of a download that still waits.
+SuccessExitStatus=SIGTERM
 DynamicUser=yes
 StateDirectory=thermopylae-countries
 CapabilityBoundingSet=

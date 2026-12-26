@@ -147,7 +147,7 @@ try:
     apply("plain-again", CONF)
     assert vm.run("nft list table inet thermopylae_countries", check=False)[0] != 0
     assert vm.run("cat /run/thermopylae/countries") == ""
-    assert vm.run("systemctl --failed --no-legend 'thermo-*'", check=False)[1] == ""
+    failed = vm.run("systemctl list-units --failed --plain --no-legend 'thermo-*'"); assert failed == "", failed + vm.run("journalctl -n 30 --no-pager -u thermo-countries.service")
     print("COUNTRIES TEST PASSED")
 finally:
     vm.kill()
