@@ -199,7 +199,10 @@ func (d *Daemon) StopPreload(name string) error {
 	if _, err := writeFile(preloadFile(name, "stop"), nil); err != nil {
 		return err
 	}
-	return service("stop", preloadUnit(name))
+	if err := service("stop", preloadUnit(name)); err != nil {
+		return err
+	}
+	return PreloadEnded(name, PreloadResult{}) // the run itself was ended before it could tell
 }
 
 // WatchPreload starts what waits, and the daily run.
