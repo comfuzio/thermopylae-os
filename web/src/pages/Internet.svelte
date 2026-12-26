@@ -148,6 +148,7 @@
       ...(tv ? { tv: d.networks.map((n) => n.name).filter((n) => x.tv.includes(n)) } : {}),
       ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up, ...queues } : {}),
       ...(x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
+      ...(was.subnets && !service ? { subnets: was.subnets } : {}), // changed under Tools
     }
     // Shown where it can be fixed: here, if this connection is the one to change.
     const trial = { ...d, wans: i < 0 ? [...d.wans, next] : d.wans.map((w, j) => (j === i ? next : w)) }

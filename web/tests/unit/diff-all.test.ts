@@ -24,7 +24,7 @@ const everything: Config = {
   wans: [{
     port: 'wan1', name: 'fiber', path: 1, addressing: 'pppoe', address: '198.51.100.2/24', gateway: '198.51.100.1', username: 'anna', password: 'hidden', vlan: 835,
     tier: 1, weight: 2, check: ['9.9.9.10'], down_kbit: 100000, up_kbit: 20000, queues: { off: false, link: 'vdsl' }, ipv6: 'auto',
-    only: ['192.0.2.0/24'], domains: ['ims.example'], dns: ['192.0.2.53'], pbit: 1, dhcp: { vendor_class: 'box', client_id: 'hidden', routes: true }, tv: ['lan'],
+    only: ['192.0.2.0/24'], domains: ['ims.example'], dns: ['192.0.2.53'], pbit: 1, dhcp: { vendor_class: 'box', client_id: 'hidden', routes: true }, tv: ['lan'], subnets: ['203.0.113.40/29'],
   }],
   through: [{ name: 'tv', port: 'wan1', vlan: 836, as: 36, pbit: 4 }],
   vpns: [{ name: 'sweden', path: 3, via: 'fiber', endpoint: 'vpn.example:51820', public_key: 'pub', private_key: 'hidden', preshared_key: 'hidden', address: '10.64.0.2', address6: 'fd00::2', dns: '10.64.0.1', mtu: 1400, check: ['10.64.0.1'] }],

@@ -134,6 +134,9 @@ type WAN struct {
 	// TV names the networks that get this connection's TV streams (multicast):
 	// a device there asks for a channel, and the router asks the provider.
 	TV []string `json:"tv,omitempty"`
+	// Subnets are IPv4 addresses that the provider sends here in addition to
+	// Address: a subnet, or single ones as /32. The router counts what comes.
+	Subnets []netip.Prefix `json:"subnets,omitempty"`
 }
 
 // WANDHCP is what a provider's DHCP server may want to hear, or tells.
@@ -575,6 +578,7 @@ func (c *Config) Validate() error {
 		bad("at least one WAN for the internet is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
+	errs = append(errs, c.validateSubnets()...)
 	errs = append(errs, c.validatePackages()...)
 	errs = append(errs, c.validateContainers(nets)...)
 	errs = append(errs, c.validateWireGuard()...)

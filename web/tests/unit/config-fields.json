@@ -149,6 +149,7 @@
   "wans[].port",
   "wans[].queues.link",
   "wans[].queues.off",
+  "wans[].subnets[]",
   "wans[].tier",
   "wans[].tv[]",
   "wans[].up_kbit",

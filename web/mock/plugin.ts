@@ -4,7 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
 export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean;
   reset?: boolean
@@ -427,6 +427,15 @@ class Router {
       ].sort((a, b) => b.time.localeCompare(a.time)),
     }
   }
+  subnetsBegan = Date.now()
+  subnets(): SubnetsStatus {
+    const all = (this.config.wans ?? []).flatMap((w) => w.subnets ?? []).flatMap((s) => { const [a, bits] = s.split('/') as [string, string], p = a.split('.').map(Number); return Array.from({ length: Math.min(8, 2 ** (32 - Number(bits))) }, (_, i) => [...p.slice(0, 3), p[3]! + i].join('.')) })
+    if (!all.length) return { addresses: [] }
+    const s = (Date.now() - this.subnetsBegan) / 1000, at = (x: number) => new Date(Date.now() - x * 1000).toISOString()
+    // The last one of each eight is quiet.
+    return { since: new Date(this.subnetsBegan).toISOString(), addresses: all.filter((_, i) => i % 8 !== 7).map((address, i) => ({ address, packets: Math.round(40 + i * 13 + (i < 3 ? s * (3 - i) * 4 : 0)), bytes: Math.round(2400 + i * 900 + (i < 3 ? s * 5000 : 0)), last: at(i < 3 ? 0 : i * 700),
+      from: [{ time: at(i * 5 + 2), address: `192.0.2.${10 + i}`, protocol: 'tcp', port: [443, 22, 3389][i % 3]! }, { time: at(i * 60 + 90), address: '198.51.100.99', protocol: 'icmp' }] })) }
+  }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
     const wave = (period: number, shift: number) => 0.5 + 0.5 * Math.sin((s + shift) / period)
@@ -807,6 +816,7 @@ export function mock(): Plugin {
       case 'GET /api/dns': return send(200, r.dns())
       case 'POST /api/dns/pause': r.pausedUntil = body.minutes ? Date.now() + body.minutes * 60_000 : 0; return send(204)
       case 'POST /api/dns/update': return r.dns().on ? send(204) : fail(422, 'no network uses a list')
+      case 'GET /api/subnets': return send(200, r.subnets())
       case 'GET /api/countries': return send(200, r.countries())
       case 'POST /api/countries/update': r.control.noCountries = false; return send(204)
       case 'POST /api/countries/find': {

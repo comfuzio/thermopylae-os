@@ -85,7 +85,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)], [f.kind, (n) => n.kind ?? t.diff.none],
     ], b.networks, a.networks),
     ...named(t.diff.wan, nameOf, nameOf, [
-      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)],
+      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)], [f.subnets, (w) => list(w.subnets)],
       [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])], [f.clientId, (w) => secret(w.dhcp?.client_id)],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       // Only a static connection uses them, but the router keeps what it is given.

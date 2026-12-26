@@ -52,6 +52,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/dns/pause` | `{minutes}`, 1 to 1440, or 0 to block again | 204 |
 | `POST /api/dns/update` | | 204. The lists are downloaded again in the background |
 | `GET /api/countries` | | Countries: `{data, continents, rules, refused}`. `data` has `ready`, the `month` and an `error` of the last update; each of `rules` how often it `refused`; `refused` whom, in the last hour |
+| `GET /api/subnets` | | What arrived for each address in `subnets` of a WAN: `{since, addresses}`, each with `address`, `packets`, `bytes`, `last` and the senders of the last hour in `from`. Addresses for which nothing came are missing |
 | `POST /api/countries/find` | `{address}` | `{address, country, never, refused}`: where it is, and the rules that refuse it. `never` means that no rule looks at it |
 | `POST /api/countries/update` | | 204. New data is downloaded in the background, if there is some |
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |

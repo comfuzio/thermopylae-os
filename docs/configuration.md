@@ -115,6 +115,7 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
+| `subnets` | *Optional.* IPv4 addresses that the provider sends here in addition to `address`: `["203.0.113.40/29", "198.51.100.7/32"]`. The router counts what arrives for each of them, and does nothing else with them yet. See [Addresses from your provider](#addresses-from-your-provider). |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
@@ -328,6 +329,18 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 A list in use by a rule cannot be deleted.
 
 **Open connections.** A change works at once: connections that the old rules allowed and the new ones refuse are cut, and everything else goes on. The same happens after a port forward is removed or limited, after a network loses `management`, and when a change is undone. When an address list gets new entries by itself, they apply to new connections.
+
+## Addresses from your provider
+
+A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and writes the network configuration for a Proxmox VE host in front of the router.
+
+The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. Then the router's first address is a fixed one with the length `/32`, and its gateway is the host. No address of a subnet is lost, and a single one that you buy later is one more line on the host.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "203.0.113.40/32", "gateway": "198.51.100.10", "subnets": ["203.0.113.40/29"]}
+```
+
+With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart. For now that is all: port forwards answer on the WAN's own `address` only.
 
 ## Countries
 

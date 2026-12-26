@@ -109,6 +109,8 @@ type Daemon struct {
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	csWake             chan struct{}     // asks CrowdSec for its list at once
 	abroad             string            // what the table of countries was made from
+	subnets            string            // the table that counts for extra addresses
+	subnetsSince       time.Time
 	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	fast               string            // the cards on the fast path, see fastPath
@@ -498,6 +500,9 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	}
 	// Before the rules that open a port: nobody shall slip in between.
 	if err := d.byCountry(c); err != nil {
+		return err
+	}
+	if err := d.watchSubnets(c); err != nil {
 		return err
 	}
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
@@ -1184,6 +1189,9 @@ func (d *Daemon) factory() error {
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
 	if err := d.byCountry(new(config.Config)); err != nil {
+		log.Print(err)
+	}
+	if err := d.watchSubnets(new(config.Config)); err != nil {
 		log.Print(err)
 	}
 	containers(new(config.Config))

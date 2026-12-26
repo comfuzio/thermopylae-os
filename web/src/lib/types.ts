@@ -26,6 +26,8 @@ export interface ContainerState {
 }
 export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
+  /** Addresses that the provider sends here in addition to its own. */
+  subnets?: string[]
   username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
   /** Smart queues: on with the speeds, unless off. */
@@ -220,6 +222,8 @@ export interface CountriesStatus {
   /** A device is there if one of yours wanted to go out. */
   refused: { time: string; address: string; country?: string; device?: string; protocol: string; port: number }[]
 }
+export interface SubnetSender { time: string; address: string; protocol: string; port?: number }
+export interface SubnetsStatus { since?: string; addresses: { address: string; packets: number; bytes: number; last: string; from: SubnetSender[] }[] }
 export interface CountryAnswer { address: string; country?: string; never: boolean; refused: CountryRuleStatus[] }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
