@@ -138,7 +138,7 @@
   .rail > * { flex-shrink: 0; }
   .rail img { margin-bottom: 12px; }
   /* A low window has room for all of them without scrolling, down to 600 pixels. */
-  @media (max-height: 740px) and (min-width: 641px) { .rail { gap: 0; padding: 6px 0; } .rail img { margin-bottom: 4px; width: 26px; height: 26px; } .rail a { padding: 5px 0 4px; gap: 0; } }
+  @media (max-height: 740px) and (min-width: 641px) { .rail { gap: 0; padding: 6px 0; } .rail img { margin-bottom: 4px; width: 26px; height: 26px; } .rail a[href] { padding: 5px 0 3px; gap: 0; } }
   .extra { display: contents; }
   .rail a, .more { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 11px; }
   .more { display: none; border: 0; background: none; }

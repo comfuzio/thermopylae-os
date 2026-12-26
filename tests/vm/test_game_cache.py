@@ -146,7 +146,7 @@ try:
     print(ahead()); r = ahead()["last"]; assert r["run"] == {"games": 2, "failed": 1, "size": "1.05 MB"}, r
     assert fetch("/depot/s1") == "HIT 1048576", "it was not loaded ahead"
     # The login: only root sees what the program keeps, and the games come back from it.
-    print(vm.run("thermo preload choose steam", timeout=150))
+    print(vm.run("thermo preload choose steam </dev/null", timeout=150))
     assert ahead("steam")["signed_in"] and [g["id"] for g in ahead("steam")["games"]] == ["440", "730"], ahead("steam")
     assert vm.run("stat -c '%a %U' /var/lib/containers/thermo-preload") == "700 root"
     ask_("games", service="blizzard", games=[{"id": "wow"}]); ask_("start", service="blizzard"); ask_("start", service="steam")
