@@ -25,15 +25,15 @@ export const routers = {
     'Forward ports under Firewall, NAT, Port Forward. The destination is the WAN address, or one of the virtual IPs.',
   ] },
   openwrt: { name: 'OpenWrt', steps: (n) => [
-    `${cards} In its console:`,
-    { code: ['uci set network.wan.proto=static', `uci set network.wan.ipaddr=${n.address.split('/')[0]}`, `uci set network.wan.netmask=${n.mask}`, `uci set network.wan.gateway=${n.gateway}`, 'uci -q delete network.wan.dns', 'uci add_list network.wan.dns=9.9.9.9',
+    'Here, the first network card of the virtual machine is the LAN, and the second one the WAN (eth1). In its console:',
+    { code: ['uci set network.wan=interface', 'uci set network.wan.device=eth1', 'uci set network.wan.proto=static', `uci set network.wan.ipaddr=${n.address.split('/')[0]}`, `uci set network.wan.netmask=${n.mask}`, `uci set network.wan.gateway=${n.gateway}`, 'uci -q delete network.wan.dns', 'uci add_list network.wan.dns=9.9.9.9',
       ...(n.six ? ['uci set network.wan6=interface', "uci set network.wan6.device='@wan'", 'uci set network.wan6.proto=static', `uci set network.wan6.ip6addr=${n.six.address}`, `uci set network.wan6.ip6gw=${n.six.gateway}`, `uci set network.wan6.ip6prefix=${n.six.prefix}`, 'uci set network.lan.ip6assign=64'] : []),
       'uci commit network', '/etc/init.d/network restart'].join('\n') },
     ...(n.extras.length ? ['The extra addresses need no address on the router. In a port forward, enter one as “External IP address”.'] : []),
     'Forward ports under Network, Firewall, Port Forwards.',
   ] },
   mikrotik: { name: 'MikroTik (CHR)', steps: (n) => [
-    `${cards} CHR has no firewall rules when it is new. Add them first: with this setup, every port of your public address reaches it. Then:`,
+    `${cards} A new CHR has no password and no firewall rules, and with this setup almost every port of your public address reaches it. Set both before you connect its WAN. Then:`,
     { code: ['/ip dhcp-client remove [find interface=ether1]', `/ip address add address=${n.address} interface=ether1`, `/ip route add gateway=${n.gateway}`, '/ip firewall nat add chain=srcnat out-interface=ether1 action=masquerade',
       ...(n.six ? [`/ipv6 address add address=${n.six.address} interface=ether1 advertise=no`, `/ipv6 route add dst-address=::/0 gateway=${n.six.gateway}`, `/ipv6 address add address=${n.six.lan} interface=ether2 advertise=yes`] : [])].join('\n') },
     ...(n.extras.length ? ['The extra addresses need no address on the router. In a dst-nat rule, enter one as “dst-address”.'] : []),

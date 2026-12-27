@@ -17,7 +17,7 @@ export interface NetFile {
   /** Every IPv6 address in the file, with its interface. */
   ranges6: { name: string; prefix: Prefix6 }[]
   names: string[]
-  /** Bridges without a network card. */
+  /** Bridges without a network card and an address. */
   lonely: string[]
   ranges: Prefix[]
   /** What this tool added before: it can be pasted again to add an address. */
@@ -74,7 +74,7 @@ export function readFile(text: string): NetFile | null {
     const name = s.head[1] ?? '', body = lines.slice(s.at + 1, s.end).map((l) => l.trim().split(/\s+/))
     names.push(name)
     const get = (k: string) => body.find((w) => w[0] === k)?.slice(1).join(' ') ?? ''
-    if ((get('bridge-ports') || get('bridge_ports')) === 'none' && !lonely.includes(name)) lonely.push(name)
+    if ((get('bridge-ports') || get('bridge_ports')) === 'none' && !get('address') && !lonely.includes(name)) lonely.push(name)
     if (s.head[2] === 'inet6') {
       const mine: Prefix6[] = []
       for (const w of body.filter((x) => x[0] === 'address')) { const [a, b] = (w[1] ?? '').split('/'), p = parsePrefix6(`${a}/${b ?? (get('netmask') || 128)}`); if (p) mine.push(p) }

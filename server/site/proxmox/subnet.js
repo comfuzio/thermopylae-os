@@ -1,9 +1,9 @@
 // Made from web/src/lib/subnet.ts by web/build-site.ts. Change it there.
 // Addresses from a provider: which there are, which cannot be used and why, and
 // what to write on a Proxmox VE host. SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatIP, parseIP, parsePrefix } from './ip.js?82d0cd5e'
-import { formatIP6, isUsual, parsePrefix6 } from './ip6.js?82d0cd5e'
-import { bridgeFor, cable, link6, linkFor, onCable, toGuests, toRouter, trouble6,                         } from './proxmox.js?82d0cd5e'
+import { formatIP, parseIP, parsePrefix } from './ip.js?d85455db'
+import { formatIP6, isUsual, parsePrefix6 } from './ip6.js?d85455db'
+import { bridgeFor, cable, link6, linkFor, onCable, toGuests, toRouter, trouble6,                         } from './proxmox.js?d85455db'
 
 /** routed: the host passes every address on to the router. bridge: the host has the
  * subnet on a bridge, and virtual machines take addresses. line: the provider's

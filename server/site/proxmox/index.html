@@ -35,7 +35,7 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; font-si
 summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
 </style>
-<script type="module" src="/proxmox/page.js?82d0cd5e"></script>
+<script type="module" src="/proxmox/page.js?d85455db"></script>
 </head>
 <body>
 <header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
@@ -89,7 +89,7 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
       <p>Address <strong class="mono" id="address"></strong><br>Gateway <strong class="mono" id="via"></strong></p>
       <div id="torouter6" hidden><p style="margin-top:12px">And for IPv6. The host keeps one address of the subnet for itself, the one that ends in ::2 if you did not choose another:</p>
         <p>IPv6 subnet for your networks <strong class="mono" id="prefix6"></strong><br>IPv6 gateway <strong class="mono" id="via6"></strong><br>IPv6 address of the router <strong class="mono" id="address6"></strong></p><p class="soft small" style="margin-top:10px">From behind the router, the host does not answer at that address. There, use its private one, <span class="mono" id="hostprivate"></span>.</p></div>
-      <div id="second" hidden><p style="margin-top:12px">Its second network card, the LAN, goes to <code id="lanname"></code>. Connect your other virtual machines there, too.</p></div>
+      <div id="second" hidden><p style="margin-top:12px">Its other network card, the LAN, goes to <code id="lanname"></code>. Connect your other virtual machines there, too.</p></div>
       <div class="field" style="margin-top:18px"><label for="router">Which router is it?</label><select id="router"></select></div>
       <ol id="routersteps" class="steps"></ol>
       <p class="soft small" id="untested">These steps follow the router’s own documents. We test with thermopylae-os, so <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">tell us</a> if one is wrong.</p></div>

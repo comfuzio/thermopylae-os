@@ -1,9 +1,9 @@
 // The page for new Proxmox servers. Everything happens here, in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatIP, parseIP } from './ip.js?82d0cd5e'
-import { bridgeFor, changes, commands, inner, lanFor, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?82d0cd5e'
-import { checks, routers } from './routers.js?82d0cd5e'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?82d0cd5e'
+import { formatIP, parseIP } from './ip.js?d85455db'
+import { bridgeFor, changes, commands, inner, lanFor, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?d85455db'
+import { checks, routers } from './routers.js?d85455db'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?d85455db'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }

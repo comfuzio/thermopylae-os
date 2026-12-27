@@ -2,8 +2,8 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?82d0cd5e'
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?82d0cd5e'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?d85455db'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?d85455db'
 
 /** The way out of the host. address is empty if DHCP gives it. */
 
@@ -52,7 +52,7 @@ export function readFile(text        )                 {
     const name = s.head[1] ?? '', body = lines.slice(s.at + 1, s.end).map((l) => l.trim().split(/\s+/))
     names.push(name)
     const get = (k        ) => body.find((w) => w[0] === k)?.slice(1).join(' ') ?? ''
-    if ((get('bridge-ports') || get('bridge_ports')) === 'none' && !lonely.includes(name)) lonely.push(name)
+    if ((get('bridge-ports') || get('bridge_ports')) === 'none' && !get('address') && !lonely.includes(name)) lonely.push(name)
     if (s.head[2] === 'inet6') {
       const mine            = []
       for (const w of body.filter((x) => x[0] === 'address')) { const [a, b] = (w[1] ?? '').split('/'), p = parsePrefix6(`${a}/${b ?? (get('netmask') || 128)}`); if (p) mine.push(p) }

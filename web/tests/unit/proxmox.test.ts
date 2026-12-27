@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { bridgeFor, changes, linkFor, onCable, parseKeep, plainFile, readFile, subnet6, taken, toGuests, toRouter, trouble6 } from '../../src/lib/proxmox.ts'
+import { bridgeFor, changes, inner, lanFor, linkFor, onCable, parseKeep, plainFile, readFile, subnet6, taken, toGuests, toRouter, trouble6 } from '../../src/lib/proxmox.ts'
 
 const pve = `auto lo
 iface lo inet loopback
@@ -156,4 +156,23 @@ it('shows what changes, and only that', () => {
   expect(now.filter((l) => !l.mark).map((l) => l.text)).toEqual(pve.trimEnd().split('\n'))
   expect(changes('a\nb\nc', 'a\nx\nc').map((l) => l.mark + l.text)).toEqual(['a', '-b', '+x', 'c'])
   expect(changes(pve, pve).every((l) => !l.mark)).toBe(true)
+})
+
+describe('the bridge behind the router', () => {
+  it('comes once, stays, and is not mistaken for ours', () => {
+    for (const x of [pve, card]) {
+      const f = readFile(x)!, name = lanFor(f)
+      expect(inner(f)).toBe('')
+      const one = toRouter(f, [], true, usual, '', true), again = readFile(one)!
+      expect(one.split(`auto ${name}\n`)).toHaveLength(2)
+      expect(name).not.toBe(bridgeFor(f))
+      expect(inner(again)).toBe(name)
+      expect(toRouter(again, [], true, usual, '', true)).toBe(one)
+      expect(toRouter(again, [], true, usual)).toBe(one)
+      expect(toRouter(f, [], true, usual)).not.toContain('bridge-vids')
+    }
+  })
+  it('leaves a bridge alone on which the host has an address', () => {
+    expect(inner(readFile(pve + '\nauto vmbr1\niface vmbr1 inet static\n\taddress 10.0.0.1/24\n\tbridge-ports none\n')!)).toBe('')
+  })
 })
