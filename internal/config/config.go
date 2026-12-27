@@ -34,6 +34,7 @@ type Config struct {
 	Lists     []List         `json:"lists,omitempty"`
 	Forwards  []Forward      `json:"forwards,omitempty"`
 	Firewall  []FirewallRule `json:"firewall,omitempty"`
+	Countries *Countries     `json:"countries,omitempty"` // see countries.go
 	DNS       DNS            `json:"dns,omitzero"`
 	Alerts    Alerts         `json:"alerts,omitzero"`
 
@@ -193,6 +194,8 @@ type Forward struct {
 	ToPort   int        `json:"to_port"`
 	// From names the lists that may connect. Empty means everyone.
 	From []string `json:"from,omitempty"`
+	// Countries limits it further, by where a visitor is.
+	Countries CountryRule `json:"countries,omitzero"`
 }
 
 // FirewallRule allows or blocks traffic between networks. Networks can reach
@@ -725,6 +728,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateAlerts()...)
 	errs = append(errs, c.validateBlocking(nets)...)
+	errs = append(errs, c.validateCountries(nets)...)
 	errs = append(errs, c.validateDisks()...)
 	errs = append(errs, c.validateGameCache()...)
 	return errors.Join(errs...)

@@ -56,12 +56,15 @@ export interface VPN {
 /** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
 export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; off?: boolean; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
 /** A WireGuard server, for your own phone or laptop. quiet: no alert when a device connects from a new network. */
-export interface WireGuard { name: string; off?: boolean; quiet?: boolean; wans?: string[]; port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
+export interface WireGuard { name: string; countries?: CountryRule; off?: boolean; quiet?: boolean; wans?: string[]; port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
 export interface Group { name: string; members: Member[]; when_all_down?: 'block' | 'default' }
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
 export interface List { name: string; presets?: string[]; entries?: string[] }
-export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
+/** From which countries: only some, or all but some. Codes such as GR. */
+export interface CountryRule { only?: string[]; except?: string[] }
+export interface Countries { networks?: { network: string; block: string[] }[]; allow?: string[] }
+export interface Forward { countries?: CountryRule; wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
 export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency'
@@ -111,6 +114,7 @@ export interface Config {
   containers?: Container[]
   disks?: Disk[]
   game_cache?: GameCache
+  countries?: Countries
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
 }
@@ -208,6 +212,15 @@ export interface DNSStatus {
   lists: { name: string; title: string; url: string; entries: number; updated?: string; tried?: string; error?: string; problem?: string }[]
   presets: BlockPreset[]
 }
+export interface CountryRuleStatus { kind: 'forward' | 'wireguard' | 'network'; name: string; codes: string[]; only: boolean }
+export interface CountriesStatus {
+  data: { month?: string; updated?: string; tried?: string; error?: string; ready: boolean; countries: number }
+  continents: { name: string; countries: string[] }[]
+  rules: (CountryRuleStatus & { refused: number })[]
+  /** A device is there if one of yours wanted to go out. */
+  refused: { time: string; address: string; country?: string; device?: string; protocol: string; port: number }[]
+}
+export interface CountryAnswer { address: string; country?: string; never: boolean; refused: CountryRuleStatus[] }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
 export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }

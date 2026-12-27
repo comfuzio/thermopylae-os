@@ -4,9 +4,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
-export interface Control { arch?: string; cacheDown?: boolean;
+export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -406,6 +406,27 @@ class Router {
         : { name: l.name, title: presets.find((p) => p.name === l.preset)?.title ?? l.url!, url: l.url ?? '', entries: presets.find((p) => p.name === l.preset)?.names ?? 1200, updated: day, tried: day }),
     }
   }
+  /** What the country rules do, as compile.CountryRules names them. */
+  countries(): CountriesStatus {
+    const c = this.config, was = (s: number) => new Date(Date.now() - s * 1000).toISOString(), on = !this.control.noCountries
+    const rule = (kind: 'forward' | 'wireguard' | 'network', name: string, x: CountryRule | undefined, refused: number) => (x ? [{ kind, name, codes: x.only ?? x.except ?? [], only: !!x.only, refused }] : [])
+    const rules = [
+      ...(c.forwards ?? []).flatMap((f) => rule('forward', `${f.wan} ${f.protocol.toUpperCase()} ${f.port}`, f.countries, 1843)), ...(c.wireguard ?? []).filter((w) => !w.off).flatMap((w) => rule('wireguard', w.name, w.countries, 212)),
+      ...(c.countries?.networks ?? []).flatMap((n) => rule('network', n.network, { except: n.block }, 37)),
+    ]
+    return {
+      data: on ? { month: '2026-12', updated: was(9 * 86400), tried: was(3600), ready: true, countries: 250 } : { ready: false, countries: 0, ...(rules.length ? { tried: was(60), error: 'dial tcp: lookup download.db-ip.com: no such host' } : {}) },
+      continents: [
+        { name: 'europe', countries: ['AT', 'CH', 'CY', 'DE', 'FR', 'GB', 'GR', 'IT', 'NL', 'RU', 'SE'] }, { name: 'asia', countries: ['CN', 'IN', 'JP', 'KP', 'KR', 'SG'] },
+        { name: 'north_america', countries: ['CA', 'MX', 'US'] }, { name: 'south_america', countries: ['AR', 'BR'] }, { name: 'africa', countries: ['CI', 'EG', 'ZA'] }, { name: 'oceania', countries: ['AU', 'NZ'] },
+        { name: 'eu', countries: ['AT', 'CY', 'DE', 'FR', 'GR', 'IT', 'NL', 'SE'] },
+      ], rules,
+      refused: [
+        ...(rules.some((r) => r.kind !== 'network') ? [{ time: was(12), address: '203.0.113.77', country: 'BR', protocol: 'tcp', port: 443 }, { time: was(95), address: '2001:db8:77::5', country: 'US', protocol: 'tcp', port: 443 }, { time: was(340), address: '198.51.100.201', protocol: 'udp', port: 51820 }] : []),
+        ...(rules.some((r) => r.kind === 'network') ? [{ time: was(41), address: '203.0.113.12', country: 'CN', device: this.clients().find((x) => x.hostname === 'camera-door')!.ip, protocol: 'tcp', port: 8883 }] : []),
+      ].sort((a, b) => b.time.localeCompare(a.time)),
+    }
+  }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
     const wave = (period: number, shift: number) => 0.5 + 0.5 * Math.sin((s + shift) / period)
@@ -786,6 +807,13 @@ export function mock(): Plugin {
       case 'GET /api/dns': return send(200, r.dns())
       case 'POST /api/dns/pause': r.pausedUntil = body.minutes ? Date.now() + body.minutes * 60_000 : 0; return send(204)
       case 'POST /api/dns/update': return r.dns().on ? send(204) : fail(422, 'no network uses a list')
+      case 'GET /api/countries': return send(200, r.countries())
+      case 'POST /api/countries/update': r.control.noCountries = false; return send(204)
+      case 'POST /api/countries/find': {
+        if (!/^[0-9.]+$|:/.test(body.address)) return fail(400, `${body.address} is not an address`)
+        const country = body.address.startsWith('203.0.113.') ? 'BR' : body.address.startsWith('192.0.2.') ? 'GR' : undefined, never = body.address.startsWith('10.')
+        return send(200, { address: body.address, ...(country ? { country } : {}), never, refused: never ? [] : r.countries().rules.filter((x) => x.codes.includes(country ?? '') !== x.only).map(({ refused: _, ...x }) => x) })
+      }
       case 'GET /api/tools': return send(200, { last: r.tools() })
       case 'POST /api/tools':
         if (r.tool?.state === 'running') return fail(409, 'another test is still running, please stop it first')

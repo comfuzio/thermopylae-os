@@ -163,7 +163,7 @@ func endConnections(l []tracked) error {
 // judged tells whether a change can refuse what was allowed.
 func judged(was, now *config.Config) bool {
 	key := func(c *config.Config) string {
-		return fmt.Sprintf("%+v", []any{c.Firewall, c.Forwards, c.Networks, c.Lists, c.Containers, c.DNS.Blocking, c.DNS.Servers})
+		return fmt.Sprintf("%+v", []any{c.Firewall, c.Forwards, c.Networks, c.Lists, c.Containers, c.DNS.Blocking, c.DNS.Servers, compile.CountryRules(c), compile.CountryAllow(c)})
 	}
 	return was != nil && key(was) != key(now)
 }
@@ -179,7 +179,9 @@ func (d *Daemon) cutRefused(was, now *config.Config) {
 	if !judged(was, now) {
 		return
 	}
-	l := notAllowed(connections(), compile.NewJudge(was, d.nets6, current), compile.NewJudge(now, d.nets6, current))
+	where, done := whereabouts()
+	defer done()
+	l := notAllowed(connections(), compile.NewJudge(was, d.nets6, current, where), compile.NewJudge(now, d.nets6, current, where))
 	if err := endConnections(l); err != nil {
 		log.Printf("open connections that the new rules refuse: %v", err)
 		return

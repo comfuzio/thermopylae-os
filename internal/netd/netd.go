@@ -108,6 +108,7 @@ type Daemon struct {
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	csWake             chan struct{}     // asks CrowdSec for its list at once
+	abroad             string            // what the table of countries was made from
 	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	fast               string            // the cards on the fast path, see fastPath
@@ -235,6 +236,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 		return nil, err
 	}
 	if err := havePackages(c); err != nil {
+		return nil, err
+	}
+	if err := countriesFit(c); err != nil {
 		return nil, err
 	}
 	ls, err := links()
@@ -493,6 +497,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			stale = append(stale, e.Path)
 		}
 	}
+	// Before the rules that open a port: nobody shall slip in between.
+	if err := d.byCountry(c); err != nil {
+		return err
+	}
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
@@ -620,6 +628,7 @@ func (d *Daemon) Reconcile() {
 		d.listed = now
 	}
 	d.refreshBlocking()
+	d.refreshCountries()
 	d.applyPause()
 	d.fastPath(d.cfg)
 	ls, err := links()
@@ -1078,6 +1087,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	if err := blockLists(c); err != nil {
 		return err
 	}
+	if err := wantCountries(c); err != nil {
+		return err
+	}
 	zones, err := d.writeZones(c) // before the DNS server, which cannot start without them
 	if err != nil {
 		return err
@@ -1172,6 +1184,9 @@ func (d *Daemon) factory() error {
 	d.guard.Set(nil)
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
+	if err := d.byCountry(new(config.Config)); err != nil {
+		log.Print(err)
+	}
 	containers(new(config.Config))
 	disks(new(config.Config))
 	if ls, err := links(); err == nil {

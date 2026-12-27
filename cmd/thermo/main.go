@@ -97,6 +97,11 @@ const usage = `thermo: manage this router
   thermo dns                    DNS blocking: lists, what devices asked, what was blocked
   thermo dns pause MINUTES|off  turn blocking off for a while, or on again
   thermo dns update             download the block lists again now
+  thermo countries              which countries are refused, and who was
+  thermo countries find ADDRESS in which country an address is
+  thermo countries update [FILE]
+                                look for new data now, or take it from a file:
+                                dbip-country-lite of DB-IP
   thermo tv                     which TV channels your networks watch
   thermo container              the containers on this router, and how they are
   thermo container restart|update|logs NAME
@@ -146,7 +151,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "countries": countriesCommand, "countries-update": countriesUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
 		"tools-run": func([]string) error { return tools.Run() },
 		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
@@ -307,6 +312,16 @@ func runNetd([]string) error {
 			return nil, d.Pause(minutes)
 		case "dns-update":
 			return nil, d.UpdateLists()
+		case "countries":
+			return d.Countries(), nil
+		case "country":
+			var address string
+			if err := decode(&address); err != nil {
+				return nil, err
+			}
+			return d.Country(address)
+		case "countries-update":
+			return nil, d.UpdateCountries()
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -335,7 +350,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update":
 			return serve(op, decode)
 		case "config":
 			var gen int

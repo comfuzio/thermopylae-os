@@ -51,6 +51,9 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `GET /api/dns` | | DNS blocking: `{on, paused_until, counting, counts, lists, presets}`, see below |
 | `POST /api/dns/pause` | `{minutes}`, 1 to 1440, or 0 to block again | 204 |
 | `POST /api/dns/update` | | 204. The lists are downloaded again in the background |
+| `GET /api/countries` | | Countries: `{data, continents, rules, refused}`. `data` has `ready`, the `month` and an `error` of the last update; each of `rules` how often it `refused`; `refused` whom, in the last hour |
+| `POST /api/countries/find` | `{address}` | `{address, country, never, refused}`: where it is, and the rules that refuse it. `never` means that no rule looks at it |
+| `POST /api/countries/update` | | 204. New data is downloaded in the background, if there is some |
 | `GET /api/packages` | | `{supported, packages, checked, refresh, free_mb}`, see below |
 | `POST /api/packages/fetch` | `{name}`, or `index` to only ask what there is | 204. The download goes on in the background; its progress is in `/api/packages`. Nothing that runs changes |
 | `POST /api/packages/wipe` | `{name}` | 204: the data of a removed package is deleted. 409 while it is installed, or while a change is pending |

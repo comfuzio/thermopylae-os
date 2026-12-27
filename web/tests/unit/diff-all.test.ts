@@ -29,13 +29,13 @@ const everything: Config = {
   through: [{ name: 'tv', port: 'wan1', vlan: 836, as: 36, pbit: 4 }],
   vpns: [{ name: 'sweden', path: 3, via: 'fiber', endpoint: 'vpn.example:51820', public_key: 'pub', private_key: 'hidden', preshared_key: 'hidden', address: '10.64.0.2', address6: 'fd00::2', dns: '10.64.0.1', mtu: 1400, check: ['10.64.0.1'] }],
   wireguard: [{
-    name: 'home', off: true, quiet: true, wans: ['fiber'], port: 51820, host: 'home.example', range: '10.6.0.0/24', range6: 'fd06::/64', private_key: 'hidden',
+    name: 'home', countries: { only: ['GR'], except: ['FR'] }, off: true, quiet: true, wans: ['fiber'], port: 51820, host: 'home.example', range: '10.6.0.0/24', range6: 'fd06::/64', private_key: 'hidden',
     peers: [{ name: 'phone', address: '10.6.0.2', reach: 'networks', networks: ['lan'], public_key: 'peerpub', off: true, private_key: 'hidden', preshared_key: 'hidden' }],
   }],
   groups: [{ name: 'private', members: [{ wan: 'sweden', tier: 1, weight: 2 }], when_all_down: 'block' }],
   rules: [{ network: 'iot', source: '10.0.20.5/32', dest: '192.0.2.0/24', protocol: 'tcp', ports: ['443'], via: 'private' }],
   lists: [{ name: 'office', presets: ['cloudflare'], entries: ['192.0.2.1'] }],
-  forwards: [{ wan: 'fiber', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'] }],
+  forwards: [{ wan: 'fiber', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'], countries: { only: ['GR'], except: ['FR'] } }],
   firewall: [{ from: 'lan', to: 'iot', protocol: 'tcp', ports: ['22'], action: 'accept', to_lists: ['office'] }],
   dns: {
     // The router takes one of these two, not both.
@@ -59,6 +59,7 @@ const everything: Config = {
   }],
   disks: [{ name: 'games', uuid: '0f0e0d0c-0b0a-4908-8706-050403020100' }],
   game_cache: { container: 'web', networks: ['lan'], services: ['steam'], preload: { from: ['steam'], at: '04:00' } },
+  countries: { networks: [{ network: 'iot', block: ['RU'] }], allow: ['192.0.2.9'] },
 }
 
 type Leaf = { path: string; get: () => unknown; set: (v: unknown) => void }

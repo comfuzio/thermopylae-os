@@ -64,7 +64,7 @@ func TestRefused(t *testing.T) {
 		t.Error("when to look")
 	}
 	all := conns(t, browsing, fast, server, pinging, own, ssh)
-	j := func(c *config.Config) *compile.Judge { return compile.NewJudge(c, nil, nil) }
+	j := func(c *config.Config) *compile.Judge { return compile.NewJudge(c, nil, nil, nil) }
 	if got := notAllowed(all, j(was), j(&now)); !reflect.DeepEqual(got, conns(t, fast, server)) {
 		t.Errorf("%+v", got)
 	}
