@@ -1,0 +1,194 @@
+// The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
+// that somebody has, and gives it back with what the router needs. Every other
+// line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatIP, overlap, parseIP, parsePrefix, type Prefix } from './ip.ts'
+
+/** The way out of the host. address is empty if DHCP gives it. */
+export interface Uplink { name: string; address: string; bits: number; gateway: string; bridge: boolean }
+export interface NetFile {
+  /** As it was pasted, without a prompt of the terminal. */
+  pasted: string
+  /** Without what this tool added before. */
+  lines: string[]
+  uplink: Uplink | null
+  names: string[]
+  ranges: Prefix[]
+  /** What this tool added before: it can be pasted again to add an address. */
+  before: { name: string; way: 'routed' | 'bridge'; extras: string[]; keep: string; share: boolean } | null
+  /** Rules that send ports elsewhere already. */
+  forwards: string[]
+  /** Lines at the start that belong to nothing: the file is not whole. */
+  strange: string[]
+}
+/** Ports of its own address that the host keeps. */
+export interface Keep { tcp: string[]; udp: string[] }
+
+const starts = /^\s*(auto|allow-\S+|iface|mapping|source|source-directory|no-auto-down|no-scripts|rename)\b/
+const ours = /\bproto 84\b|\bto-router\b/
+interface Stanza { head: string[]; at: number; end: number }
+
+function stanzas(lines: string[]): Stanza[] {
+  const out: Stanza[] = []
+  lines.forEach((l, i) => {
+    if (starts.test(l)) out.push({ head: l.trim().split(/\s+/), at: i, end: i + 1 })
+    else if (out.length && l.trim() && !l.trim().startsWith('#')) out.at(-1)!.end = i + 1
+  })
+  return out
+}
+
+export function readFile(text: string): NetFile | null {
+  let lines = text.replaceAll('\r', '').split('\n').map((l) => l.trimEnd())
+  // Copied from a terminal, the prompt comes with it.
+  const prompt = /^\S+@\S+[:~ ].*[#$](\s|$)/
+  lines = lines.filter((l) => !prompt.test(l))
+  if (!lines.some((l) => starts.test(l))) return null
+  const pasted = lines.join('\n'), first = lines.findIndex((l) => starts.test(l))
+  const strange = lines.slice(0, first).filter((l) => l.trim() && !l.trim().startsWith('#'))
+  let before: NetFile['before'] = null
+  for (const s of stanzas(lines)) {
+    const body = lines.slice(s.at + 1, s.end)
+    if (s.head[0] !== 'iface' || !body.some((l) => ours.test(l))) continue
+    const all = body.join('\n'), name = s.head[1]!
+    const kept = (p: string) => [...all.matchAll(new RegExp(`-p ${p} -m multiport --dports (\\S+) -j RETURN`, 'g'))].flatMap((m) => m[1]!.split(',').map((x) => x.replace(':', '-')))
+    before = { name, way: /\bMASQUERADE\b/.test(all) ? 'routed' : 'bridge', share: /\bDNAT\b/.test(all), keep: [...kept('tcp'), ...kept('udp').map((x) => `${x}/udp`)].join(', '), extras: [...all.matchAll(/ip route replace (\S+) .*proto 84/g)].map((m) => m[1]!) }
+    // Addresses of a subnet on the bridge itself: 203.0.113.41/29 is of 203.0.113.40/29.
+    for (const m of all.matchAll(/^\s*address (\S+)/gm)) { const p = parsePrefix(m[1]!); if (p && p.bits < 32 && !links.some((l) => overlap(p, parsePrefix(l)!))) before.extras.unshift(`${formatIP(p.first)}/${p.bits}`) }
+    let from = s.at
+    for (let i = from - 1; i >= 0 && (/^\s*(auto|allow-\S+)\b/.test(lines[i]!) && lines[i]!.includes(name) || lines[i]!.startsWith('# Router:')); i--) from = i
+    const rest = lines.slice(from, s.at).filter((l) => /^\s*(auto|allow-\S+)\b/.test(l)).map((l) => l.split(/\s+/).filter((w) => w !== name).join(' ')).filter((l) => l.includes(' '))
+    lines.splice(from, s.end - from, ...rest)
+    break
+  }
+  while (lines.length && !lines.at(-1)!.trim()) lines.pop()
+  let uplink: Uplink | null = null
+  const names: string[] = [], ranges: Prefix[] = []
+  for (const s of stanzas(lines)) {
+    if (s.head[0] !== 'iface') { if (/^(auto|allow-)/.test(s.head[0]!)) names.push(...s.head.slice(1)); continue }
+    const name = s.head[1] ?? '', body = lines.slice(s.at + 1, s.end).map((l) => l.trim().split(/\s+/))
+    names.push(name)
+    const get = (k: string) => body.find((w) => w[0] === k)?.slice(1).join(' ') ?? ''
+    const own: Prefix[] = []
+    for (const w of body.filter((x) => x[0] === 'address')) {
+      const [a = '', b] = (w[1] ?? '').split('/'), m = b ?? get('netmask')
+      const bits = m.includes('.') ? 32 - Math.log2(2 ** 32 - parseIP(m)!) : Number(m || 32), p = parsePrefix(`${a}/${bits}`)
+      if (p) own.push(p)
+    }
+    ranges.push(...own)
+    const gateway = get('gateway'), ports = get('bridge-ports') || get('bridge_ports')
+    if (s.head[2] === 'inet' && !uplink && (parseIP(gateway) !== null && own.length || s.head[3] === 'dhcp')) {
+      uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
+    }
+  }
+  return { pasted, lines, uplink, names, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+}
+
+/** Ports as somebody writes them: "22, 8006, 51820/udp". */
+export function parseKeep(text: string): { keep: Keep; wrong: string[] } {
+  const keep: Keep = { tcp: [], udp: [] }, wrong: string[] = []
+  for (const w of text.split(/[\s,;]+/).filter(Boolean)) {
+    const m = /^(\d{1,5})(?:[-:](\d{1,5}))?(?:\/(tcp|udp))?$/i.exec(w), a = Number(m?.[1]), b = Number(m?.[2] ?? a)
+    if (!m || a < 1 || b > 65535 || a > b) wrong.push(w)
+    else keep[(m[3]?.toLowerCase() ?? 'tcp') as 'tcp' | 'udp'].push(b > a ? `${a}:${b}` : String(a))
+  }
+  return { keep, wrong }
+}
+
+const links = ['172.31.255.0/30', '172.30.255.0/30', '10.255.255.0/30', '192.168.255.0/30']
+/** A private range between host and router that the host does not use yet. */
+export function linkFor(f: NetFile): { net: string; host: string; router: string } {
+  const net = links.find((l) => !f.ranges.some((r) => r.bits > 0 && overlap(r, parsePrefix(l)!))) ?? links[0]!, n = parsePrefix(net)!.first
+  return { net, host: formatIP(n + 1), router: formatIP(n + 2) }
+}
+/** The bridge to the router: the one from before, or the first free name. */
+export function bridgeFor(f: NetFile): string {
+  if (f.before) return f.before.name
+  for (let i = 0; ; i++) if (!f.names.includes(`vmbr${i}`) && !(i === 0 && f.uplink && !f.uplink.bridge)) return `vmbr${i}`
+}
+
+// "ifreload" runs these lines again each time. So each must do no harm twice, and
+// take away what it did before.
+const once = (table: string, chain: string, rule: string, how = '-A') => `iptables -t ${table} -C ${chain} ${rule} 2>/dev/null || iptables -t ${table} ${how} ${chain} ${rule}`
+const some = <T>(l: T[], n: number): T[][] => (l.length ? [l.slice(0, n), ...some(l.slice(n), n)] : [])
+// While a virtual machine is on the bridge, "ifreload" does not run the lines for
+// taking it down. So the rules are in chains of their own, emptied each time.
+const chains = [['PREROUTING', 'to-router'], ['POSTROUTING', 'from-router']] as const
+const emptied = chains.map(([, c]) => `iptables -t nat -N ${c} 2>/dev/null || iptables -t nat -F ${c}`)
+const stanza = (note: string, name: string, addresses: string[], up: string[], down: string[]) => [
+  '', `# Router: ${note}`, `auto ${name}`, `iface ${name} inet static`, ...addresses.map((a) => `\taddress ${a}`), '\tbridge-ports none', '\tbridge-stp off', '\tbridge-fd 0',
+  ...up.map((x) => `\tpost-up ${x}`), ...down.map((x) => `\tpost-down ${x}`),
+]
+const forwarding = (up: Uplink, extras: string[]) => ['echo 1 > /proc/sys/net/ipv4/ip_forward', ...(extras.length ? [`echo 1 > /proc/sys/net/ipv4/conf/${up.name}/proxy_arp`] : [])]
+
+/** The host sends every extra address on to the router and, with share, also the
+ * ports of its own address, except those that it keeps. */
+export function toRouter(f: NetFile, extras: string[], share: boolean, keep: Keep): string {
+  const up = f.uplink!, name = bridgeFor(f), link = linkFor(f)
+  // A device behind the router may ask for the host's address, too. With DHCP it
+  // is not known, and only what comes from outside is sent on.
+  const mine = up.address ? `-d ${up.address}` : `-i ${up.name} -m addrtype --dst-type LOCAL`, zone = '-i fwbr+ -j CT --zone 1'
+  const nat = (chain: string, rule: string) => `iptables -t nat -A ${chain} ${rule}`
+  const returns = (['tcp', 'udp'] as const).flatMap((p) => some(keep[p], 7).map((l) => nat('to-router', `-p ${p} -m multiport --dports ${l.join(',')} -j RETURN`)))
+  return [...f.lines, ...stanza('its WAN is on this bridge', name, [`${link.host}/30`], [
+    ...forwarding(up, extras), ...emptied, ...chains.map(([from, to]) => once('nat', from, `-j ${to}`)),
+    nat('from-router', `-s ${link.net} -o ${up.name} -j MASQUERADE`),
+    ...(share ? [...returns, ...['tcp', 'udp'].map((p) => nat('to-router', `${mine} -p ${p} -j DNAT --to-destination ${link.router}`)), nat('from-router', `-s ${link.net} -d ${link.router} -o ${name} -j MASQUERADE`)] : []),
+    once('raw', 'PREROUTING', zone, '-I'),
+    `ip route flush dev ${name} proto 84`, ...extras.map((x) => `ip route replace ${x} via ${link.router} dev ${name} proto 84`),
+  ], [...chains.flatMap(([from, to]) => [`iptables -t nat -D ${from} -j ${to}`, `iptables -t nat -F ${to}`, `iptables -t nat -X ${to}`]), `iptables -t raw -D PREROUTING ${zone}`]), ''].join('\n')
+}
+
+/** The host is the gateway of a bridge with your addresses. */
+export function toGuests(f: NetFile, extras: string[]): string {
+  const up = f.uplink!, name = bridgeFor(f), all = extras.map((x) => parsePrefix(x)!)
+  const nets = all.filter((p) => p.bits <= 30), single = all.filter((p) => p.bits > 30)
+  return [...f.lines, ...stanza('virtual machines with public addresses are on this bridge', name, [...nets.map((p) => `${formatIP(p.first + 1)}/${p.bits}`), ...(single.length || !nets.length ? [`${up.address}/32`] : [])], [
+    ...forwarding(up, extras), ...emptied, `ip route flush dev ${name} proto 84`, ...single.map((p) => `ip route replace ${formatIP(p.first)}/${p.bits} dev ${name} proto 84`),
+  ], []), ''].join('\n')
+}
+
+/** The bridge that the provider's cable is on. */
+export const cable = (f: NetFile) => (f.uplink?.bridge ? f.uplink.name : f.names.includes('vmbr0') ? bridgeFor(f) : 'vmbr0')
+/** The host's address moves from its network card to a bridge, on which the
+ * router is, too. Nothing changes if it is on a bridge already. */
+export function onCable(f: NetFile): string {
+  const up = f.uplink!
+  if (up.bridge) return [...f.lines, ''].join('\n')
+  const name = cable(f), out = [...f.lines]
+  const mine = stanzas(f.lines).filter((s) => s.head[0] === 'iface' && s.head[1] === up.name)
+  for (const s of mine.reverse()) {
+    const body = out.slice(s.at + 1, s.end).map((l) => l.replaceAll(new RegExp(`(\\bdev|-[io]) ${up.name.replaceAll('.', '\\.')}(?=\\s|$)`, 'g'), `$1 ${name}`))
+    const main = s.head[2] === 'inet'
+    out.splice(s.at, s.end - s.at, ...(main ? [`iface ${up.name} inet manual`, '', `auto ${name}`] : []), `iface ${name} ${s.head.slice(2).join(' ')}`, ...body, ...(main ? [`\tbridge-ports ${up.name}`, '\tbridge-stp off', '\tbridge-fd 0'] : []))
+  }
+  return [...out, ''].join('\n')
+}
+
+/** Extra addresses that the host has or uses itself, outside of what this tool wrote. */
+export const taken = (f: NetFile, extras: string[]) => {
+  const l = extras.map((x) => parsePrefix(x)!)
+  return [...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
+}
+/** A plain file, for a server that is not there yet. */
+export const plainFile = (port: string, address: string, gateway: string) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`
+
+/** What changes from one file to another, line by line. */
+export function changes(from: string, to: string): { mark: '+' | '-' | ''; text: string }[] {
+  const cut = (x: string) => { const l = x.replaceAll('\r', '').split('\n').map((y) => y.trimEnd()); while (l.length && !l.at(-1)) l.pop(); return l }
+  const a = cut(from), b = cut(to), n = a.map(() => b.map(() => 0)), at = (i: number, j: number) => n[i]?.[j] ?? 0
+  for (let i = a.length; i--;) for (let j = b.length; j--;) n[i]![j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1))
+  const out: { mark: '+' | '-' | ''; text: string }[] = []
+  let i = 0, j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push({ mark: '', text: b[j]! }); i++; j++ }
+    else if (j === b.length || (i < a.length && at(i + 1, j) >= at(i, j + 1))) out.push({ mark: '-', text: a[i++]! })
+    else out.push({ mark: '+', text: b[j++]! })
+  }
+  return out
+}
+
+/** On the host. It goes back to the old file by itself, unless somebody still gets in. */
+export const commands = {
+  save: 'cp /etc/network/interfaces /root/interfaces.before\nnano /etc/network/interfaces',
+  apply: "systemd-run --collect --on-active=3min --timer-property=AccuracySec=1s --unit=network-undo sh -c 'cp /root/interfaces.before /etc/network/interfaces; ifreload -a' && ifreload -a",
+  keep: 'systemctl stop network-undo.timer',
+}

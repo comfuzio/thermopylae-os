@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { parseIP } from '../../src/lib/ip.ts'
-import { interfaces, notPublic, parseBlocks, routes, rows, shared, wan, watched, type Plan, type Way } from '../../src/lib/subnet.ts'
+import { parseKeep, plainFile, readFile } from '../../src/lib/proxmox.ts'
+import { interfaces, missing, notPublic, parseBlocks, rows, wan, watched, type Plan, type Way } from '../../src/lib/subnet.ts'
 
-const plan = (text: string, way: Way = 'routed'): Plan => ({ way, host: '198.51.100.10', gateway: '198.51.100.1', port: 'eno1', blocks: parseBlocks(text).blocks })
+const plan = (text: string, way: Way = 'routed', host = '198.51.100.10', gateway = '198.51.100.1'): Plan => ({ way, blocks: parseBlocks(text).blocks, file: readFile(plainFile('eno1', host, gateway)), share: true, keep: parseKeep('22, 8006').keep })
 const roles = (p: Plan) => rows(p).map((r) => r.role).join(' ')
 
 describe('what was pasted', () => {
@@ -28,13 +29,13 @@ describe('what was pasted', () => {
 })
 
 describe('which addresses can be used', () => {
-  it('all of a routed subnet', () => expect(roles(plan('203.0.113.40/29'))).toBe('router free free free free free free free'))
+  it('all of a routed subnet', () => expect(roles(plan('203.0.113.40/29'))).toBe('free free free free free free free free'))
   it('all but three on a bridge', () => expect(roles(plan('203.0.113.40/29', 'bridge'))).toBe('network gateway free free free free free broadcast'))
   it('on the cable of the provider', () => {
-    const p = { ...plan('203.0.113.40/29', 'line'), host: '203.0.113.42', gateway: '203.0.113.41' }
+    const p = plan('203.0.113.40/29', 'line', '203.0.113.42', '203.0.113.41')
     expect(roles(p)).toBe('network gateway host router free free free broadcast')
     expect(wan(p)).toEqual({ address: '203.0.113.43/29', gateway: '203.0.113.41', bridge: 'vmbr0' })
-    expect(interfaces(p)).toContain('address 203.0.113.42/29\n    gateway 203.0.113.41\n    bridge-ports eno1')
+    expect(interfaces(p)).toContain('auto vmbr0\niface vmbr0 inet static\n\taddress 203.0.113.42/32\n\tgateway 203.0.113.41\n\tbridge-ports eno1')
     expect(watched(p)).toEqual(['203.0.113.40/29'])
     expect(watched(plan('203.0.113.40/29', 'bridge'))).toEqual([])
   })
@@ -45,31 +46,20 @@ describe('which addresses can be used', () => {
 })
 
 describe('the Proxmox host', () => {
-  it('passes a subnet on to the router', () => {
-    const p = plan('203.0.113.40/29')
-    expect(routes(p)).toEqual(['203.0.113.40/32 dev vmbr1', '203.0.113.40/29 via 203.0.113.40 dev vmbr1'])
-    expect(wan(p)).toEqual({ address: '203.0.113.40/32', gateway: '198.51.100.10', bridge: 'vmbr1' })
-    expect(interfaces(p)).toContain('iface eno1 inet static\n    address 198.51.100.10/32\n    gateway 198.51.100.1\n')
-    expect(interfaces(p)).toContain('    bridge-ports none\n    bridge-stp off\n    bridge-fd 0\n    post-up ip route replace 203.0.113.40/32 dev vmbr1\n')
+  it('gives the router the same address whatever is added later', () => {
+    const all = ['', '198.51.100.10', '192.0.2.7', '192.0.2.7 203.0.113.40/29'].map((x) => plan(x))
+    for (const p of all) expect(wan(p)).toEqual({ address: '172.31.255.2/30', gateway: '172.31.255.1', bridge: 'vmbr1' })
+    // Its own address is none that it could pass on.
+    expect(all.map((p) => watched(p))).toEqual([[], [], ['192.0.2.7/32'], ['192.0.2.7/32', '203.0.113.40/29']])
+    expect(interfaces(all[1]!)).toBe(interfaces(all[0]!))
+    expect(interfaces(all[3]!)).toContain('ip route replace 203.0.113.40/29 via 172.31.255.2')
   })
-  it('shares its only address', () => {
-    for (const p of [plan(''), plan('198.51.100.10')]) {
-      expect(shared(p)).toBe(true)
-      expect(wan(p)).toEqual({ address: '172.31.255.2/30', gateway: '172.31.255.1', bridge: 'vmbr1' })
-      // Whoever sets this up over the internet must still get in.
-      expect(interfaces(p)).toContain('! --dports 22,8006')
-    }
-  })
-  it('a second single address later is one more line, and the router keeps its own', () => {
-    const one = plan('198.51.100.10 192.0.2.7'), two = plan('198.51.100.10 192.0.2.7 192.0.2.99')
-    expect(routes(one)).toEqual(['192.0.2.7/32 dev vmbr1'])
-    expect(routes(two)).toEqual([...routes(one), '192.0.2.99/32 via 192.0.2.7 dev vmbr1'])
-    expect(wan(two)).toEqual(wan(one))
-    expect(watched(two)).toEqual(['192.0.2.7/32', '192.0.2.99/32'])
-  })
-  it('has the gateway of a bridge itself', () => {
-    expect(interfaces(plan('203.0.113.40/29 192.0.2.7', 'bridge'))).toContain('    address 198.51.100.10/32\n    address 203.0.113.41/29\n    bridge-ports none')
-    expect(routes(plan('203.0.113.40/29 192.0.2.7', 'bridge'))).toEqual(['192.0.2.7/32 dev vmbr1'])
+  it('says what is missing', () => {
+    expect(missing({ ...plan(''), file: null })).toBe('file')
+    expect(missing(plan(''))).toBe('')
+    expect(missing(plan('', 'bridge'))).toBe('blocks')
+    expect(missing(plan('203.0.113.40/29', 'line'))).toBe('inside')
+    expect(missing({ ...plan('192.0.2.7', 'bridge'), file: readFile('iface eth0 inet dhcp') })).toBe('address')
     expect(wan(plan('203.0.113.40/29', 'bridge'))).toBeNull()
   })
 })

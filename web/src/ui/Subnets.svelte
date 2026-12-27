@@ -6,7 +6,8 @@
   import { extras, isService, nameOf, usedExtras, usesOfAddress } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
   import { host as bare, parseIP } from '../lib/ip.ts'
-  import { interfaces, notPublic, parseBlocks, routes, rows, shared, wan, watched, type Plan, type Way } from '../lib/subnet.ts'
+  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, taken } from '../lib/proxmox.ts'
+  import { extra, interfaces, missing, notPublic, parseBlocks, rows, wan, watched, type Plan, type Way } from '../lib/subnet.ts'
   import type { SubnetsStatus } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import AddressUse from './AddressUse.svelte'
@@ -19,16 +20,31 @@
   // What the router watches already is where this begins.
   const known = app.base?.wans.find((w) => w.subnets?.length)
   let text = $state(app.base?.wans.flatMap((w) => w.subnets ?? []).join('\n') ?? '')
-  let way = $state<string>('routed'), host = $state(known?.address?.endsWith('/32') ? known.gateway ?? '' : ''), gateway = $state(''), port = $state('')
+  let way = $state<string>('routed'), old = $state(''), host = $state(''), gateway = $state(''), port = $state(''), share = $state(true), keep = $state('22, 8006')
   let line = $state(known ? nameOf(known) : ''), some = $state(false)
 
   const parsed = $derived(parseBlocks(text))
   const ok = (x: string) => parseIP(x.trim()) !== null
-  const plan = $derived<Plan>({ way: way as Way, host: host.trim(), gateway: gateway.trim(), port: port.trim(), blocks: parsed.blocks })
+  const plain = $derived(ok(host) && ok(gateway) ? plainFile(/^[\w.-]{1,15}$/.test(port.trim()) ? port.trim() : 'eno1', host.trim(), gateway.trim()) : '')
+  const file = $derived(readFile(old.trim() ? old : plain)), ports = $derived(parseKeep(keep))
+  const plan = $derived<Plan>({ way: way as Way, blocks: parsed.blocks, file, share, keep: ports.keep })
   const list = $derived(rows(plan)), usable = $derived(list.filter((r) => r.role === 'free' || r.role === 'router').length)
   const odd = $derived([...new Set(parsed.blocks.map((b) => notPublic(b.first)).filter((x) => x !== ''))])
-  const inBlock = $derived(way !== 'line' || (ok(gateway) && ok(host) && [gateway, host].every((x) => list.some((r) => r.ip === x.trim()))))
-  const ready = $derived(ok(host) && ok(gateway) && (way !== 'line' || (parsed.blocks.length > 0 && inBlock)))
+  const lack = $derived(missing(plan)), ready = $derived(!lack && !(way === 'routed' && share && ports.wrong.length))
+  const next = $derived(ready ? interfaces(plan) : ''), marked = $derived(ready ? changes(old.trim() ? file!.pasted : '', next) : [])
+  const gone = $derived(file?.before ? file.before.extras.filter((x) => { const l = parseBlocks(x).blocks[0]; return l && !parsed.blocks.some((y) => y.first <= l.first && l.last <= y.last) }) : [])
+  const clash = $derived(file ? taken(file, extra(plan)) : [])
+  // A file from here: what it has already is where it goes on.
+  let seen = ''
+  function pasted() {
+    const was = readFile(old)?.before, id = JSON.stringify(was ?? '')
+    if (!was || id === seen) return
+    seen = id
+    const now = parsed.blocks.map((x) => x.text), more = was.extras.filter((x) => !now.includes(x))
+    if (more.length) text = [...more, text.trim()].filter(Boolean).join('\n')
+    if (was.way === 'routed') { share = was.share; if (was.keep) keep = was.keep }
+    way = was.way
+  }
   const net = $derived(wan(plan))
   const target = $derived(lines.find((w) => nameOf(w) === line) ?? lines[0])
   const want = $derived(watched(plan))
@@ -67,40 +83,51 @@
 </script>
 <section class="card pad stack" aria-labelledby="subnets">
   <div><h2 id="subnets">{T.title}</h2><p class="soft text">{T.intro}</p></div>
+  <Field label={T.file} hint={T.fileHint} error={old.trim() && !file ? T.notFile : ''}>{#snippet children(a)}<textarea {...a} bind:value={old} oninput={pasted} rows="7" spellcheck="false" autocapitalize="none" class="mono" placeholder={'auto lo\niface lo inet loopback\n\nauto vmbr0\niface vmbr0 inet static\n        address …'}></textarea>{/snippet}</Field>
+  {#if old.trim() && file}
+    {#if file.uplink}<p class="small" role="status">{T.found(file.uplink.name, file.uplink.address, file.uplink.gateway)}{#if file.before} {T.foundBefore(file.before.name)}{/if}</p>{:else}<p class="note warn small">{T.noUplink}</p>{/if}
+    {#if file.strange.length}<p class="note warn small">{T.strange(file.strange[0]!)}</p>{/if}
+    {#if file.forwards.length && way === 'routed'}<div class="note warn small"><p>{T.forwards}</p><ul>{#each file.forwards as f (f)}<li class="mono">{f}</li>{/each}</ul></div>{/if}
+  {:else if !old.trim()}
+    <details><summary>{T.noFile}</summary><div class="three">
+      <Field label={T.host} hint={T.hostHint} error={host.trim() && !ok(host) ? t.errors.ip : ''}>{#snippet children(a)}<input {...a} bind:value={host} spellcheck="false" autocomplete="off" />{/snippet}</Field>
+      <Field label={T.gateway} hint={T.gatewayHint} error={gateway.trim() && !ok(gateway) ? t.errors.ip : ''}>{#snippet children(a)}<input {...a} bind:value={gateway} spellcheck="false" autocomplete="off" />{/snippet}</Field>
+      <Field label={T.port} hint={T.portHint}>{#snippet children(a)}<input {...a} bind:value={port} placeholder="eno1" spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
+    </div></details>
+  {/if}
   <Field label={T.yours} hint={T.yoursHint} error={parsed.wrong.length ? T.wrong(parsed.wrong.join(', ')) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} rows="3" spellcheck="false" placeholder={'203.0.113.40/29\n192.0.2.7'}></textarea>{/snippet}</Field>
+  {#if gone.length}<p class="note warn small">{T.lost(gone.join(', '))}</p>{/if}
+  {#if clash.length}<p class="note warn small">{T.taken(clash.join(', '))}</p>{/if}
   {#if parsed.moved.length}<p class="small soft">{T.moved(parsed.moved.join(', '))}</p>{/if}
   {#if parsed.six}<p class="note small">{T.six}</p>{/if}
   {#each odd as o (o)}<p class="note warn small">{T.odd[o]}</p>{/each}
   <fieldset><legend>{T.how}</legend>
     {#each ['routed', 'bridge', 'line'] as const as w (w)}<Check type="radio" value={w} label={T.ways[w][0]!} hint={T.ways[w][1]!} bind:group={way} />{/each}
   </fieldset>
-  <div class="three">
-    <Field label={T.host} hint={T.hostHint} error={host.trim() && !ok(host) ? t.errors.ip : ''}>{#snippet children(a)}<input {...a} bind:value={host} spellcheck="false" autocomplete="off" />{/snippet}</Field>
-    <Field label={T.gateway} hint={T.gatewayHint} error={gateway.trim() && !ok(gateway) ? t.errors.ip : ''}>{#snippet children(a)}<input {...a} bind:value={gateway} spellcheck="false" autocomplete="off" />{/snippet}</Field>
-    <Field label={T.port} hint={T.portHint}>{#snippet children(a)}<input {...a} bind:value={port} placeholder="eno1" spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
-  </div>
-  {#if way === 'line' && ok(host) && ok(gateway) && !inBlock}<p class="note warn small">{T.notInside}</p>{/if}
+  {#if way === 'routed'}
+    <Check label={T.share} hint={T.shareHint} bind:checked={share} />
+    {#if share}<Field label={T.keep} hint={T.keepHint} error={ports.wrong.length ? T.badKeep(ports.wrong.join(', ')) : ''}>{#snippet children(a)}<input {...a} bind:value={keep} spellcheck="false" autocomplete="off" />{/snippet}</Field>
+      {#if !ports.keep.tcp.length}<p class="note warn small">{T.noKeep}</p>{/if}{/if}
+  {/if}
 
   {#if ready}
     <h3>{T.stepHost}</h3>
-    {#if shared(plan)}<p>{T.shared}</p>{:else if way === 'routed'}<p>{T.routed}</p>{/if}
-    <p class="note warn small">{T.careful}</p>
-    <p>{T.file} <code>/etc/network/interfaces</code></p>
-    <div class="code"><Copy block text={interfaces(plan)} what="/etc/network/interfaces" /></div>
-    {#if way !== 'line'}<p>{T.file} <code>/etc/sysctl.d/90-forward.conf</code></p><div class="code"><Copy block text="net.ipv4.ip_forward = 1" what="/etc/sysctl.d/90-forward.conf" /></div>{/if}
-    <p>{T.apply}</p>
-    <div class="code"><Copy block text={way === 'line' ? 'ifreload -a' : 'sysctl --system && ifreload -a'} what={T.command} /></div>
+    {#if marked.every((l) => !l.mark)}<p>{T.same}</p>{:else}
+      <p class="note warn small">{T.careful}</p>
+      <p>{T.save}</p><div class="code"><Copy block text={commands.save} what={T.command} /></div>
+      <p>{T.newFile}</p>
+      <div class="code file"><Copy block text={next} what="/etc/network/interfaces">{#each marked as l, i (i)}<span class="line" class:new={l.mark === '+'} class:gone={l.mark === '-'}>{l.text || ' '}</span>{/each}</Copy></div>
+      <p>{T.apply}</p><div class="code"><Copy block text={commands.apply} what={T.command} /></div>
+      <p>{T.confirm}</p><div class="code"><Copy block text={commands.keep} what={T.command} /></div>
+    {/if}
     <h3>{net ? T.stepRouter : T.stepGuests}</h3>
     {#if net}
       <p>{T.card(net.bridge)} <a href="/settings/internet">{t.nav.internet}</a></p>
       <dl><dt>{T.address}</dt><dd><Copy text={net.address} what={T.address} /></dd><dt>{T.gatewayOf}</dt><dd><Copy text={net.gateway} what={T.gatewayOf} /></dd></dl>
-    {:else}<p>{T.guests(plan.host)}</p>{/if}
-    <details><summary>{T.more}</summary>
-      <p>{T.moreText}</p>
-      {#if routes(plan).length}<div class="code"><Copy block text={routes(plan).map((r) => `ip route replace ${r}`).join('\n')} what={T.command} /></div>{/if}
-      <ul>{#each T.moreNotes as n (n)}<li>{n}</li>{/each}</ul>
-    </details>
-  {:else}<p class="soft">{T.fill}</p>{/if}
+    {:else}<p>{T.guests(bridgeFor(file!), file!.uplink!.address)}</p>{/if}
+    <details><summary>{T.more}</summary><ul>{#each T.moreNotes.slice(0, way === 'routed' ? 4 : 1) as n (n)}<li>{n}</li>{/each}</ul></details>
+    {#if way === 'routed'}<details><summary>{T.why}</summary><p>{T.whyText}</p></details>{/if}
+  {:else if lack}<p class="soft">{T.missing[lack]}</p>{/if}
   <details><summary>Hetzner</summary><ul>{#each T.hetzner as n (n)}<li>{n}</li>{/each}</ul>
     <p class="small"><a href="https://docs.hetzner.com/robot/dedicated-server/ip/additional-ip-adresses/" target="_blank" rel="noreferrer">{T.hetznerIPs}</a>, <a href="https://community.hetzner.com/tutorials/install-and-configure-proxmox_ve" target="_blank" rel="noreferrer">{T.hetznerProxmox}</a></p></details>
 
@@ -135,6 +162,7 @@
   legend { font-weight: 500; padding: 0; margin-bottom: 4px; } summary { cursor: pointer; } .wrap { flex-wrap: wrap; } select { width: auto; } details .code, details p { margin-top: 8px; }
   .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: start; }
   .code { background: var(--hover); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 13px; }
+  .file { max-height: 460px; overflow: auto; } .line { display: block; } .new { background: color-mix(in srgb, var(--good) 20%, transparent); } .gone { text-decoration: line-through; opacity: 0.55; user-select: none; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; } dt { color: var(--soft); }
   .list { max-height: 520px; overflow: auto; margin: 0 -18px -16px; border-top: 1px solid var(--line); }
 </style>

@@ -2,10 +2,13 @@
 // Addresses from a provider: which there are, which cannot be used and why, and
 // what to write on a Proxmox VE host. SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatIP, parseIP, parsePrefix } from './ip.js'
+import { bridgeFor, cable, linkFor, onCable, toGuests, toRouter,                         } from './proxmox.js'
 
 /** routed: the host passes every address on to the router. bridge: the host has the
  * subnet on a bridge, and virtual machines take addresses. line: the provider's
  * gateway is inside the subnet, on the cable. */
+
+const own = (p      ) => p.file?.uplink?.address ?? ''
 
 const mask = (s        ) => { const n = parseIP(s); if (n === null) return null; const inv = 2 ** 32 - 1 - n; return Number.isInteger(Math.log2(inv + 1)) ? 32 - Math.log2(inv + 1) : null }
 export const say = (first        , bits        ) => `${formatIP(first)}/${bits}`
@@ -38,13 +41,13 @@ export function notPublic(n        )                                            
   return ['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '224.0.0.0/3'].some((r) => inside(n, r)) ? 'special' : ''
 }
 
-/** The address that the router has itself: the first that is free. */
-export function routerIP(p      )                {
+/** On the provider's cable, the address that the router has itself: the first that is free. */
+function routerIP(p      )                {
   for (const b of p.blocks) for (const r of rowsOf(p, b)) if (r.role === 'free') return parseIP(r.ip)
   return null
 }
 function rowsOf(p      , b       )        {
-  const host = parseIP(p.host), gateway = parseIP(p.gateway), out        = []
+  const host = parseIP(own(p)), gateway = parseIP(p.file?.uplink?.gateway ?? ''), out        = []
   for (let n = b.first; n <= b.last; n++) {
     // A /31 has only two ends, and a single address nothing around it.
     const ends = p.way !== 'routed' && b.bits <= 30
@@ -56,51 +59,33 @@ function rowsOf(p      , b       )        {
 }
 /** Every address, with what it is for. */
 export function rows(p      )        {
-  const mine = p.way === 'bridge' ? null : routerIP(p)
+  const mine = p.way === 'line' ? routerIP(p) : null
   return p.blocks.flatMap((b) => rowsOf(p, b)).map((r) => (mine !== null && r.ip === formatIP(mine) ? { ...r, role: 'router'          } : r))
 }
 
-/** The blocks without the host's own address, if that is one of them alone. */
-const others = (p      ) => p.blocks.filter((b) => !(b.bits === 32 && formatIP(b.first) === p.host))
-/** With one address only, the host shares it with the router. */
-export const shared = (p      ) => p.way !== 'line' && !others(p).length
-/** Between host and router, if they share an address. */
-export const link = { host: '172.31.255.1', router: '172.31.255.2', net: '172.31.255.0/30' }
+/** The addresses besides the host's own, if that is one of them alone. */
+export const extra = (p      ) => p.blocks.filter((b) => !(b.bits === 32 && formatIP(b.first) === own(p))).map((b) => b.text)
 
-/** The routes to the extra addresses, as arguments of "ip route replace". */
-export function routes(p      )           {
-  const me = routerIP(p)
-  if (p.way === 'line' || shared(p) || me === null) return []
-  if (p.way === 'bridge') return others(p).filter((b) => b.bits >= 31).map((b) => `${b.text} dev vmbr1`)
-  const ip = formatIP(me)
-  return [`${ip}/32 dev vmbr1`, ...others(p).filter((b) => b.text !== `${ip}/32`).map((b) => `${b.text} via ${ip} dev vmbr1`)]
+/** What is still missing before the file can be written. */
+export function missing(p      )                                                {
+  const up = p.file?.uplink
+  if (!up) return 'file'
+  if (p.way === 'routed') return ''
+  if (!up.address) return 'address'
+  if (!extra(p).length) return 'blocks'
+  const list = rows(p)
+  return p.way === 'line' && ![up.address, up.gateway].every((x) => list.some((r) => r.ip === x)) ? 'inside' : ''
 }
+/** The new /etc/network/interfaces of the host. */
+export const interfaces = (p      ) => (p.way === 'line' ? onCable(p.file ) : p.way === 'bridge' ? toGuests(p.file , extra(p)) : toRouter(p.file , extra(p), p.share, p.keep))
 
-/** /etc/network/interfaces of the Proxmox host. */
-export function interfaces(p      )         {
-  const port = p.port || 'PORT', out = ['auto lo', 'iface lo inet loopback', '']
-  const bridge = (name        , ports        , address          , more           = []) => [`auto ${name}`, `iface ${name} inet static`, ...address.map((a) => `    address ${a}`), ...more.filter((x) => x.startsWith('gateway')).map((x) => `    ${x}`), `    bridge-ports ${ports}`, '    bridge-stp off', '    bridge-fd 0', ...more.filter((x) => !x.startsWith('gateway')).map((x) => `    ${x}`), '']
-  if (p.way === 'line') {
-    const b = p.blocks.find((x) => { const g = parseIP(p.gateway); return g !== null && g >= x.first && g <= x.last })
-    return [...out, `iface ${port} inet manual`, '', ...bridge('vmbr0', port, [`${p.host}/${b?.bits ?? 32}`], [`gateway ${p.gateway}`])].join('\n')
-  }
-  out.push(`auto ${port}`, `iface ${port} inet static`, `    address ${p.host}/32`, `    gateway ${p.gateway}`, '')
-  if (shared(p)) {
-    const nat = `iptables -t nat -%s PREROUTING -i ${port} -p tcp -m multiport ! --dports 22,8006 -j DNAT --to-destination ${link.router}`, udp = `iptables -t nat -%s PREROUTING -i ${port} -p udp -j DNAT --to-destination ${link.router}`, snat = `iptables -t nat -%s POSTROUTING -s ${link.net} -o ${port} -j MASQUERADE`
-    return [...out, ...bridge('vmbr1', 'none', [`${link.host}/30`], [...[snat, nat, udp].map((x) => `post-up ${x.replace('%s', 'A')}`), ...[snat, nat, udp].map((x) => `post-down ${x.replace('%s', 'D')}`)])].join('\n')
-  }
-  const addresses = p.way === 'bridge' ? [`${p.host}/32`, ...p.blocks.filter((b) => b.bits <= 30).map((b) => `${formatIP(b.first + 1)}/${b.bits}`)] : [`${p.host}/32`]
-  return [...out, ...bridge('vmbr1', 'none', addresses, routes(p).map((r) => `post-up ip route replace ${r}`))].join('\n')
-}
-
-/** The settings of the router's internet connection. */
+/** The settings of the router's internet connection. With the addresses passed on
+ * to it, they stay the same whatever is added later. */
 export function wan(p      )                                                              {
-  if (p.way === 'bridge') return null
-  if (shared(p)) return { address: `${link.router}/30`, gateway: link.host, bridge: 'vmbr1' }
+  if (p.way === 'bridge' || !p.file) return null
+  if (p.way === 'routed') { const l = linkFor(p.file); return { address: `${l.router}/30`, gateway: l.host, bridge: bridgeFor(p.file) } }
   const me = routerIP(p)
-  if (me === null) return null
-  if (p.way === 'line') return { address: `${formatIP(me)}/${p.blocks.find((b) => me >= b.first && me <= b.last) .bits}`, gateway: p.gateway, bridge: 'vmbr0' }
-  return { address: `${formatIP(me)}/32`, gateway: p.host, bridge: 'vmbr1' }
+  return me === null ? null : { address: `${formatIP(me)}/${p.blocks.find((b) => me >= b.first && me <= b.last) .bits}`, gateway: p.file.uplink .gateway, bridge: cable(p.file) }
 }
 /** What the router should know: everything that reaches it. */
-export const watched = (p      ) => (p.way === 'bridge' ? [] : others(p).map((b) => b.text))
+export const watched = (p      ) => (p.way === 'bridge' ? [] : extra(p))

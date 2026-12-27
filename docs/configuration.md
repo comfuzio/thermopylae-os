@@ -334,12 +334,12 @@ A list in use by a rule cannot be deleted.
 
 ## Addresses from your provider
 
-A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and writes the network configuration for a Proxmox VE host in front of the router.
+A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and changes the network file of a Proxmox VE host in front of the router.
 
-The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. Then the router's first address is a fixed one with the length `/32`, and its gateway is the host. No address of a subnet is lost, and a single one that you buy later is one more line on the host.
+The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. The router's own address is a private one between the two, `172.31.255.2/30`, and stays the same whatever you add later. No address of a subnet is lost. With only one public address, the host passes on every port of it, except those that it keeps for itself.
 
 ```json
-{"port": "wan1", "path": 1, "addressing": "static", "address": "203.0.113.40/32", "gateway": "198.51.100.10", "subnets": ["203.0.113.40/29"]}
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"]}
 ```
 
 With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart.
@@ -347,7 +347,7 @@ With `subnets`, the router counts what arrives for each address, also what the f
 **Using them.** The router takes an address of `subnets` as its own as soon as a port forward names it as `address`, or `outgoing` of the WAN does. It then answers pings to it and, where the addresses are on the provider's cable, ARP. All others stay unused.
 
 ```json
-{"port": "wan1", "path": 1, "addressing": "static", "address": "203.0.113.40/32", "gateway": "198.51.100.10", "subnets": ["203.0.113.40/29"],
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"],
  "outgoing": [{"address": "203.0.113.41", "from": ["10.0.10.5"]}, {"address": "203.0.113.42", "from": ["guests"]}]}
 ```
 
