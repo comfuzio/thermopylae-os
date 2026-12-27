@@ -137,6 +137,8 @@ type WAN struct {
 	// Subnets are IPv4 addresses that the provider sends here in addition to
 	// Address: a subnet, or single ones as /32. The router counts what comes.
 	Subnets []netip.Prefix `json:"subnets,omitempty"`
+	// Outgoing says who goes out with one of these instead of Address.
+	Outgoing []Outgoing `json:"outgoing,omitempty"`
 }
 
 // WANDHCP is what a provider's DHCP server may want to hear, or tells.
@@ -199,6 +201,8 @@ type Forward struct {
 	From []string `json:"from,omitempty"`
 	// Countries limits it further, by where a visitor is.
 	Countries CountryRule `json:"countries,omitzero"`
+	// Address is one of the WAN's Subnets. Without it, the WAN's own address.
+	Address netip.Addr `json:"address,omitzero"`
 }
 
 // FirewallRule allows or blocks traffic between networks. Networks can reach
@@ -670,7 +674,12 @@ func (c *Config) Validate() error {
 	}
 	used := map[string]bool{}
 	for i, f := range c.Forwards {
-		key := fmt.Sprint(f.WAN, f.Protocol, f.Port)
+		key := fmt.Sprint(f.WAN, f.Address, f.Protocol, f.Port)
+		if f.Address.IsValid() {
+			if err := c.usable(c.WAN(f.WAN), f.Address); err != nil {
+				bad("port forward %d: %w", i+1, err)
+			}
+		}
 		if !withWAN[f.WAN] || used[key] || (f.Protocol != "tcp" && f.Protocol != "udp") || !port(f.Port) || !port(f.ToPort) {
 			bad("port forward %d: WAN, protocol or port is not valid, or the port is used twice", i+1)
 		}

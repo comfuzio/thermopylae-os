@@ -35,7 +35,8 @@ describe('which addresses can be used', () => {
     expect(roles(p)).toBe('network gateway host router free free free broadcast')
     expect(wan(p)).toEqual({ address: '203.0.113.43/29', gateway: '203.0.113.41', bridge: 'vmbr0' })
     expect(interfaces(p)).toContain('address 203.0.113.42/29\n    gateway 203.0.113.41\n    bridge-ports eno1')
-    expect(watched(p)).toEqual([])
+    expect(watched(p)).toEqual(['203.0.113.40/29'])
+    expect(watched(plan('203.0.113.40/29', 'bridge'))).toEqual([])
   })
   it('both of a /31 and a single one', () => {
     expect(roles(plan('203.0.113.40/31', 'bridge'))).toBe('free free')

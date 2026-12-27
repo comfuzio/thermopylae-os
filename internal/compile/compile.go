@@ -319,7 +319,7 @@ func Ruleset(c *config.Config) string {
 		if w := c.WAN(f.WAN); w != nil {
 			dev = w.Dev()
 		}
-		to := fmt.Sprintf("fib daddr type local %s dport %d dnat ip to %s:%d", f.Protocol, f.Port, f.To, f.ToPort)
+		to := fmt.Sprintf("%s %s dport %d dnat ip to %s:%d", reachedAt(c, f), f.Protocol, f.Port, f.To, f.ToPort)
 		for _, l := range f.From {
 			p("    iifname %q ip saddr @list_%s %s", dev, l, to)
 		}
@@ -330,7 +330,11 @@ func Ruleset(c *config.Config) string {
 		// limited by lists stays limited: only networks that may manage the
 		// router, or addresses in its lists, so that a guest or IoT network
 		// cannot get around it.
-		hairpin := fmt.Sprintf("ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		at := fmt.Sprintf("@addr_%d", c.Path(f.WAN))
+		if f.Address.IsValid() {
+			at = f.Address.String()
+		}
+		hairpin := fmt.Sprintf("ip daddr %s %s dport %d dnat ip to %s:%d", at, f.Protocol, f.Port, f.To, f.ToPort)
 		if len(f.From) == 0 {
 			p("    iifname @lan_ifs %s", hairpin)
 			continue
@@ -351,6 +355,9 @@ func Ruleset(c *config.Config) string {
 	if len(c.Forwards) > 0 {
 		p("    # A device that reached a forward by the public address gets its answer through the router.")
 		p("    oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade")
+	}
+	for _, r := range outgoing(c) {
+		p("    %s", r)
 	}
 	p("    oifname @egress_ifs meta nfproto ipv4 masquerade")
 	var tunnels6 []string

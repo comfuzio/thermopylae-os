@@ -160,12 +160,12 @@ func (j *Judge) forwarded(x Conn, from *config.Network) bool {
 		return true // a DNS question that the router took over
 	}
 	for _, f := range j.c.Forwards {
-		if f.Protocol != x.Protocol || f.Port != x.Port || f.To != x.Target {
+		if f.Protocol != x.Protocol || f.Port != x.Port || f.To != x.Target || !j.reaches(f, x.To) {
 			continue
 		}
 		// Countries count only for who comes from the internet.
 		if from == nil && slices.ContainsFunc(j.abroad, func(r CountryRule) bool {
-			return r.Kind == "forward" && r.forward.WAN == f.WAN && r.forward.Protocol == f.Protocol && r.port == f.Port && j.refused(&r, x.From)
+			return r.Kind == "forward" && r.forward.WAN == f.WAN && r.forward.Address == f.Address && r.forward.Protocol == f.Protocol && r.port == f.Port && j.refused(&r, x.From)
 		}) {
 			continue
 		}
@@ -174,6 +174,16 @@ func (j *Judge) forwarded(x Conn, from *config.Network) bool {
 		}
 	}
 	return false
+}
+
+// reaches tells whether a forward answers on this address of the router. Which
+// one is the WAN's own can be the provider's choice, so that is not judged.
+func (j *Judge) reaches(f config.Forward, a netip.Addr) bool {
+	if f.Address.IsValid() {
+		return f.Address == a
+	}
+	w := j.c.WAN(f.WAN)
+	return w == nil || !slices.Contains(j.c.Extra(w), a)
 }
 
 // inPorts reads ports as a rule has them: 443 or 8000-8100.

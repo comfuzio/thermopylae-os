@@ -24,7 +24,7 @@ const everything: Config = {
   wans: [{
     port: 'wan1', name: 'fiber', path: 1, addressing: 'pppoe', address: '198.51.100.2/24', gateway: '198.51.100.1', username: 'anna', password: 'hidden', vlan: 835,
     tier: 1, weight: 2, check: ['9.9.9.10'], down_kbit: 100000, up_kbit: 20000, queues: { off: false, link: 'vdsl' }, ipv6: 'auto',
-    only: ['192.0.2.0/24'], domains: ['ims.example'], dns: ['192.0.2.53'], pbit: 1, dhcp: { vendor_class: 'box', client_id: 'hidden', routes: true }, tv: ['lan'], subnets: ['203.0.113.40/29'],
+    only: ['192.0.2.0/24'], domains: ['ims.example'], dns: ['192.0.2.53'], pbit: 1, dhcp: { vendor_class: 'box', client_id: 'hidden', routes: true }, tv: ['lan'], subnets: ['203.0.113.40/29'], outgoing: [{ address: '203.0.113.42', from: ['iot'] }],
   }],
   through: [{ name: 'tv', port: 'wan1', vlan: 836, as: 36, pbit: 4 }],
   vpns: [{ name: 'sweden', path: 3, via: 'fiber', endpoint: 'vpn.example:51820', public_key: 'pub', private_key: 'hidden', preshared_key: 'hidden', address: '10.64.0.2', address6: 'fd00::2', dns: '10.64.0.1', mtu: 1400, check: ['10.64.0.1'] }],
@@ -35,7 +35,7 @@ const everything: Config = {
   groups: [{ name: 'private', members: [{ wan: 'sweden', tier: 1, weight: 2 }], when_all_down: 'block' }],
   rules: [{ network: 'iot', source: '10.0.20.5/32', dest: '192.0.2.0/24', protocol: 'tcp', ports: ['443'], via: 'private' }],
   lists: [{ name: 'office', presets: ['cloudflare'], entries: ['192.0.2.1'] }],
-  forwards: [{ wan: 'fiber', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'], countries: { only: ['GR'], except: ['FR'] } }],
+  forwards: [{ wan: 'fiber', address: '203.0.113.41', protocol: 'tcp', port: 8443, to: '10.0.10.5', to_port: 443, from: ['office'], countries: { only: ['GR'], except: ['FR'] } }],
   firewall: [{ from: 'lan', to: 'iot', protocol: 'tcp', ports: ['22'], action: 'accept', to_lists: ['office'] }],
   dns: {
     // The router takes one of these two, not both.

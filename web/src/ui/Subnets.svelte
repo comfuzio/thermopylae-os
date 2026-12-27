@@ -3,12 +3,13 @@
   // to this router, and what arrives for each.
   import { get, message } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { isService, nameOf } from '../lib/edit.ts'
+  import { extras, isService, nameOf, usedExtras, usesOfAddress } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
   import { host as bare, parseIP } from '../lib/ip.ts'
   import { interfaces, notPublic, parseBlocks, routes, rows, shared, wan, watched, type Plan, type Way } from '../lib/subnet.ts'
   import type { SubnetsStatus } from '../lib/types.ts'
   import { t } from '../texts.ts'
+  import AddressUse from './AddressUse.svelte'
   import Check from './Check.svelte'
   import Copy from './Copy.svelte'
   import Field from './Field.svelte'
@@ -32,6 +33,12 @@
   const target = $derived(lines.find((w) => nameOf(w) === line) ?? lines[0])
   const want = $derived(watched(plan))
   const watching = $derived(!!target && want.length > 0 && want.join() === (target.subnets ?? []).join())
+  // Taking away an address that something uses would leave that without one.
+  const inUse = $derived(d.wans.flatMap((w) => usedExtras(d, w)))
+  const can = $derived(new Set(watching ? extras(target) : []))
+  let open = $state('')
+  const losing = $derived(watching ? [] : inUse.filter((a) => !list.some((r) => r.ip === a) || !target || !usedExtras(d, target).includes(a)))
+  const purpose = (a: string) => { const u = usesOfAddress(d, target!, a); return [...u.forwards.map((f) => T.forwardsTo(`${f.protocol.toUpperCase()} ${f.port}`, f.to)), ...(u.from.length ? [T.out(u.from.join(', '))] : [])].join('; ') }
   function watch() {
     // Each address is watched once: it moves here from another connection.
     for (const w of d.wans) if (w !== target && w.subnets) { w.subnets = w.subnets.filter((x) => !want.includes(x)); if (!w.subnets.length) delete w.subnets }
@@ -100,27 +107,29 @@
   {#if list.length}
     <h3>{T.all}</h3>
     <p role="status">{T.count(usable, list.length)}</p>
-    {#if way === 'routed' && want.length}
+    {#if way !== 'bridge' && want.length}
       <div class="row wrap">
         {#if lines.length > 1}<select aria-label={T.on} value={target ? nameOf(target) : ''} onchange={(e) => (line = e.currentTarget.value)}>{#each lines as w (nameOf(w))}<option>{nameOf(w)}</option>{/each}</select>{/if}
-        {#if watching}<span class="soft small">{on ? T.watching(status?.since ? exact(status.since) : '') : T.planned}</span><button class="button" onclick={unwatch}>{T.unwatch}</button>
-        {:else}<button class="button primary" onclick={watch}>{T.watch}</button><span class="soft small">{T.watchHint}</span>{/if}
+        {#if watching}<span class="soft small">{on ? T.watching(status?.since ? exact(status.since) : '') : T.planned}</span><button class="button" onclick={unwatch} disabled={inUse.length > 0}>{T.unwatch}</button>{#if inUse.length}<span class="soft small">{T.inUse(inUse.join(', '))}</span>{/if}
+        {:else}<button class="button primary" onclick={watch} disabled={losing.length > 0}>{T.watch}</button><span class="soft small">{losing.length ? T.inUse(losing.join(', ')) : T.watchHint}</span>{/if}
       </div>
-      {#if on}<p class="soft small">{T.only}</p>{/if}
-    {:else if way !== 'routed'}<p class="soft small">{T.noWatch}</p>{/if}
+      {#if watching}<p class="soft small">{T.only}{#if way === 'line'} {T.onCable}{/if}</p>{/if}
+    {:else if way === 'bridge'}<p class="soft small">{T.noWatch}</p>{/if}
     {#if lost}<p class="note bad small" role="alert">{lost}</p>{/if}
     {#if on && net && target && !target.address?.startsWith(bare(net.address) + '/')}<p class="note small">{T.notSet(bare(net.address))}</p>{/if}
     {#if on && list.length > 8}<Check label={T.some} bind:checked={some} />{/if}
-    <div class="list"><table class="table"><thead><tr><th>{T.address}</th><th>{T.use}</th>{#if on}<th>{T.last}</th><th>{T.packets}</th><th>{T.who}</th>{/if}</tr></thead>
+    <div class="list"><table class="table"><thead><tr><th>{T.address}</th><th>{T.use}</th>{#if watching}<th>{T.used}</th>{/if}{#if on}<th>{T.last}</th><th>{T.packets}</th><th>{T.who}</th>{/if}</tr></thead>
       <tbody>{#each shown as r (r.ip)}{@const x = arrived.get(r.ip)}<tr>
-        <td class="numbers">{r.ip}</td>
+        <td class="numbers">{#if can.has(r.ip)}<button class="link numbers" onclick={() => (open = r.ip)}>{r.ip}</button>{:else}{r.ip}{/if}</td>
         <td data-label={T.use}><span class="tag" class:blue={r.role === 'router'} class:warn={!['free', 'router'].includes(r.role)}>{T.roles[r.role]![0]}</span> <span class="soft small">{T.roles[r.role]![1]}</span></td>
+        {#if watching}<td data-label={T.used}>{#if purpose(r.ip)}{purpose(r.ip)}{:else}<span class="soft">{can.has(r.ip) ? T.unusedYet : '–'}</span>{/if}</td>{/if}
         {#if on}<td data-label={T.last}>{#if x}<span class="state"><span class="dot" class:up={(rate[r.ip] ?? 0) > 0}></span><time datetime={x.last} title={exact(x.last)}>{ago(x.last)}</time></span>{:else}<span class="soft">{T.nothing}</span>{/if}</td>
           <td data-label={T.packets} class="numbers">{#if x}{x.packets.toLocaleString('en')} <span class="soft small">{bytes(x.bytes)}, {T.rate(perSecond(r.ip))}</span>{:else}–{/if}</td>
           <td data-label={T.who} class="numbers">{#if x?.from.length}<details><summary>{T.sender(x.from[0]!)}</summary>{#each x.from.slice(1) as f, i (i)}<div class="small soft">{T.sender(f)}, {ago(f.time)}</div>{/each}</details>{:else}–{/if}</td>{/if}
       </tr>{:else}<tr><td>{T.nothing}</td></tr>{/each}</tbody></table></div>
   {/if}
 </section>
+{#if open && target}<AddressUse wan={target} address={open} onclose={() => (open = '')} />{/if}
 <style>
   .pad { padding: 16px 18px; min-width: 0; } .text { max-width: 75ch; } h3 { font-size: 1em; margin-top: 8px; } ul { padding-left: 20px; display: grid; gap: 6px; margin-top: 8px; }
   legend { font-weight: 500; padding: 0; margin-bottom: 4px; } summary { cursor: pointer; } .wrap { flex-wrap: wrap; } select { width: auto; } details .code, details p { margin-top: 8px; }

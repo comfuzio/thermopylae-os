@@ -1,6 +1,7 @@
 package netd
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -22,5 +23,13 @@ func TestArrivals(t *testing.T) {
 	}
 	if a := arrivals(nil, nil, now); a == nil || len(a) != 0 {
 		t.Errorf("%+v", a)
+	}
+}
+
+func TestReadExtra(t *testing.T) {
+	// The WAN's own address must never be among them: they get deleted.
+	got := readExtra([]byte(`[{"ifname":"wan1","addr_info":[{},{"family":"inet","local":"203.0.113.41","prefixlen":32,"scope":"link","protocol":"0x54","label":"wan1"},{"family":"inet","local":"203.0.113.40","prefixlen":32,"scope":"global","label":"wan1"},{"family":"inet","local":"192.0.2.1","prefixlen":24,"protocol":"kernel_lo"}]}]`))
+	if len(got) != 1 || !got[netip.MustParseAddr("203.0.113.41")] {
+		t.Error(got)
 	}
 }

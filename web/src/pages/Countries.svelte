@@ -23,7 +23,7 @@
   const used = $derived(d.forwards.some((f) => f.countries) || !!d.wireguard?.some((w) => w.countries) || !!d.countries?.networks?.length)
   /** Every port that is open to the internet. */
   const ports = $derived([
-    ...d.forwards.map((x, at) => ({ kind: 'forward' as const, at, name: t.uses.forward(x.port), more: `${x.protocol.toUpperCase()}, ${x.wan}, ${x.to}`, who: x.countries, key: `${x.wan} ${x.protocol.toUpperCase()} ${x.port}`, off: false })),
+    ...d.forwards.map((x, at) => ({ kind: 'forward' as const, at, name: t.uses.forward(x.port), more: `${x.protocol.toUpperCase()}, ${x.address ?? x.wan}, ${x.to}`, who: x.countries, key: `${x.wan} ${x.address ? `${x.address} ` : ''}${x.protocol.toUpperCase()} ${x.port}`, off: false })),
     ...(d.wireguard ?? []).map((x, at) => ({ kind: 'wireguard' as const, at, name: t.wg.titled(x.name), more: `UDP ${x.port ?? 51820}, ${x.wans?.length ? x.wans.join(', ') : d.wans.map(nameOf).join(', ')}`, who: x.countries, key: x.name, off: !!x.off })),
   ])
 

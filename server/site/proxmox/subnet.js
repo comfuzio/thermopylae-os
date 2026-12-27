@@ -102,5 +102,5 @@ export function wan(p      )                                                    
   if (p.way === 'line') return { address: `${formatIP(me)}/${p.blocks.find((b) => me >= b.first && me <= b.last) .bits}`, gateway: p.gateway, bridge: 'vmbr0' }
   return { address: `${formatIP(me)}/32`, gateway: p.host, bridge: 'vmbr1' }
 }
-/** What the router should watch: everything that is sent on to it. */
-export const watched = (p      ) => (p.way === 'routed' ? others(p).map((b) => b.text) : [])
+/** What the router should know: everything that reaches it. */
+export const watched = (p      ) => (p.way === 'bridge' ? [] : others(p).map((b) => b.text))

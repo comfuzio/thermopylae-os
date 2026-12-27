@@ -506,6 +506,11 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := d.watchSubnets(c); err != nil {
 		return err
 	}
+	for _, w := range c.WANs {
+		if err := extraAddresses(w.Dev(), c.Extra(&w)); err != nil {
+			return err
+		}
+	}
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
@@ -1046,6 +1051,11 @@ func (d *Daemon) lease(port string, l Lease) error {
 	}
 	if w := d.cfg.WAN(port); w.Service() {
 		if err := nft(d.learned(d.cfg)); err != nil {
+			log.Print(err)
+		}
+	}
+	if w := d.cfg.WAN(port); l.Gateway.IsValid() { // PPPoE has a new interface
+		if err := extraAddresses(w.Dev(), d.cfg.Extra(w)); err != nil {
 			log.Print(err)
 		}
 	}

@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
@@ -45,4 +46,46 @@ func SubnetTable(c *config.Config) string {
 	// After connection tracking (-200), which tells what is new.
 	p("  chain arrives {\n    type filter hook prerouting priority -190; policy accept;\n%s\n  }\n}", strings.Join(rules, "\n"))
 	return b.String()
+}
+
+// reachedAt matches the address of the router that a forward answers on. All
+// addresses in use are the router's own, so one without an address leaves out
+// those of the subnets.
+func reachedAt(c *config.Config, f config.Forward) string {
+	if f.Address.IsValid() {
+		return "ip daddr " + f.Address.String()
+	}
+	s := "fib daddr type local"
+	if w := c.WAN(f.WAN); w != nil {
+		if x := c.Extra(w); len(x) > 0 {
+			s += " ip daddr != { " + joinAddrs(x) + " }"
+		}
+	}
+	return s
+}
+
+func joinAddrs(l []netip.Addr) string {
+	var s []string
+	for _, a := range l {
+		s = append(s, a.String())
+	}
+	return strings.Join(s, ", ")
+}
+
+// outgoing are the rules for who goes out with an address of its own. Devices
+// come before networks. Everyone else gets the WAN's own address.
+func outgoing(c *config.Config) (devices []string) {
+	var networks []string
+	for _, w := range c.WANs {
+		for _, o := range w.Outgoing {
+			for _, f := range o.From {
+				if n := c.Network(f); n != nil {
+					networks = append(networks, fmt.Sprintf("oifname %q ip saddr %s snat ip to %s", w.Dev(), n.Address.Masked(), o.Address))
+				} else {
+					devices = append(devices, fmt.Sprintf("oifname %q ip saddr %s snat ip to %s", w.Dev(), f, o.Address))
+				}
+			}
+		}
+	}
+	return append(devices, networks...)
 }

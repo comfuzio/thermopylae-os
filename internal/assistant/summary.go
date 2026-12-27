@@ -66,6 +66,13 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		for _, k := range []string{"address", "gateway", "username", "dns"} {
 			hide(x, k, fmt.Sprint(name, "-", k))
 		}
+		hide(x, "subnets", fmt.Sprint(name, "-subnet"))
+		for i, o := range objects(x["outgoing"]) {
+			hide(o, "address", fmt.Sprint(name, "-outgoing-", i+1))
+		}
+	}
+	for i, x := range objects(m["forwards"]) {
+		hide(x, "address", fmt.Sprint("forward-", i+1, "-address"))
 	}
 	for _, x := range objects(m["vpns"]) {
 		for _, k := range []string{"endpoint", "public_key", "address", "address6", "dns"} {

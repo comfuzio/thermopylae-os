@@ -28,6 +28,8 @@ export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
   /** Addresses that the provider sends here in addition to its own. */
   subnets?: string[]
+  /** Who goes out with one of these: networks by name, devices by address. */
+  outgoing?: Outgoing[]
   username?: string; password?: string; vlan?: number
   tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
   /** Smart queues: on with the speeds, unless off. */
@@ -66,7 +68,8 @@ export interface List { name: string; presets?: string[]; entries?: string[] }
 /** From which countries: only some, or all but some. Codes such as GR. */
 export interface CountryRule { only?: string[]; except?: string[] }
 export interface Countries { networks?: { network: string; block: string[] }[]; allow?: string[] }
-export interface Forward { countries?: CountryRule; wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
+export interface Outgoing { address: string; from: string[] }
+export interface Forward { /** One of the subnets of the WAN; left out: its own. */ address?: string; countries?: CountryRule; wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
 export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency'

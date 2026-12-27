@@ -127,3 +127,52 @@ func arrivals(seen, from []byte, now time.Time) []SubnetAddress {
 	slices.SortFunc(out, func(a, b SubnetAddress) int { return a.Address.Compare(b.Address) })
 	return out
 }
+
+// extraProto marks the addresses that this file sets, for "ip addr".
+const extraProto = "0x54"
+
+// extraAddresses gives a WAN the addresses of its subnets that are in use, and
+// takes away the others. Then the router also answers for them where the
+// provider asks on the cable (ARP). Their scope is "link", so that the kernel
+// never chooses one for what the router itself sends, or for other devices.
+func extraAddresses(dev string, want []netip.Addr) error {
+	have := map[netip.Addr]bool{}
+	if out, err := run("", "ip", "-4", "-j", "addr", "show", "dev", dev); err == nil {
+		have = readExtra(out)
+	} else if len(want) > 0 && index(dev) == "" {
+		return nil // PPPoE is not connected; it comes here again
+	}
+	for a := range have {
+		if !slices.Contains(want, a) {
+			run("", "ip", "addr", "del", a.String()+"/32", "dev", dev)
+		}
+	}
+	for _, a := range want {
+		if have[a] {
+			continue
+		}
+		if _, err := run("", "ip", "addr", "replace", a.String()+"/32", "dev", dev, "scope", "link", "proto", extraProto); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readExtra(out []byte) map[netip.Addr]bool {
+	have := map[netip.Addr]bool{}
+	var l []struct {
+		Info []struct {
+			Local netip.Addr `json:"local"`
+			Proto string     `json:"protocol"`
+		} `json:"addr_info"`
+	}
+	json.Unmarshal(out, &l)
+	for _, x := range l {
+		for _, i := range x.Info {
+			if i.Proto == extraProto && i.Local.IsValid() {
+				have[i.Local] = true
+			}
+		}
+	}
+	return have
+}

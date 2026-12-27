@@ -115,7 +115,8 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
-| `subnets` | *Optional.* IPv4 addresses that the provider sends here in addition to `address`: `["203.0.113.40/29", "198.51.100.7/32"]`. The router counts what arrives for each of them, and does nothing else with them yet. See [Addresses from your provider](#addresses-from-your-provider). |
+| `subnets` | *Optional.* IPv4 addresses that the provider sends here in addition to `address`: `["203.0.113.40/29", "198.51.100.7/32"]`. The router counts what arrives for each of them. A port forward can answer on one, and `outgoing` can use one. See [Addresses from your provider](#addresses-from-your-provider). |
+| `outgoing` | *Optional.* Who goes out with an address of `subnets` instead of the WAN's own: `[{"address": "203.0.113.42", "from": ["guests", "10.0.10.5"]}]`. `from` names networks, and devices by their address. A device comes before its network. |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
@@ -303,7 +304,8 @@ A list needs at least one preset or entry. A list in use cannot be deleted.
 |---|---|
 | `wan` | The WAN or VPN whose address is used. |
 | `protocol` | `tcp` or `udp`. |
-| `port` | The port from outside, 1 to 65535. Once per WAN and protocol. |
+| `address` | *Optional.* An address of the WAN's [`subnets`](#addresses-from-your-provider). Left out: the WAN's own address, and only that. |
+| `port` | The port from outside, 1 to 65535. Once per address and protocol. |
 | `to` | A device in one of your networks, not the router itself: `10.0.10.5`. |
 | `to_port` | Its port, 1 to 65535. |
 | `from` | *Optional.* Names of address lists that may connect. Left out: everyone. |
@@ -340,7 +342,26 @@ The way it proposes is *routed*: the Proxmox host keeps its own address and pass
 {"port": "wan1", "path": 1, "addressing": "static", "address": "203.0.113.40/32", "gateway": "198.51.100.10", "subnets": ["203.0.113.40/29"]}
 ```
 
-With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart. For now that is all: port forwards answer on the WAN's own `address` only.
+With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart.
+
+**Using them.** The router takes an address of `subnets` as its own as soon as a port forward names it as `address`, or `outgoing` of the WAN does. It then answers pings to it and, where the addresses are on the provider's cable, ARP. All others stay unused.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "203.0.113.40/32", "gateway": "198.51.100.10", "subnets": ["203.0.113.40/29"],
+ "outgoing": [{"address": "203.0.113.41", "from": ["10.0.10.5"]}, {"address": "203.0.113.42", "from": ["guests"]}]}
+```
+
+```json
+"forwards": [
+  {"wan": "wan1", "address": "203.0.113.41", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443},
+  {"wan": "wan1", "address": "203.0.113.42", "protocol": "tcp", "port": 443, "to": "10.0.20.6", "to_port": 443}
+]
+```
+
+- `outgoing` counts only for what leaves through this WAN. If the device goes out through another one, for example because this one fails, it has the address of that one.
+- The WAN's own address and its gateway cannot be used in this way, nor the first and the last address of a subnet that is on the cable.
+- A change of `outgoing` is for new connections. Open ones keep their address until they end.
+- WireGuard servers and the router's own connections use the WAN's own address.
 
 ## Countries
 
