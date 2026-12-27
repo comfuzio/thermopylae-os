@@ -409,7 +409,7 @@ Where a VPN rule sends a network's DNS questions to the VPN's server, that serve
 
 | Field | What it is |
 |---|---|
-| `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. |
+| `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. Our server counts these checks per day and kind of processor, to know about how many routers there are. It does not keep who asked. |
 
 Installing a version, and restarting into it, is always up to you: see "Updates of the system" in the [README](../README.md).
 
