@@ -11,6 +11,8 @@ One small server in Helsinki (Hetzner, arm64, 2 cores, 4 GB of memory, 40 GB of 
 
 **No signing key ever goes on it.** Routers and people check the signatures, so nothing on this server has to be trusted. Caddy keeps no visitor logs.
 
+**One thing is counted:** how many checks for updates come each day. A router checks once a day, and again if somebody clicks, so this is about the number of routers that are on. Each check adds one line with the day and the kind of processor, and nothing else: no address, no time, no version. `./count-updates` shows the numbers. `tests/server/count.sh` checks what is written.
+
 ## Set it up again
 
 On Ubuntu 26.04, as root:
