@@ -46,6 +46,8 @@ Both throughputs are an estimate, not measured on real hardware. It comes from S
 
 **Programs, not attacks.** ET Open ranks "somebody uses a torrent client, Tor or Dropbox" (`policy-violation`) as high as malware. The router still tells, with the lowest severity. What it does about four kinds is a setting: torrents, Tor, games and chat, each off, told, or stopped in IPS mode (`kinds`). The files for Tor, games and chat are kept next to the others, and loaded only if wanted. Single rules in other files go with their kind: six on Tor, and three that only say that somebody plays (Steam 2028650 and 2028651, WildTangent 2021384). Rules on malware always stay, whichever file they are in.
 
+**VPNs.** Only forwarded traffic goes to Suricata, so its rules cannot cut the way to the router or the router's own tunnels. Tunnels of devices skip it in IPS mode (`internal/compile/ips.go`): the rules of ET Open for those ports (13 on 24 December 2026, nearly all on attacks against IPsec and OpenVPN servers) therefore only work in IDS mode.
+
 **Left alone** (`except`). In IPS mode, the firewall does not hand these connections to Suricata at all, so they are also faster. In IDS mode, devices are left out by Suricata's own filter (BPF), and networks by not listening there.
 
 **Alerts** go to the Security page, and as events of the router: severity 1, and what IPS stopped, as warnings.

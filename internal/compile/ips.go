@@ -12,7 +12,10 @@ const NoIPS = "table inet thermopylae_ips\ndelete table inet thermopylae_ips\n"
 
 // IPS hands the traffic that the firewall let through to Suricata, in IPS
 // mode. It is apart from the firewall and comes after it: what the firewall
-// refused never gets here, and what Suricata lets through goes on. "bypass"
+// refused never gets here, and what Suricata lets through goes on. Only
+// forwarded traffic: the router's own page, SSH, DNS and VPN tunnels never pass
+// Suricata, so no rule can lock anybody out, also long after a change was
+// confirmed. "bypass"
 // lets traffic flow while Suricata is not there, so routing never depends on it.
 // Not "fanout": that picks the queue by processor, so the packets of one
 // connection could reach Suricata's threads in the wrong order. Without it, both
@@ -32,6 +35,15 @@ func IPS(c *config.Config) string {
 	for _, m := range c.UnwatchedDevices() {
 		p("    ether saddr %s ct mark set ct mark | %s accept", m, mark)
 	}
+	p("    # VPN tunnels of devices: encrypted, so there is nothing to find, and a rule that")
+	p("    # fits by accident would cut the whole VPN. WireGuard, also inside Tailscale and")
+	p("    # NetBird, is known by its handshake, on any port: a question, then an answer.")
+	p("    udp length 156 @th,64,32 0x01000000 accept")
+	p("    udp length 100 @th,64,32 0x02000000 ct mark set ct mark | %s accept", mark)
+	p("    # IPsec, OpenVPN and ZeroTier.")
+	p("    meta l4proto { esp, ah } accept")
+	p("    udp dport { 500, 1194, 4500, 9993 } accept\n    udp sport { 500, 1194, 4500, 9993 } accept")
+	p("    tcp dport 1194 accept\n    tcp sport 1194 accept")
 	watched, others := []string{}, []string{}
 	for _, n := range c.Networks {
 		if c.Watched(n.Name) {

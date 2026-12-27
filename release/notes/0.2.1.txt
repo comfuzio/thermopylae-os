@@ -8,6 +8,7 @@ New:
 - Fixed IPv6 subnets, as Hetzner and other hosts of servers give them: enter the subnet under Internet, IPv6. The tool for Proxmox VE writes both sides.
 - Suricata: torrents, Tor, games and chat can each be off, told, or stopped. Tor is now off at first; six rules told about it before.
 - Suricata can leave devices and networks alone. In IPS mode, their traffic no longer waits for it.
+- Suricata in IPS mode never touches VPN tunnels of your devices: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. The router's own VPNs and its page never went through it.
 Fixed:
 - Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.
 - Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.

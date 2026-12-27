@@ -19,10 +19,14 @@ func TestIPS(t *testing.T) {
 	c.Suricata = &config.Suricata{Mode: "ips"}
 	r := IPS(c)
 	for _, want := range []string{"priority filter + 10; policy accept", "queue flags bypass to 0-1", "ct mark & 0x40000000 == 0x40000000 accept",
-		"ct mark set ct mark | 0x40000000"} {
+		"ct mark set ct mark | 0x40000000", "udp length 156 @th,64,32 0x01000000 accept", "meta l4proto { esp, ah } accept"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("no %q in\n%s", want, r)
 		}
+	}
+	// The way to the router itself, and its own VPNs, must never depend on a rule of Suricata.
+	if strings.Contains(r, "hook input") || strings.Contains(r, "hook output") || strings.Count(r, "queue") != 1 {
+		t.Errorf("more than forwarded traffic goes to Suricata:\n%s", r)
 	}
 	c.Networks = []config.Network{{Name: "lan", VLAN: 10}, {Name: "guests", VLAN: 20}}
 	c.Suricata.Except = &config.SuricataExcept{Devices: []string{"02:00:00:00:00:01"}, Networks: []string{"guests"}}

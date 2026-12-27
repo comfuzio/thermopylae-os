@@ -532,7 +532,7 @@ export const t = {
     keeps: (why: string) => `The last update failed, so Suricata keeps the rules it has: ${why}`,
     what: 'What Suricata does', modes: {
       ids: ['Tell me (IDS)', 'Suricata reads a copy of the traffic. It never slows the traffic down, and never stops anything.'],
-      ips: ['Also stop them (IPS)', 'The traffic waits for Suricata, which stops connections of malware, of its servers, and of attacks; other rules only tell. On 2 cores, the router then routes about 300 to 600 Mbit/s instead of a gigabit (estimate, not measured on real hardware). If Suricata stops, traffic flows without it.'],
+      ips: ['Also stop them (IPS)', 'The traffic waits for Suricata, which stops connections of malware, of its servers, and of attacks; other rules only tell. On 2 cores, the router then routes about 300 to 600 Mbit/s instead of a gigabit (estimate, not measured on real hardware). If Suricata stops, traffic flows without it. It only ever stops single connections, and never VPN tunnels, or the way to this page.'],
     } as Record<'ids' | 'ips', [string, string]>,
     kindsTitle: 'Kinds of traffic', kindsAbout: 'No attacks, but you may want to know of them, or not want them. Suricata sees typical signs. Programs that hide well can get past it.',
     kinds: {
