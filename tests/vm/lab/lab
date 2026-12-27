@@ -82,7 +82,7 @@ flush table inet foreign
 table inet foreign { set who { type ipv6_addr; flags dynamic; }
   chain c { type filter hook prerouting priority -310; policy accept;
   # :: is where duplicate address detection comes from.
-  iifname "w1" ip6 saddr != { 2001:db8:a00::/40, 2001:db8:f1::/64, fe80::/10, ::/128 } add @who { ip6 saddr } counter drop
+  iifname "w1" ip6 saddr != { 2001:db8:a00::/40, 2001:db8:f1::/64, fd5f:41c5:9e07::/64, fe80::/10, ::/128 } add @who { ip6 saddr } counter drop
   iifname "$dev2" ip6 saddr != { 2001:db8:b00::/40, 2001:db8:f2::/64, fe80::/10, ::/128 } add @who { ip6 saddr } counter drop
   iifname { "w1", "$dev2" } ip6 daddr 2001:db8:ffff::/48 meta l4proto { tcp, udp } counter
   }

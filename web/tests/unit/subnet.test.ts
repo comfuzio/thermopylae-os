@@ -8,7 +8,7 @@ const plan = (text: string, way: Way = 'routed', host = '198.51.100.10', gateway
 const roles = (p: Plan) => rows(p).map((r) => r.role).join(' ')
 
 it('passes an IPv6 subnet on', () => {
-  expect(wan6(plan('2001:db8:1::/64'))).toEqual({ prefix: '2001:db8:1::/64', address: 'fe80::2/64', gateway: 'fe80::1' })
+  expect(wan6(plan('2001:db8:1::/64'))).toEqual({ prefix: '2001:db8:1::/64', address: 'fd5f:41c5:9e07::2/64', gateway: 'fd5f:41c5:9e07::1' })
   expect([wan6(plan('')), wan6(plan('2001:db8:1::/64', 'bridge')), wan6(plan('198.51.100.0/26 2001:db8:1::/64', 'line'))]).toEqual([null, null, null])
   expect([missing(plan('2001:db8:1::/64', 'bridge')), missing(plan('', 'bridge'))]).toEqual(['', 'blocks'])
 })

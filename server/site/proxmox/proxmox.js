@@ -2,8 +2,8 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?5c57b15b'
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?5c57b15b'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?ace103f0'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?ace103f0'
 
 /** The way out of the host. address is empty if DHCP gives it. */
 
@@ -124,14 +124,21 @@ export function trouble6(f         , six        )                        {
   const p = parsePrefix6(six), g = parseIP6(f.six?.gateway ?? '')
   return !p || !f.six ? '' : !f.six.fixed ? 'auto' : g !== null && contains6(p, g) ? 'cable' : ''
 }
-/** What the router or the virtual machines get as gateway, and the router's own address there. */
-export const link6 = { host: 'fe80::1', router: 'fe80::2' }
+/** The private link between host and router. Some routers, such as pfSense, take
+ * no address that begins with fe80 there. */
+export const link6 = { host: 'fd5f:41c5:9e07::1', router: 'fd5f:41c5:9e07::2' }
+/** What virtual machines without a router get as gateway. */
+export const guest6 = 'fe80::1'
 
 /** The host keeps only one address of the subnet on its way out: with the whole
  * subnet there, it would look for the other addresses at the provider. The first
  * one is for the router. */
 function host6(f         , six        , first         )           {
   const p = parsePrefix6(six), up = f.uplink , out = [...f.lines]
+  // Taken out again: with only one address left there, the host would send what
+  // comes for the others back to the provider, and some block a server for that.
+  const was = p ? null : parsePrefix6(f.before?.six ?? '')
+  if (was) return out.map((l) => l.replace(/^(\s*address\s+)(\S+)\/128$/, (all, k        , a        ) => { const n = parseIP6(a); return n !== null && contains6(was, n) ? `${k}${a}/${Math.max(was.bits, 64)}` : all }))
   if (!p) return out
   if (!f.six) {
     const at = stanzas(f.lines).find((s) => s.head[0] === 'iface' && s.head[1] === up.name && s.head[2] === 'inet')
@@ -151,7 +158,7 @@ function host6(f         , six        , first         )           {
   return out
 }
 // The first line is there without a subnet, too: it takes an earlier one away.
-const pass6 = (name        , six        , via        ) => [`ip -6 route flush dev ${name} proto 84 2>/dev/null || true`, ...(six ? ['echo 1 > /proc/sys/net/ipv6/conf/all/forwarding', `ip -6 addr replace ${link6.host}/64 dev ${name} nodad`, `ip -6 route replace ${six}${via} dev ${name} proto 84`] : [])]
+const pass6 = (name        , six        , host        , via        ) => [`ip -6 route flush dev ${name} proto 84 2>/dev/null || true`, ...(six ? ['echo 1 > /proc/sys/net/ipv6/conf/all/forwarding', `ip -6 addr replace ${host}/64 dev ${name} nodad`, `ip -6 route replace ${six}${via} dev ${name} proto 84`] : [])]
 
 /** The host sends every extra address on to the router and, with share, also the
  * ports of its own address, except those that it keeps. */
@@ -167,7 +174,7 @@ export function toRouter(f         , extras          , share         , keep     
     nat('from-router', `-s ${link.net} -o ${up.name} -j MASQUERADE`),
     ...(share ? [...returns, ...['tcp', 'udp'].map((p) => nat('to-router', `${mine} -p ${p} -j DNAT --to-destination ${link.router}`)), nat('from-router', `-s ${link.net} -d ${link.router} -o ${name} -j MASQUERADE`)] : []),
     once('raw', 'PREROUTING', zone, '-I'),
-    `ip route flush dev ${name} proto 84`, ...extras.map((x) => `ip route replace ${x} via ${link.router} dev ${name} proto 84`), ...pass6(name, six, ` via ${link6.router}`),
+    `ip route flush dev ${name} proto 84`, ...extras.map((x) => `ip route replace ${x} via ${link.router} dev ${name} proto 84`), ...pass6(name, six, link6.host, ` via ${link6.router}`),
   ], [...chains.flatMap(([from, to]) => [`iptables -t nat -D ${from} -j ${to}`, `iptables -t nat -F ${to}`, `iptables -t nat -X ${to}`]), `iptables -t raw -D PREROUTING ${zone}`]), ''].join('\n')
 }
 
@@ -176,7 +183,7 @@ export function toGuests(f         , extras          , six = '')         {
   const up = f.uplink , name = bridgeFor(f), all = extras.map((x) => parsePrefix(x) )
   const nets = all.filter((p) => p.bits <= 30), single = all.filter((p) => p.bits > 30)
   return [...host6(f, six, false), ...stanza('virtual machines with public addresses are on this bridge', name, [...nets.map((p) => `${formatIP(p.first + 1)}/${p.bits}`), ...(single.length || !nets.length ? [`${up.address}/32`] : [])], [
-    ...forwarding(up, extras), ...emptied, `ip route flush dev ${name} proto 84`, ...single.map((p) => `ip route replace ${formatIP(p.first)}/${p.bits} dev ${name} proto 84`), ...pass6(name, six, ''),
+    ...forwarding(up, extras), ...emptied, `ip route flush dev ${name} proto 84`, ...single.map((p) => `ip route replace ${formatIP(p.first)}/${p.bits} dev ${name} proto 84`), ...pass6(name, six, guest6, ''),
   ], []), ''].join('\n')
 }
 

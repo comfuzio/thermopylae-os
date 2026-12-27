@@ -174,13 +174,13 @@ try:
     wait("undone", lambda: status()["gen"] == status()["confirmed"], 60)
     wait("lan IPv6 back", lambda: len(net("lan")["ipv6"]) >= 2, 60)
 
-    step("a fixed /64, sent to the router's own fe80::2, as hosting providers do")
+    step("a fixed /64, sent on over a private link, as the Proxmox tool does")
     P = "2001:db8:a99:1::/64"
-    vm.run("ip -n isp addr add fe80::1/64 dev w1 nodad && ip -n isp -6 route add 2001:db8:a99:1::/64 via fe80::2 dev w1")
-    fixed = conf(); fixed["wans"][0].update(ipv6="static", address6="fe80::2/64", gateway6="fe80::1", prefix6=P)
+    vm.run("ip -n isp addr add fd5f:41c5:9e07::1/64 dev w1 nodad && ip -n isp -6 route add 2001:db8:a99:1::/64 via fd5f:41c5:9e07::2 dev w1")
+    fixed = conf(); fixed["wans"][0].update(ipv6="static", address6="fd5f:41c5:9e07::2/64", gateway6="fd5f:41c5:9e07::1", prefix6=P)
     fixed["networks"][0]["ipv6"] = {"subnet": 0}; fixed["networks"][1].pop("ipv6")
     vm.run(f"thermo apply {write('fixed', fixed)} && thermo confirm"); wans("wan1", "wan2", "wan3")
-    w = wan("wan1"); print(w); assert (w["prefix6"], w["address6"], w["up6"]) == (P, "fe80::2/64", True)
+    w = wan("wan1"); print(w); assert (w["prefix6"], w["address6"], w["up6"]) == (P, "fd5f:41c5:9e07::2/64", True)
     assert net("lan")["ipv6"][0] == P, net("lan")
     wait("PC address", lambda: addr_in("pc", P, True), 60)
     pf = addr_in("pc", P); s = from6("pc", pf); print(s); assert s == {pf: 40}
@@ -189,13 +189,13 @@ try:
     ra = vm.run("cat /run/thermopylae/services/radvd.conf"); block = ra[ra.index(f"prefix {P}"):]; block = block[:block.index("};")]
     assert "AdvValidLifetime 86400;" in block and "DecrementLifetimes off;" in block, block
     vm.run("systemctl restart thermo-netd"); wait("the router", lambda: wan("wan1").get("up6"), 60)
-    assert vm.run("ip -c=never -6 -br addr show dev wan1").count("fe80::2/64") == 1
+    assert vm.run("ip -c=never -6 -br addr show dev wan1").count("fd5f:41c5:9e07::2/64") == 1
     s = from6("pc", pf); print("after a restart", s); assert s == {pf: 40}
     assert vm.run("cat /run/thermopylae/services/radvd.conf") == ra, "the announcements must not change by themselves"
 
     step("back to what the provider announces: the fixed values are gone")
     vm.run(f"thermo apply {write('auto', conf())} && thermo confirm"); wait("wan1's prefix", lambda: wan("wan1").get("prefix6") == A, 60)
-    assert "fe80::2/64" not in vm.run("ip -c=never -6 -br addr show dev wan1")
+    assert "fd5f:41c5:9e07::2/64" not in vm.run("ip -c=never -6 -br addr show dev wan1")
     wait("PC addresses", lambda: addr_in("pc", sub(A, 1), True) and not addr_in("pc", P, True), 60)
 
     step("the second provider on VLAN 7, with IPv6 on it")

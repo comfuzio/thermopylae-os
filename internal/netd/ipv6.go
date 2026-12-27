@@ -461,10 +461,10 @@ func (d *Daemon) default6(w config.WAN, more ...string) {
 }
 
 // source6 is what the router itself sends from through a WAN with a fixed subnet
-// and no address of its own there. Otherwise the kernel could take one of another
+// and no address there that the internet reaches. Otherwise the kernel could take one of another
 // provider, which this one drops. With router advertisements, it knows.
 func (d *Daemon) source6(w config.WAN) netip.Addr {
-	if w.IPv6 != config.IPv6Static || w.Address6.IsValid() && !w.Address6.Addr().IsLinkLocalUnicast() {
+	if w.IPv6 != config.IPv6Static || w.Address6.IsValid() && !w.Address6.Addr().IsLinkLocalUnicast() && !w.Address6.Addr().IsPrivate() {
 		return netip.Addr{}
 	}
 	for _, n := range d.cfg.Networks {

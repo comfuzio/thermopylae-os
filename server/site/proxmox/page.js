@@ -1,8 +1,8 @@
 // The page for new Proxmox servers. Everything happens here, in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { parseIP } from './ip.js?5c57b15b'
-import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?5c57b15b'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?5c57b15b'
+import { parseIP } from './ip.js?ace103f0'
+import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?ace103f0'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?ace103f0'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }
@@ -51,7 +51,7 @@ function draw() {
   show('forwards', !!old && way === 'routed' && !!file?.forwards.length); $('forwardlist').replaceChildren(...(file?.forwards ?? []).map((x) => el('li', x)))
   const covered = (x) => { const l = parseBlocks(x).blocks[0]; return !l || found.blocks.some((y) => y.first <= l.first && l.last <= y.last) }
   const lost = (file?.before?.extras ?? []).filter((x) => !covered(x)), clash = file ? taken(file, extra(plan), found.six) : []
-  say('lost', lost.length ? `The host passes these on now, but they are not in your list: ${lost.join(', ')}. The new file takes them away.` : '')
+  say('lost', lost.length ? `The host passes these on now, but they are not in your list: ${lost.join(', ')}. The new file takes them away. Do that only when your provider no longer sends them to this server: some block a server that sends such packets back.` : '')
   say('taken', clash.length ? `The host has these itself: ${clash.join(', ')}. Take them out of the file, or they do not reach the router.` : '')
   show('sharing', way === 'routed'); show('keeping', share); say('badkeep', ports.wrong.length ? `Not a port: ${ports.wrong.join(', ')}` : ''); show('nokeep', !ports.keep.tcp.length)
   say('wrong', found.wrong.length ? `Not an IPv4 address or a subnet of /20 to /32: ${found.wrong.join(', ')}` : '')

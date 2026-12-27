@@ -77,6 +77,10 @@ func TestSource6(t *testing.T) {
 	if a := d.source6(w); a.String() != "2001:db8:a::1" {
 		t.Error(a)
 	}
+	w.Address6 = p("fd00:1::2/64")
+	if a := d.source6(w); a.String() != "2001:db8:a::1" {
+		t.Error("nobody answers a private address:", a)
+	}
 	w.Address6 = p("2001:db8:f::2/64")
 	if a := d.source6(w); a.IsValid() {
 		t.Error("it has an address of its own there:", a)

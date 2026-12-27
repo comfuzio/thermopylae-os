@@ -107,13 +107,14 @@ describe('IPv6', () => {
     expect([subnet6(f), trouble6(f, S)]).toEqual([S, ''])
     const text = toRouter(f, [], true, usual, S)
     expect(text).toContain('iface enp0s31f6 inet6 static\n  address 2001:db8::2/128\n  gateway fe80::1\n')
-    expect(text).toContain('\tpost-up ip -6 addr replace fe80::1/64 dev vmbr1 nodad\n\tpost-up ip -6 route replace 2001:db8::/64 via fe80::2 dev vmbr1 proto 84\n')
+    expect(text).toContain('\tpost-up ip -6 addr replace fd5f:41c5:9e07::1/64 dev vmbr1 nodad\n\tpost-up ip -6 route replace 2001:db8::/64 via fd5f:41c5:9e07::2 dev vmbr1 proto 84\n')
     // Pasted again, nothing is lost and nothing comes twice.
     const again = readFile(text)!
     expect(again.before).toMatchObject({ six: S, extras: [] })
     expect(subnet6(again)).toBe(S)
     expect(toRouter(again, [], true, usual, S)).toBe(text)
     expect(toRouter(again, [], true, usual)).not.toContain('ip -6 route replace')
+    expect(toRouter(again, [], true, usual)).toContain('address 2001:db8::2/64\n')
   })
   it('moves the host away from the address that the router gets', () => {
     const one = readFile(card.replace('2001:db8::2', '2001:db8::1'))!

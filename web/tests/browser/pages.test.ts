@@ -2403,7 +2403,7 @@ test('addresses from a provider: a subnet, what to configure, and what arrives',
   await file.fill('auto eno1\niface eno1 inet static\n\taddress 45.0.9.10/26\n\tgateway 45.0.9.1\n\niface eno1 inet6 static\n\taddress 2001:db8:5::2/64\n\tgateway fe80::1\n')
   await button(p, 'Pass it on').click()
   await expect(now).toContainText('address 2001:db8:5::2/128')
-  await expect(now).toContainText('ip -6 route replace 2001:db8:5::/64 via fe80::2')
+  await expect(now).toContainText('ip -6 route replace 2001:db8:5::/64 via fd5f:41c5:9e07::2')
   await button(p, 'Set IPv6 for wan1').click()
   await expect(card.getByText('wan1 has these IPv6 settings.')).toBeVisible()
   // The next step of the guide, the address of the connection, keeps them.

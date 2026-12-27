@@ -26,7 +26,7 @@ for (const [n, before] of Object.entries({ bridge, card, plain })) {
   save(`${n}.guests`, p.toGuests(p.readFile(before), ['45.30.0.40/29', '45.0.9.20/32']))
   // Over IPv6 as Hetzner does it: with a /64 on the bridge, with ::1 on the card, and with nothing yet.
   const S = '2001:db8:5::/64', six = before + { bridge: `\niface vmbr0 inet6 static\n\taddress 2001:db8:5::2/64\n\tgateway fe80::1\n`, card: `\niface eno1 inet6 static\n  address 2001:db8:5::1\n  netmask 64\n  gateway fe80::1\n`, plain: '' }[n]
-  save(`${n}.6`, six); save(`${n}.6router`, p.toRouter(p.readFile(six), ['45.0.9.20/32'], true, keep, S)); save(`${n}.6guests`, p.toGuests(p.readFile(six), [], S))
+  save(`${n}.6`, six); save(`${n}.6router`, p.toRouter(p.readFile(six), ['45.0.9.20/32'], true, keep, S)); save(`${n}.6gone`, p.toRouter(p.readFile(p.toRouter(p.readFile(six), [], true, keep, S)), [], true, keep)); save(`${n}.6guests`, p.toGuests(p.readFile(six), [], S))
   save(`${n}.cable`, p.onCable(p.readFile(before)))
 }
 END
@@ -103,14 +103,21 @@ for kind in sys.argv[1:]:
     load(f"{kind}.6"); sh("ip -n isp neigh flush all"); m = sh("cat /sys/class/net/eno1/address", False) or sh("ip netns exec pve cat /sys/class/net/eno1/address"); b = m.split(":")
     # The provider sends the subnet to the address that follows from the card's MAC address.
     sh(f"ip -n isp -6 route replace 2001:db8:5::/64 via fe80::{int(b[0], 16) ^ 2:x}{b[1]}:{b[2]}ff:fe{b[3]}:{b[4]}{b[5]} dev w")
-    load(f"{kind}.6router"); join(); sh("ip -n rt addr add fe80::2/64 dev wan nodad; ip -n rt -6 addr add 2001:db8:5::1/64 dev lan nodad; ip -n rt -6 route replace default via fe80::1 dev wan")
+    load(f"{kind}.6router"); join(); sh("ip -n rt addr add fe80::22/64 dev wan nodad; ip -n rt addr add fd5f:41c5:9e07::2/64 dev wan nodad; ip -n rt -6 addr add 2001:db8:5::1/64 dev lan nodad; ip -n rt -6 route replace default via fd5f:41c5:9e07::1 dev wan")
     N = "2001:db8:99::9"
     for again in (0, 1):
         if again: load(f"{kind}.6router")
         time.sleep(2); check("IPv6: internet to the router, to the host, and out from both", [ping("isp", "2001:db8:5::1"), ping("isp", "2001:db8:5::2"), ping("rt", N, "2001:db8:5::1"), ping("pve", N, "2001:db8:5::2")], [True] * 4)
-        check("IPv6: a device behind the router; it cannot reach the host by IPv6, only by the private address, as the guide says", [ping("isp", "2001:db8:5::abcd"), not ping("pc", "2001:db8:5::2"), ask("rt", "172.31.255.1", 8006) .startswith("host"), " via fe80::2 " in sh("ip -n pve -6 route get 2001:db8:5::1")], [True] * 4)
+        check("IPv6: a device behind the router; it cannot reach the host by IPv6, only by the private address, as the guide says", [ping("isp", "2001:db8:5::abcd"), not ping("pc", "2001:db8:5::2"), ask("rt", "172.31.255.1", 8006) .startswith("host"), " via fd5f:41c5:9e07::2 " in sh("ip -n pve -6 route get 2001:db8:5::1")], [True] * 4)
         check("IPv4 works as before", [ask("isp", "45.0.9.10", p).split(" ")[0] for p in (22, 443)], ["host", "router"])
-    load(f"{kind}.1"); check("IPv6 taken away again", sh("ip -n pve -6 route show proto 84"), "")
+    # Hetzner blocks servers that send packets for an unused address back to its gateway.
+    back = lambda: [int(sh(f"ip netns exec isp nft list chain ip{v} back c | grep -o 'packets [0-9]*' | cut -d' ' -f2")) for v in ("", "6")]
+    sh("ip netns exec isp nft 'table ip back { chain c { type filter hook prerouting priority 0; iifname w ip daddr 45.0.9.20 counter; }; }; table ip6 back { chain c { type filter hook prerouting priority 0; iifname w ip6 daddr 2001:db8:5::/64 counter; }; }'")
+    unused = lambda: [ping("isp", "2001:db8:5::dead"), ask("isp", "45.0.9.20", 443)]
+    sh("ip -n rt addr del 45.0.9.20/32 dev wan", False); check("unused addresses: no answer, and nothing goes back to the provider", [unused(), back()], [[False, "-"], [0, 0]])
+    sh("ip -n pve link set tap100 nomaster"); check("the same with the router off", [unused(), back()], [[False, "-"], [0, 0]])
+    load(f"{kind}.6gone"); check("IPv6 taken away again", [sh("ip -n pve -6 route show proto 84"), unused(), back()[1]], ["", [False, "-"], 0]); join()
+    sh("ip netns exec isp nft 'delete table ip back; delete table ip6 back'")
     sh("ip -n pve link set tap100 nomaster; ip -n rt -6 addr flush dev wan; ip -n rt -6 addr flush dev lan"); load(f"{kind}.6"); load(f"{kind}.6guests"); sh("ip -n pve link set tap100 master vmbr1; ip -n rt link set wan down; ip -n rt link set wan up; ip -n rt addr add 2001:db8:5::55/64 dev wan nodad; ip -n rt -6 route replace default via fe80::1 dev wan")
     time.sleep(2); check("IPv6: a virtual machine without a router", [ping("isp", "2001:db8:5::55"), ping("rt", N), ping("pve", N)], [True] * 3)
     sh("ip -n pve link set tap100 nomaster")
@@ -119,7 +126,7 @@ END
 # Proxmox VE has a version of its own: it leaves virtual machines on their bridge.
 docker build -q -t thermo-ifupdown2 - >/dev/null <<'END'
 FROM debian:trixie
-RUN apt-get -q update && apt-get -qy install --no-install-recommends bridge-utils ca-certificates curl iptables iproute2 iputils-ping kmod procps python3
+RUN apt-get -q update && apt-get -qy install --no-install-recommends bridge-utils ca-certificates curl iptables nftables iproute2 iputils-ping kmod procps python3
 RUN curl -fsS -o /usr/share/keyrings/proxmox.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
 RUN echo 'deb [signed-by=/usr/share/keyrings/proxmox.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription' > /etc/apt/sources.list.d/pve.list
 RUN apt-get -q update && apt-get -qy install --no-install-recommends ifupdown2 && mkdir -p /etc/iproute2/rt_tables.d && dpkg -s ifupdown2 | grep '^Version: .*pmx'

@@ -131,7 +131,7 @@ func (w *WAN) validateStatic6() (errs []error) {
 		} else if p != p.Masked() {
 			bad("prefix6 %s has bits set after the prefix, use %s", p, p.Masked())
 		}
-	} else if !a.IsValid() || a.Addr().IsLinkLocalUnicast() {
+	} else if !a.IsValid() || a.Addr().IsLinkLocalUnicast() || a.Addr().IsPrivate() {
 		bad("static IPv6 needs prefix6, or an address6 that the internet reaches")
 	}
 	return errs
