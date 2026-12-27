@@ -134,7 +134,7 @@ class Router {
     r.updated = new Date().toISOString()
     if (r.state !== 'running' || Date.now() - Date.parse(r.started) < 500) return r
     const found: Record<string, Partial<ToolResult>> = {
-      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['64 bytes from 192.0.2.7: icmp_seq=1 ttl=57 time=9.12 ms', 'no answer yet for icmp_seq=2'] } },
+      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['answer 1 from 192.0.2.7 after 9.12 ms', 'no answer to question 2'] } },
       trace: { address: '192.0.2.7', hops: [{ address: '198.51.100.1', name: 'gw.isp.example', sent: 10, received: 10, avg: 3.2, best: 2.9, worst: 4.4 }, { sent: 10, received: 0, avg: 0, best: 0, worst: 0 }, { address: '192.0.2.7', name: 'example.org', sent: 10, received: 9, avg: 9.4, best: 8.1, worst: 12.7 }] },
       dns: { dns: r.target === 'nowhere.example' ? { server: '127.0.0.1', ms: 12, status: 'unknown', secure: false, records: [] } : { server: '127.0.0.1', ms: 23.4, status: 'ok', secure: true, records: [{ name: r.target, type: 'A', ttl: 300, value: '192.0.2.7' }] } },
       port: { open: r.port === 443 ? 'open' : 'refused', ms: 9.3 },

@@ -28,11 +28,16 @@ func TestCheck(t *testing.T) {
 
 func TestPing(t *testing.T) {
 	p := &Ping{}
-	for l := range strings.Lines("PING 192.0.2.1 (192.0.2.1) 56(84) bytes of data.\n64 bytes from 192.0.2.1: icmp_seq=1 ttl=63 time=1.23 ms\nno answer yet for icmp_seq=2\n\n--- 192.0.2.1 ping statistics ---\n10 packets transmitted, 9 received, 10% packet loss, time 4500ms\nrtt min/avg/max/mdev = 0.049/0.123/0.354/0.115 ms\n") {
-		p.line(l)
+	for n, ms := range []int{3, 1, 5} {
+		p.heard(n, "192.0.2.1", time.Duration(ms)*time.Millisecond)
 	}
-	if p.Sent != 10 || p.Received != 9 || p.Avg != 0.123 || p.Max != 0.354 || len(p.Lines) != 6 {
+	if p.Received != 3 || p.Min != 1 || p.Avg != 3 || p.Max != 5 || len(p.Lines) != 3 || p.Lines[1] != "answer 2 from 192.0.2.1 after 1.00 ms" {
 		t.Errorf("%+v", p)
+	}
+	header := make([]byte, 20)
+	header[0] = 0x45
+	if !replied(append(header, 0, 0, 0, 0), true) || replied(append(header, 3, 1, 0, 0), true) || !replied([]byte{129, 0}, false) || replied([]byte{1, 0}, false) {
+		t.Error("a router's refusal is not an answer")
 	}
 }
 
