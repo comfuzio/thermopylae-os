@@ -72,3 +72,4 @@ document.addEventListener('click', async (e) => {
   }
 })
 draw()
+$('example').disabled = false

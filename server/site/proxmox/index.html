@@ -24,6 +24,7 @@ label, legend { font-weight: 600; } .field { display: grid; gap: 6px; align-cont
 input:not([type=radio]), textarea { width: 100%; font: 16px/1.5 ui-monospace, monospace; color: inherit; background: var(--bg); border: 1px solid var(--soft); border-radius: 8px; padding: 10px 12px; }
 fieldset { display: grid; gap: 10px; } .way { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-weight: 400; cursor: pointer; } .way input { width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--blue); } .way b { font-weight: 600; } .way span { grid-column: 2; }
 .code { position: relative; background: var(--field); border: 1px solid var(--line); border-radius: 8px; } pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 14px/1.55 ui-monospace, monospace; } .code pre { padding-right: 90px; }
+button:disabled { opacity: .5; cursor: default; }
 button { font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--blue); cursor: pointer; } .code button { position: absolute; top: 7px; right: 7px; }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; } th { text-align: left; font-size: 14px; color: var(--soft); } th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); } .list { max-height: 560px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
@@ -44,7 +45,7 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
   <div class="field"><label for="yours">What you got</label><textarea id="yours" rows="4" spellcheck="false" aria-describedby="yourshint wrong" placeholder="203.0.113.40/29"></textarea>
     <p class="soft small" id="yourshint">A subnet or single addresses, one per line. Leave it empty if the server has only its own address.</p>
     <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="note small" id="six" hidden>This is only about IPv4.</p><p class="note small" id="odd" hidden></p>
-    <div><button type="button" id="example">Show an example</button></div></div>
+    <div><button type="button" id="example" disabled>Show an example</button></div></div>
 
   <fieldset><legend>How the addresses reach your machines</legend>
     <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">Such as thermopylae-os. The Proxmox host passes every address on to it. None is lost. Right for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>
