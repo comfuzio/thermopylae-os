@@ -2,8 +2,10 @@ package netd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -244,6 +246,28 @@ func (d *Daemon) sync6() {
 	d.retry6 = false
 }
 
+// former6 are subnets that a network had, but no longer has because of a new
+// configuration, and until when. Its devices would go on using their old
+// addresses for hours, so they are told to stop.
+func former6(old map[string]map[netip.Prefix]time.Time, before, after map[string][]netip.Prefix, now time.Time) map[string]map[netip.Prefix]time.Time {
+	used := map[netip.Prefix]bool{}
+	for _, l := range after {
+		for _, s := range l {
+			used[s] = true
+		}
+	}
+	out := map[string]map[netip.Prefix]time.Time{}
+	for name := range after {
+		out[name] = map[netip.Prefix]time.Time{}
+		for _, s := range before[name] {
+			out[name][s] = now.Add(retireFor)
+		}
+		maps.Copy(out[name], old[name]) // the time runs from when it was lost
+		maps.DeleteFunc(out[name], func(s netip.Prefix, until time.Time) bool { return used[s] || !until.After(now) })
+	}
+	return out
+}
+
 // apply6 brings addresses, routes, firewall sets and announcements in line
 // with what the providers delegated. The caller holds the lock.
 func (d *Daemon) apply6() error {
@@ -329,6 +353,12 @@ func (d *Daemon) apply6() error {
 			ras = append(ras, ra)
 		}
 	}
+	d.former6 = former6(d.former6, d.nets6, nets6, now)
+	for i := range ras {
+		for _, s := range slices.SortedFunc(maps.Keys(d.former6[nets[i].Network]), netip.Prefix.Compare) {
+			ras[i].Prefixes = append(ras[i].Prefixes, compile.Announce{Prefix: s, Valid: secs(d.former6[nets[i].Network][s])})
+		}
+	}
 	// The firewall first: without its sets, the new addresses would only be
 	// dropped. If it refuses, everything stays as it was, and closed.
 	err := nft(compile.Sets6(c, delegated, nets) + compile.NPT6(c, delegated, nets) + compile.GroupUpdate(c, d.live, v6))
@@ -349,6 +379,24 @@ func (d *Daemon) apply6() error {
 	return d.announce(ras)
 }
 
+// linkLocal reads from "ip -j addr" if there is a link-local address.
+func linkLocal(out []byte) bool {
+	var l []struct {
+		Info []struct {
+			Local netip.Addr `json:"local"`
+		} `json:"addr_info"`
+	}
+	json.Unmarshal(out, &l)
+	for _, x := range l {
+		for _, i := range x.Info {
+			if i.Local.IsLinkLocalUnicast() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // address6 gives a WAN the IPv6 address of the configuration, and takes away an
 // older one. What router advertisements and DHCPv6 gave stays.
 func address6(dev string, want netip.Prefix) error {
@@ -363,6 +411,14 @@ func address6(dev string, want netip.Prefix) error {
 	for a := range have {
 		if a != want {
 			run("", "ip", "-6", "addr", "del", a.String(), "dev", dev)
+		}
+	}
+	if want.IsValid() && !linkLocal(out) {
+		// dhcpcd takes the link-local address with it when it stops. Without
+		// one, the router asks nobody for the gateway's MAC address.
+		mode := "/proc/sys/net/ipv6/conf/" + dev + "/addr_gen_mode"
+		if err := errors.Join(os.WriteFile(mode, []byte("1"), 0o644), os.WriteFile(mode, []byte("0"), 0o644)); err != nil {
+			return err
 		}
 	}
 	if want.IsValid() && !have[want] {

@@ -184,7 +184,7 @@ try:
     assert net("lan")["ipv6"][0] == P, net("lan")
     wait("PC address", lambda: addr_in("pc", P, True), 60)
     pf = addr_in("pc", P); s = from6("pc", pf); print(s); assert s == {pf: 40}
-    clean()
+    clean(); assert "fe80::" in vm.run("ip -c=never -6 -br addr show dev wan1"), "without it, nobody finds the gateway"
     wait("the router itself, with its address in the LAN", lambda: "src 2001:db8:a99:1::1 " in vm.run("ip -c=never -6 route get 2001:db8:ffff::1"), 30); vm.run("ping -6 -c 2 -W 3 2001:db8:ffff::1")  # the router itself, with its address in the LAN
     ra = vm.run("cat /run/thermopylae/services/radvd.conf"); block = ra[ra.index(f"prefix {P}"):]; block = block[:block.index("};")]
     assert "AdvValidLifetime 86400;" in block and "DecrementLifetimes off;" in block, block
