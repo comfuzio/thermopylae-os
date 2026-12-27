@@ -51,7 +51,7 @@ const everything: Config = {
   netbird: { range: '100.64.0.0/10', management_url: 'https://nb.example', hostname: 'gate', manage: true, networks: ['lan'] },
   zerotier: [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24', manage: true, networks: ['lan'] }],
   crowdsec: { community: 'receive', allow: ['192.0.2.7'] },
-  suricata: { mode: 'ids', ignore: [2100498] },
+  suricata: { mode: 'ips', ignore: [2100498], kinds: { torrents: 'stop', tor: 'tell', games: 'stop', chat: 'stop' }, except: { devices: ['02:00:00:00:00:01'], networks: ['lan'] } },
   updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
@@ -73,7 +73,7 @@ function leaves(c: unknown, path = ''): Leaf[] {
     else out.push({ path: at, get: () => (holder as Record<string, unknown>)[key as string], set: (x) => { (holder as Record<string, unknown>)[key as string] = x } })
   }
   if (Array.isArray(c)) c.forEach((_, i) => visit(c, i, `${path}[]`))
-  else for (const k of Object.keys(c as object)) visit(c as Record<string, unknown>, k, path.endsWith('.env') ? `${path}{}` : path ? `${path}.${k}` : k)
+  else for (const k of Object.keys(c as object)) visit(c as Record<string, unknown>, k, /\.(env|kinds)$/.test(path) ? `${path}{}` : path ? `${path}.${k}` : k)
   return out
 }
 
@@ -82,7 +82,7 @@ const other: Record<string, unknown> = {
   'ports[].role': 'lan', 'networks[].kind': undefined, 'wans[].addressing': 'dhcp', 'wans[].ipv6': undefined, 'wans[].queues.link': 'docsis',
   'wireguard[].peers[].reach': 'all', 'groups[].when_all_down': 'default', 'rules[].protocol': 'udp', 'forwards[].protocol': 'udp', 'firewall[].protocol': 'udp',
   'firewall[].action': 'drop', 'alerts.channels[].type': 'discord', 'alerts.channels[].security': 'tls', 'alerts.channels[].events[]': 'wan.up',
-  'crowdsec.community': 'share', 'suricata.mode': 'ips', 'updates.check': 'never',
+  'crowdsec.community': 'share', 'suricata.mode': 'ids', 'updates.check': 'never',
 }
 const change = (path: string, v: unknown) => (path in other ? other[path] : typeof v === 'boolean' ? !v : typeof v === 'number' ? v + 1 : `${v}x`)
 

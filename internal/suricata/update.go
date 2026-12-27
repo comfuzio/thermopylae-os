@@ -93,7 +93,7 @@ func update(ctx context.Context, state string, u *Update) error {
 	if err := good(loaded, failed, u.Current); err != nil {
 		return err
 	}
-	set := RuleSet{Version: version, Date: time.Now().UTC().Truncate(time.Second), Rules: loaded, Failed: failed}
+	set := RuleSet{Version: version, Date: time.Now().UTC().Truncate(time.Second), Rules: loaded, Failed: failed, Kinds: true}
 	if err := write(filepath.Join(dir, "set.json"), set); err != nil {
 		return err
 	}

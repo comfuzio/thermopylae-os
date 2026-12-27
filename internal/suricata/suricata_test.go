@@ -118,7 +118,7 @@ func TestPrepare(t *testing.T) {
 		{Settings{Mode: "ips"}, "drop" + strings.TrimPrefix(ruleA, "alert") + "\n" + ruleB + "\n"},
 		{Settings{Mode: "ips", Ignore: []int{2000001}}, ruleB + "\n"},
 	} {
-		if err := Prepare(from, to, c.s); err != nil {
+		if err := Prepare(dir, to, c.s); err != nil {
 			t.Fatal(err)
 		}
 		if b, _ := os.ReadFile(to); string(b) != c.want {
@@ -169,15 +169,61 @@ func TestHarmless(t *testing.T) {
 	}
 	dir := t.TempDir()
 	steam := `alert http any any -> any any (msg:"ET USER_AGENTS Steam HTTP Client User-Agent"; classtype:policy-violation; sid:2028651; rev:3;)`
-	if err := os.WriteFile(dir+"/all", []byte(steam+"\n"+torrent+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(dir+"/all.rules", []byte(steam+"\n"+torrent+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Prepare(dir+"/all", dir+"/run", Settings{Mode: "ips"}); err != nil {
+	if err := Prepare(dir, dir+"/run", Settings{Mode: "ips", Kinds: map[string]string{"torrents": "tell"}}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(dir + "/run")
 	if got := string(b); strings.Contains(got, "Steam") || !strings.HasPrefix(got, "alert ") || !strings.Contains(got, " priority:3;)") {
 		t.Error(got)
+	}
+}
+
+// Kinds of traffic are a choice, malware is not, and a rule that only makes a
+// note for another one never stops anything.
+func TestKinds(t *testing.T) {
+	r := func(msg, class, more, sid string) string {
+		return `alert tcp any any -> any any (msg:"` + msg + `"; ` + more + `classtype:` + class + `; sid:` + sid + `; rev:1;)`
+	}
+	mal, evil := r("ET MALWARE x", "trojan-activity", "flowbits:isset,ET.chat; ", "1"), r("ET P2P Phatbot", "trojan-activity", "", "2")
+	note := r("ET MALWARE x (set)", "trojan-activity", "flowbits:set,ET.m; flowbits:noalert; ", "3")
+	torrent, torP2P := r("ET P2P BitTorrent", "policy-violation", "", "4"), r("ET P2P TOR 1.0", "policy-violation", "", "5")
+	bit := r("ET P2P Marks", "policy-violation", "flowbits:set,ET.p; ", "6")
+	tor, game, chat := r("ET TOR Known Relay", "misc-attack", "", "7"), r("ET GAMES Minecraft", "policy-violation", "", "8"), r("GPL CHAT IRC", "misc-activity", "flowbits:set,ET.chat; ", "9")
+	dir := t.TempDir()
+	if n, err := Unpack(bytes.NewReader(archive(t, map[string]string{"rules/emerging-malware.rules": mal + "\n" + note + "\n", "rules/emerging-p2p.rules": evil + "\n" + torrent + "\n" + torP2P + "\n" + bit + "\n",
+		"rules/tor.rules": tor + "\n", "rules/emerging-games.rules": game + "\n", "rules/emerging-chat.rules": chat + "\n",
+		"rules/classification.config": "x", "rules/reference.config": "x"})), dir); err != nil || n != 6 {
+		t.Fatal(n, err)
+	}
+	stop := func(r string) string { return "drop" + strings.TrimPrefix(r, "alert") }
+	quiet := func(r string) string { return strings.TrimSuffix(r, ")") + " noalert;)" }
+	for name, c := range map[string]struct {
+		s    Settings
+		want []string
+	}{
+		"nothing asked, ids": {Settings{Mode: "ids"}, []string{mal, note, evil, quiet(bit), quiet(chat)}},
+		"by default, ips":    {Settings{Mode: "ips", Kinds: map[string]string{"torrents": "tell"}}, []string{stop(mal), note, stop(evil), low(torrent), low(bit), quiet(chat)}},
+		"everything stops": {Settings{Mode: "ips", Kinds: map[string]string{"torrents": "stop", "tor": "stop", "games": "stop", "chat": "stop"}},
+			[]string{stop(low(tor)), stop(low(game)), stop(low(chat)), stop(mal), note, stop(evil), stop(low(torrent)), stop(low(torP2P)), stop(low(bit))}},
+		"Tor and chat tell": {Settings{Mode: "ids", Kinds: map[string]string{"torrents": "off", "tor": "tell", "chat": "tell"}, Ignore: []int{7}},
+			[]string{low(chat), mal, note, evil, low(torP2P), quiet(bit)}},
+	} {
+		if err := Prepare(dir, dir+"/run", c.s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(dir + "/run"); string(b) != strings.Join(c.want, "\n")+"\n" {
+			t.Errorf("%s:\n%s\nwant\n%s", name, b, strings.Join(c.want, "\n"))
+		}
+	}
+	// A set from before has no files for the kinds.
+	for _, f := range []string{"tor", "games", "chat"} {
+		os.Remove(filepath.Join(dir, f+".rules"))
+	}
+	if err := Prepare(dir, dir+"/run", Settings{Mode: "ids", Kinds: map[string]string{"tor": "tell"}}); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -251,6 +297,12 @@ func TestConfig(t *testing.T) {
 	if strings.Contains(ids, "nfq:") {
 		t.Error("nfq in IDS mode")
 	}
+	if !strings.Contains(ids, `bpf-filter: "not multicast"`) {
+		t.Error("the filter")
+	}
+	if c := Config(Settings{Mode: "ids", Devices: []string{"br0.10"}, Except: []string{"02:00:00:00:00:01", "02:00:00:00:00:02"}}, "/r", "/s", "/run"); !strings.Contains(c, `bpf-filter: "not multicast and not ether host 02:00:00:00:00:01 and not ether host 02:00:00:00:00:02"`) {
+		t.Error(c)
+	}
 	ips := Config(Settings{Mode: "ips"}, "/r", "/s", "/run")
 	if !strings.Contains(ips, "bypass-mark: 0x40000000") || strings.Contains(ips, "af-packet") {
 		t.Error(ips)
@@ -284,8 +336,11 @@ func TestDownload(t *testing.T) {
 	if err != nil || v != "11362" || !bytes.Equal(b, body) {
 		t.Fatal(v, len(b), err)
 	}
-	if v, b, err := download(context.Background(), &RuleSet{Version: "11362"}); err != nil || b != nil || v != "11362" {
+	if v, b, err := download(context.Background(), &RuleSet{Version: "11362", Kinds: true}); err != nil || b != nil || v != "11362" {
 		t.Error("the same version again", err)
+	}
+	if _, b, _ := download(context.Background(), &RuleSet{Version: "11362"}); b == nil {
+		t.Error("a set from before there were kinds of traffic must be fetched again")
 	}
 	md5s = "0123"
 	if _, _, err := download(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "damaged") {

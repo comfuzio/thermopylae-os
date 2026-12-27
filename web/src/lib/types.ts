@@ -93,7 +93,15 @@ export interface NetBird { range?: string; management_url?: string; hostname?: s
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
 /** ids: Suricata reads a copy of the traffic and tells. ips: the traffic waits for it, and it also stops malware and attacks. ignore: rules turned off. */
-export interface Suricata { mode?: 'ids' | 'ips'; ignore?: number[] }
+export interface Suricata {
+  mode?: 'ids' | 'ips'; ignore?: number[]
+  /** Traffic that is no attack, but that some do not want. What is not there has its default, see traffic in suricata.ts. */
+  kinds?: Partial<Record<Kind, Watch>>
+  /** What it leaves alone: devices by MAC address, networks by name. */
+  except?: { devices?: string[]; networks?: string[] }
+}
+export type Kind = 'torrents' | 'tor' | 'games' | 'chat'
+export type Watch = 'off' | 'tell' | 'stop'
 /** What Suricata noticed. The same rule between the same addresses counts up. severity 1 is high. */
 export interface SuricataAlert { id: number; time: string; first: string; count: number; sid: number; rule: string; category: string; severity: number; proto: string; from: string; to: string; blocked: boolean }
 export interface RuleSet { version: string; date: string; rules: number; failed: number }

@@ -17,10 +17,17 @@ sh("bash", "packages/build", f"{WORK}/tree", "suricata", stdout=subprocess.DEVNU
 sh("bash", "packages/sign", f"{WORK}/tree", f"{WORK}/good", f"{KEYS}/packages.key", f"{KEYS}/packages.crt", stdout=subprocess.DEVNULL)
 os.makedirs(f"{ROOT}/stable"); shutil.copytree(f"{WORK}/good", f"{ROOT}/stable/packages")
 
-MALWARE, ROOTED, INFO, SCAN, DLINK, STEAM, TORRENT = 2999001, 2100498, 2999002, 2019102, 2064797, 2028651, 2011706
+MALWARE, ROOTED, INFO, SCAN, DLINK, STEAM, TORRENT, TOR, NOTE, LISTED = 2999001, 2100498, 2999002, 2019102, 2064797, 2028651, 2011706, 2999003, 2999004, 2999005
+COUNT = 9  # without the rule on information
 RULES = {
     # A device that calls home: stopped in IPS mode, as its kind is malware.
-    "rules/emerging-malware.rules": f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE Thermopylae test check-in"; flow:established,to_server; content:"thermopylae-test-malware"; classtype:trojan-activity; sid:{MALWARE}; rev:1;)\n',
+    "rules/emerging-malware.rules": f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE Thermopylae test check-in"; flow:established,to_server; content:"thermopylae-test-malware"; classtype:trojan-activity; sid:{MALWARE}; rev:1;)\n'
+        # A rule that only makes a note for others, of the same kind: it must stop nothing.
+        f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET MALWARE Thermopylae test note (set)"; flow:established,to_server; content:"thermopylae-note"; flowbits:set,ET.thermopylae; flowbits:noalert; classtype:trojan-activity; sid:{NOTE}; rev:1;)\n'
+        # A server on a list: every packet to it is a hit, also one of a VPN.
+        f'alert udp $HOME_NET any -> $EXTERNAL_NET 5555 (msg:"ET MALWARE Thermopylae test listed server"; classtype:trojan-activity; sid:{LISTED}; rev:1;)\n',
+    # A kind of traffic that is off by default, in a file of its own.
+    "rules/tor.rules": f'alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET TOR Thermopylae test relay"; flow:established,to_server; content:"thermopylae-tor"; classtype:misc-attack; sid:{TOR}; rev:1;)\n',
     # The classic answer of a broken-into server: only told, also in IPS mode.
     "rules/emerging-attack_response.rules": f'alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"GPL ATTACK_RESPONSE id check returned root"; flow:established,to_client; content:"uid=0|28|root|29|"; classtype:bad-unknown; sid:{ROOTED}; rev:8;)\n',
     # Two rules of ET Open, as they are there, on searches for devices (SSDP): what every phone and TV does at home.
@@ -57,13 +64,15 @@ su = lambda: lab.status().get("suricata") or {}
 on = lambda: su().get("state") == "on"
 pid = lambda: vm.run(f"systemctl show -P MainPID {UNIT}")
 engine = lambda: vm.run("pgrep -u thermo-suricata -f /usr/lib/thermopylae-packages/suricata/suricata || true")
+# After a restart. thermo-netd reads this file every few seconds, so its status may still be that of the one before.
+new = lambda e: engine() not in ("", e) and vm.run("jq -r .state /run/suricata/status.json", check=False)[1].strip() == "on" and on()
 apply = lambda change: vm.run(f"thermo show | jq '{change}' > /root/c.json && thermo apply /root/c.json && thermo confirm", timeout=180)
 alerts = lambda sid: [a for a in su().get("alerts", []) if a["sid"] == sid]
 
 
-def ask(what, seconds=4):
+def ask(what, seconds=4, ns="pc"):
     """A device asks a server on the internet; what comes back."""
-    return vm.run(f"printf '{what}\\n' | ip netns exec pc timeout {seconds + 2} ncat -w {seconds} 192.0.2.80 8000", check=False)[1].strip()
+    return vm.run(f"printf '{what}\\n' | ip netns exec {ns} timeout {seconds + 2} ncat -w {seconds} 192.0.2.80 8000", check=False)[1].strip()
 
 
 def rules(name, files):
@@ -98,7 +107,7 @@ S(("", 8000), H).serve_forever()""")
     step("rules from a file; Suricata reads them, and has no other rights")
     print(rules("rules", RULES)); lab.wait("Suricata", on, 180)
     s = su(); print({k: v for k, v in s.items() if k != "alerts"})
-    assert s["rules"]["rules"] == 6 and s["mode"] == "ids" and not s.get("update"), s
+    assert s["rules"]["rules"] == COUNT and s["mode"] == "ids" and not s.get("update"), s
     p = pid(); e = engine(); status = vm.run(f"cat /proc/{e}/status")
     assert vm.run(f"stat -c %U /proc/{p}") == "thermo-suricata" and vm.run(f"stat -c %U /proc/{e}") == "thermo-suricata"
     caps = int(re.search(r"CapEff:\t(\w+)", status)[1], 16); assert caps & ~((1 << 12) | (1 << 13)) == 0, f"it has more rights: {caps:x}"
@@ -151,9 +160,9 @@ print(n)""")
 
     step("broken rules are not taken: Suricata goes on with the last good ones")
     nonsense = "".join(f'alert tcp nonsense (msg:"broken"; sid:{2999100 + i}; rev:1;)\n' for i in range(50))
-    out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, **{f"rules/emerging-{f}.rules": "" for f in ("attack_response", "dos", "web_specific_apps", "user_agents", "p2p")}}); print(out)
+    out = rules("broken", {**RULES, "rules/emerging-malware.rules": nonsense, **{f"rules/emerging-{f}.rules": "" for f in ("attack_response", "dos", "web_specific_apps", "user_agents", "p2p")}, "rules/tor.rules": ""}); print(out)
     assert out[0] != 0 and "read none of the new rules; Suricata goes on with the rules it has" in out[1]
-    time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == 6 and s.get("update"), s
+    time.sleep(5); s = su(); assert s["state"] == "on" and s["rules"]["rules"] == COUNT and s.get("update"), s
     n = alerts(MALWARE)[0]["count"]; assert ask("GET /thermopylae-test-malware") == "checked in"
     lab.wait("an alert with the old rules", lambda: alerts(MALWARE)[0]["count"] > n, 30)
     out = rules("empty", {"rules/classification.config": "x"}); assert out[0] != 0, out
@@ -163,7 +172,7 @@ print(n)""")
     hostile = "drop ip " + ALL.format(2999201) + "reject tcp " + ALL.format(2999202) + "pass ip " + ALL.format(2999203)
     fine = "".join(f'alert tcp any any -> any 9{i:03} (msg:"fine {i}"; content:"never{i}"; sid:{2999300 + i}; rev:1;)\n' for i in range(30))
     unread = 'alert tcp any any -> any any (msg:"unread"; nosuchword:1; sid:2999204; rev:1;)\n'
-    e = engine(); print(rules("hostile", {**RULES, "rules/emerging-worm.rules": hostile + fine + unread})); lab.wait("the new rules", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 38, 120)
+    e = engine(); print(rules("hostile", {**RULES, "rules/emerging-worm.rules": hostile + fine + unread})); lab.wait("the new rules", lambda: new(e) and su()["rules"]["rules"] == COUNT + 32, 120)
     s = su(); print(s["rules"], s.get("update")); assert s["rules"]["failed"] == 1 and not s.get("update"), s
     e = engine(); apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips" and engine() != e, 120)
     assert ask("hi") == "hello", "a rule file stopped all traffic"
@@ -172,11 +181,11 @@ print(n)""")
     step("root follows no link in the folder of Suricata's user")
     vm.run("echo mine > /root/victim; chmod 600 /root/victim; setpriv --reuid thermo-suricata --regid thermo-suricata --clear-groups ln -s /root/victim /var/lib/suricata/import.tar.gz.new")
     e = engine(); print(rules("again", RULES)); assert vm.run("cat /root/victim; stat -c '%U %a' /root/victim").split() == ["mine", "root", "600"], "root wrote through a link"
-    lab.wait("the restart", lambda: on() and engine() not in ("", e) and su()["rules"]["rules"] == 6, 120); e = engine()
+    lab.wait("the restart", lambda: new(e) and su()["rules"]["rules"] == COUNT, 120); e = engine()
     apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids" and engine() != e, 120); e = engine()
 
     step("a rule turned off")
-    apply(f".suricata={{ignore:[{ROOTED}]}}"); lab.wait("the restart", lambda: on() and engine() not in ("", e), 120)
+    apply(f".suricata={{ignore:[{ROOTED}]}}"); lab.wait("the restart", lambda: new(e), 120)
     n = alerts(ROOTED)[0]["count"]; assert ask("id") == "uid=0(root) gid=0(root)"; time.sleep(8)
     assert alerts(ROOTED)[0]["count"] == n, "a rule that is turned off"
 
@@ -193,6 +202,51 @@ print(n)""")
     assert ask("hi") == "hello" and vm.run("ip netns exec pc ping -c1 -W2 192.0.2.1", check=False)[0] == 0
     print("MEMORY IPS:", int(vm.run(f"systemctl show -P MemoryCurrent {UNIT}")) >> 20, "MiB")
 
+    assert ask("GET /thermopylae-note") == "hello", "a rule that only makes a note stopped a connection"
+
+    step("kinds of traffic: torrents are stopped, Tor is told, and games are still off")
+    assert web("uTorrent/3.5") == "hello" and ask("GET /thermopylae-tor") == "hello" and not alerts(TOR)
+    e = engine(); apply('.suricata={mode:"ips",kinds:{torrents:"stop",tor:"tell"}}'); lab.wait("the restart", lambda: new(e), 120)
+    assert web("uTorrent/3.5") == "", "a torrent client got through"
+    assert ask("GET /thermopylae-tor") == "hello" and web("Valve/Steam HTTP Client 1.0") == "hello"
+    lab.wait("both alerts", lambda: alerts(TOR) and any(x["blocked"] for x in alerts(TORRENT)), 30); print(alerts(TOR), alerts(TORRENT))
+    assert alerts(TOR)[0]["severity"] == 3 and not alerts(TOR)[0]["blocked"] and not alerts(STEAM)
+
+    step("a VPN of a device goes on, also to a server that a rule stops; and the router can be reached")
+    vm.run("systemd-run -q --unit udp-echo ip netns exec isp ncat -u -l -k 192.0.2.80 5555 -e /bin/cat")
+    udp = lambda: vm.run("echo hi | ip netns exec pc timeout 5 ncat -u -w 3 192.0.2.80 5555", check=False)[1].strip()
+    print("UDP:", repr(udp())); assert udp() == "", "the rule does not stop anything, so this proves nothing"
+    vm.run("systemctl stop udp-echo", check=False)
+    # An address of its own: WireGuard does not answer from one that is only routed there, as 192.0.2.80 is.
+    vm.run("""(set -e; ip -n isp addr add 192.0.2.81/32 dev lo; cd /root; for n in pc isp; do wg genkey > $n.key; wg pubkey < $n.key > $n.pub; ip -n $n link add wgt type wireguard; done
+ip netns exec isp wg set wgt listen-port 5555 private-key isp.key peer $(cat pc.pub) allowed-ips 10.99.0.2/32
+ip netns exec pc wg set wgt private-key pc.key peer $(cat isp.pub) allowed-ips 10.99.0.1/32 endpoint 192.0.2.81:5555
+ip -n isp addr add 10.99.0.1/24 dev wgt; ip -n isp link set wgt up; ip -n pc addr add 10.99.0.2/24 dev wgt; ip -n pc link set wgt up)""")
+    vpn = lambda: vm.run("ip netns exec pc ping -c 5 -i 0.3 -W 2 10.99.0.1", check=False)[1]
+    out = vpn(); print(out); assert " 0% packet loss" in out, "the VPN is cut"
+    # The page wants TLS, and says so in plain text: also to a request that would be stopped anywhere else.
+    code = vm.run("ip netns exec pc curl -sS -m 5 -o /dev/null -w '%{http_code}' -A thermopylae-test-malware http://10.0.10.1:443/", check=False)[1].strip()
+    print("the router's page:", code); assert code == "400", "the router's page is cut"
+    vm.run("ip -n pc link del wgt; ip -n isp link del wgt")
+
+    step("left alone: a device and a network, in both modes")
+    evil = lambda ns: ask("GET /thermopylae-test-malware", ns=ns)
+    mac = vm.run("ip netns exec pc cat /sys/class/net/eth0/address"); e = engine()
+    assert ask("hi", ns="iot") == "hello" and evil("pc") == "" and evil("iot") == ""
+    apply(f'.suricata={{mode:"ips",except:{{devices:["{mac}"]}}}}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips", 120); time.sleep(3); lab.wait("IPS", on, 120)
+    print(vm.run("nft list chain inet thermopylae_ips forward"))
+    assert evil("pc") == "checked in", "the device is not left alone"; assert evil("iot") == "", "the others are"
+    apply('.suricata={mode:"ips",except:{networks:["iot"]}}'); assert evil("iot") == "checked in", "the network is not left alone"; assert evil("pc") == "", "the other is"
+    def told(ns, ip):
+        """Does Suricata tell of malware on this device?"""
+        n = sum(a["count"] for a in alerts(MALWARE) if a["from"] == ip); assert evil(ns) == "checked in"; time.sleep(6)
+        return sum(a["count"] for a in alerts(MALWARE) if a["from"] == ip) > n
+    e = engine(); apply(f'.suricata={{except:{{devices:["{mac}"]}}}}'); lab.wait("IDS", lambda: new(e) and su()["mode"] == "ids", 120)
+    assert not told("pc", pc) and told("iot", tv)
+    e = engine(); apply('.suricata={except:{networks:["iot"]}}'); lab.wait("the restart", lambda: new(e), 120)
+    assert told("pc", pc) and not told("iot", tv)
+    apply('.suricata={mode:"ips"}'); lab.wait("IPS", lambda: on() and su()["mode"] == "ips", 120)
+
     step("when the router says that it blocks, it does: also right after the change, and for many at once")
     for _ in range(4):
         apply(".suricata={}"); lab.wait("IDS", lambda: on() and su()["mode"] == "ids", 120)
@@ -204,7 +258,7 @@ print(n)""")
     step("a crash of Suricata: the router still routes, and Suricata comes back")
     e = engine(); vm.run(f"kill -9 {e}")
     assert ask("hi", 2) == "hello", "no routing without Suricata"
-    lab.wait("Suricata again", lambda: on() and engine() not in ("", e), 120)
+    lab.wait("Suricata again", lambda: new(e), 120)
     assert ask("GET /thermopylae-test-malware") == "", "it does not block after the crash"
     vm.run(f"systemctl stop {UNIT}"); assert ask("hi", 2) == "hello" and ask("GET /thermopylae-test-malware") == "checked in", "routing stops with Suricata"
     vm.run(f"systemctl start {UNIT}"); lab.wait("Suricata", on, 120)
@@ -214,7 +268,7 @@ print(n)""")
     step("Suricata hangs: traffic flows again soon, and Suricata comes back")
     e = engine(); vm.run(f"kill -STOP {e}"); t = time.time(); gap = 0
     while ask("hi", 2) != "hello": gap = time.time() - t; assert gap < 40, "a hanging Suricata stops all traffic"
-    print(f"no traffic for {gap:.0f} s"); lab.wait("Suricata again", lambda: on() and engine() not in ("", e), 120)
+    print(f"no traffic for {gap:.0f} s"); lab.wait("Suricata again", lambda: new(e), 120)
     assert ask("GET /thermopylae-test-malware") == "", "it does not block after it hung"
     assert "it is started again" in vm.run(f"journalctl -u {UNIT} --no-pager -o cat"), "something else brought it back"
 

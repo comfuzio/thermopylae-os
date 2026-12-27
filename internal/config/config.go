@@ -307,6 +307,9 @@ func (c *Config) defaults() {
 	for i := range c.Ports {
 		c.Ports[i].MAC = strings.ToLower(c.Ports[i].MAC)
 	}
+	for i, m := range c.UnwatchedDevices() {
+		c.Suricata.Except.Devices[i] = strings.ToLower(m)
+	}
 	for i := range c.Networks {
 		if d := c.Networks[i].DHCP; d != nil && d.LeaseSeconds == 0 {
 			d.LeaseSeconds = 43200

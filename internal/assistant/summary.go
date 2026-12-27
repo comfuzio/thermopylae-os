@@ -87,6 +87,11 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 	for _, x := range objects(m["zerotier"]) {
 		hide(x, "id", fmt.Sprint("zerotier-", x["name"]))
 	}
+	if x, ok := m["suricata"].(map[string]any); ok {
+		if e, ok := x["except"].(map[string]any); ok {
+			hide(e, "devices", "suricata-left-alone")
+		}
+	}
 	for _, x := range objects(m["wireguard"]) {
 		hide(x, "host", fmt.Sprint("wireguard-", x["name"], "-host"))
 		for _, p := range objects(x["peers"]) {
