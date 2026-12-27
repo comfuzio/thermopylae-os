@@ -647,12 +647,24 @@ func kea(c *config.Config) []byte {
 			continue
 		}
 		gw := n.Address.Addr().String()
+		options := []m{{"name": "routers", "data": gw}, {"name": "domain-name-servers", "data": gw}}
+		// Access points and switches ask for these, to find their controller.
+		for _, k := range c.Controllers {
+			if x := c.Container(k.Container); slices.Contains(k.Networks, n.Name) {
+				switch k.Kind {
+				case config.UniFi: // option 43, with a part 1 that has the address
+					options = append(options, m{"name": "vendor-encapsulated-options", "csv-format": false, "data": fmt.Sprintf("0104%X", x.Address.As4())})
+				case config.Omada: // option 138
+					options = append(options, m{"name": "capwap-ac-v4", "data": x.Address.String()})
+				}
+			}
+		}
 		devs = append(devs, n.Dev())
 		subnets = append(subnets, m{
 			"id": n.VLAN, "subnet": n.Address.Masked().String(), "interface": n.Dev(),
 			"pools":          []m{{"pool": fmt.Sprintf("%s - %s", n.DHCP.Start, n.DHCP.End)}},
 			"valid-lifetime": n.DHCP.LeaseSeconds,
-			"option-data":    []m{{"name": "routers", "data": gw}, {"name": "domain-name-servers", "data": gw}},
+			"option-data":    options,
 		})
 	}
 	b, err := json.MarshalIndent(m{"Dhcp4": m{
@@ -695,6 +707,10 @@ func unbound(c *config.Config) string {
 		// 127.0.0.0/8, with which blocklists for mail answer.
 	} {
 		p("  private-address: %s", x)
+	}
+	if k := c.Controller(config.UniFi); k != nil {
+		p("  # UniFi devices that know no controller look for this name.")
+		p("  local-data: \"unifi. 60 IN A %s\"", c.Container(k.Container).Address)
 	}
 	if len(c.DNS.Servers) > 0 {
 		p("  # Your own server is trusted. It may block names, which no signature allows.")

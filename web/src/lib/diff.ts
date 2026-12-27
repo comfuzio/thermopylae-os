@@ -8,7 +8,7 @@ import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
 import { kinds, watch } from './suricata.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
+import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -128,12 +128,15 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.diff.container, (x) => x.name, (x) => x.name, [
       [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
       [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.shm, (x) => `${x.shm_mb ?? 64} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],
-      [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)],
+      [f.env, (x) => list(Object.keys(x.env ?? {}))], [f.volumes, (x) => list(x.volumes)], [f.running, (x: Container) => onOff(!x.stopped)], ['systemd', (x) => onOff(x.systemd)],
     ], b.containers, a.containers),
     ...named(t.diff.disk, (x) => x.name, (x) => x.name, [['UUID', (x) => x.uuid]], b.disks, a.disks),
     ...named(() => t.cache.title, () => 'x', () => 'x', [
       [f.container, (x: GameCache) => x.container], [f.cacheFor, (x) => list(x.networks)], [f.games, (x) => (x.services?.length ? x.services.map(title).join(', ') : t.cache.all)], [f.ahead, (x) => (x.preload ? x.preload.from.map(title).join(', ') + (x.preload.at ? ` ${x.preload.at}` : '') : '')],
     ], b.game_cache ? [b.game_cache] : [], a.game_cache ? [a.game_cache] : []),
+    ...named(t.uses.controller, (x) => x.kind, (x) => t.controllers.names[x.kind], [
+      [f.container, (x: Controller) => x.container], [f.cacheFor, (x) => list(x.networks)],
+    ], b.controllers, a.controllers),
     ...named(t.diff.countries, (n: { network: string; block: string[] }) => n.network, (n) => n.network, [[f.unreachable, (n) => sayCodes(n.block)]], b.countries?.networks ?? [], a.countries?.networks ?? []),
     ...(list(b.countries?.allow) === list(a.countries?.allow) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.countries.title, f.never, list(b.countries?.allow), list(a.countries?.allow)) }]),
     // Variables may hold passwords: the review names a changed one, but not its value.

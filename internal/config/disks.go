@@ -126,12 +126,7 @@ func (c *Config) validateGameCache() (errs []error) {
 		return errs
 	}
 	for _, p := range []int{80, 443} {
-		open := slices.ContainsFunc(x.Ports, func(s string) bool {
-			cp, err := ParseContainerPort(s)
-			lo, hi, _ := PortRange(cp.Ports)
-			return err == nil && cp.Protocol == "tcp" && lo <= p && p <= hi
-		})
-		if !open {
+		if !x.opens("tcp", p) {
 			bad("the container %s must have port %d in ports: names that point to it are asked there", x.Name, p)
 		}
 	}

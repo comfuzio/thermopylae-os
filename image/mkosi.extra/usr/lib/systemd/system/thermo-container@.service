@@ -16,11 +16,12 @@ Delegate=yes
 KillMode=mixed
 Environment=PODMAN_SYSTEMD_UNIT=%n
 ExecStart=/usr/bin/thermo container-run %i
-ExecStop=/usr/bin/podman stop --ignore --time=10 --cidfile=/run/thermopylae/containers/%i.cid
+# How long it may take is in its own settings, see PodmanArgs: 60 seconds at most.
+ExecStop=/usr/bin/podman stop --ignore --cidfile=/run/thermopylae/containers/%i.cid
 ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=/run/thermopylae/containers/%i.cid
 Restart=on-failure
 RestartSec=10
 # The first start downloads the image.
 TimeoutStartSec=30min
-TimeoutStopSec=30
+TimeoutStopSec=75
 SyslogIdentifier=%i

@@ -48,6 +48,8 @@ type Config struct {
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go
 	GameCache  *GameCache  `json:"game_cache,omitempty"`
+	// Controllers of access points and switches, see controllers.go.
+	Controllers []Controller `json:"controllers,omitempty"`
 
 	Updates Updates `json:"updates,omitzero"`
 	// FastPath lets known connections skip the rules: on (default), off.
@@ -751,6 +753,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateCountries(nets)...)
 	errs = append(errs, c.validateDisks()...)
 	errs = append(errs, c.validateGameCache()...)
+	errs = append(errs, c.validateControllers()...)
 	return errors.Join(errs...)
 }
 

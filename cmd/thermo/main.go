@@ -105,6 +105,7 @@ const usage = `thermo: manage this router
   thermo tv                     which TV channels your networks watch
   thermo container              the containers on this router, and how they are
   thermo container restart|update|logs NAME
+  thermo container unifi NAME   the newest UniFi Network in UniFi OS Server
                                 start one again, look for a newer image, or show
                                 what it wrote
   thermo compose [-network NAME] FILE
@@ -157,7 +158,7 @@ func main() {
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
-		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
+		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "unifi-network-run": unifiNetworkRun, "unifi-version-run": unifiVersionRun, "compose": composeCommand,
 		"disk": diskCommand, "disk-mount": oneName(netd.MountDisk), "disk-unmount": oneName(netd.UnmountDisk), "disk-prepare-run": func([]string) error { return netd.RunPrepare() },
 		"cache": cacheCommand, "preload": preloadCommand, "preload-run": preloadRun, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
 		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
@@ -234,6 +235,11 @@ func runNetd([]string) error {
 			d.WatchCache()
 			d.WatchDisks()
 			d.WatchPreload()
+		}
+	}()
+	go func() { // apart from the others: a controller that starts lets it wait
+		for range time.Tick(10 * time.Second) {
+			d.WatchControllers()
 		}
 	}()
 	go func() { // apart from the others: making a disk ready takes a while
