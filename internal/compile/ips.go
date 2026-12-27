@@ -29,6 +29,27 @@ func IPS(c *config.Config) string {
 	p("  chain forward {\n    type filter hook forward priority filter + 10; policy accept;")
 	p("    # Connections that Suricata has seen enough of, such as encrypted ones after their start.")
 	p("    ct mark & %s == %s accept", mark, mark)
+	for _, m := range c.UnwatchedDevices() {
+		p("    ether saddr %s ct mark set ct mark | %s accept", m, mark)
+	}
+	watched, others := []string{}, []string{}
+	for _, n := range c.Networks {
+		if c.Watched(n.Name) {
+			watched = append(watched, fmt.Sprintf("%q", n.Dev()))
+		} else {
+			others = append(others, fmt.Sprintf("%q", n.Dev()))
+		}
+	}
+	if len(others) > 0 {
+		p("    # Networks that it leaves alone, except for their traffic with those that it watches.")
+		not := ""
+		if len(watched) > 0 {
+			not = "%s != { " + strings.Join(watched, ", ") + " } "
+		}
+		for _, x := range [][2]string{{"iifname", "oifname"}, {"oifname", "iifname"}} {
+			p("    %s { %s } %saccept", x[0], strings.Join(others, ", "), strings.ReplaceAll(not, "%s", x[1]))
+		}
+	}
 	p("    # TV: many packets, and nothing to look for.")
 	p("    ip daddr 224.0.0.0/4 accept\n    ip6 daddr ff00::/8 accept")
 	p("    queue flags bypass to %d-%d\n  }", suricata.QueueFirst, suricata.QueueFirst+suricata.Queues-1)

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -80,6 +81,32 @@ type Suricata struct {
 	// attacks. If Suricata stops, traffic flows without it.
 	Mode   string `json:"mode,omitempty"`
 	Ignore []int  `json:"ignore,omitempty"` // rules turned off, by their number (sid)
+	// Kinds of traffic that are no attack, but that some do not want: for each
+	// of SuricataKinds off, tell, or stop (in ips mode).
+	Kinds  map[string]string `json:"kinds,omitempty"`
+	Except *SuricataExcept   `json:"except,omitempty"`
+}
+
+// SuricataExcept is what Suricata leaves alone.
+type SuricataExcept struct {
+	Devices  []string `json:"devices,omitempty"`  // by MAC address
+	Networks []string `json:"networks,omitempty"` // by name: their traffic with the internet and with each other
+}
+
+// SuricataKinds are the kinds of traffic, with what Suricata does by default.
+var SuricataKinds = map[string]string{"torrents": "tell", "tor": "off", "games": "off", "chat": "off"}
+
+// Watched tells if Suricata looks into the traffic of a network.
+func (c *Config) Watched(network string) bool {
+	return c.Suricata == nil || c.Suricata.Except == nil || !slices.Contains(c.Suricata.Except.Networks, network)
+}
+
+// UnwatchedDevices are the MAC addresses of the devices that Suricata leaves alone.
+func (c *Config) UnwatchedDevices() []string {
+	if c.Suricata == nil || c.Suricata.Except == nil {
+		return nil
+	}
+	return c.Suricata.Except.Devices
 }
 
 // SuricataMode is Mode with its default.
@@ -183,6 +210,34 @@ func (c *Config) validatePackages() (errs []error) {
 		}
 		if !slices.Contains([]string{"", "ids", "ips"}, x.Mode) {
 			bad("suricata: mode must be ids or ips")
+		}
+		for _, k := range slices.Sorted(maps.Keys(x.Kinds)) {
+			switch v := x.Kinds[k]; {
+			case SuricataKinds[k] == "":
+				bad("suricata: %q is not a kind of traffic: torrents, tor, games, chat", k)
+			case v != "off" && v != "tell" && v != "stop":
+				bad("suricata: %s must be off, tell or stop", k)
+			case v == "stop" && x.Mode != "ips":
+				bad("suricata: to stop %s, the mode must be ips", k)
+			}
+		}
+		if e := x.Except; e != nil {
+			if len(e.Devices) > 200 {
+				bad("suricata: at most 200 devices that it leaves alone")
+			}
+			twice := map[string]bool{}
+			for _, m := range e.Devices {
+				if !macRe.MatchString(m) || twice[m] {
+					bad("suricata: except: MAC address %q is not valid or there twice", m)
+				}
+				twice[m] = true
+			}
+			for _, n := range e.Networks {
+				if twice[n] || !slices.ContainsFunc(c.Networks, func(x Network) bool { return x.Name == n }) {
+					bad("suricata: except: there is no network %q, or it is there twice", n)
+				}
+				twice[n] = true
+			}
 		}
 		if len(x.Ignore) > 1000 {
 			bad("suricata: at most 1000 rules turned off")

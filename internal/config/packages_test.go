@@ -67,6 +67,13 @@ func TestPackages(t *testing.T) {
 		{"10.0.10.1/24", su + `,"suricata":{"mode":"block"}`, "ids or ips"},
 		{"10.0.10.1/24", su + `,"suricata":{"ignore":[5,5]}`, "is there twice"},
 		{"10.0.10.1/24", su + `,"suricata":{"ignore":[0]}`, "not the number of a rule"},
+		{"10.0.10.1/24", su + `,"suricata":{"mode":"ips","kinds":{"torrents":"stop","tor":"tell","chat":"off"},"except":{"devices":["02:00:00:00:00:AA"],"networks":["lan"]}}`, ""},
+		{"10.0.10.1/24", su + `,"suricata":{"kinds":{"tor":"stop"}}`, "to stop tor, the mode must be ips"},
+		{"10.0.10.1/24", su + `,"suricata":{"kinds":{"ads":"tell"}}`, "is not a kind of traffic"},
+		{"10.0.10.1/24", su + `,"suricata":{"kinds":{"tor":"yes"}}`, "off, tell or stop"},
+		{"10.0.10.1/24", su + `,"suricata":{"except":{"devices":["02:00"]}}`, "is not valid"},
+		{"10.0.10.1/24", su + `,"suricata":{"except":{"devices":["02:00:00:00:00:aa","02:00:00:00:00:AA"]}}`, "there twice"},
+		{"10.0.10.1/24", su + `,"suricata":{"except":{"networks":["nowhere"]}}`, "there is no network"},
 	} {
 		_, err := Parse([]byte(strings.NewReplacer("ADDR", x.addr, "EXTRA", x.extra).Replace(base)))
 		if (err == nil) != (x.problem == "") || (err != nil && !strings.Contains(err.Error(), x.problem)) {

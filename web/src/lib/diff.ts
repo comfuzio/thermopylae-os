@@ -7,6 +7,7 @@ import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edi
 import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
+import { kinds, watch } from './suricata.ts'
 import type { Blocking, BlockList, BlockingNetwork, Client, Container, CrowdSec, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
@@ -155,6 +156,8 @@ export function diff(before: Draft, after: Draft): Line[] {
     ], [b.crowdsec ?? {}], [a.crowdsec ?? {}] as CrowdSec[]),
     ...named(() => 'Suricata', () => 'x', () => 'x', [
       [f.mode, (x) => t.security.modes[x.mode ?? 'ids'][0]], [f.ignore, (x) => list(x.ignore?.map(String))],
+      ...kinds.map((k): [string, (x: Suricata) => string] => [t.security.kinds[k][0], (x) => t.security.watch[watch(x, k)]]),
+      [f.exceptDevices, (x) => list(x.except?.devices)], [f.exceptNetworks, (x) => list(x.except?.networks)],
     ], [b.suricata ?? {}], [a.suricata ?? {}] as Suricata[]),
     ...named(t.diff.blocking, (n: BlockingNetwork) => n.network, (n) => n.network, [
       [f.lists, (n) => list(n.lists)], [f.force, (n) => onOff(n.force)], [f.bypass, (n) => onOff(n.block_bypass)],

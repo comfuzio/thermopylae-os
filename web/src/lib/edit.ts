@@ -95,6 +95,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.wireguard ?? []).flatMap((w) => w.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
     ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
     ...(c.game_cache?.networks.includes(name) ? [t.uses.cache] : []),
+    ...(c.suricata?.except?.networks?.includes(name) ? ['Suricata'] : []),
     ...(c.countries?.networks?.some((n) => n.network === name) ? [t.uses.countries] : []),
   ]
 }
@@ -126,6 +127,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   for (const p of (c.wireguard ?? []).flatMap((w) => w.peers ?? [])) if (p.networks) p.networks = p.networks.map((x) => (x === from ? to : x))
   for (const n of c.dns.blocking?.networks ?? []) if (n.network === from) n.network = to
   for (const n of c.countries?.networks ?? []) if (n.network === from) n.network = to
+  if (c.suricata?.except?.networks) c.suricata.except.networks = c.suricata.except.networks.map((x) => (x === from ? to : x))
   if (c.game_cache) c.game_cache.networks = c.game_cache.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
     if (r.from === from) r.from = to
