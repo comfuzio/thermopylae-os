@@ -10,6 +10,8 @@ thermopylae-os.eu {
 	header @plain Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	# One page calculates, with scripts of this site only. It may not send anything.
 	header @calculates Content-Security-Policy "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	# Otherwise Cloudflare keeps an old script for hours, next to a new page.
+	header @calculates Cache-Control no-cache
 	header Referrer-Policy no-referrer
 	file_server
 }
