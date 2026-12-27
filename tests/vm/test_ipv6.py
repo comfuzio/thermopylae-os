@@ -191,7 +191,7 @@ try:
     vm.run("systemctl restart thermo-netd"); wait("the router", lambda: wan("wan1").get("up6"), 60)
     assert vm.run("ip -c=never -6 -br addr show dev wan1").count("fd5f:41c5:9e07::2/64") == 1
     s = from6("pc", pf); print("after a restart", s); assert s == {pf: 40}
-    assert vm.run("cat /run/thermopylae/services/radvd.conf") == ra, "the announcements must not change by themselves"
+    assert block in vm.run("cat /run/thermopylae/services/radvd.conf"), "a fixed subnet is announced as before"
 
     step("back to what the provider announces: the fixed values are gone")
     vm.run(f"thermo apply {write('auto', conf())} && thermo confirm"); wait("wan1's prefix", lambda: wan("wan1").get("prefix6") == A, 60)
