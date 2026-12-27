@@ -17,6 +17,8 @@ export interface NetFile {
   /** Every IPv6 address in the file, with its interface. */
   ranges6: { name: string; prefix: Prefix6 }[]
   names: string[]
+  /** Bridges without a network card. */
+  lonely: string[]
   ranges: Prefix[]
   /** What this tool added before: it can be pasted again to add an address. */
   before: { name: string; way: 'routed' | 'bridge'; extras: string[]; six: string; keep: string; share: boolean } | null
@@ -66,12 +68,13 @@ export function readFile(text: string): NetFile | null {
   }
   while (lines.length && !lines.at(-1)!.trim()) lines.pop()
   let uplink: Uplink | null = null, six: NetFile['six'] = null
-  const names: string[] = [], ranges: Prefix[] = [], ranges6: NetFile['ranges6'] = []
+  const names: string[] = [], lonely: string[] = [], ranges: Prefix[] = [], ranges6: NetFile['ranges6'] = []
   for (const s of stanzas(lines)) {
     if (s.head[0] !== 'iface') { if (/^(auto|allow-)/.test(s.head[0]!)) names.push(...s.head.slice(1)); continue }
     const name = s.head[1] ?? '', body = lines.slice(s.at + 1, s.end).map((l) => l.trim().split(/\s+/))
     names.push(name)
     const get = (k: string) => body.find((w) => w[0] === k)?.slice(1).join(' ') ?? ''
+    if ((get('bridge-ports') || get('bridge_ports')) === 'none' && !lonely.includes(name)) lonely.push(name)
     if (s.head[2] === 'inet6') {
       const mine: Prefix6[] = []
       for (const w of body.filter((x) => x[0] === 'address')) { const [a, b] = (w[1] ?? '').split('/'), p = parsePrefix6(`${a}/${b ?? (get('netmask') || 128)}`); if (p) mine.push(p) }
@@ -92,7 +95,7 @@ export function readFile(text: string): NetFile | null {
       uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
     }
   }
-  return { pasted, lines, uplink, six, ranges6, names, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
@@ -180,16 +183,24 @@ function host6(f: NetFile, six: string, first: boolean): string[] {
 // The first line is there without a subnet, too: it takes an earlier one away.
 const pass6 = (name: string, six: string, host: string, via: string) => [`ip -6 route flush dev ${name} proto 84 2>/dev/null || true`, ...(six ? ['echo 1 > /proc/sys/net/ipv6/conf/all/forwarding', `ip -6 addr replace ${host}/64 dev ${name} nodad`, `ip -6 route replace ${six}${via} dev ${name} proto 84`] : [])]
 
+/** A bridge without a cable that is not from here: the networks of a router can be on it. */
+export const inner = (f: NetFile) => f.lonely.find((x) => x !== f.uplink?.name) ?? ''
+/** The name for a new one. */
+export function lanFor(f: NetFile): string {
+  for (let i = 0; ; i++) if (!f.names.includes(`vmbr${i}`) && `vmbr${i}` !== bridgeFor(f) && !(i === 0 && f.uplink && !f.uplink.bridge)) return `vmbr${i}`
+}
+const lanBridge = (f: NetFile) => { const n = lanFor(f); return ['', '# The networks behind the router are on this bridge', `auto ${n}`, `iface ${n} inet manual`, '\tbridge-ports none', '\tbridge-stp off', '\tbridge-fd 0', '\tbridge-vlan-aware yes', '\tbridge-vids 2-4094'] }
+
 /** The host sends every extra address on to the router and, with share, also the
  * ports of its own address, except those that it keeps. */
-export function toRouter(f: NetFile, extras: string[], share: boolean, keep: Keep, six = ''): string {
+export function toRouter(f: NetFile, extras: string[], share: boolean, keep: Keep, six = '', lan = false): string {
   const up = f.uplink!, name = bridgeFor(f), link = linkFor(f)
   // A device behind the router may ask for the host's address, too. With DHCP it
   // is not known, and only what comes from outside is sent on.
   const mine = up.address ? `-d ${up.address}` : `-i ${up.name} -m addrtype --dst-type LOCAL`, zone = '-i fwbr+ -j CT --zone 1'
   const nat = (chain: string, rule: string) => `iptables -t nat -A ${chain} ${rule}`
   const returns = (['tcp', 'udp'] as const).flatMap((p) => some(keep[p], 7).map((l) => nat('to-router', `-p ${p} -m multiport --dports ${l.join(',')} -j RETURN`)))
-  return [...host6(f, six, true), ...stanza('its WAN is on this bridge', name, [`${link.host}/30`], [
+  return [...host6(f, six, true), ...(lan && !inner(f) ? lanBridge(f) : []), ...stanza('its WAN is on this bridge', name, [`${link.host}/30`], [
     ...forwarding(up, extras), ...emptied, ...chains.map(([from, to]) => once('nat', from, `-j ${to}`)),
     nat('from-router', `-s ${link.net} -o ${up.name} -j MASQUERADE`),
     ...(share ? [...returns, ...['tcp', 'udp'].map((p) => nat('to-router', `${mine} -p ${p} -j DNAT --to-destination ${link.router}`)), nat('from-router', `-s ${link.net} -d ${link.router} -o ${name} -j MASQUERADE`)] : []),

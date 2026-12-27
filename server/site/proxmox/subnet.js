@@ -1,9 +1,9 @@
 // Made from web/src/lib/subnet.ts by web/build-site.ts. Change it there.
 // Addresses from a provider: which there are, which cannot be used and why, and
 // what to write on a Proxmox VE host. SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatIP, parseIP, parsePrefix } from './ip.js?ace103f0'
-import { formatIP6, isUsual, parsePrefix6 } from './ip6.js?ace103f0'
-import { bridgeFor, cable, link6, linkFor, onCable, toGuests, toRouter, trouble6,                         } from './proxmox.js?ace103f0'
+import { formatIP, parseIP, parsePrefix } from './ip.js?82d0cd5e'
+import { formatIP6, isUsual, parsePrefix6 } from './ip6.js?82d0cd5e'
+import { bridgeFor, cable, link6, linkFor, onCable, toGuests, toRouter, trouble6,                         } from './proxmox.js?82d0cd5e'
 
 /** routed: the host passes every address on to the router. bridge: the host has the
  * subnet on a bridge, and virtual machines take addresses. line: the provider's
@@ -87,7 +87,7 @@ export function missing(p      )                                                
   return p.way === 'line' && ![up.address, up.gateway].every((x) => list.some((r) => r.ip === x)) ? 'inside' : ''
 }
 /** The new /etc/network/interfaces of the host. */
-export const interfaces = (p      ) => (p.way === 'line' ? onCable(p.file ) : p.way === 'bridge' ? toGuests(p.file , extra(p), six(p)) : toRouter(p.file , extra(p), p.share, p.keep, six(p)))
+export const interfaces = (p      ) => (p.way === 'line' ? onCable(p.file ) : p.way === 'bridge' ? toGuests(p.file , extra(p), six(p)) : toRouter(p.file , extra(p), p.share, p.keep, six(p), p.lan))
 
 /** The settings of the router's internet connection. With the addresses passed on
  * to it, they stay the same whatever is added later. */

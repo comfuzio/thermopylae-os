@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Proxmox network file for a router in a virtual machine: thermopylae-os</title>
+<title>Proxmox with one public IP: network file for OPNsense, pfSense and other routers</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Paste the network file of your Proxmox VE host and get it back changed: one public IP goes to a router in a virtual machine, such as thermopylae-os. Add extra IPs or a subnet later.">
+<meta name="description" content="Run OPNsense, pfSense, OpenWrt, MikroTik or another router on a Proxmox VE server with one public IP. Paste the network file of the host and get it back changed, with the settings for your router. Extra IPs, subnets and IPv6 too.">
 <link rel="icon" href="/icon.svg">
 <style>
 :root { color-scheme: light dark;
@@ -23,6 +23,8 @@ main, footer > div { max-width: 1000px; margin: 0 auto; } main { padding: 24px m
 label, legend { font-weight: 600; } .field { display: grid; gap: 6px; align-content: start; } .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; }
 input:not([type=radio], [type=checkbox]), textarea { width: 100%; font: 16px/1.5 ui-monospace, monospace; color: inherit; background: var(--bg); border: 1px solid var(--soft); border-radius: 8px; padding: 10px 12px; }
 fieldset { display: grid; gap: 10px; } .way { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-weight: 400; cursor: pointer; } .way input { width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--blue); } .way b { font-weight: 600; } .way span { grid-column: 2; }
+select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--soft); border-radius: 8px; padding: 9px 12px; max-width: 340px; } .steps { margin: 14px 0; padding-left: 1.3em; } .steps .code { margin-top: 6px; } #checks { display: grid; gap: 10px; margin-top: 12px; }
+#path { list-style: none; display: flex; flex-wrap: wrap; gap: 10px 30px; margin: 10px 0 0; padding: 0; } #path li { position: relative; display: grid; align-content: center; gap: 2px; margin: 0; flex: 1 1 130px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); font-size: 14px; } #path li + li::before { content: "→"; position: absolute; left: -23px; top: 50%; translate: 0 -50%; color: var(--soft); font-size: 18px; }
 .code { position: relative; background: var(--field); border: 1px solid var(--line); border-radius: 8px; } pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 14px/1.55 ui-monospace, monospace; } .code pre { padding-right: 90px; }
 button:disabled { opacity: .5; cursor: default; }
 button { font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--blue); cursor: pointer; } #steps { display: grid; gap: 14px; } #apply { white-space: pre-wrap; overflow-wrap: anywhere; } pre .line { display: block; } .new { background: light-dark(#d9f2e0, #173a26); } .gone { text-decoration: line-through; opacity: .55; user-select: none; } .tall pre { max-height: 520px; overflow: auto; }
@@ -33,14 +35,14 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; font-si
 summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
 </style>
-<script type="module" src="/proxmox/page.js?ace103f0"></script>
+<script type="module" src="/proxmox/page.js?82d0cd5e"></script>
 </head>
 <body>
 <header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
 <main>
   <h1>One public IP, Proxmox, and a router in a virtual machine</h1>
   <p class="soft">Paste the network file of your Proxmox host. You get it back with what the router needs: every port goes to the router, except those that the host keeps. So you never forward a port twice. Extra addresses or a subnet can follow now or later.</p>
-  <p class="soft small">Everything is calculated in your browser. What you type is not sent anywhere. It is made for thermopylae-os. Other routers in a virtual machine need the same on the host, but we have not tried them.</p>
+  <p class="soft small">Everything is calculated in your browser. What you type is not sent anywhere. It works with any router in a virtual machine: OPNsense, pfSense, OpenWrt, MikroTik, VyOS, or thermopylae-os, which this site is about.</p>
   <noscript><p class="note">This page needs JavaScript to calculate.</p></noscript>
 
   <div class="field"><label for="file">Network file of the Proxmox host</label><textarea id="file" rows="9" spellcheck="false" autocapitalize="none" aria-describedby="filehint badfile" placeholder="auto lo&#10;iface lo inet loopback&#10;&#10;auto vmbr0&#10;iface vmbr0 inet static&#10;        address …"></textarea>
@@ -59,15 +61,17 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
     <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="bad" id="badsix" role="alert" hidden></p><p class="note small" id="six" hidden></p><p class="small" id="offer" hidden>The host has the IPv6 subnet <span class="mono" id="offered"></span>. It can be passed on, too. <button type="button" id="addsix">Pass it on</button></p><p class="note small" id="odd" hidden></p><p class="note small" id="lost" hidden></p><p class="note small" id="taken" hidden></p></div>
 
   <fieldset><legend>How the addresses reach your machines</legend>
-    <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">Such as thermopylae-os. The Proxmox host passes every address on to it. None is lost. Right for one address, for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>
+    <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">The Proxmox host passes every address on to it. None is lost. Right for one address, for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>
     <label class="way"><input type="radio" name="way" value="bridge"><b>Straight to virtual machines</b><span class="soft small">The Proxmox host is the gateway of a bridge. Of every subnet, three addresses are lost.</span></label>
     <label class="way"><input type="radio" name="way" value="line"><b>The provider’s gateway is in the subnet</b><span class="soft small">The addresses are on the cable, as in an office. The provider names a gateway that is one of them.</span></label>
   </fieldset>
   <div id="sharing" class="field"><label class="way"><input type="checkbox" id="share" checked><b>The router also gets what arrives for the host’s own address</b><span class="soft small">So every port is open for port forwards in the router, and you never forward one on the host.</span></label>
     <div id="keeping" class="field"><label for="keep">Ports that stay with the host</label><input id="keep" value="22, 8006" autocomplete="off" spellcheck="false" aria-describedby="keephint badkeep"><p class="soft small" id="keephint">SSH and the web interface of Proxmox. Does your SSH use another port? Write it here, or you lock yourself out. For UDP: 51820/udp.</p><p class="bad" id="badkeep" role="alert" hidden></p><p class="note small" id="nokeep" hidden>Without a port for SSH or 8006, you cannot reach the host over the internet any more.</p></div></div>
+  <label class="way" id="lanbox"><input type="checkbox" id="lan" checked><b>Add a bridge for the networks behind the router</b><span class="soft small">For your other virtual machines. A server with one network card needs it, because the router’s LAN has no cable there. Not needed if the LAN is on a second card.</span></label>
   <p class="soft" id="fill"></p>
 
   <div id="config" hidden>
+    <ol id="path" aria-label="The way of a packet"><li><b>Internet</b></li><li><b>Proxmox host</b><span class="mono" id="phost"></span></li><li><b class="mono" id="pbridge"></b><span>host <span class="mono" id="pvia"></span></span><span>router <span class="mono" id="prouter"></span></span></li><li><b>Router</b><span>forwards and protects</span></li><li><b class="mono" id="plan"></b><span>your virtual machines</span></li></ol>
     <h2>1. On the Proxmox host</h2>
     <p id="same" hidden>Nothing has to change in the file.</p>
     <div id="steps">
@@ -85,8 +89,13 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
       <p>Address <strong class="mono" id="address"></strong><br>Gateway <strong class="mono" id="via"></strong></p>
       <div id="torouter6" hidden><p style="margin-top:12px">And for IPv6. The host keeps one address of the subnet for itself, the one that ends in ::2 if you did not choose another:</p>
         <p>IPv6 subnet for your networks <strong class="mono" id="prefix6"></strong><br>IPv6 gateway <strong class="mono" id="via6"></strong><br>IPv6 address of the router <strong class="mono" id="address6"></strong></p><p class="soft small" style="margin-top:10px">From behind the router, the host does not answer at that address. There, use its private one, <span class="mono" id="hostprivate"></span>.</p></div>
-      <p class="soft small" style="margin-top:10px">The router forwards ports as usual. In thermopylae-os, from version 0.2.1 on, add the extra addresses under Settings &gt; Tools. In other routers, they are called virtual or additional addresses, with the length /32. Many routers block private addresses on the WAN at first: switch that off, because this address is one.</p></div>
+      <div id="second" hidden><p style="margin-top:12px">Its second network card, the LAN, goes to <code id="lanname"></code>. Connect your other virtual machines there, too.</p></div>
+      <div class="field" style="margin-top:18px"><label for="router">Which router is it?</label><select id="router"></select></div>
+      <ol id="routersteps" class="steps"></ol>
+      <p class="soft small" id="untested">These steps follow the router’s own documents. We test with thermopylae-os, so <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">tell us</a> if one is wrong.</p></div>
     <div id="toguests"><h2>2. In your virtual machines</h2><p style="margin-top:12px">Connect their network card to <code id="guestbridge"></code>. In a subnet, the gateway is its first usable address. A single address gets the length /32, and the gateway <span class="mono" id="hostagain"></span>.</p><p id="toguests6" style="margin-top:10px" hidden>For IPv6, give each an address of <span class="mono" id="guests6"></span> with the length /64, and the gateway <span class="mono">fe80::1</span>.</p></div>
+    <div id="trouble"><h2>Does something not work?</h2><div id="checks"></div></div>
+    <h2>Later</h2>
     <details><summary>You get another address later</summary>
       <ul><li>Come back with the network file that the host has then, and add the new address. The ones before it are found in the file.</li><li id="later2">The address of the router’s WAN stays the same. Only add the new address in the router.</li><li id="later3">Virtual machines keep running, and connections through the old addresses go on.</li><li id="later4">To take all of this out again, put the old file back and restart the host.</li></ul></details>
     <details id="why"><summary>Why not the firewall of Proxmox?</summary><p>It lets traffic through or blocks it, but it does not forward ports. That is done by the lines in this file. If the firewall of Proxmox is on, the host itself still needs its ports open there. Then also use names or local addresses behind the router: the host’s public address does not work from there.</p></details>
@@ -95,6 +104,8 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
   <div id="all" hidden><h2>Your addresses</h2><p id="count" role="status"></p>
     <div class="list"><table><thead><tr><th>Address</th><th>Can it be used?</th></tr></thead><tbody id="rows"></tbody></table></div></div>
 
+  <h2>At other providers</h2>
+  <p>Ask one question: are extra addresses sent (“routed”) to the main address of the server? If yes, all of this fits. OVHcloud describes the same way for its High Grade, Scale and newer Advance servers, for additional addresses without a virtual MAC address: <a target="_blank" rel="noopener" href="https://docs.ovhcloud.com/en/guides/bare-metal-cloud/dedicated-servers/proxmox-network-hg-scale">their guide</a>.</p>
   <h2>At Hetzner</h2>
   <ul><li>A subnet is always sent to the main address of the server. That fits “Through a router” as it is.</li>
     <li>A single additional address is sent to the server as well, as long as you do not order a separate MAC address for it in Robot. This way needs none.</li>

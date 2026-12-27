@@ -1,11 +1,21 @@
 // The page for new Proxmox servers. Everything happens here, in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { parseIP } from './ip.js?ace103f0'
-import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?ace103f0'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?ace103f0'
+import { formatIP, parseIP } from './ip.js?82d0cd5e'
+import { bridgeFor, changes, commands, inner, lanFor, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?82d0cd5e'
+import { checks, routers } from './routers.js?82d0cd5e'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?82d0cd5e'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }
+const button = (from) => { const b = el('button', 'Copy'); b.type = 'button'; b.dataset.copy = from; return b }
+// A step is a text, or commands.
+let codes = 0
+const step = (x) => {
+  if (!x.code) return el('p', x)
+  const box = el('div', '', 'code'), pre = el('pre', x.code), id = `code${codes++}`
+  pre.id = id; pre.tabIndex = 0; box.append(pre, button(id))
+  return box
+}
 const show = (id, on) => { $(id).hidden = !on }
 const say = (id, text) => { $(id).textContent = text; show(id, !!text) }
 const good = (x) => parseIP(x) !== null
@@ -42,7 +52,7 @@ function draw() {
   const found = parseBlocks($('yours').value), host = $('host').value.trim(), gateway = $('gateway').value.trim(), port = $('port').value.trim()
   const file = readFile(old ? $('file').value : good(host) && good(gateway) ? plainFile(/^[\w.-]{1,15}$/.test(port) ? port : 'eno1', host, gateway) : '')
   const ports = parseKeep($('keep').value), share = $('share').checked, up = file?.uplink
-  const plan = { way, blocks: found.blocks, file, share, keep: ports.keep, six: found.six }
+  const plan = { way, blocks: found.blocks, file, share, keep: ports.keep, six: found.six, lan: $('lan').checked }
   const list = rows(plan), usable = list.filter((r) => r.role === 'free' || r.role === 'router').length
   say('badfile', old && !file ? 'This is not a network file. It has lines that begin with “auto” and “iface”.' : '')
   say('found', old && up ? `The host goes out through ${up.name}, ${up.address ? `with ${up.address} and the gateway ${up.gateway}` : 'with an address from DHCP'}.${file.before ? ` It has the bridge ${file.before.name} for the router already. You can add addresses, or take some away.` : ''}` : '')
@@ -74,9 +84,22 @@ function draw() {
     $('interfaces').replaceChildren(...marked.map((l) => el('span', l.text || ' ', `line ${{ '+': 'new', '-': 'gone' }[l.mark] ?? ''}`)))
     show('torouter', !!net); show('toguests', !net); show('why', way === 'routed')
     for (const x of ['later2', 'later3', 'later4']) show(x, way === 'routed')
+    const lan = way === 'routed' ? inner(file) || ($('lan').checked ? lanFor(file) : '') : ''
+    show('lanbox', way === 'routed' && !inner(file)); show('path', way === 'routed')
+    if (way === 'routed') { $('phost').textContent = up.address || 'address from DHCP'; $('pbridge').textContent = net.bridge; $('pvia').textContent = net.gateway; $('prouter').textContent = net.address.split('/')[0]; $('plan').textContent = lan || 'the bridge for your networks' }
+    show('second', !!lan); $('lanname').textContent = lan
     if (net) { $('bridge').textContent = net.bridge; $('address').textContent = net.address; $('via').textContent = net.gateway }
     const net6 = wan6(plan), guests6 = !net && six(plan)
     show('torouter6', !!net6); if (net6) { $('prefix6').textContent = net6.prefix; $('via6').textContent = net6.gateway; $('address6').textContent = net6.address; $('hostprivate').textContent = net.gateway }
+    codes = 0
+    if (net) {
+      const bits = Number(net.address.split('/')[1]), six6 = net6 && { ...net6, net: net6.prefix.replace(/\/\d+$/, '/64'), lan: net6.prefix.replace(/\/\d+$/, '1/64') }
+      const values = { ...net, bits, mask: formatIP(2 ** 32 - 2 ** (32 - bits)), six: six6, extras: way === 'routed' ? extra(plan) : [], uplink: up.name }, r = routers[$('router').value]
+      $('routersteps').replaceChildren(...r.steps(values).map((x) => { const li = el('li'); li.append(step(x)); return li }))
+      show('untested', !r.tested)
+      $('checks').replaceChildren(...(way === 'routed' ? checks(values) : []).map(([q, list]) => { const d = el('details'); d.append(el('summary', q), ...list.map(step)); return d }))
+    }
+    show('trouble', way === 'routed')
     show('toguests6', !!guests6); $('guests6').textContent = guests6 || ''
     $('guestbridge').textContent = bridgeFor(file); $('hostagain').textContent = up.address
   }
@@ -107,5 +130,6 @@ document.addEventListener('click', async (e) => {
     draw()
   }
 })
+$('router').append(...Object.entries(routers).map(([id, r]) => { const o = el('option', r.name); o.value = id; return o }))
 draw()
 $('example').disabled = false

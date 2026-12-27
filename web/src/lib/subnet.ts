@@ -19,6 +19,8 @@ export interface Plan {
   share: boolean; keep: Keep
   /** The IPv6 subnet, or empty. */
   six: string
+  /** Add a bridge for the networks behind the router. */
+  lan?: boolean
 }
 const own = (p: Plan) => p.file?.uplink?.address ?? ''
 
@@ -98,7 +100,7 @@ export function missing(p: Plan): 'file' | 'address' | 'blocks' | 'inside' | '' 
   return p.way === 'line' && ![up.address, up.gateway].every((x) => list.some((r) => r.ip === x)) ? 'inside' : ''
 }
 /** The new /etc/network/interfaces of the host. */
-export const interfaces = (p: Plan) => (p.way === 'line' ? onCable(p.file!) : p.way === 'bridge' ? toGuests(p.file!, extra(p), six(p)) : toRouter(p.file!, extra(p), p.share, p.keep, six(p)))
+export const interfaces = (p: Plan) => (p.way === 'line' ? onCable(p.file!) : p.way === 'bridge' ? toGuests(p.file!, extra(p), six(p)) : toRouter(p.file!, extra(p), p.share, p.keep, six(p), p.lan))
 
 /** The settings of the router's internet connection. With the addresses passed on
  * to it, they stay the same whatever is added later. */

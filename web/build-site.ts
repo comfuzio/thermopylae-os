@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 
+/** Written by hand, and only used there. */
+export const own = ['page.js', 'routers.js']
 export const site = new URL('../server/site/proxmox/', import.meta.url)
 export const files = ['ip', 'ip6', 'proxmox', 'subnet']
 const read = (u: URL) => readFileSync(u, 'utf8').replaceAll('\r\n', '\n')
@@ -12,7 +14,7 @@ const source = (name: string) => read(new URL(`src/lib/${name}.ts`, import.meta.
 // Caches between here and a browser keep scripts for hours. With the version in
 // each name, nobody gets an old one together with a new one.
 const asks = /(\/proxmox\/page\.js|\.\/\w+\.js)\?\w+/g
-const version = createHash('sha256').update([...files.map(source), read(new URL('page.js', site)).replace(asks, '$1')].join('\0')).digest('hex').slice(0, 8)
+const version = createHash('sha256').update([...files.map(source), ...own.map((f) => read(new URL(f, site)).replace(asks, '$1'))].join('\0')).digest('hex').slice(0, 8)
 export const versioned = (name: string) => read(new URL(name, site)).replace(asks, `$1?${version}`)
 export function plain(name: string): string {
   const js = stripTypeScriptTypes(source(name))
