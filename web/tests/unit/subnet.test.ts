@@ -2,10 +2,16 @@
 import { describe, expect, it } from 'vitest'
 import { parseIP } from '../../src/lib/ip.ts'
 import { parseKeep, plainFile, readFile } from '../../src/lib/proxmox.ts'
-import { interfaces, missing, notPublic, parseBlocks, rows, wan, watched, type Plan, type Way } from '../../src/lib/subnet.ts'
+import { interfaces, missing, notPublic, parseBlocks, rows, wan, wan6, watched, type Plan, type Way } from '../../src/lib/subnet.ts'
 
-const plan = (text: string, way: Way = 'routed', host = '198.51.100.10', gateway = '198.51.100.1'): Plan => ({ way, blocks: parseBlocks(text).blocks, file: readFile(plainFile('eno1', host, gateway)), share: true, keep: parseKeep('22, 8006').keep })
+const plan = (text: string, way: Way = 'routed', host = '198.51.100.10', gateway = '198.51.100.1'): Plan => ({ way, blocks: parseBlocks(text).blocks, file: readFile(plainFile('eno1', host, gateway)), share: true, keep: parseKeep('22, 8006').keep, six: parseBlocks(text).six })
 const roles = (p: Plan) => rows(p).map((r) => r.role).join(' ')
+
+it('passes an IPv6 subnet on', () => {
+  expect(wan6(plan('2001:db8:1::/64'))).toEqual({ prefix: '2001:db8:1::/64', address: 'fe80::2/64', gateway: 'fe80::1' })
+  expect([wan6(plan('')), wan6(plan('2001:db8:1::/64', 'bridge')), wan6(plan('198.51.100.0/26 2001:db8:1::/64', 'line'))]).toEqual([null, null, null])
+  expect([missing(plan('2001:db8:1::/64', 'bridge')), missing(plan('', 'bridge'))]).toEqual(['', 'blocks'])
+})
 
 describe('what was pasted', () => {
   it('reads subnets, masks and single addresses', () => {
@@ -18,7 +24,9 @@ describe('what was pasted', () => {
   it('says what it does not take, and what it corrected', () => {
     expect(parseBlocks('203.0.113.43/29')).toMatchObject({ moved: ['203.0.113.40/29'], wrong: [] })
     expect(parseBlocks('hello 203.0.113.0/8 1.2.3.400 10.0.0.1/255.0.255.0').wrong).toHaveLength(4)
-    expect(parseBlocks('2001:db8::/64')).toMatchObject({ six: true, blocks: [], wrong: [] })
+    expect(parseBlocks('2001:db8::/64')).toMatchObject({ six: '2001:db8::/64', blocks: [], wrong: [], badSix: [] })
+    expect(parseBlocks('2001:DB8:0:1::2 / 64 203.0.113.41')).toMatchObject({ six: '2001:db8:0:1::/64', moved: ['2001:db8:0:1::/64'], wrong: [] })
+    expect(parseBlocks('2001:db8::1 2001:db8::/80 fe80::/64 2001:db8:1::/64 2001:db8:2::/64')).toMatchObject({ six: '2001:db8:1::/64', badSix: ['2001:db8::1', '2001:db8::/80', 'fe80::/64', '2001:db8:2::/64'] })
   })
   it('counts an address once', () => {
     expect(parseBlocks('203.0.113.41 203.0.113.40/29 203.0.113.42').blocks.map((b) => b.text)).toEqual(['203.0.113.40/29'])

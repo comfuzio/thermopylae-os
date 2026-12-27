@@ -136,19 +136,19 @@ const extraProto = "0x54"
 // provider asks on the cable (ARP). Their scope is "link", so that the kernel
 // never chooses one for what the router itself sends, or for other devices.
 func extraAddresses(dev string, want []netip.Addr) error {
-	have := map[netip.Addr]bool{}
+	have := map[netip.Prefix]bool{}
 	if out, err := run("", "ip", "-4", "-j", "addr", "show", "dev", dev); err == nil {
 		have = readExtra(out)
 	} else if len(want) > 0 && index(dev) == "" {
 		return nil // PPPoE is not connected; it comes here again
 	}
 	for a := range have {
-		if !slices.Contains(want, a) {
-			run("", "ip", "addr", "del", a.String()+"/32", "dev", dev)
+		if !slices.Contains(want, a.Addr()) {
+			run("", "ip", "addr", "del", a.String(), "dev", dev)
 		}
 	}
 	for _, a := range want {
-		if have[a] {
+		if have[netip.PrefixFrom(a, 32)] {
 			continue
 		}
 		if _, err := run("", "ip", "addr", "replace", a.String()+"/32", "dev", dev, "scope", "link", "proto", extraProto); err != nil {
@@ -158,11 +158,13 @@ func extraAddresses(dev string, want []netip.Addr) error {
 	return nil
 }
 
-func readExtra(out []byte) map[netip.Addr]bool {
-	have := map[netip.Addr]bool{}
+// readExtra reads the addresses with extraProto from "ip -j addr".
+func readExtra(out []byte) map[netip.Prefix]bool {
+	have := map[netip.Prefix]bool{}
 	var l []struct {
 		Info []struct {
 			Local netip.Addr `json:"local"`
+			Bits  int        `json:"prefixlen"`
 			Proto string     `json:"protocol"`
 		} `json:"addr_info"`
 	}
@@ -170,7 +172,7 @@ func readExtra(out []byte) map[netip.Addr]bool {
 	for _, x := range l {
 		for _, i := range x.Info {
 			if i.Proto == extraProto && i.Local.IsValid() {
-				have[i.Local] = true
+				have[netip.PrefixFrom(i.Local, i.Bits)] = true
 			}
 		}
 	}

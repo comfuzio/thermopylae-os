@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { bridgeFor, changes, linkFor, onCable, parseKeep, plainFile, readFile, taken, toGuests, toRouter } from '../../src/lib/proxmox.ts'
+import { bridgeFor, changes, linkFor, onCable, parseKeep, plainFile, readFile, subnet6, taken, toGuests, toRouter, trouble6 } from '../../src/lib/proxmox.ts'
 
 const pve = `auto lo
 iface lo inet loopback
@@ -73,7 +73,7 @@ describe('the way through the router', () => {
   it('can be pasted again, with one more address or without any', () => {
     for (const x of [pve, card]) {
       const one = toRouter(readFile(x)!, [], true, usual), f = readFile(one)!
-      expect(f.before).toEqual({ name: bridgeFor(readFile(x)!), way: 'routed', extras: [], keep: '22, 8006', share: true })
+      expect(f.before).toEqual({ name: bridgeFor(readFile(x)!), six: '', way: 'routed', extras: [], keep: '22, 8006', share: true })
       expect(toRouter(f, [], true, usual)).toBe(one)
       const more = toRouter(f, ['203.0.113.40/29', '192.0.2.7/32'], true, parseKeep('22, 8006, 51820/udp').keep)
       expect(readFile(more)!.before).toMatchObject({ extras: ['203.0.113.40/29', '192.0.2.7/32'], keep: '22, 8006, 51820/udp' })
@@ -97,6 +97,37 @@ describe('the way through the router', () => {
   })
   it('works for a server that is not there yet', () => {
     expect(toRouter(readFile(plainFile('eno1', '198.51.100.10', '198.51.100.1'))!, [], true, usual)).toContain('auto vmbr1\n')
+  })
+})
+
+describe('IPv6', () => {
+  const S = '2001:db8::/64'
+  it('leaves the host one address, and sends the subnet on', () => {
+    const f = readFile(card)!
+    expect([subnet6(f), trouble6(f, S)]).toEqual([S, ''])
+    const text = toRouter(f, [], true, usual, S)
+    expect(text).toContain('iface enp0s31f6 inet6 static\n  address 2001:db8::2/128\n  gateway fe80::1\n')
+    expect(text).toContain('\tpost-up ip -6 addr replace fe80::1/64 dev vmbr1 nodad\n\tpost-up ip -6 route replace 2001:db8::/64 via fe80::2 dev vmbr1 proto 84\n')
+    // Pasted again, nothing is lost and nothing comes twice.
+    const again = readFile(text)!
+    expect(again.before).toMatchObject({ six: S, extras: [] })
+    expect(subnet6(again)).toBe(S)
+    expect(toRouter(again, [], true, usual, S)).toBe(text)
+    expect(toRouter(again, [], true, usual)).not.toContain('ip -6 route replace')
+  })
+  it('moves the host away from the address that the router gets', () => {
+    const one = readFile(card.replace('2001:db8::2', '2001:db8::1'))!
+    expect(toRouter(one, [], true, usual, S)).toContain('address 2001:db8::2/128')
+    expect(toGuests(one, [], S)).toContain('address 2001:db8::1/128')
+  })
+  it('writes what is missing, for the provider that has fe80::1', () => {
+    expect(toRouter(readFile(pve)!, [], true, usual, S)).toContain('\tbridge-fd 0\n\niface vmbr0 inet6 static\n\taddress 2001:db8::2/128\n\tgateway fe80::1\n# my first bridge\n')
+    expect(toGuests(readFile(pve)!, [], S)).toContain('ip -6 route replace 2001:db8::/64 dev vmbr1 proto 84')
+  })
+  it('knows where it cannot work', () => {
+    const cable = readFile(card.replace('fe80::1', '2001:db8::ff'))!, auto = readFile(pve + '\niface vmbr0 inet6 auto\n')!
+    expect([trouble6(cable, S), subnet6(cable), trouble6(auto, S), subnet6(auto)]).toEqual(['cable', '', 'auto', ''])
+    expect(taken(readFile(card + '\nauto vmbr5\niface vmbr5 inet6 static\n\taddress 2001:db8::3/64\n')!, [], S)).toEqual(['2001:db8::3'])
   })
 })
 

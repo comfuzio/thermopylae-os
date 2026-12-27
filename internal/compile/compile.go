@@ -74,7 +74,7 @@ func Ruleset(c *config.Config) string {
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
 	for _, w := range c.WANs {
-		if w.IPv6 == config.IPv6Auto {
+		if w.HasIPv6() {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
 	}
@@ -588,7 +588,7 @@ func GroupRules(c *config.Config, g config.Group, healthy, v6 map[string]bool) [
 		addr := map[string]string{"ipv4": "ip", "ipv6": "ip6"}[family]
 		return fmt.Sprintf("meta nfproto %s ct mark set jhash %s saddr . %s daddr mod %d map { %s }", family, addr, addr, total, strings.Join(parts, ", "))
 	}
-	if !slices.ContainsFunc(c.WANs, func(w config.WAN) bool { return w.IPv6 == config.IPv6Auto }) {
+	if !slices.ContainsFunc(c.WANs, func(w config.WAN) bool { return w.HasIPv6() }) {
 		return []string{split("ipv4", use)} // IPv6 meets the unreachable end of the path's table
 	}
 	return append(groupIPv6(c, g, use, healthy, v6, split), split("ipv4", use))

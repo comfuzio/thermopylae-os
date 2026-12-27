@@ -201,7 +201,11 @@ export const t = {
     status: 'Status', role: 'Use', port: 'Port',
     username: 'User name', password: 'Password', keep: 'Unchanged', login: 'Your provider gave you these.', needed: 'Your provider gave you this. Please enter it.',
     vlan: 'VLAN', vlanHint: 'Only if your provider names a VLAN number for the internet.', noVlan: 'None',
-    ipv6: 'IPv6', ipv6Hint: 'Asks the provider for an IPv6 address, and for a prefix with addresses for your networks.', prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet', noPrefix: 'IPv6 address, but no prefix for your networks',
+    ipv6: 'IPv6', ipv6Hint: 'IPv6 for the router and your networks.', six: {
+      how: 'Where the IPv6 addresses come from', auto: 'From the provider, by itself', autoHint: 'Asks for an address, and for a prefix with addresses for your networks. Right at home.', fixed: 'Fixed', fixedHint: 'The provider assigned a subnet for good, as for a rented server.',
+      prefix: 'IPv6 subnet for your networks', prefixHint: 'A /64 is enough for one network, the one with IPv6 subnet number 0.', gateway: 'IPv6 gateway', gatewayHint: 'Often fe80::1.', address: 'IPv6 address of the router', addressHint: 'With its length, such as fe80::2/64. Only if your provider names one, or if the subnet is sent to it.',
+      badPrefix: 'Enter an IPv6 subnet of /32 to /64, such as 2001:db8:1:2::/64.', start: (x: string) => `The subnet begins at ${x}`, badGateway: 'Enter an IPv6 address, such as fe80::1.', outside: 'The gateway must begin with fe80, or be in the subnet of the router’s address.', badAddress: 'Enter an IPv6 address with its length, such as fe80::2/64. It cannot be the gateway.', needed: 'Enter the subnet, or an address for the router that the internet reaches.',
+    }, prefix: 'IPv6 prefix', noIPv6: 'No IPv6 from the provider yet', noPrefix: 'IPv6 address, but no prefix for your networks',
   },
 
   vpn: {
@@ -613,8 +617,11 @@ export const t = {
   tools: { title: 'Tools', intro: 'To find out what is wrong in a network.' },
   subnets: {
     title: 'Addresses from your provider', intro: 'For Proxmox VE with this router in a virtual machine, on a rented server for example. Paste the network file of the host, and the addresses you got: you get the file back with what the router needs. One address is enough. More can follow later.',
-    yours: 'Extra addresses', yoursHint: 'A subnet such as 203.0.113.40/29, or single addresses. One per line. Leave it empty if the server has only its own address.', wrong: (x: string) => `Not an IPv4 address or a subnet of /20 to /32: ${x}`, moved: (x: string) => `Corrected to the start of the subnet: ${x}`,
-    six: 'This is only about IPv4. An IPv6 subnet that a provider sends to a fixed address, as Hetzner does, is not supported by the router yet.',
+    yours: 'Extra addresses', yoursHint: 'A subnet such as 203.0.113.40/29 or 2001:db8:1:2::/64, or single addresses. One per line. Leave it empty if the server has only its own address.', wrong: (x: string) => `Not an IPv4 address or a subnet of /20 to /32: ${x}`, moved: (x: string) => `Corrected to the start of the subnet: ${x}`,
+    badSix: (x: string) => `Not one IPv6 subnet of /32 to /64: ${x}`, offer6: (x: string) => `The host has the IPv6 subnet ${x}. It can be passed on, too.`, addSix: 'Pass it on',
+    trouble6: { auto: 'The IPv6 subnet is left out: the host gets its IPv6 address by itself (auto or DHCP). This needs a fixed one.', cable: 'The IPv6 subnet is left out: the provider’s gateway is on the cable with its addresses, and does not send them to the host.' } as Record<string, string>,
+    sixHost: (h: string) => `From behind the router, the host does not answer at that address. There, use its private one, ${h}.`,
+    sixRouter: 'And for IPv6. The host keeps one address of the subnet for itself, the one that ends in ::2 if you did not choose another:', sixUse: (w: string) => `Set IPv6 for ${w}`, sixSet: (w: string) => `${w} has these IPv6 settings.`, guests6: (s: string) => `For IPv6, give each an address of ${s} with the length /64, and the gateway fe80::1.`,
     odd: { private: 'Some of these addresses are private. Nobody reaches them from the internet.', shared: 'Some of these addresses are of 100.64.0.0/10, which providers share between customers. Nobody reaches them from the internet.', example: 'Some of these addresses are only for examples in documents. No provider hands them out.', special: 'Some of these addresses have a special meaning. No provider hands them out.' },
     how: 'How the addresses reach your machines', ways: {
       routed: ['Through this router', 'The Proxmox host passes every address on to the router. None is lost. Right for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.'],

@@ -6,8 +6,8 @@
   import { extras, isService, nameOf, usedExtras, usesOfAddress } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
   import { host as bare, parseIP } from '../lib/ip.ts'
-  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, taken } from '../lib/proxmox.ts'
-  import { extra, interfaces, missing, notPublic, parseBlocks, rows, wan, watched, type Plan, type Way } from '../lib/subnet.ts'
+  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from '../lib/proxmox.ts'
+  import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6, watched, type Plan, type Way } from '../lib/subnet.ts'
   import type { SubnetsStatus } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import AddressUse from './AddressUse.svelte'
@@ -27,13 +27,13 @@
   const ok = (x: string) => parseIP(x.trim()) !== null
   const plain = $derived(ok(host) && ok(gateway) ? plainFile(/^[\w.-]{1,15}$/.test(port.trim()) ? port.trim() : 'eno1', host.trim(), gateway.trim()) : '')
   const file = $derived(readFile(old.trim() ? old : plain)), ports = $derived(parseKeep(keep))
-  const plan = $derived<Plan>({ way: way as Way, blocks: parsed.blocks, file, share, keep: ports.keep })
+  const plan = $derived<Plan>({ way: way as Way, blocks: parsed.blocks, file, share, keep: ports.keep, six: parsed.six })
   const list = $derived(rows(plan)), usable = $derived(list.filter((r) => r.role === 'free' || r.role === 'router').length)
   const odd = $derived([...new Set(parsed.blocks.map((b) => notPublic(b.first)).filter((x) => x !== ''))])
   const lack = $derived(missing(plan)), ready = $derived(!lack && !(way === 'routed' && share && ports.wrong.length))
   const next = $derived(ready ? interfaces(plan) : ''), marked = $derived(ready ? changes(old.trim() ? file!.pasted : '', next) : [])
   const gone = $derived(file?.before ? file.before.extras.filter((x) => { const l = parseBlocks(x).blocks[0]; return l && !parsed.blocks.some((y) => y.first <= l.first && l.last <= y.last) }) : [])
-  const clash = $derived(file ? taken(file, extra(plan)) : [])
+  const clash = $derived(file ? taken(file, extra(plan), parsed.six) : [])
   // A file from here: what it has already is where it goes on.
   let seen = ''
   function pasted() {
@@ -41,11 +41,13 @@
     if (!was || id === seen) return
     seen = id
     const now = parsed.blocks.map((x) => x.text), more = was.extras.filter((x) => !now.includes(x))
+    if (was.six && !parsed.six) more.push(was.six)
     if (more.length) text = [...more, text.trim()].filter(Boolean).join('\n')
     if (was.way === 'routed') { share = was.share; if (was.keep) keep = was.keep }
     way = was.way
   }
-  const net = $derived(wan(plan))
+  const net = $derived(wan(plan)), net6 = $derived(wan6(plan))
+  const offer6 = $derived(file && !parsed.six && way !== 'line' ? subnet6(file) : ''), bad6 = $derived(file && parsed.six ? (way === 'line' ? 'cable' : trouble6(file, parsed.six)) : '')
   const target = $derived(lines.find((w) => nameOf(w) === line) ?? lines[0])
   const want = $derived(watched(plan))
   const watching = $derived(!!target && want.length > 0 && want.join() === (target.subnets ?? []).join())
@@ -60,6 +62,8 @@
     for (const w of d.wans) if (w !== target && w.subnets) { w.subnets = w.subnets.filter((x) => !want.includes(x)); if (!w.subnets.length) delete w.subnets }
     target!.subnets = [...want]
   }
+  const has6 = $derived(!!net6 && target?.ipv6 === 'static' && target.prefix6 === net6.prefix && target.gateway6 === net6.gateway && target.address6 === net6.address)
+  function use6() { Object.assign(target!, { ipv6: 'static', prefix6: net6!.prefix, gateway6: net6!.gateway, address6: net6!.address }) }
   function unwatch() { for (const w of d.wans) delete w.subnets }
 
   let status = $state.raw<SubnetsStatus | null>(null), before: SubnetsStatus | null = null, at = 0, rate = $state.raw<Record<string, number>>({}), lost = $state('')
@@ -99,7 +103,9 @@
   {#if gone.length}<p class="note warn small">{T.lost(gone.join(', '))}</p>{/if}
   {#if clash.length}<p class="note warn small">{T.taken(clash.join(', '))}</p>{/if}
   {#if parsed.moved.length}<p class="small soft">{T.moved(parsed.moved.join(', '))}</p>{/if}
-  {#if parsed.six}<p class="note small">{T.six}</p>{/if}
+  {#if parsed.badSix.length}<p class="small bad" role="alert">{T.badSix(parsed.badSix.join(', '))}</p>{/if}
+  {#if bad6}<p class="note warn small">{T.trouble6[bad6]}</p>{/if}
+  {#if offer6}<p class="small">{T.offer6(offer6)} <button class="link" onclick={() => (text = [text.trim(), offer6].filter(Boolean).join('\n'))}>{T.addSix}</button></p>{/if}
   {#each odd as o (o)}<p class="note warn small">{T.odd[o]}</p>{/each}
   <fieldset><legend>{T.how}</legend>
     {#each ['routed', 'bridge', 'line'] as const as w (w)}<Check type="radio" value={w} label={T.ways[w][0]!} hint={T.ways[w][1]!} bind:group={way} />{/each}
@@ -124,7 +130,11 @@
     {#if net}
       <p>{T.card(net.bridge)} <a href="/settings/internet">{t.nav.internet}</a></p>
       <dl><dt>{T.address}</dt><dd><Copy text={net.address} what={T.address} /></dd><dt>{T.gatewayOf}</dt><dd><Copy text={net.gateway} what={T.gatewayOf} /></dd></dl>
-    {:else}<p>{T.guests(bridgeFor(file!), file!.uplink!.address)}</p>{/if}
+      {#if net6}<p>{T.sixRouter}</p>
+        <dl><dt>{t.internet.six.prefix}</dt><dd><Copy text={net6.prefix} what={t.internet.six.prefix} /></dd><dt>{t.internet.six.gateway}</dt><dd><Copy text={net6.gateway} what={t.internet.six.gateway} /></dd><dt>{t.internet.six.address}</dt><dd><Copy text={net6.address} what={t.internet.six.address} /></dd></dl>
+        <p class="soft small">{T.sixHost(net.gateway)}</p>
+        {#if target}<div class="row wrap">{#if has6}<span class="soft small">{T.sixSet(nameOf(target))}</span>{:else}<button class="button" onclick={use6}>{T.sixUse(nameOf(target))}</button>{/if}</div>{/if}{/if}
+    {:else}<p>{T.guests(bridgeFor(file!), file!.uplink!.address)}</p>{#if six(plan)}<p>{T.guests6(six(plan))}</p>{/if}{/if}
     <details><summary>{T.more}</summary><ul>{#each T.moreNotes.slice(0, way === 'routed' ? 4 : 1) as n (n)}<li>{n}</li>{/each}</ul></details>
     {#if way === 'routed'}<details><summary>{T.why}</summary><p>{T.whyText}</p></details>{/if}
   {:else if lack}<p class="soft">{T.missing[lack]}</p>{/if}

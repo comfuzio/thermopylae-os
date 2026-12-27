@@ -33,7 +33,7 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; font-si
 summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
 </style>
-<script type="module" src="/proxmox/page.js?4"></script>
+<script type="module" src="/proxmox/page.js?5c57b15b"></script>
 </head>
 <body>
 <header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
@@ -54,9 +54,9 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
     <div class="field"><label for="port">Its network card</label><input id="port" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="eno1" aria-describedby="porthint"><p class="soft small" id="porthint">The command <code>ip link</code> shows its name.</p></div>
   </div></details>
 
-  <div class="field"><label for="yours">Extra addresses</label><textarea id="yours" rows="3" spellcheck="false" aria-describedby="yourshint wrong" placeholder="203.0.113.40/29"></textarea>
-    <p class="soft small" id="yourshint">A subnet or single addresses, one per line. Leave it empty if the server has only its own address.</p>
-    <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="note small" id="six" hidden>This is only about IPv4.</p><p class="note small" id="odd" hidden></p><p class="note small" id="lost" hidden></p><p class="note small" id="taken" hidden></p></div>
+  <div class="field"><label for="yours">Extra addresses</label><textarea id="yours" rows="3" spellcheck="false" aria-describedby="yourshint wrong" placeholder="203.0.113.40/29&#10;2001:db8:1:2::/64"></textarea>
+    <p class="soft small" id="yourshint">Subnets or single addresses, one per line. IPv6 too, if your provider sends the subnet to the server, as Hetzner does. Leave it empty if the server has only its own address.</p>
+    <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="bad" id="badsix" role="alert" hidden></p><p class="note small" id="six" hidden></p><p class="small" id="offer" hidden>The host has the IPv6 subnet <span class="mono" id="offered"></span>. It can be passed on, too. <button type="button" id="addsix">Pass it on</button></p><p class="note small" id="odd" hidden></p><p class="note small" id="lost" hidden></p><p class="note small" id="taken" hidden></p></div>
 
   <fieldset><legend>How the addresses reach your machines</legend>
     <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">Such as thermopylae-os. The Proxmox host passes every address on to it. None is lost. Right for one address, for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>
@@ -83,8 +83,10 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
     </div>
     <div id="torouter"><h2>2. In the router</h2><p style="margin:12px 0">Connect the network card of the virtual machine that is the router’s WAN to <code id="bridge"></code>. Then set a fixed address:</p>
       <p>Address <strong class="mono" id="address"></strong><br>Gateway <strong class="mono" id="via"></strong></p>
+      <div id="torouter6" hidden><p style="margin-top:12px">And for IPv6. The host keeps one address of the subnet for itself, the one that ends in ::2 if you did not choose another:</p>
+        <p>IPv6 subnet for your networks <strong class="mono" id="prefix6"></strong><br>IPv6 gateway <strong class="mono" id="via6"></strong><br>IPv6 address of the router <strong class="mono" id="address6"></strong></p><p class="soft small" style="margin-top:10px">From behind the router, the host does not answer at that address. There, use its private one, <span class="mono" id="hostprivate"></span>.</p></div>
       <p class="soft small" style="margin-top:10px">The router forwards ports as usual. In thermopylae-os, from version 0.2.1 on, add the extra addresses under Settings &gt; Tools. In other routers, they are called virtual or additional addresses, with the length /32. Many routers block private addresses on the WAN at first: switch that off, because this address is one.</p></div>
-    <div id="toguests"><h2>2. In your virtual machines</h2><p style="margin-top:12px">Connect their network card to <code id="guestbridge"></code>. In a subnet, the gateway is its first usable address. A single address gets the length /32, and the gateway <span class="mono" id="hostagain"></span>.</p></div>
+    <div id="toguests"><h2>2. In your virtual machines</h2><p style="margin-top:12px">Connect their network card to <code id="guestbridge"></code>. In a subnet, the gateway is its first usable address. A single address gets the length /32, and the gateway <span class="mono" id="hostagain"></span>.</p><p id="toguests6" style="margin-top:10px" hidden>For IPv6, give each an address of <span class="mono" id="guests6"></span> with the length /64, and the gateway <span class="mono">fe80::1</span>.</p></div>
     <details><summary>You get another address later</summary>
       <ul><li>Come back with the network file that the host has then, and add the new address. The ones before it are found in the file.</li><li id="later2">The address of the router’s WAN stays the same. Only add the new address in the router.</li><li id="later3">Virtual machines keep running, and connections through the old addresses go on.</li><li id="later4">To take all of this out again, put the old file back and restart the host.</li></ul></details>
     <details id="why"><summary>Why not the firewall of Proxmox?</summary><p>It lets traffic through or blocks it, but it does not forward ports. That is done by the lines in this file. If the firewall of Proxmox is on, the host itself still needs its ports open there. Then also use names or local addresses behind the router: the host’s public address does not work from there.</p></details>
@@ -97,6 +99,7 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
   <ul><li>A subnet is always sent to the main address of the server. That fits “Through a router” as it is.</li>
     <li>A single additional address is sent to the server as well, as long as you do not order a separate MAC address for it in Robot. This way needs none.</li>
     <li>Never connect a virtual machine to the network card of the server with a MAC address that Hetzner did not give you: they may block the server.</li>
+    <li>Every dedicated server has an IPv6 subnet of /64. That is enough for one network behind the router. A /56, for 256 networks, costs extra and is ordered with a support request.</li>
     <li>This follows Hetzner’s documents. We tested the files with the network tools of Proxmox VE 9 on a simulated host, but not on one of Hetzner’s servers yet. <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Tell us how it went</a>.</li></ul>
   <p class="small"><a target="_blank" rel="noopener" href="https://docs.hetzner.com/robot/dedicated-server/ip/additional-ip-adresses/">Hetzner about additional addresses</a>, <a target="_blank" rel="noopener" href="https://community.hetzner.com/tutorials/install-and-configure-proxmox_ve">Hetzner about Proxmox VE</a></p>
 </main>

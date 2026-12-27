@@ -121,7 +121,11 @@ type WAN struct {
 	DownKbit   int          `json:"down_kbit,omitempty"` // what the provider really delivers
 	UpKbit     int          `json:"up_kbit,omitempty"`
 	Queues     *Queues      `json:"queues,omitempty"` // smart queues, on by default with the speeds above
-	IPv6       string       `json:"ipv6,omitempty"`   // "auto", or empty for none
+	IPv6       string       `json:"ipv6,omitempty"`   // "auto", "static", or empty for none
+	// For static: what the provider assigned for good. See validateStatic6.
+	Address6 netip.Prefix `json:"address6,omitzero"`
+	Gateway6 netip.Addr   `json:"gateway6,omitzero"`
+	Prefix6  netip.Prefix `json:"prefix6,omitzero"` // for the networks
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`

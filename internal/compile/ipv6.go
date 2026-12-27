@@ -43,7 +43,7 @@ func Sets6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) stri
 		p("add element inet thermopylae lan_src6 { %s }", strings.Join(src, ", "))
 	}
 	for _, w := range c.WANs {
-		if w.IPv6 != config.IPv6Auto {
+		if !w.HasIPv6() {
 			continue
 		}
 		p("flush set inet thermopylae prefix6_%d", w.Path)
@@ -63,7 +63,7 @@ func NPT6(c *config.Config, delegated map[int][]netip.Prefix, nets []Net6) strin
 	p := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	p("flush chain inet thermopylae npt6")
 	for _, w := range c.WANs {
-		if w.IPv6 != config.IPv6Auto {
+		if !w.HasIPv6() {
 			continue
 		}
 		for _, n := range nets {
@@ -118,8 +118,9 @@ func join(ps []netip.Prefix) string {
 // Announce is one prefix in a router advertisement.
 type Announce struct {
 	Prefix    netip.Prefix
-	Valid     int // seconds
-	Preferred int // 0: devices keep their address but stop using it for new connections
+	Valid     int  // seconds
+	Preferred int  // 0: devices keep their address but stop using it for new connections
+	Fixed     bool // the lifetimes start anew with each announcement
 }
 
 // RA is what radvd says on one network.
@@ -152,6 +153,9 @@ func Radvd(ras []RA) string {
 			preferred, decrement := min(a.Preferred, a.Valid), "on"
 			if preferred == 0 {
 				preferred, decrement = 1, "off"
+			}
+			if a.Fixed {
+				decrement = "off"
 			}
 			// radvd refuses its whole configuration if one prefix is valid for less
 			// time than it is preferred, as one that just ran out would be.

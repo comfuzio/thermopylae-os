@@ -91,7 +91,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
-| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
+| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
 
@@ -121,7 +121,10 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
 | `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
-| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). `static` uses the three values below, as hosting providers assign them; not with PPPoE. Left out: no IPv6 on this WAN. |
+| `gateway6` | With `static`: the provider's router, often `fe80::1`. Otherwise an address in the subnet of `address6`. |
+| `prefix6` | With `static`, *optional*: the subnet for your networks, `/32` to `/64`, such as `2001:db8:1::/64`. The provider must send it to this router. A `/64` is enough for one network, the one with `subnet` 0. |
+| `address6` | With `static`, *optional*: the router's own address on this WAN, such as `2001:db8:9::2/64`, or one with `fe80` if the provider sends `prefix6` to that. Without it, the router goes out with its address in your networks. |
 
 ### Smart queues
 
@@ -337,6 +340,8 @@ A list in use by a rule cannot be deleted.
 A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and changes the network file of a Proxmox VE host in front of the router.
 
 The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. The router's own address is a private one between the two, `172.31.255.2/30`, and stays the same whatever you add later. No address of a subnet is lost. With only one public address, the host passes on every port of it, except those that it keeps for itself.
+
+**IPv6** can go the same way. Hetzner, for example, sends a /64 to every rented server. Add it to the addresses: the host then keeps only one address of it for itself (`/128`), and sends the subnet on to `fe80::2`, which is the router. There, set `"ipv6": "static"`, `"prefix6"` to the subnet, `"gateway6": "fe80::1"` and `"address6": "fe80::2/64"`; the tool does that with one click. A /64 is enough for one network, the one with `"subnet": 0`. From behind the router, the host does not answer at its IPv6 address: use its private one, `172.31.255.1`. This does not work where the provider's gateway is an address of the subnet itself, because then the provider does not send the subnet to the host.
 
 ```json
 {"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"]}

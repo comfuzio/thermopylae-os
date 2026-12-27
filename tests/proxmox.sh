@@ -10,7 +10,7 @@ import { writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { readFileSync } from 'node:fs'
 const dir = process.argv[2]
-for (const f of ['ip', 'proxmox']) writeFileSync(`${dir}/${f}.mjs`, stripTypeScriptTypes(readFileSync(`web/src/lib/${f}.ts`, 'utf8')).replace(/from '\.\/(\w+)\.ts'/g, "from './$1.mjs'"))
+for (const f of ['ip', 'ip6', 'proxmox']) writeFileSync(`${dir}/${f}.mjs`, stripTypeScriptTypes(readFileSync(`web/src/lib/${f}.ts`, 'utf8')).replace(/from '\.\/(\w+)\.ts'/g, "from './$1.mjs'"))
 const { pathToFileURL } = await import('node:url')
 const p = await import(pathToFileURL(`${dir}/proxmox.mjs`).href)
 const bridge = 'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\nauto vmbr0\niface vmbr0 inet static\n\taddress 45.0.9.10/26\n\tgateway 45.0.9.1\n\tbridge-ports eno1\n\tbridge-stp off\n\tbridge-fd 0\n'
@@ -24,11 +24,14 @@ for (const [n, before] of Object.entries({ bridge, card, plain })) {
   save(`${n}.3`, p.toRouter(p.readFile(two), ['45.0.9.20/32', '45.30.0.40/29'], true, keep))
   save(`${n}.own`, p.toRouter(p.readFile(one), ['45.0.9.20/32'], false, keep))
   save(`${n}.guests`, p.toGuests(p.readFile(before), ['45.30.0.40/29', '45.0.9.20/32']))
+  // Over IPv6 as Hetzner does it: with a /64 on the bridge, with ::1 on the card, and with nothing yet.
+  const S = '2001:db8:5::/64', six = before + { bridge: `\niface vmbr0 inet6 static\n\taddress 2001:db8:5::2/64\n\tgateway fe80::1\n`, card: `\niface eno1 inet6 static\n  address 2001:db8:5::1\n  netmask 64\n  gateway fe80::1\n`, plain: '' }[n]
+  save(`${n}.6`, six); save(`${n}.6router`, p.toRouter(p.readFile(six), ['45.0.9.20/32'], true, keep, S)); save(`${n}.6guests`, p.toGuests(p.readFile(six), [], S))
   save(`${n}.cable`, p.onCable(p.readFile(before)))
 }
 END
 cat > "$dir/test.py" <<'END'
-import subprocess, sys
+import subprocess, sys, time
 def sh(c, ok=True):
     r = subprocess.run(c, shell=True, capture_output=True, text=True)
     if ok and r.returncode: sys.exit(f"{c}\n{r.stdout}{r.stderr}")
@@ -48,6 +51,7 @@ try:
   s.bind(('{src}',0)); s.connect(('{a}',{port})); s.send(b'x'); print(s.recv(99).decode())
 except OSError as e: print('-')"""
     return sh(f"ip netns exec {frm} python3 -c \"{code}\"")
+def ping(frm, a, src=""): return subprocess.run(["ip", "netns", "exec", frm, "ping", "-6", "-c1", "-W2", *(["-I", src] if src else []), a], capture_output=True).returncode == 0
 def check(what, got, want): print(f"   {what}: {got}"); assert got == want, f"{what}: {got}, not {want}"
 SERVE = """import socket,sys,threading
 def tcp(p):
@@ -64,6 +68,8 @@ open("/serve.py", "w").write(SERVE)
 sh("for n in isp pve rt; do ip netns add $n; ip -n $n link set lo up; done; ip link add eno1 netns pve type veth peer name w netns isp; ip link add tap100 netns pve type veth peer name wan netns rt")
 sh("ip -n isp link set w up; ip -n isp addr add 45.0.9.1/26 dev w; ip -n isp addr add 9.9.9.9/32 dev lo; ip netns exec rt sysctl -qw net.ipv4.ip_forward=1; mkdir -p /run/network")
 for n in ("pve", "rt", "isp"): subprocess.Popen(["ip", "netns", "exec", n, "python3", "/serve.py", {"pve": "host", "rt": "router", "isp": "internet"}[n]])
+sh("""ip netns exec isp sysctl -qw net.ipv6.conf.all.forwarding=1; ip -n isp addr add fe80::1/64 dev w nodad; ip -n isp addr add 2001:db8:99::9/128 dev lo; ip netns exec rt sysctl -qw net.ipv6.conf.all.forwarding=1
+ip netns add pc; ip -n rt link add lan type veth peer name nic netns pc; ip -n rt link set lan up; ip -n pc link set nic up; ip -n pc addr add 2001:db8:5::abcd/64 dev nic nodad; ip -n pc -6 route add default via 2001:db8:5::1""")
 rules = lambda: sh("ip netns exec pve sh -c 'iptables-save -t nat; iptables-save -t raw' | grep ^-A", False)
 for kind in sys.argv[1:]:
     # With 1, as with Proxmox VE's own firewall switched on, the rules also see what
@@ -94,12 +100,26 @@ for kind in sys.argv[1:]:
     sh("ip -n pve link set tap100 nomaster"); load(f"{kind}.0"); load(f"{kind}.cable"); sh("ip -n isp neigh flush all"); join("45.0.9.20/26", "45.0.9.1", "vmbr0")
     check("on the cable", [ask("isp", "45.0.9.20", 443), ask("isp", "45.0.9.10", 443)], ["router sees 45.0.9.1 at 45.0.9.20", "host sees 45.0.9.1 at 45.0.9.10"])
     sh("ip -n pve link set tap100 nomaster"); load(f"{kind}.0"); check("and back", ask("isp", "45.0.9.10", 443), "host sees 45.0.9.1 at 45.0.9.10")
+    load(f"{kind}.6"); sh("ip -n isp neigh flush all"); m = sh("cat /sys/class/net/eno1/address", False) or sh("ip netns exec pve cat /sys/class/net/eno1/address"); b = m.split(":")
+    # The provider sends the subnet to the address that follows from the card's MAC address.
+    sh(f"ip -n isp -6 route replace 2001:db8:5::/64 via fe80::{int(b[0], 16) ^ 2:x}{b[1]}:{b[2]}ff:fe{b[3]}:{b[4]}{b[5]} dev w")
+    load(f"{kind}.6router"); join(); sh("ip -n rt addr add fe80::2/64 dev wan nodad; ip -n rt -6 addr add 2001:db8:5::1/64 dev lan nodad; ip -n rt -6 route replace default via fe80::1 dev wan")
+    N = "2001:db8:99::9"
+    for again in (0, 1):
+        if again: load(f"{kind}.6router")
+        time.sleep(2); check("IPv6: internet to the router, to the host, and out from both", [ping("isp", "2001:db8:5::1"), ping("isp", "2001:db8:5::2"), ping("rt", N, "2001:db8:5::1"), ping("pve", N, "2001:db8:5::2")], [True] * 4)
+        check("IPv6: a device behind the router; it cannot reach the host by IPv6, only by the private address, as the guide says", [ping("isp", "2001:db8:5::abcd"), not ping("pc", "2001:db8:5::2"), ask("rt", "172.31.255.1", 8006) .startswith("host"), " via fe80::2 " in sh("ip -n pve -6 route get 2001:db8:5::1")], [True] * 4)
+        check("IPv4 works as before", [ask("isp", "45.0.9.10", p).split(" ")[0] for p in (22, 443)], ["host", "router"])
+    load(f"{kind}.1"); check("IPv6 taken away again", sh("ip -n pve -6 route show proto 84"), "")
+    sh("ip -n pve link set tap100 nomaster; ip -n rt -6 addr flush dev wan; ip -n rt -6 addr flush dev lan"); load(f"{kind}.6"); load(f"{kind}.6guests"); sh("ip -n pve link set tap100 master vmbr1; ip -n rt link set wan down; ip -n rt link set wan up; ip -n rt addr add 2001:db8:5::55/64 dev wan nodad; ip -n rt -6 route replace default via fe80::1 dev wan")
+    time.sleep(2); check("IPv6: a virtual machine without a router", [ping("isp", "2001:db8:5::55"), ping("rt", N), ping("pve", N)], [True] * 3)
+    sh("ip -n pve link set tap100 nomaster")
 print("PASSED")
 END
 # Proxmox VE has a version of its own: it leaves virtual machines on their bridge.
 docker build -q -t thermo-ifupdown2 - >/dev/null <<'END'
 FROM debian:trixie
-RUN apt-get -q update && apt-get -qy install --no-install-recommends bridge-utils ca-certificates curl iptables iproute2 kmod procps python3
+RUN apt-get -q update && apt-get -qy install --no-install-recommends bridge-utils ca-certificates curl iptables iproute2 iputils-ping kmod procps python3
 RUN curl -fsS -o /usr/share/keyrings/proxmox.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
 RUN echo 'deb [signed-by=/usr/share/keyrings/proxmox.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription' > /etc/apt/sources.list.d/pve.list
 RUN apt-get -q update && apt-get -qy install --no-install-recommends ifupdown2 && mkdir -p /etc/iproute2/rt_tables.d && dpkg -s ifupdown2 | grep '^Version: .*pmx'

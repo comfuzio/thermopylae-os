@@ -63,7 +63,7 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		if name == nil {
 			name = x["port"]
 		}
-		for _, k := range []string{"address", "gateway", "username", "dns"} {
+		for _, k := range []string{"address", "gateway", "username", "dns", "address6", "gateway6", "prefix6"} {
 			hide(x, k, fmt.Sprint(name, "-", k))
 		}
 		hide(x, "subnets", fmt.Sprint(name, "-subnet"))

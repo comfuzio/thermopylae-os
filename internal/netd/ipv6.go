@@ -23,6 +23,10 @@ import (
 // deprecated, so that open connections can finish.
 const retireFor = 2 * time.Hour
 
+// What devices hear about a prefix without an end: a day, and new connections use
+// it for four hours after the last announcement.
+const fixedValid, fixedPreferred = 86400, 14400
+
 // Lease6 is what a WAN learned over IPv6.
 type Lease6 struct {
 	Gateway   netip.Addr   `json:"gateway,omitzero"` // from router advertisements, usually fe80::
@@ -31,6 +35,7 @@ type Lease6 struct {
 	Valid     time.Time    `json:"valid,omitzero"`
 	Preferred time.Time    `json:"preferred,omitzero"`
 	Old       []Retired    `json:"old,omitempty"`
+	Fixed     bool         `json:"fixed,omitempty"` // from the configuration, without an end
 }
 
 type Retired struct {
@@ -41,7 +46,7 @@ type Retired struct {
 // Event6 is a report of the IPv6 client of a WAN.
 type Event6 struct {
 	Dev       string       `json:"dev"`
-	What      string       `json:"what"` // ra, dhcp6 or down
+	What      string       `json:"what"` // ra, dhcp6, down, or fixed
 	Lost      bool         `json:"lost,omitempty"`
 	Gateway   netip.Addr   `json:"gateway,omitzero"`
 	Address   netip.Prefix `json:"address,omitzero"`
@@ -59,6 +64,7 @@ func v6Unit(dev string) string { return "thermo-wan-dhcp6@" + dev + ".service" }
 // as deprecated for a while, but never longer than they are valid.
 func (l Lease6) update(e Event6, now time.Time) Lease6 {
 	l.Old = slices.Clone(l.Old) // the caller's lease stays as it was
+	l.Fixed = e.What == "fixed"
 	retire := func() {
 		if l.Prefix.IsValid() {
 			until := now.Add(retireFor)
@@ -82,6 +88,12 @@ func (l Lease6) update(e Event6, now time.Time) Lease6 {
 		}
 	case e.Lost:
 		retire()
+	case l.Fixed:
+		if e.Prefix != l.Prefix {
+			retire()
+		}
+		l.Gateway, l.Address, l.Prefix = e.Gateway, e.Address, e.Prefix
+		l.Valid, l.Preferred = time.Time{}, time.Time{}
 	default:
 		if e.Prefix.Masked() != l.Prefix {
 			retire()
@@ -143,7 +155,7 @@ func (d *Daemon) carries6() map[string]bool {
 	v6 := map[string]bool{}
 	for _, w := range d.cfg.WANs {
 		l := d.leases6[w.ID()]
-		v6[w.ID()] = w.IPv6 == config.IPv6Auto && l.Gateway.IsValid() && (l.Prefix.IsValid() || l.Address.IsValid())
+		v6[w.ID()] = w.HasIPv6() && l.Gateway.IsValid() && (l.Prefix.IsValid() || l.Address.IsValid())
 	}
 	for _, v := range d.cfg.VPNs {
 		v6[v.Name] = v.Address6.IsValid()
@@ -235,6 +247,7 @@ func (d *Daemon) sync6() {
 // apply6 brings addresses, routes, firewall sets and announcements in line
 // with what the providers delegated. The caller holds the lock.
 func (d *Daemon) apply6() error {
+	d.soon6 = false
 	c := d.cfg
 	if c == nil {
 		return nil
@@ -243,8 +256,19 @@ func (d *Daemon) apply6() error {
 	secs := func(t time.Time) int { return max(0, int(t.Sub(now).Seconds())) }
 	delegated := map[int][]netip.Prefix{}
 	for _, w := range c.WANs {
+		if w.IPv6 != config.IPv6Static {
+			continue
+		}
+		l := d.leases6[w.ID()].update(Event6{What: "fixed", Gateway: w.Gateway6, Address: w.Address6, Prefix: w.Prefix6}, now)
+		if !reflect.DeepEqual(l, d.leases6[w.ID()]) {
+			if err := d.storeLease6(w.ID(), l); err != nil {
+				return err
+			}
+		}
+	}
+	for _, w := range c.WANs {
 		l := d.leases6[w.ID()]
-		if w.IPv6 != config.IPv6Auto {
+		if !w.HasIPv6() {
 			continue
 		}
 		l.Old = slices.DeleteFunc(l.Old, func(r Retired) bool { return !r.Until.After(now) })
@@ -271,16 +295,19 @@ func (d *Daemon) apply6() error {
 			ra.Default = reach
 			for _, w := range c.WANs {
 				l := d.leases6[w.ID()]
-				if w.IPv6 != config.IPv6Auto {
+				if !w.HasIPv6() {
 					continue
 				}
 				if s, ok := config.Subnet64(l.Prefix, n.IPv6.Subnet); ok {
 					net.Own[w.ID()], net.All = s, append(net.All, s)
-					p := 0
-					if pref[w.ID()] {
-						p = secs(l.Preferred)
+					a := compile.Announce{Prefix: s, Valid: secs(l.Valid), Preferred: secs(l.Preferred), Fixed: l.Fixed}
+					if l.Fixed {
+						a.Valid, a.Preferred = fixedValid, fixedPreferred
 					}
-					ra.Prefixes = append(ra.Prefixes, compile.Announce{Prefix: s, Valid: secs(l.Valid), Preferred: p})
+					if !pref[w.ID()] {
+						a.Preferred = 0
+					}
+					ra.Prefixes = append(ra.Prefixes, a)
 				}
 				for _, o := range l.Old {
 					// A prefix that only changed its length gives the same /64: it stays current.
@@ -313,10 +340,35 @@ func (d *Daemon) apply6() error {
 	}
 	d.live6, d.nets6 = v6, nets6
 	for _, w := range c.WANs {
+		if err := address6(w.Dev(), w.Address6); err != nil {
+			log.Print(err)
+		}
 		d.routes6(w)
 	}
 	d.mainRoute6()
 	return d.announce(ras)
+}
+
+// address6 gives a WAN the IPv6 address of the configuration, and takes away an
+// older one. What router advertisements and DHCPv6 gave stays.
+func address6(dev string, want netip.Prefix) error {
+	out, err := run("", "ip", "-6", "-j", "addr", "show", "dev", dev)
+	if err != nil {
+		if want.IsValid() {
+			return err
+		}
+		return nil // PPPoE is not connected
+	}
+	have := readExtra(out)
+	for a := range have {
+		if a != want {
+			run("", "ip", "-6", "addr", "del", a.String(), "dev", dev)
+		}
+	}
+	if want.IsValid() && !have[want] {
+		_, err = run("", "ip", "-6", "addr", "replace", want.String(), "dev", dev, "nodad", "proto", extraProto)
+	}
+	return err
 }
 
 // addresses6 gives a network's interface the router's address in each of its
@@ -364,10 +416,8 @@ func (d *Daemon) routes6(w config.WAN) {
 		log.Print(err)
 	}
 	gw := d.leases6[w.ID()].Gateway
-	if w.IPv6 == config.IPv6Auto && gw.IsValid() {
-		if _, err := run("", "ip", "-6", "route", "replace", "default", "via", gw.String(), "dev", v6Dev(w), "table", table); err != nil {
-			log.Print(err) // a PPPoE session can end at any moment
-		}
+	if w.HasIPv6() && gw.IsValid() {
+		d.default6(w, "table", table)
 	} else {
 		run("", "ip", "-6", "route", "del", "unicast", "default", "table", table)
 	}
@@ -393,9 +443,38 @@ func (d *Daemon) mainRoute6() {
 		run("", "ip", "-6", "route", "del", "unicast", "default")
 		return
 	}
-	if _, err := run("", "ip", "-6", "route", "replace", "default", "via", d.leases6[best.ID()].Gateway.String(), "dev", v6Dev(*best)); err != nil {
-		log.Print(err)
+	d.default6(*best)
+}
+
+// default6 sets a default route through a WAN.
+func (d *Daemon) default6(w config.WAN, more ...string) {
+	args := append([]string{"-6", "route", "replace", "default", "via", d.leases6[w.ID()].Gateway.String(), "dev", v6Dev(w)}, more...)
+	if src := d.source6(w); src.IsValid() {
+		if _, err := run("", "ip", append(args, "src", src.String())...); err == nil {
+			return
+		}
+		d.soon6 = true // the kernel takes a new address after a second or two
 	}
+	if _, err := run("", "ip", args...); err != nil {
+		log.Print(err) // a PPPoE session can end at any moment
+	}
+}
+
+// source6 is what the router itself sends from through a WAN with a fixed subnet
+// and no address of its own there. Otherwise the kernel could take one of another
+// provider, which this one drops. With router advertisements, it knows.
+func (d *Daemon) source6(w config.WAN) netip.Addr {
+	if w.IPv6 != config.IPv6Static || w.Address6.IsValid() && !w.Address6.Addr().IsLinkLocalUnicast() {
+		return netip.Addr{}
+	}
+	for _, n := range d.cfg.Networks {
+		for _, p := range d.nets6[n.Name] {
+			if w.Prefix6.Contains(p.Addr()) {
+				return p.Addr().Next()
+			}
+		}
+	}
+	return netip.Addr{}
 }
 
 // announce tells the networks about their prefixes, or stops telling.

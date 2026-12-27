@@ -31,7 +31,7 @@ export interface WAN {
   /** Who goes out with one of these: networks by name, devices by address. */
   outgoing?: Outgoing[]
   username?: string; password?: string; vlan?: number
-  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
+  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto' | 'static'; address6?: string; gateway6?: string; prefix6?: string
   /** Smart queues: on with the speeds, unless off. */
   queues?: { off?: boolean; link?: Link }
   /** The provider's voice service instead of the internet: only for these addresses. */

@@ -23,7 +23,7 @@ const everything: Config = {
   ],
   wans: [{
     port: 'wan1', name: 'fiber', path: 1, addressing: 'pppoe', address: '198.51.100.2/24', gateway: '198.51.100.1', username: 'anna', password: 'hidden', vlan: 835,
-    tier: 1, weight: 2, check: ['9.9.9.10'], down_kbit: 100000, up_kbit: 20000, queues: { off: false, link: 'vdsl' }, ipv6: 'auto',
+    tier: 1, weight: 2, check: ['9.9.9.10'], down_kbit: 100000, up_kbit: 20000, queues: { off: false, link: 'vdsl' }, ipv6: 'static', address6: 'fe80::2/64', gateway6: 'fe80::1', prefix6: '2001:db8:1::/64',
     only: ['192.0.2.0/24'], domains: ['ims.example'], dns: ['192.0.2.53'], pbit: 1, dhcp: { vendor_class: 'box', client_id: 'hidden', routes: true }, tv: ['lan'], subnets: ['203.0.113.40/29'], outgoing: [{ address: '203.0.113.42', from: ['iot'] }],
   }],
   through: [{ name: 'tv', port: 'wan1', vlan: 836, as: 36, pbit: 4 }],

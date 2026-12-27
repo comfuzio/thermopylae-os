@@ -84,6 +84,7 @@ type Daemon struct {
 	nets6     map[string][]netip.Prefix
 	announces bool // the networks are told about their prefixes
 	retry6    bool // the last attempt failed
+	soon6     bool // a new address was not ready to send from
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 	wgAddrs   map[string]string  // of each WireGuard interface, as last set
@@ -521,8 +522,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.fastPath(c)
 
 	for name := range d.leases6 {
-		if w := c.WAN(name); w == nil || w.IPv6 != config.IPv6Auto {
+		if w := c.WAN(name); w == nil || !w.HasIPv6() {
 			d.storeLease6(name, Lease6{})
+		} else if d.leases6[name].Fixed && w.IPv6 == config.IPv6Auto {
+			d.storeLease6(name, d.leases6[name].update(Event6{What: "down"}, time.Now()))
 		}
 	}
 	d.sync6() // never a reason to undo the configuration
@@ -623,7 +626,7 @@ func (d *Daemon) Reconcile() {
 		return
 	}
 	d.watchCables(time.Now())
-	again := d.retry6
+	again := d.retry6 || d.soon6
 	for _, l := range d.leases6 {
 		// An old prefix has had its time.
 		again = again || slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) })

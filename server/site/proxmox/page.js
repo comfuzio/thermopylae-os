@@ -1,8 +1,8 @@
 // The page for new Proxmox servers. Everything happens here, in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { parseIP } from './ip.js'
-import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, taken } from './proxmox.js'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, wan } from './subnet.js?3'
+import { parseIP } from './ip.js?5c57b15b'
+import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from './proxmox.js?5c57b15b'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?5c57b15b'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }
@@ -31,6 +31,7 @@ function pasted() {
   if (!was || id === seen) return
   seen = id
   const now = parseBlocks($('yours').value).blocks.map((x) => x.text), more = was.extras.filter((x) => !now.includes(x))
+  if (was.six && !parseBlocks($('yours').value).six) more.push(was.six)
   if (more.length) $('yours').value = [...more, $('yours').value.trim()].filter(Boolean).join('\n')
   if (was.way === 'routed') { $('share').checked = was.share; if (was.keep) $('keep').value = was.keep }
   document.querySelector(`input[name=way][value=${was.way}]`).checked = true
@@ -41,7 +42,7 @@ function draw() {
   const found = parseBlocks($('yours').value), host = $('host').value.trim(), gateway = $('gateway').value.trim(), port = $('port').value.trim()
   const file = readFile(old ? $('file').value : good(host) && good(gateway) ? plainFile(/^[\w.-]{1,15}$/.test(port) ? port : 'eno1', host, gateway) : '')
   const ports = parseKeep($('keep').value), share = $('share').checked, up = file?.uplink
-  const plan = { way, blocks: found.blocks, file, share, keep: ports.keep }
+  const plan = { way, blocks: found.blocks, file, share, keep: ports.keep, six: found.six }
   const list = rows(plan), usable = list.filter((r) => r.role === 'free' || r.role === 'router').length
   say('badfile', old && !file ? 'This is not a network file. It has lines that begin with “auto” and “iface”.' : '')
   say('found', old && up ? `The host goes out through ${up.name}, ${up.address ? `with ${up.address} and the gateway ${up.gateway}` : 'with an address from DHCP'}.${file.before ? ` It has the bridge ${file.before.name} for the router already. You can add addresses, or take some away.` : ''}` : '')
@@ -49,13 +50,16 @@ function draw() {
   say('strange', old && file?.strange.length ? `The start seems to be missing. Before the first “auto” or “iface” there is: ${file.strange[0]}` : '')
   show('forwards', !!old && way === 'routed' && !!file?.forwards.length); $('forwardlist').replaceChildren(...(file?.forwards ?? []).map((x) => el('li', x)))
   const covered = (x) => { const l = parseBlocks(x).blocks[0]; return !l || found.blocks.some((y) => y.first <= l.first && l.last <= y.last) }
-  const lost = (file?.before?.extras ?? []).filter((x) => !covered(x)), clash = file ? taken(file, extra(plan)) : []
+  const lost = (file?.before?.extras ?? []).filter((x) => !covered(x)), clash = file ? taken(file, extra(plan), found.six) : []
   say('lost', lost.length ? `The host passes these on now, but they are not in your list: ${lost.join(', ')}. The new file takes them away.` : '')
   say('taken', clash.length ? `The host has these itself: ${clash.join(', ')}. Take them out of the file, or they do not reach the router.` : '')
   show('sharing', way === 'routed'); show('keeping', share); say('badkeep', ports.wrong.length ? `Not a port: ${ports.wrong.join(', ')}` : ''); show('nokeep', !ports.keep.tcp.length)
   say('wrong', found.wrong.length ? `Not an IPv4 address or a subnet of /20 to /32: ${found.wrong.join(', ')}` : '')
   say('moved', found.moved.length ? `Corrected to the start of the subnet: ${found.moved.join(', ')}` : '')
-  show('six', found.six)
+  say('badsix', found.badSix.length ? `Not one IPv6 subnet of /32 to /64: ${found.badSix.join(', ')}` : '')
+  const bad6 = file && found.six ? (way === 'line' ? 'cable' : trouble6(file, found.six)) : '', offer = file && !found.six && way !== 'line' ? subnet6(file) : ''
+  say('six', { auto: 'The IPv6 subnet is left out: the host gets its IPv6 address by itself (auto or DHCP). This needs a fixed one.', cable: 'The IPv6 subnet is left out: the provider’s gateway is on the cable with its addresses, and does not send them to the host.' }[bad6] ?? '')
+  show('offer', !!offer); $('offered').textContent = offer
   say('odd', [...new Set(found.blocks.map((b) => notPublic(b.first)).filter(Boolean))].map((x) => odd[x]).join(' '))
   say('badhost', host && !good(host) ? 'Enter an IPv4 address.' : ''); say('badgateway', gateway && !good(gateway) ? 'Enter an IPv4 address.' : '')
 
@@ -71,6 +75,9 @@ function draw() {
     show('torouter', !!net); show('toguests', !net); show('why', way === 'routed')
     for (const x of ['later2', 'later3', 'later4']) show(x, way === 'routed')
     if (net) { $('bridge').textContent = net.bridge; $('address').textContent = net.address; $('via').textContent = net.gateway }
+    const net6 = wan6(plan), guests6 = !net && six(plan)
+    show('torouter6', !!net6); if (net6) { $('prefix6').textContent = net6.prefix; $('via6').textContent = net6.gateway; $('address6').textContent = net6.address; $('hostprivate').textContent = net.gateway }
+    show('toguests6', !!guests6); $('guests6').textContent = guests6 || ''
     $('guestbridge').textContent = bridgeFor(file); $('hostagain').textContent = up.address
   }
 
@@ -91,9 +98,12 @@ document.addEventListener('click', async (e) => {
     const from = $(b.dataset.copy), was = b.textContent
     try { await navigator.clipboard.writeText(b.dataset.copy === 'interfaces' ? text : from.textContent + '\n'); b.textContent = 'Copied' } catch { getSelection().selectAllChildren(from); b.textContent = 'Selected: copy it' }
     setTimeout(() => { b.textContent = was }, 1800)
+  } else if (b?.id === 'addsix') {
+    $('yours').value = [$('yours').value.trim(), $('offered').textContent].filter(Boolean).join('\n')
+    draw()
   } else if (b?.id === 'example') {
-    $('file').value = 'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\nauto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n\tbridge-stp off\n\tbridge-fd 0\n'
-    $('yours').value = '203.0.113.40/29\n192.0.2.7'
+    $('file').value = 'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\nauto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n\tbridge-stp off\n\tbridge-fd 0\n\niface vmbr0 inet6 static\n\taddress 2001:db8:1:2::2/64\n\tgateway fe80::1\n'
+    $('yours').value = '203.0.113.40/29\n192.0.2.7\n2001:db8:1:2::/64'
     draw()
   }
 })

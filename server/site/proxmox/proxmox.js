@@ -2,7 +2,8 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?5c57b15b'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?5c57b15b'
 
 /** The way out of the host. address is empty if DHCP gives it. */
 
@@ -34,7 +35,7 @@ export function readFile(text        )                 {
     if (s.head[0] !== 'iface' || !body.some((l) => ours.test(l))) continue
     const all = body.join('\n'), name = s.head[1]
     const kept = (p        ) => [...all.matchAll(new RegExp(`-p ${p} -m multiport --dports (\\S+) -j RETURN`, 'g'))].flatMap((m) => m[1] .split(',').map((x) => x.replace(':', '-')))
-    before = { name, way: /\bMASQUERADE\b/.test(all) ? 'routed' : 'bridge', share: /\bDNAT\b/.test(all), keep: [...kept('tcp'), ...kept('udp').map((x) => `${x}/udp`)].join(', '), extras: [...all.matchAll(/ip route replace (\S+) .*proto 84/g)].map((m) => m[1] ) }
+    before = { name, way: /\bMASQUERADE\b/.test(all) ? 'routed' : 'bridge', share: /\bDNAT\b/.test(all), keep: [...kept('tcp'), ...kept('udp').map((x) => `${x}/udp`)].join(', '), six: /ip -6 route replace (\S+) .*proto 84/.exec(all)?.[1] ?? '', extras: [...all.matchAll(/ip route replace (\S+) .*proto 84/g)].map((m) => m[1] ) }
     // Addresses of a subnet on the bridge itself: 203.0.113.41/29 is of 203.0.113.40/29.
     for (const m of all.matchAll(/^\s*address (\S+)/gm)) { const p = parsePrefix(m[1] ); if (p && p.bits < 32 && !links.some((l) => overlap(p, parsePrefix(l) ))) before.extras.unshift(`${formatIP(p.first)}/${p.bits}`) }
     let from = s.at
@@ -44,13 +45,21 @@ export function readFile(text        )                 {
     break
   }
   while (lines.length && !lines.at(-1) .trim()) lines.pop()
-  let uplink                = null
-  const names           = [], ranges           = []
+  let uplink                = null, six                 = null
+  const names           = [], ranges           = [], ranges6                     = []
   for (const s of stanzas(lines)) {
     if (s.head[0] !== 'iface') { if (/^(auto|allow-)/.test(s.head[0] )) names.push(...s.head.slice(1)); continue }
     const name = s.head[1] ?? '', body = lines.slice(s.at + 1, s.end).map((l) => l.trim().split(/\s+/))
     names.push(name)
     const get = (k        ) => body.find((w) => w[0] === k)?.slice(1).join(' ') ?? ''
+    if (s.head[2] === 'inet6') {
+      const mine            = []
+      for (const w of body.filter((x) => x[0] === 'address')) { const [a, b] = (w[1] ?? '').split('/'), p = parsePrefix6(`${a}/${b ?? (get('netmask') || 128)}`); if (p) mine.push(p) }
+      ranges6.push(...mine.map((prefix) => ({ name, prefix })))
+      const fixed = s.head[3] === 'static'
+      if (!six && (fixed ? get('gateway') && mine[0] : /^(auto|dhcp)$/.test(s.head[3] ?? ''))) six = { name, address: mine[0] ? `${formatIP6(mine[0].ip)}/${mine[0].bits}` : '', gateway: get('gateway'), fixed }
+      continue
+    }
     const own           = []
     for (const w of body.filter((x) => x[0] === 'address')) {
       const [a = '', b] = (w[1] ?? '').split('/'), m = b ?? get('netmask')
@@ -63,7 +72,7 @@ export function readFile(text        )                 {
       uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
     }
   }
-  return { pasted, lines, uplink, names, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+  return { pasted, lines, uplink, six, ranges6, names, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
@@ -103,30 +112,71 @@ const stanza = (note        , name        , addresses          , up          , d
 ]
 const forwarding = (up        , extras          ) => ['echo 1 > /proc/sys/net/ipv4/ip_forward', ...(extras.length ? [`echo 1 > /proc/sys/net/ipv4/conf/${up.name}/proxy_arp`] : [])]
 
+/** The IPv6 subnet that the host has now, if the provider sends it to the host: then a router can get it. */
+export function subnet6(f         )         {
+  const p = f.six?.fixed ? parsePrefix6(f.six.address) : null, g = parseIP6(f.six?.gateway ?? '')
+  if (f.before?.six) return f.before.six
+  return p && p.bits <= 64 && g !== null && !contains6(p, g) ? `${formatIP6(p.first)}/${p.bits}` : ''
+}
+/** Why this IPv6 subnet cannot be passed on. auto: the host needs a fixed address.
+ * cable: the provider's gateway is one of its addresses, so it is not sent to the host. */
+export function trouble6(f         , six        )                        {
+  const p = parsePrefix6(six), g = parseIP6(f.six?.gateway ?? '')
+  return !p || !f.six ? '' : !f.six.fixed ? 'auto' : g !== null && contains6(p, g) ? 'cable' : ''
+}
+/** What the router or the virtual machines get as gateway, and the router's own address there. */
+export const link6 = { host: 'fe80::1', router: 'fe80::2' }
+
+/** The host keeps only one address of the subnet on its way out: with the whole
+ * subnet there, it would look for the other addresses at the provider. The first
+ * one is for the router. */
+function host6(f         , six        , first         )           {
+  const p = parsePrefix6(six), up = f.uplink , out = [...f.lines]
+  if (!p) return out
+  if (!f.six) {
+    const at = stanzas(f.lines).find((s) => s.head[0] === 'iface' && s.head[1] === up.name && s.head[2] === 'inet')
+    out.splice(at.end, 0, '', `iface ${up.name} inet6 static`, `\taddress ${formatIP6(p.first + 2n)}/128`, '\tgateway fe80::1')
+    return out
+  }
+  for (const s of stanzas(f.lines).filter((x) => x.head[0] === 'iface' && x.head[1] === f.six .name && x.head[2] === 'inet6').reverse()) {
+    const mask = f.lines.slice(s.at + 1, s.end).findIndex((l) => /^\s*netmask\s/.test(l))
+    let mine = false
+    for (let i = s.at + 1; i < s.end; i++) {
+      const m = /^(\s*address\s+)([^\s/]+)/.exec(f.lines[i] ), a = m && parseIP6(m[2] )
+      if (!m || a === null || !contains6(p, a )) continue
+      out[i] = `${m[1]}${first && a === p.first + 1n ? formatIP6(p.first + 2n) : m[2]}/128`; mine = true
+    }
+    if (mine && mask >= 0) out.splice(s.at + 1 + mask, 1)
+  }
+  return out
+}
+// The first line is there without a subnet, too: it takes an earlier one away.
+const pass6 = (name        , six        , via        ) => [`ip -6 route flush dev ${name} proto 84 2>/dev/null || true`, ...(six ? ['echo 1 > /proc/sys/net/ipv6/conf/all/forwarding', `ip -6 addr replace ${link6.host}/64 dev ${name} nodad`, `ip -6 route replace ${six}${via} dev ${name} proto 84`] : [])]
+
 /** The host sends every extra address on to the router and, with share, also the
  * ports of its own address, except those that it keeps. */
-export function toRouter(f         , extras          , share         , keep      )         {
+export function toRouter(f         , extras          , share         , keep      , six = '')         {
   const up = f.uplink , name = bridgeFor(f), link = linkFor(f)
   // A device behind the router may ask for the host's address, too. With DHCP it
   // is not known, and only what comes from outside is sent on.
   const mine = up.address ? `-d ${up.address}` : `-i ${up.name} -m addrtype --dst-type LOCAL`, zone = '-i fwbr+ -j CT --zone 1'
   const nat = (chain        , rule        ) => `iptables -t nat -A ${chain} ${rule}`
   const returns = (['tcp', 'udp']         ).flatMap((p) => some(keep[p], 7).map((l) => nat('to-router', `-p ${p} -m multiport --dports ${l.join(',')} -j RETURN`)))
-  return [...f.lines, ...stanza('its WAN is on this bridge', name, [`${link.host}/30`], [
+  return [...host6(f, six, true), ...stanza('its WAN is on this bridge', name, [`${link.host}/30`], [
     ...forwarding(up, extras), ...emptied, ...chains.map(([from, to]) => once('nat', from, `-j ${to}`)),
     nat('from-router', `-s ${link.net} -o ${up.name} -j MASQUERADE`),
     ...(share ? [...returns, ...['tcp', 'udp'].map((p) => nat('to-router', `${mine} -p ${p} -j DNAT --to-destination ${link.router}`)), nat('from-router', `-s ${link.net} -d ${link.router} -o ${name} -j MASQUERADE`)] : []),
     once('raw', 'PREROUTING', zone, '-I'),
-    `ip route flush dev ${name} proto 84`, ...extras.map((x) => `ip route replace ${x} via ${link.router} dev ${name} proto 84`),
+    `ip route flush dev ${name} proto 84`, ...extras.map((x) => `ip route replace ${x} via ${link.router} dev ${name} proto 84`), ...pass6(name, six, ` via ${link6.router}`),
   ], [...chains.flatMap(([from, to]) => [`iptables -t nat -D ${from} -j ${to}`, `iptables -t nat -F ${to}`, `iptables -t nat -X ${to}`]), `iptables -t raw -D PREROUTING ${zone}`]), ''].join('\n')
 }
 
 /** The host is the gateway of a bridge with your addresses. */
-export function toGuests(f         , extras          )         {
+export function toGuests(f         , extras          , six = '')         {
   const up = f.uplink , name = bridgeFor(f), all = extras.map((x) => parsePrefix(x) )
   const nets = all.filter((p) => p.bits <= 30), single = all.filter((p) => p.bits > 30)
-  return [...f.lines, ...stanza('virtual machines with public addresses are on this bridge', name, [...nets.map((p) => `${formatIP(p.first + 1)}/${p.bits}`), ...(single.length || !nets.length ? [`${up.address}/32`] : [])], [
-    ...forwarding(up, extras), ...emptied, `ip route flush dev ${name} proto 84`, ...single.map((p) => `ip route replace ${formatIP(p.first)}/${p.bits} dev ${name} proto 84`),
+  return [...host6(f, six, false), ...stanza('virtual machines with public addresses are on this bridge', name, [...nets.map((p) => `${formatIP(p.first + 1)}/${p.bits}`), ...(single.length || !nets.length ? [`${up.address}/32`] : [])], [
+    ...forwarding(up, extras), ...emptied, `ip route flush dev ${name} proto 84`, ...single.map((p) => `ip route replace ${formatIP(p.first)}/${p.bits} dev ${name} proto 84`), ...pass6(name, six, ''),
   ], []), ''].join('\n')
 }
 
@@ -148,9 +198,10 @@ export function onCable(f         )         {
 }
 
 /** Extra addresses that the host has or uses itself, outside of what this tool wrote. */
-export const taken = (f         , extras          ) => {
+export const taken = (f         , extras          , six = '') => {
+  const p = parsePrefix6(six), sixes = p ? f.ranges6.filter((r) => r.name !== f.six?.name && contains6(p, r.prefix.ip)).map((r) => formatIP6(r.prefix.ip)) : []
   const l = extras.map((x) => parsePrefix(x) )
-  return [...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
+  return [...sixes, ...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
 }
 /** A plain file, for a server that is not there yet. */
 export const plainFile = (port        , address        , gateway        ) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`

@@ -5,6 +5,7 @@
   import { address, carried, vlans, clone, freePath, isReserved, isService, label, nameOf, portName, renameExit, renameNetwork, unplug, usesOfExit } from '../lib/edit.ts'
   import { drafts, unknown } from '../lib/providers.ts'
   import { host, parseIP, parsePrefix } from '../lib/ip.ts'
+  import { contains6, formatIP6, isLinkLocal, isUsual, parseIP6, parsePrefix6 } from '../lib/ip6.ts'
   import { conflictsOf } from '../lib/ranges.ts'
   import { grade, overhead } from '../lib/queues.ts'
   import type { Link, QueueTest, QueueTests, Through, WAN } from '../lib/types.ts'
@@ -19,7 +20,7 @@
   const d = $derived(app.draft!)
   /** box: a VLAN passed through to a port. voice: a WAN for the provider's telephone servers only. tv: one for its TV, to your own devices. */
   type Kind = 'internet' | 'voice' | 'tv' | 'box'
-  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; tv: string[]; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; queues: boolean; link: Link; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean } | null>(null)
+  let f = $state<{ kind: Kind; was: string; port: string; name: string; out: string; only: string; as: string; pbit: string; domains: string; dns: string; tv: string[]; vendor: string; client: string; learn: boolean; addressing: string; address: string; gateway: string; username: string; password: string; vlan: string; queues: boolean; link: Link; down: string; up: string; tier: string; weight: string; check: string; ipv6: boolean; fixed6: string; prefix6: string; gateway6: string; address6: string } | null>(null)
   let errors = $state<Record<string, string>>({})
   const live = (w: WAN) => app.status?.wans.find((x) => x.name === nameOf(w))
   const automatic = '86.54.11.100, 9.9.9.9'
@@ -36,7 +37,8 @@
     const check = (w.check ?? []).join(', ')
     f = {
       kind: w.tv?.length ? 'tv' : isService(w) ? 'voice' : 'internet', was: isNew ? '' : nameOf(w), port: w.port, name: w.name ?? '', out: '', only: (w.only ?? []).join(', '), as: '', pbit: String(w.pbit ?? 0), domains: (w.domains ?? []).join(', '), dns: (w.dns ?? []).join(', '), tv: [...(w.tv ?? [])], vendor: w.dhcp?.vendor_class ?? '', client: '', learn: !!w.dhcp?.routes,
-      addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', queues: !!w.down_kbit && !w.queues?.off, link: w.queues?.link ?? 'ethernet', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: w.ipv6 === 'auto',
+      addressing: w.addressing, address: w.address ?? '', gateway: w.gateway ?? '', username: w.username ?? '', password: '', vlan: w.vlan ? String(w.vlan) : '', queues: !!w.down_kbit && !w.queues?.off, link: w.queues?.link ?? 'ethernet', down: w.down_kbit ? String(w.down_kbit / 1000) : '', up: w.up_kbit ? String(w.up_kbit / 1000) : '', tier: String(w.tier ?? 1), weight: String(w.weight ?? 1), check: check === automatic ? '' : check, ipv6: !!w.ipv6,
+      fixed6: w.ipv6 === 'static' ? 'static' : 'auto', prefix6: w.prefix6 ?? '', gateway6: w.gateway6 ?? 'fe80::1', address6: w.address6 ?? '',
     }
   }
   function add() {
@@ -92,6 +94,17 @@
     }
     return true
   }
+  function check6(x: { prefix6: string; gateway6: string; address6: string }) {
+    const e: Record<string, string> = {}, S = t.internet.six
+    const p = parsePrefix6(x.prefix6), g = parseIP6(x.gateway6), a = parsePrefix6(x.address6)
+    if (x.prefix6.trim() && (!p || p.bits < 32 || p.bits > 64 || !isUsual(p.ip))) e.prefix6 = S.badPrefix
+    else if (p && p.ip !== p.first) e.prefix6 = S.start(`${formatIP6(p.first)}/${p.bits}`)
+    if (x.address6.trim() && (!a || !(isUsual(a.ip) || isLinkLocal(a.ip)) || a.ip === g)) e.address6 = S.badAddress
+    if (g === null || !(isUsual(g) || isLinkLocal(g))) e.gateway6 = S.badGateway
+    else if (!isLinkLocal(g) && !(a && contains6(a, g))) e.gateway6 = S.outside
+    if (!x.prefix6.trim() && !(a && isUsual(a.ip))) e.prefix6 ??= S.needed
+    return e
+  }
   function save(): boolean {
     if (f!.kind === 'box') return saveBox()
     const x = f!, e: Record<string, string> = {}
@@ -100,6 +113,8 @@
       if (!parsePrefix(x.address.trim())) e.address = t.errors.prefix
       if (parseIP(x.gateway.trim()) === null || host(x.address.trim()) === x.gateway.trim()) e.gateway = t.errors.ip
     }
+    const six = x.ipv6 && !service && x.fixed6 === 'static' && x.addressing !== 'pppoe'
+    if (six) Object.assign(e, check6(x))
     const i = d.wans.findIndex((w) => nameOf(w) === x.was)
     const was: WAN = d.wans[i] ?? { port: x.port, path: freePath(d), addressing: 'dhcp' }
     // The router never shows a password. An empty field keeps the one it has.
@@ -147,7 +162,7 @@
       ...(service ? (only.length ? { only: only.map((o) => (o.includes('/') ? o : `${o}/32`)) } : {}) : { tier: Number(x.tier), weight: Number(x.weight) }),
       ...(tv ? { tv: d.networks.map((n) => n.name).filter((n) => x.tv.includes(n)) } : {}),
       ...(same ? { check: was.check! } : check.length ? { check } : {}), ...(down ? { down_kbit: down, up_kbit: up, ...queues } : {}),
-      ...(x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
+      ...(six ? { ipv6: 'static' as const, gateway6: x.gateway6.trim(), ...(x.prefix6.trim() ? { prefix6: x.prefix6.trim() } : {}), ...(x.address6.trim() ? { address6: x.address6.trim() } : {}) } : x.ipv6 && !service ? { ipv6: 'auto' as const } : {}),
       ...(was.subnets && !service ? { subnets: was.subnets } : {}), ...(was.outgoing && !service ? { outgoing: was.outgoing } : {}), // changed under Tools
     }
     // Shown where it can be fixed: here, if this connection is the one to change.
@@ -281,6 +296,16 @@
       {/if}
       {#if f.kind === 'internet'}
         <Check toggle label={t.internet.ipv6} hint={t.internet.ipv6Hint} bind:checked={f.ipv6} />
+        {#if f.ipv6 && f.addressing !== 'pppoe'}
+          <fieldset><legend>{t.internet.six.how}</legend>
+            <Check type="radio" label={t.internet.six.auto} hint={t.internet.six.autoHint} value="auto" bind:group={f.fixed6} /><Check type="radio" label={t.internet.six.fixed} hint={t.internet.six.fixedHint} value="static" bind:group={f.fixed6} />
+          </fieldset>
+          {#if f.fixed6 === 'static'}
+            <Field label={t.internet.six.prefix} hint={t.internet.six.prefixHint} error={errors.prefix6}>{#snippet children(a)}<input {...a} bind:value={f!.prefix6} placeholder="2001:db8:1:2::/64" spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
+            <Field label={t.internet.six.gateway} hint={t.internet.six.gatewayHint} error={errors.gateway6}>{#snippet children(a)}<input {...a} bind:value={f!.gateway6} spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
+            <Field label={t.internet.six.address} hint={t.internet.six.addressHint} error={errors.address6}>{#snippet children(a)}<input {...a} bind:value={f!.address6} spellcheck="false" autocapitalize="none" autocomplete="off" />{/snippet}</Field>
+          {/if}
+        {/if}
         <Check toggle label={t.internet.queues} hint={t.internet.queuesHint} bind:checked={f.queues} />
         {#if f.queues}
           <div><p class="soft small hint">{t.internet.speedsHint}</p>

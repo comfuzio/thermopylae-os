@@ -14,7 +14,13 @@ type NetIPv6 struct {
 }
 
 // IPv6 values of a WAN.
-const IPv6Auto = "auto" // router advertisements, and DHCPv6 for an address and a prefix
+const (
+	IPv6Auto   = "auto"   // router advertisements, and DHCPv6 for an address and a prefix
+	IPv6Static = "static" // address6, gateway6 and prefix6, as hosting providers assign them
+)
+
+// HasIPv6 tells whether a WAN is to carry IPv6.
+func (w *WAN) HasIPv6() bool { return w.IPv6 != "" }
 
 // Subnet64 is subnet n of a delegated prefix, if it fits.
 func Subnet64(delegated netip.Prefix, n int) (netip.Prefix, bool) {
@@ -34,7 +40,7 @@ func Subnet64(delegated netip.Prefix, n int) (netip.Prefix, bool) {
 // HasIPv6 tells whether a WAN or VPN can carry IPv6.
 func (c *Config) HasIPv6(name string) bool {
 	if w := c.WAN(name); w != nil {
-		return w.IPv6 == IPv6Auto
+		return w.HasIPv6()
 	}
 	if v := c.VPN(name); v != nil {
 		return v.Address6.IsValid()
@@ -48,7 +54,7 @@ func (c *Config) NoIPv6(n *Network) string {
 	if n.IPv6 == nil {
 		return "IPv6 is off for this network"
 	}
-	if !slices.ContainsFunc(c.WANs, func(w WAN) bool { return w.IPv6 == IPv6Auto }) {
+	if !slices.ContainsFunc(c.WANs, func(w WAN) bool { return w.HasIPv6() }) {
 		return "no internet connection has IPv6"
 	}
 	for _, r := range c.Rules {
@@ -98,6 +104,39 @@ func (c *Config) Target(n *Network) string {
 	return DefaultGroup
 }
 
+// validateStatic6 checks what a provider assigned for good. Many route a subnet to
+// a server and are fe80::1 themselves: then an address of its own is not needed.
+func (w *WAN) validateStatic6() (errs []error) {
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
+	real6 := func(a netip.Addr) bool { return a.Is6() && !a.Is4In6() && a.Zone() == "" }
+	usable := func(a netip.Addr) bool { return real6(a) && a.IsGlobalUnicast() }
+	if w.Addressing == "pppoe" {
+		bad("static IPv6 needs a connection without PPPoE; use auto")
+	}
+	if !real6(w.Gateway6) || !usable(w.Gateway6) && !w.Gateway6.IsLinkLocalUnicast() {
+		bad("static IPv6 needs gateway6, an address such as fe80::1")
+		return errs
+	}
+	a := w.Address6
+	if a.IsValid() && !usable(a.Addr()) && !(real6(a.Addr()) && a.Addr().IsLinkLocalUnicast()) {
+		bad("address6 %s is not an IPv6 address for the router", a)
+	} else if a.IsValid() && a.Addr() == w.Gateway6 {
+		bad("address6 and gateway6 are the same")
+	} else if !w.Gateway6.IsLinkLocalUnicast() && !(a.IsValid() && a.Contains(w.Gateway6)) {
+		bad("gateway6 %s must begin with fe80, or be in the subnet of address6", w.Gateway6)
+	}
+	if p := w.Prefix6; p.IsValid() {
+		if !usable(p.Addr()) || p.Bits() < 32 || p.Bits() > 64 {
+			bad("prefix6 %s must be an IPv6 subnet of /32 to /64", p)
+		} else if p != p.Masked() {
+			bad("prefix6 %s has bits set after the prefix, use %s", p, p.Masked())
+		}
+	} else if !a.IsValid() || a.Addr().IsLinkLocalUnicast() {
+		bad("static IPv6 needs prefix6, or an address6 that the internet reaches")
+	}
+	return errs
+}
+
 func (c *Config) validateIPv6() (errs []error) {
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
 	subnets := map[int]string{}
@@ -113,9 +152,24 @@ func (c *Config) validateIPv6() (errs []error) {
 		}
 		subnets[s] = n.Name
 	}
-	for _, w := range c.WANs {
-		if w.IPv6 != "" && w.IPv6 != IPv6Auto {
-			bad("WAN %s: ipv6 must be auto, or left out", w.ID())
+	for i := range c.WANs {
+		w := &c.WANs[i]
+		switch w.IPv6 {
+		case IPv6Static:
+			for _, err := range w.validateStatic6() {
+				bad("WAN %s: %w", w.ID(), err)
+			}
+			for _, o := range c.WANs[:i] {
+				if o.Prefix6.IsValid() && w.Prefix6.IsValid() && o.Prefix6.Overlaps(w.Prefix6) {
+					bad("WANs %s and %s have the same IPv6 addresses in prefix6", o.ID(), w.ID())
+				}
+			}
+		case "", IPv6Auto:
+			if w.Address6.IsValid() || w.Gateway6.IsValid() || w.Prefix6.IsValid() {
+				bad("WAN %s: address6, gateway6 and prefix6 need \"ipv6\": \"static\"", w.ID())
+			}
+		default:
+			bad("WAN %s: ipv6 must be auto or static, or left out", w.ID())
 		}
 	}
 	for _, v := range c.VPNs {

@@ -297,7 +297,7 @@ class Router {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
       ...(this.emergency ? { emergency: this.emergency } : {}),
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role, speeds: [10, 100, 1000, 2500], ...(p.name === 'spare' || p.name === 'lan2' ? {} : { speed: p.speed || (p.name === 'lan1' ? 100 : p.name === 'wan1' ? 2500 : 1000) }), ...(this.control.loop && p.name === 'trunk1' ? { loop: { with: 'lan1', networks: ['home'] } } : {}) })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
+      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.ipv6 === 'static' ? w.address6 : w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       lines: [...c.wans.map((w) => { const down = this.down.has(w.name ?? w.port); return { name: w.name ?? w.port, port: w.port, role: w.only || w.dhcp?.routes ? 'service' as const : 'internet' as const, vlan_id: w.vlan ?? 0, mode: w.addressing, pbit: w.pbit ?? 0, state: down ? 'down' as const : 'up' as const, ...(down ? {} : { up_since: new Date(Date.now() - 3600_000).toISOString() }) } }),
         ...(c.through ?? []).map((x) => ({ name: x.name, port: x.port, role: 'bridge' as const, vlan_id: x.vlan, mode: 'bridge', pbit: x.pbit ?? 0, state: 'up' as const }))],
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
@@ -321,6 +321,7 @@ class Router {
   /** Each WAN with IPv6 delegates a /56: wan1 2001:db8:a00::/56, wan2 2001:db8:b00::/56. */
   prefix6(c: Config, port: string): string | undefined {
     const i = c.wans.findIndex((w) => w.port === port)
+    if (c.wans[i]?.ipv6 === 'static') return this.down.has(port) ? undefined : c.wans[i]!.prefix6
     return c.wans[i]?.ipv6 && !this.down.has(port) ? `2001:db8:${(i + 10).toString(16)}00::/56` : undefined
   }
   noIPv6(c: Config, network: string): string {
@@ -332,7 +333,7 @@ class Router {
     const n = c.networks.find((x) => x.name === network)
     if (!n?.ipv6 || this.noIPv6(c, network) || n.ipv6.subnet > 255) return []
     const s = n.ipv6.subnet
-    return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
+    return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).flatMap((p) => p.endsWith('/64') ? (s ? [] : [p]) : p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
   suricata(): NonNullable<Status['suricata']> {
     const ips = this.config.suricata?.mode === 'ips', ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString()

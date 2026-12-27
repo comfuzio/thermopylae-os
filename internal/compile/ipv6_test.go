@@ -107,16 +107,20 @@ func TestIPv6Groups(t *testing.T) {
 
 func TestRadvd(t *testing.T) {
 	conf := Radvd([]RA{{Dev: "br0.10", Default: true, Prefixes: []Announce{
-		{netip.MustParsePrefix("2001:db8:100::/64"), 7200, 3600},
-		{netip.MustParsePrefix("2001:db8:1ff::/64"), 7200, 0}}}})
+		{netip.MustParsePrefix("2001:db8:100::/64"), 7200, 3600, false},
+		{netip.MustParsePrefix("2001:db8:1ff::/64"), 7200, 0, false}}}})
 	for _, want := range []string{"interface br0.10 {", "AdvDefaultLifetime 1800;", "prefix 2001:db8:1ff::/64 {", "AdvPreferredLifetime 1;\n    DecrementLifetimes off;"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("missing: %s\n%s", want, conf)
 		}
 	}
 	// One that just ran out: valid must not be less than preferred, or radvd stops for all networks.
-	if out := Radvd([]RA{{Dev: "br0.10", Prefixes: []Announce{{netip.MustParsePrefix("2001:db8:100::/64"), 0, 0}}}}); !strings.Contains(out, "AdvValidLifetime 1;\n    AdvPreferredLifetime 1;") {
+	if out := Radvd([]RA{{Dev: "br0.10", Prefixes: []Announce{{netip.MustParsePrefix("2001:db8:100::/64"), 0, 0, false}}}}); !strings.Contains(out, "AdvValidLifetime 1;\n    AdvPreferredLifetime 1;") {
 		t.Errorf("radvd refuses this:\n%s", out)
+	}
+	// Nobody writes this file again for a fixed prefix, so it must not run out.
+	if out := Radvd([]RA{{Dev: "br0.10", Prefixes: []Announce{{netip.MustParsePrefix("2001:db8:100::/64"), 86400, 14400, true}}}}); !strings.Contains(out, "AdvPreferredLifetime 14400;\n    DecrementLifetimes off;") {
+		t.Errorf("a fixed prefix runs out:\n%s", out)
 	}
 	if strings.Contains(Radvd([]RA{{Dev: "br0.10"}}), "AdvDefaultLifetime 1800") {
 		t.Error("without a provider, devices must not send IPv6 to the router")
