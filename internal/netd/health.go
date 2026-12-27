@@ -243,7 +243,9 @@ type Status struct {
 	Arch       string            `json:"arch"`
 	Disks      []DiskStatus      `json:"disks,omitempty"` // for the data of containers
 	GameCache  *GameCacheStatus  `json:"game_cache,omitempty"`
-	Emergency  *Emergency        `json:"emergency,omitempty"`
+	// Controllers of access points and switches, in the order of the configuration.
+	Controllers []ControllerStatus `json:"controllers,omitempty"`
+	Emergency   *Emergency         `json:"emergency,omitempty"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -296,7 +298,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
-		s.Disks, s.GameCache = diskStatus(d.cfg), d.gameCacheStatus()
+		s.Disks, s.GameCache, s.Controllers = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {

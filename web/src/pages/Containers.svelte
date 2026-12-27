@@ -18,7 +18,7 @@
   const stateOf = (name: string): ContainerState | undefined => live?.list.find((x) => x.name === name)
   const others = $derived(vlans(d).map((n) => n.name))
 
-  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; shm: string; cpus: string; command: string; env: string; volumes: string; stopped: boolean }
+  type Form = { at: number; name: string; image: string; address: string; ports: string; from: string[]; memory: string; shm: string; cpus: string; command: string; env: string; volumes: string; stopped: boolean; systemd: boolean }
   let f = $state<Form | null>(null)
   let errors = $state<Record<string, string>>({})
   let problem = $state(''), busy = $state(''), logs = $state<{ name: string; text: string } | null>(null)
@@ -28,8 +28,8 @@
     errors = {}
     const x = d.containers[at]
     f = x ? { at, name: x.name, image: x.image, address: x.address, ports: (x.ports ?? []).join(', '), from: [...(x.from ?? [])], memory: String(x.memory_mb ?? 256), shm: String(x.shm_mb ?? 64), cpus: String(x.cpus ?? 1),
-      command: (x.command ?? []).join(' '), env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), volumes: (x.volumes ?? []).join('\n'), stopped: !!x.stopped }
-      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', shm: '64', cpus: '1', command: '', env: '', volumes: '', stopped: false }
+      command: (x.command ?? []).join(' '), env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), volumes: (x.volumes ?? []).join('\n'), stopped: !!x.stopped, systemd: !!x.systemd }
+      : { at, name: '', image: '', address: freeContainerAddress(d) ?? '', ports: '', from: d.networks.filter((n) => n.management && n.kind !== 'containers').map((n) => n.name), memory: '256', shm: '64', cpus: '1', command: '', env: '', volumes: '', stopped: false, systemd: false }
   }
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean)
   function save(): boolean {
@@ -66,11 +66,13 @@
       ...(ports.length ? { ports, from: [...x.from] } : {}),
       ...(x.command.trim() ? { command: x.command.trim().split(/\s+/) } : {}),
       ...(Object.keys(env).length ? { env } : {}), ...(volumes.length ? { volumes } : {}),
-      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.stopped ? { stopped: true } : {}),
+      memory_mb: memory, ...(shm !== 64 ? { shm_mb: shm } : {}), cpus, ...(x.stopped ? { stopped: true } : {}), ...(x.systemd ? { systemd: true } : {}),
     }
     if (x.at < 0) d.containers.push(next)
     else {
-      if (d.game_cache?.container === d.containers[x.at]!.name) d.game_cache.container = name
+      const was = d.containers[x.at]!.name
+      if (d.game_cache?.container === was) d.game_cache.container = name
+      for (const k of d.controllers) if (k.container === was) k.container = name
       d.containers[x.at] = next
     }
     return true
@@ -143,6 +145,7 @@
     <Field label={c.volumes} hint={c.volumesHint} error={errors.volumes}>{#snippet children(a)}<textarea {...a} bind:value={f!.volumes} rows="2" spellcheck="false"></textarea>{/snippet}</Field>
     <Field label={c.command} hint={c.commandHint}>{#snippet children(a)}<input {...a} bind:value={f!.command} spellcheck="false" />{/snippet}</Field>
     <Check label={c.stopped} hint={c.stoppedHint} bind:checked={f.stopped} />
+    <Check label={c.systemd} hint={c.systemdHint} bind:checked={f.systemd} />
   </Editor>
 {/if}
 {#if compose}

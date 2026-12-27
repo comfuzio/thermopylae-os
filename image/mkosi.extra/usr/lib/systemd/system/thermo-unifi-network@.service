@@ -1,0 +1,9 @@
+[Unit]
+Description=The newest UniFi Network in container %i
+ConditionPathExists=/run/thermopylae/containers/%i.json
+After=thermo-container@%i.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo unifi-network-run %i
+TimeoutStartSec=30min

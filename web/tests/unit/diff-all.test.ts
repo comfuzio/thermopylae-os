@@ -55,10 +55,11 @@ const everything: Config = {
   updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
-    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true,
+    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true, systemd: true,
   }],
   disks: [{ name: 'games', uuid: '0f0e0d0c-0b0a-4908-8706-050403020100' }],
   game_cache: { container: 'web', networks: ['lan'], services: ['steam'], preload: { from: ['steam'], at: '04:00' } },
+  controllers: [{ kind: 'unifi', container: 'web', networks: ['lan'] }],
   countries: { networks: [{ network: 'iot', block: ['RU'] }], allow: ['192.0.2.9'] },
 }
 
@@ -82,7 +83,7 @@ const other: Record<string, unknown> = {
   'ports[].role': 'lan', 'networks[].kind': undefined, 'wans[].addressing': 'dhcp', 'wans[].ipv6': undefined, 'wans[].queues.link': 'docsis',
   'wireguard[].peers[].reach': 'all', 'groups[].when_all_down': 'default', 'rules[].protocol': 'udp', 'forwards[].protocol': 'udp', 'firewall[].protocol': 'udp',
   'firewall[].action': 'drop', 'alerts.channels[].type': 'discord', 'alerts.channels[].security': 'tls', 'alerts.channels[].events[]': 'wan.up',
-  'crowdsec.community': 'share', 'suricata.mode': 'ids', 'updates.check': 'never',
+  'crowdsec.community': 'share', 'suricata.mode': 'ids', 'updates.check': 'never', 'controllers[].kind': 'omada',
 }
 const change = (path: string, v: unknown) => (path in other ? other[path] : typeof v === 'boolean' ? !v : typeof v === 'number' ? v + 1 : `${v}x`)
 

@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
 import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
-export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean;
+export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; unifi?: string;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -314,6 +314,7 @@ class Router {
       arch: this.control.arch ?? 'amd64',
       ...(c.disks?.length ? { disks: c.disks.map((k) => ({ name: k.name, state: 'ready' as const, size: 2_000_398_934_016, free: 1_400_000_000_000 })) } : {}),
       ...(c.game_cache ? { game_cache: this.control.cacheDown ? { working: false, problem: 'container' as const, traffic: {} } : { working: true, since: new Date(Date.now() - 9 * 86400_000).toISOString(), traffic: { steam: { hit: 412 * 2 ** 30, miss: 96 * 2 ** 30 }, wsus: { hit: 9.5 * 2 ** 30, miss: 4.2 * 2 ** 30 } } } } : {}),
+      ...(c.controllers?.length ? { controllers: c.controllers.map((k) => ({ kind: k.kind, working: !this.control.controllersDown, version: k.kind === 'omada' ? '6.4.0.53' : (this.control.unifi ?? '10.6.109'), ...(this.control.unifi ? { installed: { time: new Date().toISOString(), result: 'updated' as const, text: this.control.unifi } } : {}) })) } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -567,6 +568,7 @@ class Router {
       used.add(x.address)
       for (const v of x.volumes ?? []) { const k = /^[^:@]+@([^:]+):/.exec(v)?.[1]; if (k && !c.disks?.some((y) => y.name === k)) out.push(`container ${x.name}: there is no disk "${k}"`) }
     }
+    for (const k of c.controllers ?? []) if (!c.containers?.some((x) => x.name === k.container)) out.push(`controller ${k.kind}: there is no container "${k.container}"`)
     if (c.game_cache && !c.containers?.some((x) => x.name === c.game_cache!.container)) out.push(`game cache: there is no container "${c.game_cache.container}"`)
     return out
   }
@@ -979,6 +981,7 @@ export function mock(): Plugin {
       }
       case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
       case 'POST /api/containers/update': r.ct[body.name] = { restarts: r.ct[body.name]?.restarts ?? 0, result: r.ct[body.name] ? 'newest' : 'updated' }; return send(204)
+      case 'POST /api/containers/unifi': r.control.unifi = '11.1.65'; return send(204)
       case 'GET /api/containers/logs': return send(200, { text: `${new URL(q.url!, 'http://x').searchParams.get('name')}: listening on :80\n` })
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {

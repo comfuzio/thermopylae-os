@@ -56,6 +56,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
+| `controllers` | *Optional.* Programs that manage your access points and switches, see [Controllers](#controllers). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
@@ -620,6 +621,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `shm_mb` | *Optional*, default 64. The size of `/dev/shm` in MB, the memory that the programs in the container share with each other. Video recorders and some databases need more, and otherwise stop with "Bus error". It counts towards `memory_mb`, and can't be more. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
 | `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
+| `systemd` | *Optional*, default `false`. For an image that starts systemd, like a whole small computer; others don't need it. It gets no more rights: only 65,536 users of its own and its own part of the control groups. Choose it before the first start: volumes made without it have other owners. |
 
 How the router keeps routing:
 - All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
@@ -698,3 +700,33 @@ The router can fill the cache with a game before anybody wants it: ask for it on
 - What was loaded ahead counts as "from the internet" in the numbers of the cache.
 
 `thermo preload` shows what is chosen and how the last run ended.
+
+## Controllers
+
+Access points and switches of UniFi and Omada are managed by a program, their controller. It can run on the router, in a [container](#containers), and the router tells the devices where it is. The page **Controllers** sets all of this up.
+
+```json
+"containers": [
+  {"name": "omada", "image": "docker.io/mbentley/omada-controller:6", "network": "apps", "address": "10.89.0.21",
+   "ports": ["8043", "8044", "8088", "8843", "19810/udp", "27001/udp", "29810/udp", "29811-29817"], "from": ["lan"],
+   "env": {"MONGOD_EXTRA_ARGS": "--wiredTigerCacheSizeGB 0.25"},
+   "volumes": ["data:/opt/tplink/EAPController/data", "logs:/opt/tplink/EAPController/logs"], "memory_mb": 2048, "cpus": 2}
+],
+"controllers": [{"kind": "omada", "container": "omada", "networks": ["lan"]}]
+```
+
+| Field | What it is |
+|---|---|
+| `kind` | `unifi` or `omada`. One of each at most. |
+| `container` | The container it runs in. Devices must reach it at TCP port 8080 (`unifi`) or 29814 (`omada`), so that port is in its `ports`. The one for `unifi` needs `"systemd": true`. |
+| `networks` | The networks with the devices, which are also in the container's `from`. |
+
+How devices find it: the router's DHCP server gives its address to every device in `networks` that asks for it, in option 43 for UniFi and option 138 for Omada. For UniFi, the router also answers the name `unifi`. A device asks when it gets its address, so restart one that was there before. It then shows up in the controller, where you adopt it. A device that belongs to another controller must be reset first.
+
+Good to know:
+- Neither program is part of thermopylae-os, and neither maker is connected with it. The router downloads images that people of the community make from the makers' files: [mbentley/omada-controller](https://github.com/mbentley/docker-omada-controller) and [lemker/unifi-os-server](https://github.com/lemker/unifi-os-server). The makers' terms apply.
+- They are large. UniFi OS Server gets 3 GB of memory and Omada 2 GB, and all containers together get at most half of the router's. A router with 8 GB has room for one of them, not for both at their limits.
+- Their database, MongoDB, needs a processor with AVX, or on ARM one of the kind armv8.2-a. PCs since about 2012 have AVX, but some small ones with a Celeron or Pentium do not. A Raspberry Pi 5 is new enough, a Raspberry Pi 4 is not. In a VM, give it the processor type `host`.
+- The controller is never reachable from the internet, unless you forward a port to it.
+- UniFi Network 11 only exists in UniFi OS Server, and Ubiquiti offers it in stages: a new installation may start with version 10.6. The button **Install the newest version**, or `thermo container unifi NAME`, installs the newest release at once, with Ubiquiti's own installer and file. There is no way back to an older one. Version 11 deletes the statistics of older versions, and can no longer manage the gateways USG, USG-Pro-4 and USG-XG-8.
+- An update of the image (`thermo container update NAME`) updates UniFi OS Server itself, or Omada. Make a backup in the controller before.

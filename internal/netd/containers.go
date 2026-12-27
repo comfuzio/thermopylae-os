@@ -261,6 +261,11 @@ func (d *Daemon) ContainerAction(op, name string) error {
 	case "update":
 		return service("start", "thermo-container-update@"+name+".service")
 	}
+	if k := c.Controller(config.UniFi); op == "unifi" && k != nil && k.Container == name {
+		return service("start", unifiUnit(name))
+	} else if op == "unifi" {
+		return fmt.Errorf("container %s is not the UniFi controller", name)
+	}
 	return fmt.Errorf("unknown operation %q", op)
 }
 

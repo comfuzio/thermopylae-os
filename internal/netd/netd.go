@@ -126,6 +126,7 @@ type Daemon struct {
 	pausedPID          string  // the DNS server process that has blocking paused
 	counts             counter // DNS questions and blocked answers
 	cache              cacheState
+	controllers        []ControllerStatus
 	preload            preloadState
 	preloading         sync.Mutex // one run is started at a time
 	preparing          sync.Mutex // one disk is erased at a time

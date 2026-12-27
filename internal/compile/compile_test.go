@@ -468,3 +468,37 @@ func TestWireGuardServers(t *testing.T) {
 		t.Error("a server that is off has rules")
 	}
 }
+
+func TestControllers(t *testing.T) {
+	c := load(t)
+	x := &c.Containers[0]
+	x.Address = netip.MustParseAddr("10.89.0.30")
+	if strings.Contains(string(kea(c))+unbound(c), "unifi") || strings.Contains(string(kea(c)), "vendor-encapsulated") {
+		t.Error("nobody asked for a controller")
+	}
+	c.Controllers = []config.Controller{{Kind: config.UniFi, Container: x.Name, Networks: []string{"lan"}}, {Kind: config.Omada, Container: x.Name, Networks: []string{"lan"}}}
+	var k struct {
+		Dhcp4 struct {
+			Subnet4 []struct {
+				Interface  string
+				OptionData []struct{ Name, Data string } `json:"option-data"`
+			}
+		}
+	}
+	if err := json.Unmarshal(kea(c), &k); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range k.Dhcp4.Subnet4 {
+		got := map[string]string{}
+		for _, o := range n.OptionData {
+			got[o.Name] = o.Data
+		}
+		lan := n.Interface == c.Network("lan").Dev()
+		if (got["vendor-encapsulated-options"] == "01040A59001E") != lan || (got["capwap-ac-v4"] == "10.89.0.30") != lan {
+			t.Errorf("%s: %v", n.Interface, got)
+		}
+	}
+	if !strings.Contains(unbound(c), `local-data: "unifi. 60 IN A 10.89.0.30"`) {
+		t.Error("the name unifi")
+	}
+}

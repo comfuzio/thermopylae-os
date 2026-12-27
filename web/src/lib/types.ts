@@ -7,13 +7,15 @@ export interface Network { name: string; vlan: number; address: string; dhcp?: D
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
-  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean; systemd?: boolean
 }
 /** A disk for the data of containers, and one that is in the router now, used or not. */
 export interface Disk { name: string; uuid: string }
 export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean; parts?: { size: number; holds?: string }[]; asks?: boolean; data?: boolean }
 /** Downloads of games are kept in a container. No services: all of them. */
 export interface GameCache { container: string; networks: string[]; services?: string[]; preload?: { from: string[]; at?: string } }
+/** The program for access points and switches, in a container. */
+export interface Controller { kind: 'unifi' | 'omada'; container: string; networks: string[] }
 export interface Game { id: string; name?: string }
 /** Games of one service that are loaded into the cache ahead. */
 export interface Preload {
@@ -127,6 +129,7 @@ export interface Config {
   containers?: Container[]
   disks?: Disk[]
   game_cache?: GameCache
+  controllers?: Controller[]
   countries?: Countries
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
@@ -153,6 +156,8 @@ export interface Status {
   disks?: { name: string; state: 'ready' | 'missing' | 'starting'; size: number; free: number }[]
   /** traffic: bytes from the cache and from the internet, by service. */
   game_cache?: { working: boolean; problem?: 'container' | 'disk' | 'names'; traffic: Record<string, { hit: number; miss: number }>; since?: string }
+  /** installed: how the last installation of a newer UniFi Network ended. */
+  controllers?: { kind: Controller['kind']; working: boolean; version?: string; installing?: boolean; installed?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string } }[]
   system?: System
   /** Every connection is cut, except that of one device. Without keeps, only the console is left. */
   emergency?: { since: string; keeps?: string }

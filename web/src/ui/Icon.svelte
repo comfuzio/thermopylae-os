@@ -23,6 +23,8 @@
     // A signpost, and a stack of disks with an arrow into it.
     dns: 'M10 3v14M7 17h6M10 4.500h5l2 1.750-2 1.750h-5M10 9.500H5l-2 1.750L5 13h5',
     cache: 'M3.500 11.500h13v5h-13zM6 14h.01M9 14h5M10 2.500v6M7 6l3 3 3-3',
+    // An access point on the ceiling, with its waves.
+    controllers: 'M4 4h12M6.500 4a3.500 3 0 0 0 7 0M7 10.500a4.500 4.500 0 0 0 6 0M5 13a7.500 7.500 0 0 0 10 0',
     info: 'M10 2.800a7.200 7.200 0 1 0 0 14.400 7.200 7.200 0 0 0 0-14.400M10 9v5M10 6.300v.3',
     arrowDown: 'M10 4v12M5.500 11.500 10 16l4.500-4.500', arrowUp: 'M10 16V4M5.500 8.500 10 4l4.500 4.500',
   }
