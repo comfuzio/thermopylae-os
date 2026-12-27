@@ -82,9 +82,10 @@ type Daemon struct {
 	leases6   map[string]Lease6
 	live6     map[string]bool
 	nets6     map[string][]netip.Prefix
-	announces bool // the networks are told about their prefixes
-	retry6    bool // the last attempt failed
-	soon6     bool // a new address was not ready to send from
+	former6   map[string]map[netip.Prefix]time.Time // subnets that a network lost, until when its devices are told
+	announces bool                                  // the networks are told about their prefixes
+	retry6    bool                                  // the last attempt failed
+	soon6     bool                                  // a new address was not ready to send from
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 	wgAddrs   map[string]string  // of each WireGuard interface, as last set

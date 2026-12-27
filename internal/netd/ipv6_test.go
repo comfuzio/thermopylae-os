@@ -155,3 +155,35 @@ func TestNoPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkLocal(t *testing.T) {
+	for in, want := range map[string]bool{
+		`[{"ifname":"wan1","addr_info":[{},{"local":"2001:db8::1","prefixlen":64},{"local":"fe80::1","prefixlen":64}]}]`: true,
+		`[{"ifname":"wan1","addr_info":[{"local":"fd5f:41c5:9e07::2","prefixlen":64}]}]`:                                 false,
+		`[{}]`: false, ``: false,
+	} {
+		if got := linkLocal([]byte(in)); got != want {
+			t.Errorf("%s: %v", in, got)
+		}
+	}
+}
+
+// A device must not go on with an address from a subnet that its network lost.
+func TestFormer6(t *testing.T) {
+	p := netip.MustParsePrefix
+	a, b, now := p("2001:db8:1::/64"), p("2001:db8:2::/64"), time.Now()
+	one := former6(nil, map[string][]netip.Prefix{"lan": {a}}, map[string][]netip.Prefix{"lan": {b}}, now)
+	if until := one["lan"][a]; len(one["lan"]) != 1 || !until.Equal(now.Add(retireFor)) {
+		t.Fatal(one)
+	}
+	later := now.Add(time.Hour)
+	if two := former6(one, map[string][]netip.Prefix{"lan": {b}}, map[string][]netip.Prefix{"lan": {b}}, later); !two["lan"][a].Equal(now.Add(retireFor)) || len(two["lan"]) != 1 {
+		t.Error("the time must run from when it was lost", two)
+	}
+	if x := former6(one, nil, map[string][]netip.Prefix{"lan": {b}, "iot": {a}}, later); len(x["lan"]) != 0 {
+		t.Error("another network has it now", x)
+	}
+	if x := former6(one, nil, map[string][]netip.Prefix{"lan": {b}}, now.Add(retireFor)); len(x["lan"]) != 0 {
+		t.Error("it is over", x)
+	}
+}
