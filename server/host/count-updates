@@ -1,0 +1,9 @@
+#!/bin/sh
+# How many checks for updates came each day, by kind of processor. A router asks
+# once a day, and again if somebody clicks. So this is about the number of routers
+# that are on. On the server: /opt/thermopylae/count-updates
+set -eu
+cd "$(dirname "$0")"
+docker compose exec -T caddy sh -c 'cd /data/counts 2>/dev/null || exit 0; for f in updates*.log.gz; do [ -f "$f" ] && zcat "$f"; done; cat updates*.log' |
+  sed -n 's/.*"ts":"\([0-9-]*\)".*"for":"\([a-z0-9-]*\)".*/\1 \2/p' | sort | uniq -c |
+  awk 'BEGIN { print "day         x86-64   arm64" } $2 != d { if (d) printf "%s  %7d %7d\n", d, n["x86-64"], n["arm64"]; d = $2; split("", n) } { n[$3] = $1 } END { if (d) printf "%s  %7d %7d\n", d, n["x86-64"], n["arm64"] }'
