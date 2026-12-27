@@ -43,6 +43,7 @@ says = lambda: dict(x.split("=", 1) for x in vm.run(f"curl -fsS -m 5 http://{UNI
 
 try:
     lab.up(); lab.install(); lab.put("/root/ask-dhcp.py", ASK)
+    vm.run(f"thermo apply {lab.write('first', CONF)} && thermo confirm", timeout=120); lab.wans("wan1", "wan2", "wan3")
     vm.run(f"curl -fsS -o /root/v1.tar http://10.0.2.2:{server.server_port}/v1.tar && podman load -q -i /root/v1.tar", timeout=120)
     vm.run(f"thermo apply {lab.write('c', conf)} && thermo confirm", timeout=180); lab.wans("wan1", "wan2", "wan3")
     vm.run("/root/lab dhcp pc", timeout=60); vm.run("/root/lab dhcp iot", timeout=60)
