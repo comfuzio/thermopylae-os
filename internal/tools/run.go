@@ -1,13 +1,10 @@
 package tools
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -15,9 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -124,81 +119,6 @@ func (j *job) resolve(ctx context.Context, target string) (netip.Addr, error) {
 	}
 	j.set(func(r *Result) { r.Address = best.String() })
 	return best, nil
-}
-
-// lines runs a program and hands over each line it prints.
-func lines(ctx context.Context, each func(string), name string, args ...string) error {
-	c := exec.CommandContext(ctx, name, args...)
-	c.Env = []string{"PATH=/usr/bin", "LANG=C.UTF-8"}
-	c.Cancel = func() error { return c.Process.Signal(syscall.SIGINT) }
-	c.WaitDelay = 3 * time.Second
-	var said bytes.Buffer
-	c.Stderr = &said
-	out, err := c.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := c.Start(); err != nil {
-		return err
-	}
-	s := bufio.NewScanner(out)
-	for s.Scan() {
-		each(s.Text())
-	}
-	io.Copy(io.Discard, out)
-	if err := c.Wait(); err != nil {
-		if t := strings.TrimSpace(said.String()); t != "" {
-			return errors.New(t)
-		}
-		return err
-	}
-	if said.Len() > 0 {
-		log.Print(strings.TrimSpace(said.String()))
-	}
-	return nil
-}
-
-var (
-	pingCount = regexp.MustCompile(`^(\d+) packets transmitted, (\d+) received`)
-	pingTimes = regexp.MustCompile(`= ([\d.]+)/([\d.]+)/([\d.]+)/`)
-	pingTime  = regexp.MustCompile(`icmp_seq=\d+ .*time=`)
-)
-
-func (j *job) ping(ctx context.Context, q *Request) error {
-	a, err := j.resolve(ctx, q.Target)
-	if err != nil {
-		return err
-	}
-	args := []string{"-n", "-O", "-c", "10", "-i", "0.5", "-W", "2"}
-	if q.Mark > 0 {
-		args = append(args, "-I", q.Dev, "-m", strconv.Itoa(q.Mark))
-	}
-	p := &Ping{Lines: []string{}}
-	j.set(func(r *Result) { r.Ping = p })
-	err = lines(ctx, func(s string) { j.set(func(*Result) { p.line(s) }) }, "/usr/bin/ping", append(args, a.String())...)
-	if p.Sent > 0 { // no answer is an answer, too
-		return nil
-	}
-	return err
-}
-
-func (p *Ping) line(s string) {
-	if s = clean(s, 200); s == "" {
-		return
-	}
-	if len(p.Lines) < 100 {
-		p.Lines = append(p.Lines, s)
-	}
-	if m := pingCount.FindStringSubmatch(s); m != nil {
-		p.Sent, _ = strconv.Atoi(m[1])
-		p.Received, _ = strconv.Atoi(m[2])
-	} else if m := pingTimes.FindStringSubmatch(s); m != nil {
-		p.Min, _ = strconv.ParseFloat(m[1], 64)
-		p.Avg, _ = strconv.ParseFloat(m[2], 64)
-		p.Max, _ = strconv.ParseFloat(m[3], 64)
-	} else if pingTime.MatchString(s) {
-		p.Received++
-	}
 }
 
 // control sends a connection the chosen way.
