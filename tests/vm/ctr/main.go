@@ -143,8 +143,9 @@ func main() {
 	case "unifi": // started like systemd: with users up to nobody, and control groups of its own
 		_, was := os.Stat("/data/ended")
 		os.Remove("/data/ended")
-		os.MkdirAll("/data/unifi/data/db", 0o755)
+		os.MkdirAll("/data/unifi/data/db", 0o750) // only its own user may look inside
 		os.WriteFile("/data/unifi/data/db/version", []byte("10.6.109"), 0o644)
+		os.Chown("/data/unifi/data/db", 997, 997)
 		var old syscall.Stat_t
 		syscall.Stat("/data/nobody", &old)
 		os.WriteFile("/data/nobody", nil, 0o600)

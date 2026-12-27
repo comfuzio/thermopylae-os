@@ -62,21 +62,35 @@ func askOmada(a netip.Addr) (working bool, version string) {
 	return ok, r.Result.Version
 }
 
-// askUniFi reads the version from its data: it tells that only to itself.
-func askUniFi(x *config.Container) (working bool, version string) {
+func askUniFi(a netip.Addr) bool {
 	var r struct {
 		Meta struct {
 			RC string `json:"rc"`
 		} `json:"meta"`
 	}
-	ok := json.Unmarshal(askController("http://"+x.Address.String()+":8080/status"), &r) == nil && r.Meta.RC == "ok"
+	return json.Unmarshal(askController("http://"+a.String()+":8080/status"), &r) == nil && r.Meta.RC == "ok"
+}
+
+// unifiData is the folder on the router that UniFi OS Server has as /data.
+func unifiData(c *config.Config, x *config.Container) string {
+	if k := c.Controller(config.UniFi); k == nil || k.Container != x.Name {
+		return ""
+	}
 	for _, s := range x.Volumes {
-		if v, err := config.ParseVolume(s); err == nil && v.Path == "/data" && (v.Disk == "" || DiskMounted(v.Disk)) {
-			version = readInside(x.VolumeDir(v), "unifi/data/db/version")
+		if v, err := config.ParseVolume(s); err == nil && v.Path == "/data" {
+			return x.VolumeDir(v)
 		}
 	}
-	return ok, version
+	return ""
 }
+
+// UniFiVersion is the version of UniFi Network in its files. It tells that only
+// to itself, and only it may read them: this program cannot, so a small service
+// of its own does, see thermo-unifi-version@.service.
+func UniFiVersion(data string) string { return readInside(data, "unifi/data/db/version") }
+
+// UniFiVersionFile is where that service writes it.
+func UniFiVersionFile(name string) string { return filepath.Join(ContainerRun, name+".version") }
 
 // readInside reads a small file of a container, which cannot lead out of its folder.
 func readInside(dir, name string) string {
@@ -95,7 +109,7 @@ func readInside(dir, name string) string {
 // WatchControllers looks after them, every few seconds.
 func (d *Daemon) WatchControllers() {
 	d.mu.Lock()
-	c := d.cfg
+	c, before := d.cfg, d.controllers
 	d.mu.Unlock()
 	if c == nil {
 		return
@@ -105,7 +119,14 @@ func (d *Daemon) WatchControllers() {
 		s, x := ControllerStatus{Kind: k.Kind}, c.Container(k.Container)
 		if !x.Stopped {
 			if k.Kind == config.UniFi {
-				s.Working, s.Version = askUniFi(x)
+				if s.Working = askUniFi(x.Address); s.Working {
+					b, err := os.ReadFile(UniFiVersionFile(x.Name))
+					// It may be another version each time it starts, and only then.
+					if err != nil || !slices.ContainsFunc(before, func(b ControllerStatus) bool { return b.Kind == k.Kind && b.Working }) {
+						service("start", "thermo-unifi-version@"+x.Name+".service")
+					}
+					s.Version = string(b)
+				}
 			} else {
 				s.Working, s.Version = askOmada(x.Address)
 			}

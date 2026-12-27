@@ -59,6 +59,8 @@ type ContainerSpec struct {
 	// The variables, see config.Container.Variables.
 	File string   `json:"file,omitempty"`
 	Own  []string `json:"own,omitempty"`
+	// Data is where the controller of UniFi keeps its files, for thermo-unifi-version@.
+	Data string `json:"data,omitempty"`
 }
 
 func unitOf(name string) string { return "thermo-container@" + name + ".service" }
@@ -127,7 +129,7 @@ func containers(c *config.Config) {
 		}
 		running[x.Name] = true
 		file, own := x.Variables()
-		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own})
+		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own, Data: unifiData(c, x)})
 		// Its variables may hold passwords.
 		changed, err := writeFileMode(ContainerRun+"/"+x.Name+".json", spec, 0o600)
 		if err != nil {

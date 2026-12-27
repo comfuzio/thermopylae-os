@@ -14,6 +14,18 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 )
 
+// unifiVersionRun reads the version of UniFi Network, for thermo-unifi-version@NAME.service.
+func unifiVersionRun(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: thermo unifi-version-run NAME")
+	}
+	s, err := readSpec(args[0])
+	if err != nil || s.Data == "" {
+		return err
+	}
+	return os.WriteFile(netd.UniFiVersionFile(args[0]), []byte(netd.UniFiVersion(s.Data)), 0o644)
+}
+
 // unifiNetworkRun installs the newest UniFi Network in the container of UniFi OS
 // Server, for thermo-unifi-network@NAME.service. Ubiquiti's own program does it,
 // with Ubiquiti's own file; it also keeps it when the container is made anew.

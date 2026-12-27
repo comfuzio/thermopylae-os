@@ -158,7 +158,7 @@ func main() {
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
-		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "unifi-network-run": unifiNetworkRun, "compose": composeCommand,
+		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "unifi-network-run": unifiNetworkRun, "unifi-version-run": unifiVersionRun, "compose": composeCommand,
 		"disk": diskCommand, "disk-mount": oneName(netd.MountDisk), "disk-unmount": oneName(netd.UnmountDisk), "disk-prepare-run": func([]string) error { return netd.RunPrepare() },
 		"cache": cacheCommand, "preload": preloadCommand, "preload-run": preloadRun, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
 		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
