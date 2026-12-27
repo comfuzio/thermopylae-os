@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { parseIP } from './ip.js'
 import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, taken } from './proxmox.js'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, wan } from './subnet.js'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, wan } from './subnet.js?3'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }
