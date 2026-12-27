@@ -60,7 +60,7 @@ export const sayPlace = (p: string) => (p === 'any' ? t.rules.anywhere : p === '
 export const sayFirewall = (r: FirewallRule) => t.diff.firewall(r.action === 'accept', sayPlace(r.from), sayPlace(r.to), traffic(r.protocol, r.ports) + (r.to_lists?.length ? ` ${t.rules.to(r.to_lists.join(', '))}` : ''))
 const peersOf = (c: { wireguard?: WireGuard[] }) => (c.wireguard ?? []).flatMap((w) => (w.peers ?? []).map((p) => ({ ...p, server: w.name })))
 export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
-export const sayForward = (f: Forward) => t.diff.forward(f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, [f.from?.length ? f.from.join(', ') : f.countries ? '' : t.rules.everyone, f.countries ? sayWho(f.countries) : ''].filter(Boolean).join('; '))
+export const sayForward = (f: Forward) => t.diff.forward(f.address ? `${f.wan} (${f.address})` : f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, [f.from?.length ? f.from.join(', ') : f.countries ? '' : t.rules.everyone, f.countries ? sayWho(f.countries) : ''].filter(Boolean).join('; '))
 
 const resolver = (c: { dns: { tls_upstreams?: string[]; servers?: string[] } }) => [...(c.dns.servers ?? []), ...(c.dns.tls_upstreams ?? [])].join(', ') || t.system.direct
 
@@ -85,7 +85,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)], [f.kind, (n) => n.kind ?? t.diff.none],
     ], b.networks, a.networks),
     ...named(t.diff.wan, nameOf, nameOf, [
-      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)],
+      [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)], [f.subnets, (w) => list(w.subnets)], [f.outgoing, (w) => (w.outgoing?.length ? w.outgoing.map((o) => t.subnets.goesOut(o.from.join(', '), o.address)).join('; ') : t.diff.none)],
       [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])], [f.clientId, (w) => secret(w.dhcp?.client_id)],
       [f.addressing, (w) => (w.addressing === 'dhcp' ? t.automatic : w.addressing === 'pppoe' ? t.diff.pppoe(w.username ?? '') : `${w.address}, ${t.diff.gateway(w.gateway ?? '')}`)],
       // Only a static connection uses them, but the router keeps what it is given.
@@ -93,7 +93,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.password, (w) => (!w.password ? t.diff.none : w.password === 'hidden' ? t.diff.sameKey : t.diff.newKey)], [f.vlan, (w) => (w.vlan ? String(w.vlan) : t.diff.none)],
       [f.tier, (w) => String(w.tier ?? 1)], [f.weight, (w) => String(w.weight ?? 1)], [f.check, (w) => checks(w.check)],
       [f.down, (w) => rate(w.down_kbit)], [f.up, (w) => rate(w.up_kbit)], [f.queues, (w) => onOff(!!w.down_kbit && !w.queues?.off)],
-      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => onOff(w.ipv6)], [f.path, (w) => String(w.path)],
+      [f.link, (w) => t.internet.links[w.queues?.link ?? 'ethernet']], [f.ipv6, (w) => (w.ipv6 === 'static' ? t.internet.six.fixed : onOff(w.ipv6))], [t.internet.six.prefix, (w) => w.prefix6 ?? t.diff.none], [t.internet.six.gateway, (w) => w.gateway6 ?? t.diff.none], [t.internet.six.address, (w) => w.address6 ?? t.diff.none], [f.path, (w) => String(w.path)],
     ], b.wans, a.wans),
     ...named(t.diff.through, (x) => x.name, (x) => x.name, [[f.port, (x) => x.port], [f.vlan, (x) => String(x.vlan)], [f.pbit, (x) => String(x.pbit ?? 0)], [f.as, (x) => (x.as ? String(x.as) : t.automatic)]], b.through, a.through),
     ...named(t.diff.vpn, (v) => v.name, (v) => v.name, [

@@ -39,6 +39,36 @@ export function unplug(c: Draft, name: string) {
 /** Every way out of the router that a rule can name. */
 export const exits = (c: Draft) => [...c.wans.map(nameOf), ...c.vpns.map((v) => v.name), ...c.groups.map((g) => g.name)]
 
+/** The addresses of a WAN's subnets that can be used in addition to its own. The
+ * same rule as Config.usable in internal/config/subnets.go. */
+export function extras(w?: WAN): string[] {
+  const own = w?.addressing === 'static' ? parsePrefix(w.address ?? '') : null, gateway = own ? w!.gateway : ''
+  const out: string[] = []
+  for (const s of w?.subnets ?? []) {
+    const p = parsePrefix(s)
+    if (!p) continue
+    for (let x = p.first; x <= p.last; x++) {
+      const edge = own && own.last - own.first > 1 && (x === own.first || x === own.last)
+      if (x !== own?.ip && formatIP(x) !== gateway && !edge) out.push(formatIP(x))
+    }
+  }
+  return out
+}
+/** What uses one of them: port forwards, and who goes out with it. */
+export const usesOfAddress = (c: Draft, w: WAN, a: string) => ({
+  forwards: c.forwards.filter((f) => f.wan === nameOf(w) && f.address === a),
+  from: (w.outgoing ?? []).find((o) => o.address === a)?.from ?? [],
+})
+/** All of them that something uses. */
+export const usedExtras = (c: Draft, w: WAN) => [...new Set([...(w.outgoing ?? []).map((o) => o.address), ...c.forwards.flatMap((f) => (f.wan === nameOf(w) && f.address ? [f.address] : []))])]
+/** Lets these networks and devices go out with an address, and with no other of this WAN. */
+export function sendOut(w: WAN, a: string, from: string[]) {
+  const rest = (w.outgoing ?? []).filter((o) => o.address !== a).map((o) => ({ ...o, from: o.from.filter((x) => !from.includes(x)) })).filter((o) => o.from.length)
+  const all = from.length ? [...rest, { address: a, from }].sort((x, y) => parseIP(x.address)! - parseIP(y.address)!) : rest
+  if (all.length) w.outgoing = all
+  else delete w.outgoing
+}
+
 /** Where something is used, in words. What is in use cannot be deleted: for
  * example, a VPN that disappears would send its networks to the open internet,
  * and a forward that loses its list would accept everyone. */
@@ -60,6 +90,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.netbird?.networks?.includes(name) ? ['NetBird'] : []),
     ...(c.zerotier ?? []).filter((z) => z.networks?.includes(name)).map((z) => `ZeroTier ${z.name}`),
     ...c.wans.filter((w) => w.tv?.includes(name)).map((w) => t.uses.tv(nameOf(w))),
+    ...c.wans.flatMap((w) => (w.outgoing ?? []).filter((o) => o.from.includes(name)).map((o) => t.uses.address(o.address))),
     ...c.containers.filter((x) => x.network === name || x.from?.includes(name)).map((x) => t.uses.container(x.name)),
     ...(c.wireguard ?? []).flatMap((w) => w.peers ?? []).filter((p) => p.networks?.includes(name)).map((p) => t.uses.peer(p.name)),
     ...(c.dns.blocking?.networks?.some((n) => n.network === name) ? [t.uses.blocking] : []),
@@ -87,6 +118,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   if (c.netbird?.networks) c.netbird.networks = c.netbird.networks.map((x) => (x === from ? to : x))
   for (const z of c.zerotier ?? []) if (z.networks) z.networks = z.networks.map((x) => (x === from ? to : x))
   for (const w of c.wans) if (w.tv) w.tv = w.tv.map((x) => (x === from ? to : x))
+  for (const o of c.wans.flatMap((w) => w.outgoing ?? [])) o.from = o.from.map((x) => (x === from ? to : x))
   for (const x of c.containers) {
     if (x.network === from) x.network = to
     if (x.from) x.from = x.from.map((n) => (n === from ? to : n))

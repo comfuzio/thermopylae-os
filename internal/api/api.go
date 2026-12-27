@@ -176,6 +176,11 @@ func (s *Server) Handler() http.Handler {
 		err := s.Call(rpc.NetdAPI, "countries", nil, &c, quick)
 		answer(w, &c, err)
 	})
+	private.HandleFunc("GET /api/subnets", func(w http.ResponseWriter, r *http.Request) {
+		var x netd.SubnetsStatus
+		err := s.Call(rpc.NetdAPI, "subnets", nil, &x, quick)
+		answer(w, &x, err)
+	})
 	private.HandleFunc("POST /api/countries/find", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Address string `json:"address"`

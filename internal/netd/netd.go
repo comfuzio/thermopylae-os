@@ -82,8 +82,10 @@ type Daemon struct {
 	leases6   map[string]Lease6
 	live6     map[string]bool
 	nets6     map[string][]netip.Prefix
-	announces bool // the networks are told about their prefixes
-	retry6    bool // the last attempt failed
+	former6   map[string]map[netip.Prefix]time.Time // subnets that a network lost, until when its devices are told
+	announces bool                                  // the networks are told about their prefixes
+	retry6    bool                                  // the last attempt failed
+	soon6     bool                                  // a new address was not ready to send from
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 	wgAddrs   map[string]string  // of each WireGuard interface, as last set
@@ -109,6 +111,8 @@ type Daemon struct {
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	csWake             chan struct{}     // asks CrowdSec for its list at once
 	abroad             string            // what the table of countries was made from
+	subnets            string            // the table that counts for extra addresses
+	subnetsSince       time.Time
 	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	fast               string            // the cards on the fast path, see fastPath
@@ -501,6 +505,14 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := d.byCountry(c); err != nil {
 		return err
 	}
+	if err := d.watchSubnets(c); err != nil {
+		return err
+	}
+	for _, w := range c.WANs {
+		if err := extraAddresses(w.Dev(), c.Extra(&w)); err != nil {
+			return err
+		}
+	}
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
@@ -511,8 +523,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.fastPath(c)
 
 	for name := range d.leases6 {
-		if w := c.WAN(name); w == nil || w.IPv6 != config.IPv6Auto {
+		if w := c.WAN(name); w == nil || !w.HasIPv6() {
 			d.storeLease6(name, Lease6{})
+		} else if d.leases6[name].Fixed && w.IPv6 == config.IPv6Auto {
+			d.storeLease6(name, d.leases6[name].update(Event6{What: "down"}, time.Now()))
 		}
 	}
 	d.sync6() // never a reason to undo the configuration
@@ -613,7 +627,7 @@ func (d *Daemon) Reconcile() {
 		return
 	}
 	d.watchCables(time.Now())
-	again := d.retry6
+	again := d.retry6 || d.soon6
 	for _, l := range d.leases6 {
 		// An old prefix has had its time.
 		again = again || slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) })
@@ -1044,6 +1058,11 @@ func (d *Daemon) lease(port string, l Lease) error {
 			log.Print(err)
 		}
 	}
+	if w := d.cfg.WAN(port); l.Gateway.IsValid() { // PPPoE has a new interface
+		if err := extraAddresses(w.Dev(), d.cfg.Extra(w)); err != nil {
+			log.Print(err)
+		}
+	}
 	if err := d.serviceDNS(d.cfg, true); err != nil {
 		log.Print(err)
 	}
@@ -1185,6 +1204,9 @@ func (d *Daemon) factory() error {
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
 	if err := d.byCountry(new(config.Config)); err != nil {
+		log.Print(err)
+	}
+	if err := d.watchSubnets(new(config.Config)); err != nil {
 		log.Print(err)
 	}
 	containers(new(config.Config))

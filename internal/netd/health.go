@@ -307,7 +307,7 @@ func (d *Daemon) Status() (*Status, error) {
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
-			if l := d.leases6[w.ID()]; w.IPv6 == config.IPv6Auto {
+			if l := d.leases6[w.ID()]; w.HasIPv6() {
 				if l.Address.IsValid() {
 					x.Address6 = l.Address.String()
 				}

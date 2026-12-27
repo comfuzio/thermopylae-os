@@ -44,7 +44,11 @@ func CountryRules(c *config.Config) (out []CountryRule) {
 		if w := c.WAN(f.WAN); w != nil {
 			dev = w.Dev()
 		}
-		add(CountryRule{Kind: "forward", Name: fmt.Sprintf("%s %s %d", f.WAN, strings.ToUpper(f.Protocol), f.Port), forward: f, devs: []string{dev}, port: f.Port}, f.Countries)
+		name := fmt.Sprintf("%s %s %d", f.WAN, strings.ToUpper(f.Protocol), f.Port)
+		if f.Address.IsValid() {
+			name = fmt.Sprintf("%s %s %s %d", f.WAN, f.Address, strings.ToUpper(f.Protocol), f.Port)
+		}
+		add(CountryRule{Kind: "forward", Name: name, forward: f, devs: []string{dev}, port: f.Port}, f.Countries)
 	}
 	for _, w := range c.Servers() {
 		add(CountryRule{Kind: "wireguard", Name: w.Name, devs: wanDevs(c, w), port: w.Port}, w.Countries)
@@ -142,7 +146,7 @@ func CountryTable(c *config.Config, ranges func(codes []string) (v4, v6 []countr
 		p("    counter name %s", r.Counter(i))
 		switch r.Kind {
 		case "forward":
-			in = append(in, fmt.Sprintf("iifname { %s } ct state new fib daddr type local %s dport %d jump %s", quote(r.devs), r.forward.Protocol, r.port, r.Counter(i)))
+			in = append(in, fmt.Sprintf("iifname { %s } ct state new %s %s dport %d jump %s", quote(r.devs), reachedAt(c, r.forward), r.forward.Protocol, r.port, r.Counter(i)))
 		case "wireguard":
 			// Every packet: a device that is connected gets packets from the
 			// router, too, so for the kernel its own are answers.

@@ -121,7 +121,11 @@ type WAN struct {
 	DownKbit   int          `json:"down_kbit,omitempty"` // what the provider really delivers
 	UpKbit     int          `json:"up_kbit,omitempty"`
 	Queues     *Queues      `json:"queues,omitempty"` // smart queues, on by default with the speeds above
-	IPv6       string       `json:"ipv6,omitempty"`   // "auto", or empty for none
+	IPv6       string       `json:"ipv6,omitempty"`   // "auto", "static", or empty for none
+	// For static: what the provider assigned for good. See validateStatic6.
+	Address6 netip.Prefix `json:"address6,omitzero"`
+	Gateway6 netip.Addr   `json:"gateway6,omitzero"`
+	Prefix6  netip.Prefix `json:"prefix6,omitzero"` // for the networks
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`
@@ -134,6 +138,11 @@ type WAN struct {
 	// TV names the networks that get this connection's TV streams (multicast):
 	// a device there asks for a channel, and the router asks the provider.
 	TV []string `json:"tv,omitempty"`
+	// Subnets are IPv4 addresses that the provider sends here in addition to
+	// Address: a subnet, or single ones as /32. The router counts what comes.
+	Subnets []netip.Prefix `json:"subnets,omitempty"`
+	// Outgoing says who goes out with one of these instead of Address.
+	Outgoing []Outgoing `json:"outgoing,omitempty"`
 }
 
 // WANDHCP is what a provider's DHCP server may want to hear, or tells.
@@ -196,6 +205,8 @@ type Forward struct {
 	From []string `json:"from,omitempty"`
 	// Countries limits it further, by where a visitor is.
 	Countries CountryRule `json:"countries,omitzero"`
+	// Address is one of the WAN's Subnets. Without it, the WAN's own address.
+	Address netip.Addr `json:"address,omitzero"`
 }
 
 // FirewallRule allows or blocks traffic between networks. Networks can reach
@@ -575,6 +586,7 @@ func (c *Config) Validate() error {
 		bad("at least one WAN for the internet is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
+	errs = append(errs, c.validateSubnets()...)
 	errs = append(errs, c.validatePackages()...)
 	errs = append(errs, c.validateContainers(nets)...)
 	errs = append(errs, c.validateWireGuard()...)
@@ -666,7 +678,12 @@ func (c *Config) Validate() error {
 	}
 	used := map[string]bool{}
 	for i, f := range c.Forwards {
-		key := fmt.Sprint(f.WAN, f.Protocol, f.Port)
+		key := fmt.Sprint(f.WAN, f.Address, f.Protocol, f.Port)
+		if f.Address.IsValid() {
+			if err := c.usable(c.WAN(f.WAN), f.Address); err != nil {
+				bad("port forward %d: %w", i+1, err)
+			}
+		}
 		if !withWAN[f.WAN] || used[key] || (f.Protocol != "tcp" && f.Protocol != "udp") || !port(f.Port) || !port(f.ToPort) {
 			bad("port forward %d: WAN, protocol or port is not valid, or the port is used twice", i+1)
 		}

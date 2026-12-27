@@ -91,7 +91,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
-| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
+| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
 
@@ -115,11 +115,16 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
+| `subnets` | *Optional.* IPv4 addresses that the provider sends here in addition to `address`: `["203.0.113.40/29", "198.51.100.7/32"]`. The router counts what arrives for each of them. A port forward can answer on one, and `outgoing` can use one. See [Addresses from your provider](#addresses-from-your-provider). |
+| `outgoing` | *Optional.* Who goes out with an address of `subnets` instead of the WAN's own: `[{"address": "203.0.113.42", "from": ["guests", "10.0.10.5"]}]`. `from` names networks, and devices by their address. A device comes before its network. |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
 | `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
-| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). `static` uses the three values below, as hosting providers assign them; not with PPPoE. Left out: no IPv6 on this WAN. |
+| `gateway6` | With `static`: the provider's router, often `fe80::1`. Otherwise an address in the subnet of `address6`. |
+| `prefix6` | With `static`, *optional*: the subnet for your networks, `/32` to `/64`, such as `2001:db8:1::/64`. The provider must send it to this router. A `/64` is enough for one network, the one with `subnet` 0. |
+| `address6` | With `static`, *optional*: the router's own address on this WAN, such as `2001:db8:9::2/64`, or one with `fe80` if the provider sends `prefix6` to that. Without it, the router goes out with its address in your networks. |
 
 ### Smart queues
 
@@ -302,7 +307,8 @@ A list needs at least one preset or entry. A list in use cannot be deleted.
 |---|---|
 | `wan` | The WAN or VPN whose address is used. |
 | `protocol` | `tcp` or `udp`. |
-| `port` | The port from outside, 1 to 65535. Once per WAN and protocol. |
+| `address` | *Optional.* An address of the WAN's [`subnets`](#addresses-from-your-provider). Left out: the WAN's own address, and only that. |
+| `port` | The port from outside, 1 to 65535. Once per address and protocol. |
 | `to` | A device in one of your networks, not the router itself: `10.0.10.5`. |
 | `to_port` | Its port, 1 to 65535. |
 | `from` | *Optional.* Names of address lists that may connect. Left out: everyone. |
@@ -328,6 +334,39 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 A list in use by a rule cannot be deleted.
 
 **Open connections.** A change works at once: connections that the old rules allowed and the new ones refuse are cut, and everything else goes on. The same happens after a port forward is removed or limited, after a network loses `management`, and when a change is undone. When an address list gets new entries by itself, they apply to new connections.
+
+## Addresses from your provider
+
+A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and changes the network file of a Proxmox VE host in front of the router.
+
+The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. The router's own address is a private one between the two, `172.31.255.2/30`, and stays the same whatever you add later. No address of a subnet is lost. With only one public address, the host passes on every port of it, except those that it keeps for itself.
+
+**IPv6** can go the same way. Hetzner, for example, sends a /64 to every rented server. Add it to the addresses: the host then keeps only one address of it for itself (`/128`), and sends the subnet on to the router, over a private link of its own, `fd5f:41c5:9e07::/64`. In the router, set `"ipv6": "static"`, `"prefix6"` to the subnet, `"gateway6": "fd5f:41c5:9e07::1"` and `"address6": "fd5f:41c5:9e07::2/64"`; the tool does that with one click. A /64 is enough for one network, the one with `"subnet": 0`. From behind the router, the host does not answer at its IPv6 address: use its private one, `172.31.255.1`. This does not work where the provider's gateway is an address of the subnet itself, because then the provider does not send the subnet to the host.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"]}
+```
+
+With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart.
+
+**Using them.** The router takes an address of `subnets` as its own as soon as a port forward names it as `address`, or `outgoing` of the WAN does. It then answers pings to it and, where the addresses are on the provider's cable, ARP. All others stay unused.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"],
+ "outgoing": [{"address": "203.0.113.41", "from": ["10.0.10.5"]}, {"address": "203.0.113.42", "from": ["guests"]}]}
+```
+
+```json
+"forwards": [
+  {"wan": "wan1", "address": "203.0.113.41", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443},
+  {"wan": "wan1", "address": "203.0.113.42", "protocol": "tcp", "port": 443, "to": "10.0.20.6", "to_port": 443}
+]
+```
+
+- `outgoing` counts only for what leaves through this WAN. If the device goes out through another one, for example because this one fails, it has the address of that one.
+- The WAN's own address and its gateway cannot be used in this way, nor the first and the last address of a subnet that is on the cable.
+- A change of `outgoing` is for new connections. Open ones keep their address until they end.
+- WireGuard servers and the router's own connections use the WAN's own address.
 
 ## Countries
 

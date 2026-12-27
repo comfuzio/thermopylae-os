@@ -25,6 +25,8 @@ Check the port name twice before you apply. The wrong one can cut the host off i
 
 A host with one port can take the WAN as a VLAN from a switch that supports VLANs: make `vmbr0` **VLAN aware**, and give `net0` the VLAN's number as its **VLAN Tag** in step 3.
 
+**Only one public address, for example on a rented server?** The host keeps it, and passes every port on to the router except those that it needs itself. [thermopylae-os.eu/proxmox](https://thermopylae-os.eu/proxmox/) writes the network file for that from the one you have, and adds extra addresses or a subnet later. The router has the same page under **Settings** → **Tools**.
+
 ## 2. Restore the virtual machine
 
 Copy the file to the host, into `/var/lib/vz/dump/`, for example from your PC with `scp vzdump-qemu-*.vma.zst root@HOST:/var/lib/vz/dump/`.

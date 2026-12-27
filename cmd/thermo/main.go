@@ -314,6 +314,8 @@ func runNetd([]string) error {
 			return nil, d.UpdateLists()
 		case "countries":
 			return d.Countries(), nil
+		case "subnets":
+			return d.Subnets(), nil
 		case "country":
 			var address string
 			if err := decode(&address); err != nil {
@@ -350,7 +352,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets":
 			return serve(op, decode)
 		case "config":
 			var gen int
