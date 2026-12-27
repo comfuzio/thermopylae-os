@@ -5,3 +5,9 @@ New:
 - Addresses from your provider, in Settings > Tools: paste the network file of your Proxmox VE host, and get it back with what the router needs. With a single public address, every port goes to the router, except those that the host keeps. Extra addresses or a subnet can follow later. The list says which cannot be used and why, and shows what arrives for each. Each address can have port forwards of its own, and devices and networks can go out with one.
 - DNS blocking and the game cache have their own buttons in the main menu.
 - A second disk for the data of containers. A new, blank one is taken into use by itself. If anything is on it, the router shows what, and asks: use it, erase it, or leave it alone. It never offers the disk it runs on. If the disk is missing or pulled out, routing goes on, and only the containers that need it wait.
+- Fixed IPv6 subnets, as Hetzner and other hosts of servers give them: enter the subnet under Internet, IPv6. The tool for Proxmox VE writes both sides.
+- Suricata: torrents, Tor, games and chat can each be off, told, or stopped. Tor is now off at first; six rules told about it before.
+- Suricata can leave devices and networks alone. In IPS mode, their traffic no longer waits for it.
+Fixed:
+- Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.
+- Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.
