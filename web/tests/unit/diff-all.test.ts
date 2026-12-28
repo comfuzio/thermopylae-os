@@ -17,7 +17,7 @@ const everything: Config = {
     { name: 'lan1', mac: '02:00:00:00:00:03', role: 'trunk', network: 'lan', tagged: ['iot'] },
   ],
   networks: [
-    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600 }, ipv6: { subnet: 1 } },
+    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600, tftp: 'router' }, ipv6: { subnet: 1 } },
     { name: 'iot', vlan: 20, address: '10.0.20.1/24' },
     { name: 'apps', vlan: 30, address: '10.89.0.1/24', kind: 'containers' },
   ],
@@ -60,6 +60,7 @@ const everything: Config = {
   disks: [{ name: 'games', uuid: '0f0e0d0c-0b0a-4908-8706-050403020100' }],
   game_cache: { container: 'web', networks: ['lan'], services: ['steam'], preload: { from: ['steam'], at: '04:00' } },
   controllers: [{ kind: 'unifi', container: 'web', networks: ['lan'] }],
+  tftp: { networks: ['lan'] },
   countries: { networks: [{ network: 'iot', block: ['RU'] }], allow: ['192.0.2.9'] },
 }
 

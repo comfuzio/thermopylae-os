@@ -57,6 +57,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
 | `controllers` | *Optional.* Programs that manage your access points and switches, see [Controllers](#controllers). |
+| `tftp` | *Optional.* Files for IP phones, switches and other devices, see [Files for devices](#files-for-devices). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
@@ -89,7 +90,7 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `name` | See the name rules above. Unique. |
 | `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
-| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
+| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
@@ -700,6 +701,31 @@ The router can fill the cache with a game before anybody wants it: ask for it on
 - What was loaded ahead counts as "from the internet" in the numbers of the cache.
 
 `thermo preload` shows what is chosen and how the last run ended.
+
+## Files for devices
+
+IP phones, switches and access points fetch their firmware and settings from a TFTP server. The router can be that server, and its DHCP server tells the devices where to look. The page **Files for devices** does all of this: choose a network, add the files, turn it on.
+
+```json
+"networks": [{"name": "phones", "vlan": 30, "address": "10.0.30.1/24", "dhcp": {"start": "10.0.30.100", "end": "10.0.30.200", "tftp": "router"}}],
+"tftp": {"networks": ["phones"]}
+```
+
+| Field | What it is |
+|---|---|
+| `networks` | In `tftp`: the networks that may fetch files from the router. No other network can, and never the internet. |
+| `tftp` in a network's `dhcp` | *Optional.* `router`, or the IPv4 address of another server that has the files. Devices that ask for it get it in option 150 (addresses) and option 66 (a name or an address). They ask when they get their address, so restart one that was there before. |
+
+**Turning it on is not part of the configuration.** The server is off until you turn it on, on the page or with `sudo thermo tftp on`, and turns itself off after an hour, a day, or the time you choose. Phones that fetch their settings at every start need it on all the time: `sudo thermo tftp on 0`. It finishes a file that it is sending when its time ends. It stays on through a restart of the router, until that time.
+
+**The files** are not part of the configuration either, and an exported configuration does not have them. One can have 500 MB, all together 2 GB. A `.zip` can be unpacked. The names must be exactly those the devices ask for, also in capital letters and folders. The page, and `sudo thermo tftp`, show who asked for what and whether it was there.
+
+Good to know:
+- **TFTP has no password and no encryption.** Every device in the chosen networks can fetch every file whose name it knows. Settings of phones often hold the password of the telephone line: give phones a network of their own.
+- Nobody can store or change a file over TFTP.
+- We supply no firmware. It belongs to its maker, who also says which files a model needs and in which order. Do not cut the power of a device while it installs firmware.
+- Starting computers over the network (PXE) is not supported: that needs more settings in DHCP.
+- Not tried with a real phone yet.
 
 ## Controllers
 

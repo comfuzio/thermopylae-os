@@ -82,7 +82,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ], b.ports, a.ports),
     ...named(t.diff.network, (n) => n.name, (n) => n.name, [
       [f.address, (n) => n.address], [f.vlan, (n) => String(n.vlan)], [f.dhcp, (n) => (n.dhcp ? `${n.dhcp.start} – ${n.dhcp.end}` : t.off)],
-      [f.lease, (n) => lease(n.dhcp?.lease_seconds)], [f.management, (n) => onOff(n.management)],
+      [f.lease, (n) => lease(n.dhcp?.lease_seconds)], [f.files, (n) => (n.dhcp?.tftp === 'router' ? t.files.places.router : n.dhcp?.tftp ?? t.diff.none)], [f.management, (n) => onOff(n.management)],
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)], [f.kind, (n) => n.kind ?? t.diff.none],
     ], b.networks, a.networks),
     ...named(t.diff.wan, nameOf, nameOf, [
@@ -137,6 +137,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(t.uses.controller, (x) => x.kind, (x) => t.controllers.names[x.kind], [
       [f.container, (x: Controller) => x.container], [f.cacheFor, (x) => list(x.networks)],
     ], b.controllers, a.controllers),
+    ...named(() => t.files.title, () => 'x', () => 'x', [[f.cacheFor, (x: { networks: string[] }) => list(x.networks)]], b.tftp ? [b.tftp] : [], a.tftp ? [a.tftp] : []),
     ...named(t.diff.countries, (n: { network: string; block: string[] }) => n.network, (n) => n.network, [[f.unreachable, (n) => sayCodes(n.block)]], b.countries?.networks ?? [], a.countries?.networks ?? []),
     ...(list(b.countries?.allow) === list(a.countries?.allow) ? [] : [{ kind: 'change' as const, text: t.diff.changed(t.countries.title, f.never, list(b.countries?.allow), list(a.countries?.allow)) }]),
     // Variables may hold passwords: the review names a changed one, but not its value.

@@ -2,7 +2,7 @@
 export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number; speed?: number }
-export interface DHCP { start: string; end: string; lease_seconds?: number }
+export interface DHCP { start: string; end: string; lease_seconds?: number; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
@@ -130,6 +130,8 @@ export interface Config {
   disks?: Disk[]
   game_cache?: GameCache
   controllers?: Controller[]
+  /** Networks that may fetch files from the router. */
+  tftp?: { networks: string[] }
   countries?: Countries
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
