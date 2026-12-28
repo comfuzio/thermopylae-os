@@ -18,6 +18,8 @@ mkdir -p "$dist" "$tmp"; trap 'rm -rf "$tmp"' EXIT
 # The installer's boot file, unsigned. Its command line has a placeholder for the
 # checksum of the signed disk, which sign_installer fills in.
 build_installer() {
+  # As in build/image.sh: the source may have lost its rights, and the installer must start.
+  chmod -R u=rwX,go=rX installer; { grep -rlIZ '^#!' installer || true; } | xargs -0r chmod 755
   mkosi -C installer --image-version "$version" --output-directory "$tmp" --workspace-directory /work \
     --package-cache-dir /work/cache --cache-directory /work/mkosi-cache --incremental=yes \
     --package-directory "${RPMS_DIR:-/work/rpms}" --package kernel --secure-boot=no --force build

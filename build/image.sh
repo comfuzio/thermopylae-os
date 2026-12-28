@@ -19,6 +19,10 @@ for f in import-pubring.pgp generation.json; do [ -s "$public/$f" ] || { echo "m
 [ "$(gpg --show-keys --with-colons "$public/import-pubring.pgp" 2>/dev/null | awk -F: '$1 == "pub" {p=1} $1 == "fpr" && p {print $10; p=0}' | sort)" = \
   "$(jq -r '.updates[].fingerprint' "$public/generation.json" | sort)" ] || { echo "$public/import-pubring.pgp holds other keys than $public/generation.json" >&2; exit 1; }
 chain=$public/chain.json; [ -s "$chain" ] || chain=/dev/null
+# The image gets these files with the rights that they have here, and a copy of
+# the source may have lost them: without x, not even the login on the console starts.
+chmod -R u=rwX,go=rX image
+{ grep -rlIZ '^#!' image || true; } | xargs -0r chmod 755
 # Exactly the source this is built from, for release/sources.
 source=$(mktemp)
 tar --sort=name --owner=0 --group=0 --numeric-owner --transform "s|^\.|thermopylae-os-$version|" --exclude=./.git --exclude=./image/staged \
