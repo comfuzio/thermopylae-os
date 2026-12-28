@@ -417,6 +417,8 @@ sudo thermo emergency on -console           # nobody does
 sudo thermo emergency off
 ```
 
+On the monitor and the serial port of the router, and in the console window of Proxmox VE, nobody has to log in for it: press F9, then Y. Only the console is left then. Ending it needs a login. Whoever can reach that keyboard can do this, as they can also pull the plug, so give the console of the virtual machine only to people you trust.
+
 - **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends. A device in your network is recognised by its hardware address (MAC), so stay on the same connection: over Wi-Fi instead of the cable, it is a stranger.
 - **Everybody else is offline,** the internet for your own devices included. The router keeps its own connections, for its health checks, alerts, updates, and the VPN that you come through.
 - **It lasts until you end it,** also through a restart.
