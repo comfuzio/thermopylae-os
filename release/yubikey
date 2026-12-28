@@ -113,7 +113,7 @@ sign_here() {
 		agent "SCD RESET" || true
 	done
 	signed=$((${signed:-0} + 1))
-	echo "Signature $signed ($1): touch the YubiKey when it blinks." >&2
+	echo "Signature $signed ($1): touch the YubiKey when it blinks."$'\a' >&2
 	if [ "$1" = updates ]; then
 		gpg --homedir "$(path "$home")" --batch --quiet --import "$(path "$public/import-pubring.pgp")" 2>/dev/null
 		gpg --homedir "$(path "$home")" --batch --card-status >/dev/null 2>&1
@@ -267,7 +267,7 @@ print(grip)' "$(path "$home/private-keys-v1.d")" | tr -d '\r'
 }
 
 run() {
-	local key code
+	local key code ok again
 	[ $# -ge 2 ] || usage
 	container=$1; shift
 	if [ "$container" = - ]; then box() { "$@"; }
@@ -283,8 +283,17 @@ run() {
 	while key=$(box sh -c 'cd "$1"; until [ -e request ] || [ -e done ]; do sleep 0.2; done; cat request/key 2>/dev/null' - "$asked" < /dev/null); do
 		[[ $key =~ ^(secureboot|packages|updates)$ ]] || die "asked for a strange key"
 		box cat "$asked/request/data" < /dev/null > "$tmp/data"
-		rm -f "$tmp/sig"
-		if sign_here "$key" "$tmp/data" "$tmp/sig" && fits "$key" "$tmp/data" "$tmp/sig"; then
+		ok=
+		while :; do
+			rm -f "$tmp/sig"
+			! sign_here "$key" "$tmp/data" "$tmp/sig" || ! fits "$key" "$tmp/data" "$tmp/sig" || { ok=yes; break; }
+			# Too late with the touch, most often: that must not cost the whole release.
+			[ -z "$soft" ] || break
+			echo "Not signed. Tries left: $(tries)" >&2
+			read -rp "Press Enter to try again, or type stop: " again < /dev/tty
+			[ "$again" != stop ] || break
+		done
+		if [ -n "$ok" ]; then
 			box sh -c 'cd "$1"; rm -r request; cat > new && mv new answer' - "$asked" < "$tmp/sig"
 		else
 			box sh -c 'cd "$1"; rm -r request; echo "the YubiKey did not sign" > refused' - "$asked" < /dev/null
