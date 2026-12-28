@@ -75,6 +75,9 @@ export interface Forward { /** One of the subnets of the WAN; left out: its own.
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
 /** A name that follows the router's internet address. password and url are "hidden" when they come from the router. */
+export interface TunnelTarget { address: string; port: number }
+/** The token is a secret. */
+export interface Tunnel { container: string; token: string; to?: TunnelTarget[] }
 export interface DynDNS { host: string; provider: string; user?: string; password?: string; url?: string; wan?: string; ipv6?: boolean }
 /** shared: the provider shares the address among customers. outside: the router is behind another one. */
 export interface DynDNSState { host: string; state: 'ok' | 'waiting' | 'retrying' | 'refused' | 'offline' | 'shared'; error?: string; wan?: string; ipv4?: string; ipv6?: string; updated?: string; next?: string; outside?: boolean }
@@ -128,6 +131,7 @@ export interface Config {
   dns?: { tls_upstreams?: string[]; servers?: string[]; blocking?: Blocking }
   alerts?: { channels?: AlertChannel[] }
   dyndns?: DynDNS[]
+  tunnel?: Tunnel
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
   statistics_days?: number
@@ -165,6 +169,7 @@ export interface Status {
   /** traffic: bytes from the cache and from the internet, by service. */
   game_cache?: { working: boolean; problem?: 'container' | 'disk' | 'names'; traffic: Record<string, { hit: number; miss: number }>; since?: string }
   /** installed: how the last installation of a newer UniFi Network ended. */
+  tunnel?: { connections: number }
   controllers?: { kind: Controller['kind']; working: boolean; version?: string; installing?: boolean; installed?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string } }[]
   system?: System
   /** Every connection is cut, except that of one device. Without keeps, only the console is left. */

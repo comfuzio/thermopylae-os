@@ -40,6 +40,8 @@ type Config struct {
 	Alerts    Alerts         `json:"alerts,omitzero"`
 	// DynDNS are names that follow the router's internet address, see dyndns.go.
 	DynDNS []dyndns.Name `json:"dyndns,omitempty"`
+	// Tunnel puts services on the internet through Cloudflare, see tunnel.go.
+	Tunnel *Tunnel `json:"tunnel,omitempty"`
 
 	Packages  []Package     `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale    `json:"tailscale,omitempty"`
@@ -757,6 +759,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateAlerts()...)
 	errs = append(errs, c.validateDynDNS()...)
+	errs = append(errs, c.validateTunnel()...)
 	errs = append(errs, c.validateBlocking(nets)...)
 	errs = append(errs, c.validateCountries(nets)...)
 	errs = append(errs, c.validateDisks()...)

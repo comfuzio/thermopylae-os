@@ -9,7 +9,7 @@ import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
 import { kinds, watch } from './suricata.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
+import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, Tunnel, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -129,6 +129,7 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named((n) => n, (n: DynDNS) => n.host, (n) => n.host, [
       [f.service, (n) => nameOfService(n.provider, t.dyndns.custom)], [f.login, (n) => n.user || t.diff.none], [f.dynSecret, (n) => secret(n.password)], [f.dynAddress, (n) => secret(n.url)], [f.follows, (n) => n.wan || t.automatic], ['IPv6', (n) => onOff(n.ipv6)],
     ], b.dyndns ?? [], a.dyndns ?? []),
+    ...named(() => t.tunnel.title, () => 'x', () => 'x', [[f.container, (x: Tunnel) => x.container], [f.token, (x) => secret(x.token)], [f.reachable, (x) => list(x.to?.map((y) => `${y.address}:${y.port}`))]], b.tunnel ? [b.tunnel] : [], a.tunnel ? [a.tunnel] : []),
     ...named(t.diff.container, (x) => x.name, (x) => x.name, [
       [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
       [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.shm, (x) => `${x.shm_mb ?? 64} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],

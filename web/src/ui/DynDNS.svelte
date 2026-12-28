@@ -72,7 +72,7 @@
             {#if st.ipv4 || st.ipv6}<br /><span class="small numbers">{[st.ipv4, st.ipv6].filter(Boolean).join(', ')}</span>{/if}
             {#if st.updated}<br /><span class="small soft">{T.updated(exact(st.updated))}</span>{/if}
             {#if st.error}<br /><span class="small warn">{st.error}</span>{/if}
-            {#if st.state === 'shared'}<br /><span class="small">{T.shared}</span>{/if}
+            {#if st.state === 'shared'}<br /><span class="small">{T.shared} <a href="/settings/tunnel">{T.tunnelLink}</a>.</span>{/if}
             {#if st.outside}<br /><span class="small soft">{T.outside}</span>{/if}{/if}
         </td>
         <td class="end">{#if st && st.state !== 'offline' && st.state !== 'shared'}<button class="button" disabled={busy === n.host} onclick={(e) => { e.stopPropagation(); void again(n.host) }} aria-label={`${T.again}: ${n.host}`}>{T.again}</button>{/if}</td>

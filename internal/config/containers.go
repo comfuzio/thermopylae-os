@@ -273,7 +273,7 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 	// Systemd starts programs as many users, up to nobody (65534), and Podman's
 	// guess of how many there are is too low for that.
 	users, stop := "auto", 10
-	if x.Systemd {
+	if x.Systemd || c.Tunnel != nil && c.Tunnel.Container == x.Name { // cloudflared runs as user 65532
 		users = "auto:size=65536"
 	}
 	// Databases need longer to end well.

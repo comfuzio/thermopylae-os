@@ -111,6 +111,9 @@ func (j *Judge) allows(x Conn) bool {
 	if to == from || slices.ContainsFunc(j.c.Networks, func(n config.Network) bool { return n.Address.Addr() == x.To }) {
 		return x.Protocol != "tcp" || x.Port != 22 && x.Port != 443 || from.Management
 	}
+	if t := j.c.Tunnel; t != nil && to != nil && j.c.Container(t.Container).Network == from.Name {
+		return x.Protocol == "tcp" && slices.Contains(t.To, config.TunnelTarget{Address: x.To, Port: x.Port})
+	}
 	if slices.Contains(j.forced, from.Dev()) && (x.Port == 53 || x.Port == 853) && !slices.Contains(j.c.DNS.Servers, x.From) {
 		return false
 	}

@@ -203,6 +203,15 @@ func Ruleset(c *config.Config) string {
 	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
 	p("    ct status dnat accept")
+	if t := c.Tunnel; t != nil {
+		// Before all rules, so that none of them opens more to visitors from the internet.
+		dev := c.Network(c.Container(t.Container).Network).Dev()
+		p("    # The tunnel reaches its services and the internet, and nothing else here.")
+		for _, x := range t.To {
+			p("    iifname %q ip daddr %s tcp dport %d accept", dev, x.Address, x.Port)
+		}
+		p("    iifname %q oifname != @egress_ifs counter drop", dev)
+	}
 	if len(force) > 0 {
 		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
 		for _, from := range others(c) {
