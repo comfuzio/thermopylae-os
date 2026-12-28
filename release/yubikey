@@ -47,7 +47,7 @@ stop() {
 	rm -rf "$tmp"
 }
 trap stop EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 # agent COMMAND...: talk to gpg-agent; "SCD ..." goes on to the YubiKey. The
 # commands go in as input, because Git Bash would change words that start with "/".
@@ -156,15 +156,24 @@ fill() {
 	if [ -n "$(fingerprint 1)$(fingerprint 2)$(fingerprint 3)" ]; then
 		[[ $(note) == "TEST thermopylae-os "* ]] || die "The OpenPGP part of this YubiKey is in use. Nothing was changed."
 	fi
-	echo "This is YubiKey $(number). It becomes YubiKey $which."
+	cat <<-E
+
+		This is your YubiKey $(number). It becomes YubiKey $which.
+		  Changes:      only its OpenPGP part, which holds nothing of yours.
+		  Stays as is:  logins, passkeys, codes, certificates, and their PINs.
+		  Keys:         $(if [[ $label == TEST* ]]; then echo "throwaway ones, for a trial"; else echo "the real release keys"; fi)
+
+	E
+	read -rp "Go on? Type yes, or anything else to stop: " k < /dev/tty
+	[ "$k" = yes ] || die "Stopped. Nothing was changed."
 	cat <<-'E'
 
-		First its two PINs, unless you chose them before. New YubiKeys have
-		123456 as the PIN and 12345678 as the admin PIN. Three wrong tries lock it.
+		The OpenPGP part has two PINs of its own. On a new YubiKey they are
+		123456 (the PIN) and 12345678 (the admin PIN). Three wrong tries lock one.
 		  PIN        for signing: at least 6 signs
 		  admin PIN  only to change keys: at least 8 signs. Write it on the papers.
 	E
-	read -rp "Choose new PINs now? yes or no: " k < /dev/tty
+	read -rp "Choose your own now? yes, or no if you did before: " k < /dev/tty
 	if [ "$k" = yes ]; then
 		agent "SCD PASSWD 3" || die "The admin PIN was not changed: $(why)"
 		agent "SCD PASSWD 1" || die "The PIN was not changed: $(why)"
