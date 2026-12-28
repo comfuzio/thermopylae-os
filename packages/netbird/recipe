@@ -4,10 +4,10 @@
 # NetBird does not sign its releases. These checksums are of its release page,
 # and the programs in it are the same, byte for byte, as those that
 # packages/netbird/rebuild makes from the tag. Do the same for a new version.
-version=0.86.0
+version=0.86.1
 url=https://github.com/netbirdio/netbird/releases/download/v${version}/netbird_${version}_linux_$arch.tar.gz
-sha256_amd64=16cfa7c0c96c376abb4cc797ce9975ee0699320709b5e2244ab08203fcf93332
-sha256_arm64=2b441827708e7714050695b5c1050a8e26eb15793933e9e9d9fc93335aba3a76
+sha256_amd64=c9a4aa27aaa67e0a01f0c2f09f9e6936256860a0c2d829c979424f5af7a36180
+sha256_arm64=7715a3e396af81231412bfe63dbbd5ce6d1121532b8a56d0302f8a811da5b065
 
 # $1 = the download, $2 = where the files of the package go
 recipe() {
