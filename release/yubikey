@@ -2,6 +2,7 @@
 # Release keys in two YubiKeys (series 5, firmware 5.2.3 or later). Uses only
 # their OpenPGP part: logins, passkeys and codes on them are not touched.
 #   release/yubikey check                    what is on the YubiKey plugged in; changes nothing
+#   release/yubikey try                      sign once with each key on it, and check that
 #   release/yubikey fill KEYS one|two        put the primary keys into an empty OpenPGP part
 #   release/yubikey run CONTAINER COMMAND... run COMMAND in a container, and sign what it
 #                                            asks for (see SIGNER in release/lib.sh).
@@ -14,7 +15,7 @@
 # TEST_SOFT_KEYS  test keys in files, which play the YubiKey in our tests
 # Every signature needs a touch. Runs on Linux, and in Git Bash on Windows.
 set -euo pipefail
-usage() { sed -n '2,17p' "$0" >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" >&2; exit 2; }
 die() { echo "$*" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 public=$(cd "${PUBLIC_KEYS:-$here/keys}" && pwd)
@@ -214,14 +215,25 @@ fill() {
 	into 3 "$(rsa_grip "$keys/secureboot.key")" "$(stamp 1766620800)"
 	agent "SCD SETATTR UIF-1 %01%20" "SCD SETATTR UIF-3 %01%20" || failed "The YubiKey would not ask for a touch"
 	[ "$(note)" = "$label" ] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || failed "The YubiKey did not take the note"
-	rm -rf "$home/private-keys-v1.d"
-	echo; echo "Now one signature with each key, checked against its public half. It asks for the PIN."
-	printf 'thermopylae-os' > "$tmp/data"
-	for k in $first secureboot; do
-		sign_here "$k" "$tmp/data" "$tmp/sig" || die "It could not sign."
-		fits "$k" "$tmp/data" "$tmp/sig" || die "The signature of the key for $k is wrong."
-	done
+	# Emptied, not removed: GnuPG notes there which key is on the YubiKey.
+	rm -f "$home/private-keys-v1.d"/*
+	agent RELOADAGENT || true
+	try
 	echo "YubiKey $which is ready."
+}
+
+try() {
+	local k n=0
+	plugged || die "No YubiKey with an OpenPGP part answers: $(why)"
+	echo; echo "One signature with each key, checked against its public half. It asks for the PIN."
+	printf 'thermopylae-os' > "$tmp/data"
+	for k in updates packages secureboot; do
+		[ -n "$(place $k)" ] || continue
+		sign_here "$k" "$tmp/data" "$tmp/sig" || die "It could not sign. Tries left: $(tries)"
+		fits "$k" "$tmp/data" "$tmp/sig" || die "The signature of the key for $k is wrong."
+		echo "The signature for $k is right."; n=$((n + 1))
+	done
+	[ $n = 2 ] || die "This YubiKey has $n of the keys in $public, not 2."
 }
 stamp() { date -u -d "@$1" +%Y%m%dT%H%M%S; }
 
@@ -285,4 +297,4 @@ run() {
 
 [ $# -ge 1 ] || usage
 what=$1; shift
-case $what in check | fill | run) $what "$@" ;; *) usage ;; esac
+case $what in check | try | fill | run) $what "$@" ;; *) usage ;; esac
