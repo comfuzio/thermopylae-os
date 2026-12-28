@@ -4,7 +4,7 @@
 # run-all.sh is in exactly one part, and that CI runs all parts.
 1: crowdsec game_cache capture                    # 29 min
 # Both build NetBird's server from its source code, the first one for both.
-2: netbird suricata queues report      # 29 min
+2: netbird vpn_ranges suricata queues report      # 29 min
 # update uses the packages that packages made.
 3: packages update keys cloud wireguard           # 29 min
 4: signing cloudinit services terminal etc        # 30 min
