@@ -304,7 +304,7 @@ func packageInstall(args []string) error {
 	case "zerotier":
 		fmt.Println("Then add your ZeroTier networks under VPN in the web interface, or to \"zerotier\" in the configuration")
 	case "zabbix":
-		fmt.Println("Then name your Zabbix server under Settings, Zabbix in the web interface, or in \"zabbix\" in the configuration")
+		fmt.Println("Then name your Zabbix server under Settings, Packages in the web interface, or in \"zabbix\" in the configuration")
 	}
 	return nil
 }

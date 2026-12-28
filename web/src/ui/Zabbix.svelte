@@ -13,6 +13,7 @@
   const z = $derived(d.zabbix)
   const host = $derived(z?.host || d.hostname)
   const places = $derived([...d.networks.map((n) => n.name), ...d.vpns.map((v) => v.name)])
+  const asks = $derived(!!z?.from?.length || !z?.send)
   const problem = $derived(z ? zabbixProblem(z) : '')
 
   function set(change: Partial<Zabbix>) {
@@ -37,8 +38,8 @@
       {#if z.key === 'hidden'}<p class="soft small">{T.keyKept}</p><button class="button" onclick={() => set({ key: newKey() })}>{T.keyNew}</button>
       {:else}<p class="note warn">{T.keyNow}</p><Copy text={z.key ?? ''} what={T.key} />{/if}</div>
     <div><h3>{T.how}</h3><ol>
-      <li>{T.steps.template} <span class="row files">{#if z.from?.length || !z.send}<a class="button" href="/api/zabbix/template" download>{T.asks}</a>{/if}{#if z.send}<a class="button" href="/api/zabbix/template?active=1" download>{T.sends}</a>{/if}</span></li>
-      <li>{T.steps.host(host)}</li><li>{z.from?.length ? T.steps.address : T.steps.noAddress}</li><li>{T.steps.key(host)}</li></ol></div>
+      <li>{T.steps.template} <span class="row files">{#if asks}<a class="button" href="/api/zabbix/template" download>{T.asks}</a>{/if}{#if z.send}<a class="button" href="/api/zabbix/template?active=1" download>{T.sends}</a>{/if}</span></li>
+      <li>{T.steps.host(host, asks, !!z.send)}</li><li>{z.from?.length ? T.steps.address : T.steps.noAddress}</li><li>{T.steps.key(host)}</li></ol></div>
     <p class="soft small">{T.sees}</p>
     <p class="soft small">{T.outside}</p>
     <div><button class="button danger" onclick={() => delete d.zabbix}>{T.off}</button></div>

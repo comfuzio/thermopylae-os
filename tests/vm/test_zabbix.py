@@ -103,7 +103,8 @@ try:
         items[active_] = sorted({i["key"].replace("{#NAME}", "lan1") for i in t["items"] + [q for r in t["discovery_rules"] for q in r["item_prototypes"]] if i.get("type") != "DEPENDENT"})
     assert items[""] == items["?active=1"]; time.sleep(3); got = ask(*items[""]); print(json.dumps(got, indent=1))
     assert all(v and "ZBX_NOTSUPPORTED" not in v and "REFUSED" not in v for v in got.values()), got
-    lab.wait("delay and loss", lambda: json.loads(ask(REPORT)[REPORT])["wans"][0].get("delay_ms") is not None, 90)
+    def fresh(): x = json.loads(ask(REPORT)[REPORT]); return x["unconfirmed"] == 0 and x["wans"][0].get("delay_ms") is not None
+    lab.wait("delay and loss, and the confirmed change", fresh, 90)
     r = json.loads(ask(REPORT)[REPORT]); print(json.dumps(r))
     assert [(w["name"], w["up"], w["loss_percent"]) for w in r["wans"]] == [("wan1", 1, 0), ("wan2", 1, 0), ("wan3", 1, 0)] and r["unconfirmed"] == 0 and r["version"], r
     assert {"dns", "dhcp", "zabbix"} <= {s["name"] for s in r["services"] if s["state"] == 1} and r["space"]["free"] > 2**20, r

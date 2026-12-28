@@ -2550,6 +2550,7 @@ test('a Zabbix server watches the router', async ({ page: p }) => {
   await expect(card.getByText(/^[0-9a-f]{64}$/)).toBeVisible()
   await expect(card.getByRole('link', { name: 'Template: the server asks' })).toHaveAttribute('href', '/api/zabbix/template')
   await expect(card.getByRole('link', { name: 'Template: the router sends' })).toHaveCount(0)
+  await expect(card.getByText('give it the template "thermopylae-os router".')).toBeVisible()
   await card.getByLabel('The router sends by itself').check()
   await expect(card.getByRole('link', { name: 'Template: the router sends' })).toHaveAttribute('href', '/api/zabbix/template?active=1')
   if (process.env.SHOTS) await card.screenshot({ path: `${process.env.SHOTS}/zabbix.png` })
