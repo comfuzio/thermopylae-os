@@ -12,22 +12,30 @@ DIR = "/var/lib/thermopylae-tftp"
 CLIENT = r'''
 import hashlib, socket, struct, sys
 host, name, *opts = sys.argv[1:]
-op = 1
+op, tries = 1, 0
 if opts[:1] == ["write"]: op, opts = 2, []
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
-s.sendto(struct.pack("!H", op) + b"\0".join(x.encode() for x in [name, "octet", *opts]) + b"\0", (host, 69))
-size, want, h, total, peer = 512, 1, hashlib.sha256(), 0, None
+# Like the client in a phone: without an answer, it sends its last packet again.
+if opts[:1] == ["patient"]: tries, opts = 10, opts[1:]
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1 if tries else 3)
+def send(b, to):
+    global last; last = b, to; s.sendto(b, to)
+send(struct.pack("!H", op) + b"\0".join(x.encode() for x in [name, "octet", *opts]) + b"\0", (host, 69))
+size, want, h, total, peer, left = 512, 1, hashlib.sha256(), 0, None, tries
 try:
     while True:
-        p, a = s.recvfrom(65535); peer = peer or a
+        try: p, a = s.recvfrom(65535)
+        except socket.timeout:
+            if not left: raise
+            left -= 1; print("sending again"); s.sendto(*last); continue
+        peer = peer or a; left = tries
         if a != peer: continue
         kind, n = struct.unpack("!HH", p[:4])
         if kind == 5: print("error", n); break
         if kind == 6:
             f = p[2:-1].decode().split("\0"); o = dict(zip(f[::2], f[1::2])); print("options", o); size = int(o.get("blksize", 512))
-            s.sendto(struct.pack("!HH", 4, 0), a); continue
+            send(struct.pack("!HH", 4, 0), a); continue
         if kind != 3: print("what", kind); break
-        s.sendto(struct.pack("!HH", 4, n), a)
+        send(struct.pack("!HH", 4, n), a)
         if n != want % 65536: continue
         want += 1; h.update(p[4:]); total += len(p) - 4
         if len(p) - 4 < size: print("got", total, h.hexdigest()); break
@@ -112,7 +120,8 @@ try:
 
     step("packets that get lost on the way")
     vm.run("ip netns exec iot tc qdisc add dev eth0 root netem loss 10%")
-    assert fetch("iot", "Ringtones/bell.raw", "blksize", "1468", "timeout", "1") == f"got 70000 {sums['/root/bell']}"
+    for _ in range(5):  # any of them may be lost, the request, too
+        got = fetch("iot", "Ringtones/bell.raw", "patient", "blksize", "1468", "timeout", "1"); print(got); assert got == f"got 70000 {sums['/root/bell']}", got
     vm.run("ip netns exec iot tc qdisc del dev eth0 root")
 
     step("why it does not work")

@@ -64,15 +64,16 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <li><b>Suricata:</b> torrents, Tor, games and chat can each be off, told, or stopped. Tor is now off at first; six rules told about it before.</li>
 <li>Suricata can leave devices and networks alone. In IPS mode, their traffic no longer waits for it.</li>
 <li>Suricata in IPS mode never touches VPN tunnels of your devices: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. The router's own VPNs and its page never went through it.</li>
-</ul>
-<h3>Removed</h3>
-<ul>
-<li>The database PostgreSQL. Nothing used it: your settings always lived in files. The router needs about 30 MB less memory and starts one service less, and an update can no longer fail because of it. Its old, empty data of about 50 MB stays on the disk, so that going back to 0.2.0 works.</li>
+<li><b>Speed test server, in Settings &gt; Tools:</b> the router runs iperf3 for a while, and the page has the commands for Windows, Mac and Linux. It shows how fast your cable or Wi-Fi to the router is. You choose the networks that reach it, never the internet.</li>
 </ul>
 <h3>Fixed</h3>
 <ul>
 <li>Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.</li>
 <li>Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.</li>
+</ul>
+<h3>Removed</h3>
+<ul>
+<li>The database PostgreSQL. Nothing used it: your settings always lived in files. The router needs about 30 MB less memory and starts one service less, and an update can no longer fail because of it. Its old, empty data of about 50 MB stays on the disk, so that going back to 0.2.0 works.</li>
 </ul>
 </div>
 </section>

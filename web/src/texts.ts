@@ -742,6 +742,16 @@ export const t = {
     } as Record<string, string>,
     rule: (n: number) => `Blocked by firewall rule ${n}`, group: (g: string) => `Blocked: nothing in the group ${g} works now, and it is set to block then.`, other: 'Blocked by a rule of the system:', toRule: 'Go to the firewall rules',
   },
+  speedServer: {
+    title: 'Speed test server', intro: 'Measures how fast the way between a computer and this router is: the cable, the switches or the Wi-Fi. The router runs iperf3, and your computer connects to it. It turns itself off again.',
+    from: 'Reachable from', wireguard: (n: string) => `WireGuard server ${n}`, time: 'For', times: { 15: '15 minutes', 60: '1 hour', 240: '4 hours' } as Record<number, string>, start: 'Turn on', stop: 'Turn off',
+    on: 'The server is on', left: (n: string) => `${n} left`, stuck: 'The server is on, but does not answer.', reach: (l: string) => `Reachable from: ${l}`,
+    computer: 'Your computer', systems: { windows: 'Windows', mac: 'Mac', linux: 'Linux' }, isIn: 'It is in', command: 'Command',
+    install: 'Install iperf3, once.', where: { windows: 'Open the program Terminal and enter this. Then close it and open it again. The makers of iperf3 offer no version for Windows: this one is built by a volunteer.', mac: 'Open the program Terminal and enter this. It needs Homebrew, from brew.sh.', linux: 'In a terminal, the line for your system:' },
+    run: 'Start a test.', runHint: 'Each takes ten seconds and uses all the speed there is. Only one test runs at a time.', runs: { down: 'From the router to your computer (download)', up: 'From your computer to the router (upload)', many: 'Download with eight connections at once, for fast networks' },
+    read: 'Read the result.', readHint: 'It is in the last line that ends with "receiver", under Bitrate. A cable with 1 Gbit/s shows about 940 Mbits/sec, one with 2.5 Gbit/s about 2.35 Gbits/sec. Much less over a cable often means a bad cable or an old port.',
+    limits: 'This does not measure your internet connection, and not how fast the router passes traffic on between networks. The router\'s own processor can be the limit in fast networks. It cannot be reached from the internet.',
+  },
   report: {
     title: 'Report a problem', intro: 'Collects what helps others to find a fault: version, hardware, status, settings and recent logs. Passwords, keys and tokens are taken out on the router. Nothing is sent: you read it, and you decide who gets it.',
     what: 'What is wrong?', whatHint: 'What you did, what you expected, and what happened instead.', hide: 'Also hide names and addresses', hideHint: 'Public and hardware addresses, mail addresses, and the names of your devices. The same one gets the same number everywhere. Private addresses such as 10.0.10.5 stay.',

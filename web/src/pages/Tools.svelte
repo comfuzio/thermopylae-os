@@ -4,6 +4,7 @@
   import Finder from '../ui/Finder.svelte'
   import Page from '../ui/Page.svelte'
   import Report from '../ui/Report.svelte'
+  import SpeedServer from '../ui/SpeedServer.svelte'
   import Subnets from '../ui/Subnets.svelte'
 </script>
-<Page title={t.tools.title} intro={t.tools.intro}><Finder /><Subnets /><Capture /><Report /></Page>
+<Page title={t.tools.title} intro={t.tools.intro}><Finder /><SpeedServer /><Subnets /><Capture /><Report /></Page>

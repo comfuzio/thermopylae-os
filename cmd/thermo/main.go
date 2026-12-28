@@ -28,6 +28,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/speed"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
@@ -158,8 +159,8 @@ func main() {
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
 		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "countries": countriesCommand, "countries-update": countriesUpdate, "vpn": vpn, "etc": etc, "tftp": tftpCommand, "zabbix": zabbixCommand, "tftp-run": func([]string) error { return tftp.Run() }, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
-		"tools-run": func([]string) error { return tools.Run() },
-		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
+		"tools-run": func([]string) error { return tools.Run() }, "speed-run": func([]string) error { return speed.Run() },
+		"package": pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
@@ -335,6 +336,14 @@ func runNetd([]string) error {
 			return d.Country(address)
 		case "countries-update":
 			return nil, d.UpdateCountries()
+		case "speed-server":
+			return d.SpeedServer(), nil
+		case "speed-server-set":
+			var w netd.SpeedWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.SetSpeedServer(w)
 		case "tftp":
 			return d.TFTP(), nil
 		case "tftp-set":
@@ -371,7 +380,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set", "speed-server", "speed-server-set":
 			return serve(op, decode)
 		case "config":
 			var gen int
