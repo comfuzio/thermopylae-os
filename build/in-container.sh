@@ -13,6 +13,8 @@ if ! docker inspect "$name" >/dev/null 2>&1; then
     -v thermopylae-work:/work "$image" sleep infinity >/dev/null
 fi
 [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || docker start "$name" >/dev/null
+# A container never sees loop devices that appear after it started.
+docker exec "$name" bash -c 'for i in {0..63}; do [ -e /dev/loop$i ] || mknod -m 660 /dev/loop$i b 7 $i; done'
 docker exec "$name" bash -c 'rm -rf /work/src && mkdir -p /work/src'
 tar --exclude=./.git --exclude=./out --exclude=./image/staged --exclude=./installer/staged --exclude=./web/node_modules --exclude=./web/dist --exclude=./.claude -cf - . | docker exec -i "$name" tar -C /work/src --no-same-owner --no-same-permissions -xf -
 # Normalise modes: directories and scripts 755, everything else 644.

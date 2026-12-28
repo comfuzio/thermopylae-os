@@ -1,6 +1,6 @@
 # Signing releases
 
-Releases are signed with keys that exist only in one encrypted file, and in the memory of an offline computer while it signs. CI never has them. It builds the release **unsigned**, with only the public keys. The owner signs it offline, and publishes it.
+CI builds each release **unsigned**, with only the public keys. The owner signs it with two YubiKeys, on their own computer, and publishes it, with one command. The private keys exist in three places: in the YubiKeys, which never give them out; in one encrypted file; and in the memory of an offline computer when they are made or put into the YubiKeys. CI never has them, and neither has the computer that signs.
 
 | What | Signed with | Checked by |
 |---|---|---|
@@ -12,14 +12,63 @@ Releases are signed with keys that exist only in one encrypted file, and in the 
 
 There are two keys of each kind, a **primary** and a **backup**. Both Secure Boot certificates are in `db`, and both OpenPGP keys and both package certificates are in every image. If the primary keys are lost, the backup keys sign the next release, and routers in the field accept it without any change on them.
 
-## What you need
+## Each release: one command
+
+Write what is new in `release/notes/<version>.txt`, set `VERSION` and `release/support-end`, merge, and tag (see "Each release, by hand", step 0). When CI is green, in a terminal in this repository:
+
+```
+release\make 0.2.1          on Windows, in PowerShell or cmd
+release/make 0.2.1          elsewhere, or in Git Bash
+```
+
+It asks for the PIN of the YubiKeys once for each, and for a touch for every signature: about 6 for each architecture. Then:
+
+1. it checks that the tag is on `main`, that the whole CI run for it is green, and that the build it fetches has the hash in CI's log;
+2. it signs in the build container, with the scripts of the tag. The container never sees a key: it puts what has to be signed into a folder, and `release/yubikey` has the YubiKey sign it;
+3. it checks every signature against the public keys in the tag, and starts the signed version in a virtual machine with Secure Boot on;
+4. it shows the notes, and **asks before anything is public**. Then it publishes the source, the downloads on GitHub, and the update for routers.
+
+If it stops, for whatever reason, start it again: what is done is not done twice. Optional packages, when one has a new version: `release\make packages`. They need YubiKey two.
+
+You need Docker, `gh` (logged in), SSH access to our server, and [GnuPG](https://gnupg.org) 2.4 or later. On Windows: `winget install GnuPG.GnuPG`. The text above the notes on GitHub is `release/page.md`.
+
+### What the YubiKeys hold
+
+Two YubiKeys of the series 5 with firmware 5.2.3 or later (4096-bit RSA and Ed25519 in their OpenPGP part). Passkeys, codes and logins on them live in other parts and are not touched. `release/yubikey check` shows what is in the OpenPGP part, and changes nothing.
+
+| | Signature place | Authentication place |
+|---|---|---|
+| YubiKey one | updates (Ed25519) | Secure Boot |
+| YubiKey two | optional packages | Secure Boot |
+
+Only the primary keys are in them. The backup keys stay in the encrypted file, so one stolen or broken YubiKey never takes both keys of a kind.
+
+- **Why this is safe enough on a computer that is online:** the keys cannot be read out of a YubiKey. A computer that somebody has taken over could at most have something else signed while the owner types the PIN and touches it, instead of taking the keys for good. `release/make` limits even that: it signs the build that CI made, and checks the result.
+- **What it does not protect against:** such a computer can show one thing and sign another. Whoever fears that signs offline, as below: that still works.
+- **A YubiKey is lost:** three wrong PINs lock it. Its keys count as copied only if the finder may know the PIN. Buy another one, and put the keys into it as below. Until then, sign offline.
+
+### Once: put the keys into the YubiKeys
+
+On the offline computer, with a kit (`release/kit KIT`, no build needed) and `thermopylae-keys.luks` on the transfer stick:
+
+```
+sudo bash offline yubikeys
+```
+
+It refuses a YubiKey whose OpenPGP part is in use, lets you choose the PINs, puts the keys in, requires a touch for each signature, and signs once with each key to check it.
+
+**To rehearse** all of it with throwaway keys, on any computer: `release/create-keys --test DIR` in the build container, `release/yubikey fill DIR one` with an empty YubiKey, then `TEST_PUBLIC=<the public half of DIR> release/make 0.2.0`. It never publishes. A YubiKey with test keys may be filled again; one with real keys, not.
+
+## Offline: what you need
+
+Making the keys, putting them into YubiKeys, and signing without YubiKeys happen on an offline computer.
 
 - **The offline computer.** Either one that has never been online and never will be, or any computer started from a USB stick with Fedora KDE Plasma Desktop 45 (check its signature first), with the network cable unplugged and Wi-Fi off. The second is weaker in one way: its firmware has been online before. Its own disks are not mounted, and nothing is written to them. Not a virtual machine or a container on a computer that is in use: whoever controls that computer can read the keys out of its memory. Everything stays in its memory, so signing needs 24 GB of it, and making the keys 8 GB.
 - **The key file**, `thermopylae-keys.luks`: 32 MB, encrypted with LUKS2 (Argon2id). It's safe to keep where others might read it, such as a password manager or a cloud drive, because without the passphrase it's of no use. Keep it in at least three places that don't depend on each other, and not only in ones that sync with each other: a file deleted or damaged in one is soon gone from the other too.
 - **The passphrase**, which `release/offline` makes: 24 random signs, about 119 bits. Whoever gets a copy of the file can try passphrases for as long as they like, so it must not be one that a person thought up. It's written on **two papers, in two places**, and never typed into a computer that has a network, nor stored in one. Whoever has the file and the passphrase has the keys; if the passphrase is lost, so are the keys.
 - **One USB stick**, the transfer stick, at least 32 GB, to carry files to the offline computer and back.
 
-## The short way: one script
+## Offline, the short way: one script
 
 `release/offline` does everything the following sections describe, on the Fedora live system, and stops at anything unexpected. On the build machine, `release/kit` fills a directory for the transfer stick, and prints a checksum for the paper:
 
@@ -32,7 +81,8 @@ release/kit KIT amd64/0.2.0 arm64/0.2.0 [packages.tar]  # to sign a release: one
 
 ```
 sudo bash offline keys       # once: makes the keys, and leaves them locked in thermopylae-keys.luks
-sudo bash offline sign       # each release, with thermopylae-keys.luks on the stick: leaves the signed files in "signed/amd64" and "signed/arm64" on the transfer stick
+sudo bash offline yubikeys   # puts the primary keys into two YubiKeys, with thermopylae-keys.luks on the stick
+sudo bash offline sign       # a release without YubiKeys, with thermopylae-keys.luks on the stick: leaves the signed files in "signed/amd64" and "signed/arm64" on the transfer stick
 ```
 
 It checks that there is no network and no swap, asks about the clock and the checksum, keeps everything in memory, reads the key file back from the stick, and tries every key in it once. `offline keys` leaves the public half in `public` on the transfer stick: that goes into `release/keys/`. The checksum on the paper protects the files on their way. It can't protect against a build machine that was already taken over when it made them.
@@ -74,7 +124,7 @@ From then on, CI builds every image with these public keys, so the image's keyri
 
 Development images change too: `release/sign` adds both release certificates to the `db` that they enroll (`ALSO_TRUST`), next to their own. So a test machine can move to a release with Secure Boot on. The other way round never: with release keys, `release/sign` refuses `ALSO_TRUST`, and a release trusts only the two release certificates. A machine that enrolled an older development image has to [enroll again](../docs/secure-boot.md#from-a-development-image-to-a-release).
 
-## Each release
+## Each release, by hand
 
 **0. Write what is new** in `release/notes/<version>.txt`, and commit it before the tag. It is plain text, for people and not for developers. Routers show it before they install the version, together with the notes of every version they skipped, and afterwards under "What changed in this version, and before". An introduction may come first, then lists under these headings, each only if it has something to say:
 
@@ -263,6 +313,8 @@ If the primary package key is lost, use `packages-backup.key` and `packages-back
 4. signs and packages, and checks every signature against the right key and not the stranger's;
 5. boots the signed disk with blank firmware variables, as Proxmox does with `pre-enrolled-keys=0`, and checks that Secure Boot is on; starts the same disk on a machine that enrolled a development image; and checks that a machine with only other keys refuses it;
 6. accepts an update signed only with the backup keys, and refuses one signed by the stranger.
+
+`tests/release-signing.sh` signs through `release/yubikey`, where test keys in files play the YubiKey, and checks that a wrong key is refused.
 
 `tests/vm/test_keys.py` does the same for generations of keys, again with throwaway keys only: a router refuses a rotation signed by a stranger; two generations behind, it walks the chain and installs an update; it refuses an update signed with an expired key, with a clear message, but still accepts the next generation from that key; and it refuses a revoked key. `internal/keys` has the same cases as Go tests, those of a copied key too (backdated signatures, revocations by a revoked key, two keys revoking each other, never no key left), and also runs `release/create-keys`, `rotate-keys`, `revoke-key`, `build/package-certs` and `server/updates/publish-keys`.
 
