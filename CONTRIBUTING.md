@@ -7,7 +7,9 @@ Pick something from the [open tasks](https://github.com/comfuzio/thermopylae-os/
 3. **Stay in your area.** Each task names the files it should touch. If you need to change others, say so in the issue first.
 4. **Test it**, see below, and add a test that fails without your change.
 
-People using AI assistants are welcome, under the same rules: you have read and understood what you send.
+People using AI assistants are welcome, under the same rules: you have read and understood what you send. Say in the commit which assistant it was, for example with a `Co-Authored-By` line. [Most of the project was made with one, too](README.md#how-it-is-made).
+
+**A security hole** doesn't belong in an issue: see [SECURITY.md](SECURITY.md).
 
 ## Where things are
 

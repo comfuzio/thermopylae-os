@@ -34,6 +34,19 @@ The pictures show the readings of a real router: a mini PC with an Intel N100, r
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
 | [Phase 2](docs/phase-2-architecture.md) | Architecture, including the interface (section 13) |
 
+## How it is made
+
+**Most of the code, the tests and the documents were written with an AI assistant** (Claude, by Anthropic). One person leads the project: they decide what is built, and try it on a real router. The commits say where the AI took part.
+
+What that means for you:
+
+- **Not every line has been read by a person**, and no independent security expert has reviewed it. We want such a review before version 1.0.
+- **Tests carry more weight.** Each change must pass them before it is merged, and [more than 50 of them](tests/vm) start the whole system in virtual machines, with failing lines, power cuts and attacks. They find many faults, and not all.
+- **You can check it.** The source, the tests and their results are public.
+- **The router needs no AI** and sends nothing to one. The [assistant](docs/assistant.md) is optional, and off until you turn it on.
+
+Found a security hole? [Tell us privately](SECURITY.md).
+
 ## What works
 
 Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
