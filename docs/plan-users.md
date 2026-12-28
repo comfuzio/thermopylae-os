@@ -158,12 +158,13 @@ Companies collect the logs of all their devices in one place. The router can sen
 - **With TLS** ([RFC 5425](https://www.rfc-editor.org/info/rfc5425/)) and the certificate you name, or plain TCP. The page warns that plain TCP can be read on the way, and belongs in your own network or a VPN only.
 - **No UDP at first**: it loses entries without a word.
 - **If the server is away**, the router keeps the entries and sends them later, from the log it has anyway. An alert goes out after an hour.
-- **Off at first.** Nothing leaves the router by itself, and nothing goes to our cloud.
+- **Off at first.** Nothing leaves the router by itself.
+- **A copy in our cloud** is another way, optional and off at first as well: see [its own plan](plan-cloud-log.md).
 - What was sent is kept there for as long as that server decides. The page says so.
 
 ### How it works inside
 
-- **One service writes the file.** The others tell it what they did. It lies under `/var/lib/thermopylae`, one file for each day, readable by root only. An update keeps it.
+- **One service writes the file.** The others tell it what they did. Each entry has a number and the checksum of the one before it, so that a gap shows. It lies under `/var/lib/thermopylae`, one file for each day, readable by root only. An update keeps it.
 - **The service that does a thing reports it**, and not the web page that asked for it. So a change made on the command line is there, too. The name comes from the sign-in, or from `sudo` on the command line. A shell of root itself is written as `root`.
 - **The name of the person comes through the web server**, with the limit that is described under [roles](#how-it-is-enforced): someone who takes over that process could use another name.
 - **A wrong password** is written with the name only if an account with that name exists. Otherwise it says "unknown name", because people type their password into the wrong field.
