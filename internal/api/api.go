@@ -324,7 +324,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
 	private.HandleFunc("POST /api/containers/compose", parseCompose)
-	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update"} {
+	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update", "unifi": "container-unifi"} {
 		private.HandleFunc("POST /api/containers/"+path, func(w http.ResponseWriter, r *http.Request) {
 			var q struct {
 				Name string `json:"name"`

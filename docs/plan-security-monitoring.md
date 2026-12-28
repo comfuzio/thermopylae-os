@@ -1,6 +1,6 @@
 # Plan: blocking by country, more choices for Suricata, Zabbix, and files for phones
 
-**Status: a plan for v0.2.1 and v0.2.2, with its [questions decided](#decided).** Of all this, only [Countries](configuration.md#countries) is built; showing the country with the alerts of CrowdSec and Suricata is still to come. What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
+**Status: a plan for v0.2.1 and v0.2.2, with its [questions decided](#decided).** Of all this, [Countries](configuration.md#countries) and Suricata's [kinds of traffic and exceptions](configuration.md#suricata) are built, not the key for ET Pro; showing the country with the alerts of CrowdSec and Suricata is still to come. What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
 
 | Part | What you get | Version |
 |---|---|---|
@@ -78,7 +78,7 @@ A field "Which country is this address?" on the page answers most questions abou
 
 ## Suricata
 
-Today there are two settings: `mode` (only tell, or also stop), and the numbers of rules to turn off. Of 39,805 rules on the N100, most are about malware.
+Before this plan there were two settings: `mode` (only tell, or also stop), and the numbers of rules to turn off. Of 39,805 rules on the N100, most are about malware.
 
 ### Kinds of traffic
 
@@ -278,7 +278,7 @@ By the owner, on 24 December 2026:
 | 3 | ET Pro without a test key | Built against our own test server, and the page calls it untested, until somebody tries it with a valid key |
 | 4 | The versions of Zabbix | Agent 7.0 LTS; proxy 7.0 or 8.0; server 8.0 |
 | 5 | The Zabbix server on the router | Only if the trial shows that it fits |
-| 6 | Snort | Not now; Suricata only |
+| 6 | Snort | Not now; Suricata only. Looked at again on 27 December: Fedora 45 still has Suricata, and no Snort |
 | 7 | TFTP | Tried with a real Cisco phone before it is released. The model is still open |
 | 8 | What v0.2.1 contains | TFTP, countries and Suricata first, then the Zabbix agent, next to the map, users with rights, login in two steps and the down detector. NetBird's server moves to v0.2.2 |
 

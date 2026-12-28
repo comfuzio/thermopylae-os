@@ -37,6 +37,8 @@ type Container struct {
 	ShmMB   int     `json:"shm_mb,omitempty"`
 	CPUs    float64 `json:"cpus,omitempty"` // cores it may use, 1 if not set
 	Stopped bool    `json:"stopped,omitempty"`
+	// Systemd is for an image that starts systemd, like a whole small computer.
+	Systemd bool `json:"systemd,omitempty"`
 }
 
 const (
@@ -140,6 +142,15 @@ func (c *Config) containerDefaults() {
 			x.CPUs = 1
 		}
 	}
+}
+
+// opens tells whether other networks may reach this port of the container.
+func (x *Container) opens(protocol string, port int) bool {
+	return slices.ContainsFunc(x.Ports, func(s string) bool {
+		p, err := ParseContainerPort(s)
+		lo, hi, _ := PortRange(p.Ports)
+		return err == nil && p.Protocol == protocol && lo <= port && port <= hi
+	})
 }
 
 // validateContainers checks the networks for containers and the containers in them.
@@ -259,12 +270,22 @@ func (x *Container) Variables() (file string, own []string) {
 // with its own user IDs, limits, and no port of the router.
 func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 	n := c.Network(x.Network)
+	// Systemd starts programs as many users, up to nobody (65534), and Podman's
+	// guess of how many there are is too low for that.
+	users, stop := "auto", 10
+	if x.Systemd {
+		users = "auto:size=65536"
+	}
+	// Databases need longer to end well.
+	if x.Systemd || slices.ContainsFunc(c.Controllers, func(k Controller) bool { return k.Container == x.Name }) {
+		stop = 60
+	}
 	a := []string{"run", "--name", x.Name, "--replace", "--rm", "--detach",
 		"--cidfile=" + cidfile, "--cgroups=split", "--sdnotify=conmon",
 		"--network=" + n.PodmanNetwork() + ":ip=" + x.Address.String(),
 		"--dns=" + n.Gateway().String(), "--hostname=" + x.Name,
 		// Root in the container is nobody on the router.
-		"--userns=auto",
+		"--userns=" + users, "--stop-timeout=" + strconv.Itoa(stop),
 		"--memory=" + strconv.Itoa(x.MemoryMB) + "m", "--memory-swap=" + strconv.Itoa(x.MemoryMB) + "m",
 		"--cpus=" + strconv.FormatFloat(x.CPUs, 'f', -1, 64), "--pids-limit=2048",
 		"--security-opt=seccomp=" + ContainerCalls,
@@ -278,15 +299,20 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 			a = append(a, "--env="+k) // Podman takes the value from its own variables
 		}
 	}
+	if x.Systemd {
+		// With its own part of the control groups, and no more rights than others.
+		a = append(a, "--systemd=always")
+	}
 	if x.ShmMB > 0 {
 		a = append(a, "--shm-size="+strconv.Itoa(x.ShmMB)+"m")
 	}
 	for _, s := range x.Volumes {
 		v, _ := ParseVolume(s) // validated
 		opt := "U"             // owned by the container's own root
-		if v.Disk != "" {
+		if v.Disk != "" || x.Systemd {
 			// Large disks have millions of files, and U changes the owner of each at
-			// every start. The kernel shows them with other owners instead.
+			// every start. The kernel shows them with other owners instead. Behind
+			// systemd are programs of many users, who would lose what is theirs.
 			opt = "idmap"
 		}
 		if v.ReadOnly {

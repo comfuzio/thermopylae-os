@@ -20,8 +20,8 @@ h1 { font-size: clamp(34px, 5.4vw, 52px); line-height: 1.05; font-weight: 700; l
 h2 { font-size: clamp(26px, 3.4vw, 36px); line-height: 1.1; font-weight: 700; letter-spacing: -.015em; max-width: 24ch; text-wrap: balance; }
 h3 { font-size: 18px; } a { color: var(--blue); } p { max-width: 66ch; }
 .band { padding: clamp(36px, 5vw, 72px) max(5vw, 16px); } .band > * { max-width: 1240px; margin-inline: auto; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px max(5vw, 16px); }
-header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } .brand { gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); }
+header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } nav { display: flex; gap: 0 22px; } .brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
 .hero { padding-block: clamp(20px, 3vw, 40px) clamp(24px, 3vw, 40px); } .hero p { margin-top: 16px; font-size: 19px; color: var(--soft); }
 .row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 24px; }
 .button { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 8px; background: #1d4f91; color: #fff; font-weight: 600; text-decoration: none; }
@@ -41,7 +41,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a>
+  <nav><a href="/proxmox/">Proxmox network tool</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></nav>
 </header>
 <main>
 <section class="band hero"><div>
@@ -70,6 +70,11 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
 </svg>
 <section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server, on one mini PC for a short time, and in many automated tests. Version 0.2.0 is the first one you can download, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
+<section class="band shot"><div>
+  <h2>Proxmox with only one public IP?</h2>
+  <p style="margin-top:16px;color:var(--ink)">Paste the network file of your server, and get it back so that a router in a virtual machine receives every port. It has steps for OPNsense, pfSense, OpenWrt, MikroTik, VyOS and thermopylae-os, for IPv4, IPv6 and extra addresses. Everything is calculated in your browser.</p>
+  <div class="row"><a class="button" href="/proxmox/">Open the Proxmox network tool</a></div>
+</div></section>
 <section class="band"><div>
   <h2>Internet, telephone and TV on one port</h2>
   <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. thermopylae-os takes as many as your provider uses, with the numbers you enter, on Proxmox VE or a PC you choose. No account, no licence to buy, and no cloud needed.</p>
@@ -135,8 +140,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 </div></section>
 <section class="band"><div class="two">
   <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
-  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul><p style="margin-top:14px">There is a version for ARM computers too. It has only run in an emulator so far.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Which file to download</a></p>
-    <p style="margin-top:14px"><b>Proxmox with only one public IP?</b> <a href="/proxmox/">Paste its network file, and get it back so that every port goes to the router</a>. Extra addresses can follow later.</p></div>
+  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul><p style="margin-top:14px">There is a version for ARM computers too. It has only run in an emulator so far.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Which file to download</a></p></div>
 </div></section>
 </main>
 <footer class="band"><div><p>thermopylae-os is a free project in development, not a finished product. It comes as it is, <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#no-warranty">without any warranty</a>, and you use it at your own risk.</p><p>This site sets no cookies, has no trackers, and its server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>

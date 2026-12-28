@@ -3,18 +3,25 @@
 // "eat" takes memory until it is stopped. The others try to get out: "dial" tells
 // which addresses answer, "fill" writes until the disk says no, "subvolume" makes a
 // btrfs subvolume, "cache" is a small LanCache, and "prefill"
-// and "select-apps" are what the programs that fill it do. SPDX-License-Identifier: AGPL-3.0-or-later
+// and "select-apps" are what the programs that fill it do. "unifi" and "omada"
+// answer the router as those controllers do. SPDX-License-Identifier: AGPL-3.0-or-later
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,6 +140,45 @@ func main() {
 			fmt.Printf("Downloading..: %d%%\n", (i+1)*100/len(ids))
 		}
 		fmt.Printf("  Prefilled %d apps totaling 1.05 MB in 00.5\n\n   Updated │ Up To Date │ Failed \n  ━━━━┿━━━━┿━━━━\n    %d    │     0     │   %d   \n", len(ids), len(ids)-failed, failed)
+	case "unifi": // started like systemd: with users up to nobody, and control groups of its own
+		_, was := os.Stat("/data/ended")
+		os.Remove("/data/ended")
+		os.MkdirAll("/data/unifi/data/db", 0o750) // only its own user may look inside
+		os.WriteFile("/data/unifi/data/db/version", []byte("10.6.109"), 0o644)
+		os.Chown("/data/unifi/data/db", 997, 997)
+		var old syscall.Stat_t
+		syscall.Stat("/data/nobody", &old)
+		os.WriteFile("/data/nobody", nil, 0o600)
+		chown := os.Chown("/data/nobody", 65534, 65534)
+		group := os.Mkdir("/sys/fs/cgroup/mine", 0o755)
+		http.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"meta":{"rc":"ok"},"data":[]}`)
+		})
+		http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			b, _ := os.ReadFile("/proc/self/status")
+			_, caps, _ := strings.Cut(string(b), "CapEff:\t")
+			fmt.Fprintf(w, "chown=%v group=%v owner=%d ended=%v caps=%.16s ip=%s\n", chown, group, old.Uid, was == nil, caps, os.Getenv("UOS_SYSTEM_IP"))
+		})
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, syscall.Signal(37)) // SIGRTMIN+3 asks systemd to end
+		go func() {
+			<-stop
+			time.Sleep(12 * time.Second) // as long as databases may need
+			os.WriteFile("/data/ended", nil, 0o644)
+			os.Exit(0)
+		}()
+		fmt.Println(http.ListenAndServe(":8080", nil))
+		os.Exit(1)
+	case "omada":
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		own := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+		cert, _ := x509.CreateCertificate(rand.Reader, own, own, key.Public(), key)
+		http.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"errorCode":0,"result":{"controllerVer":"6.4.0.53"}}`)
+		})
+		srv := http.Server{Addr: ":8043", TLSConfig: &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{cert}, PrivateKey: key}}}}
+		fmt.Println(srv.ListenAndServeTLS("", ""))
+		os.Exit(1)
 	case "serve":
 		if note := os.Getenv("NOTE"); note != "" {
 			if _, err := os.Stat("/data/note"); err != nil {

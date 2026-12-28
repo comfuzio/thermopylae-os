@@ -69,7 +69,7 @@ func Run() error {
 		return wait("there is no network to watch")
 	}
 	rules, conf := filepath.Join(state, "run.rules"), filepath.Join(run, "suricata.yaml")
-	if err := Prepare(filepath.Join(dir, "all.rules"), rules, s); err != nil {
+	if err := Prepare(dir, rules, s); err != nil {
 		return err
 	}
 	if err := os.WriteFile(conf, []byte(Config(s, rules, dir, run)), 0o640); err != nil {

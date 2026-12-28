@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { change, watch } from '../../src/lib/suricata.ts'
 import { clean, decode, encode } from '../../src/lib/paste.ts'
 import { describe, expect, it } from 'vitest'
 import { Refused, Unreachable } from '../../src/lib/api.ts'
@@ -613,5 +614,16 @@ describe('pasting into the terminal', () => {
   })
   it('bytes there and back', () => {
     expect(new TextDecoder().decode(decode(encode('ä€😀\x1b')))).toBe('ä€😀\x1b')
+  })
+})
+
+describe('what Suricata does with kinds of traffic', () => {
+  it('leaves out what is empty or the default', () => {
+    expect(change(undefined, { kinds: { torrents: 'tell', tor: 'off' } })).toBeUndefined()
+    expect(change({ mode: 'ips', kinds: { tor: 'stop' } }, { except: { devices: [], networks: ['lan'] } })).toEqual({ mode: 'ips', kinds: { tor: 'stop' }, except: { networks: ['lan'] } })
+  })
+  it('only tells what it stopped, after a change to IDS', () => {
+    expect(change({ mode: 'ips', kinds: { torrents: 'stop', tor: 'stop' } }, { mode: 'ids' })).toEqual({ kinds: { tor: 'tell' } })
+    expect(watch(undefined, 'torrents')).toBe('tell')
   })
 })
