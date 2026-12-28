@@ -60,7 +60,15 @@ why() { sed -n 's/^ERR [0-9]* //p' "$tmp/said" | tail -1; }
 tries() { agent "SCD GETATTR CHV-STATUS" && sed -n 's/^S CHV-STATUS //p' "$tmp/said" | tr '+' ' ' | awk '{print $5 " for the PIN, " $7 " for the admin PIN"}'; }
 hex() { od -An -v -tx1 "$1" | tr -d ' \n'; }
 
-plugged() { agent "SCD SERIALNO openpgp"; }
+# The service that finds it may need a moment after it started.
+plugged() {
+	local i
+	for i in 1 2 3 4 5; do
+		! agent "SCD SERIALNO openpgp" || return 0
+		sleep 1
+	done
+	return 1
+}
 number() { agent "SCD GETATTR SERIALNO"; sed -n 's/^S SERIALNO //p' "$tmp/said" | cut -c21-28; }
 fingerprint() { # of a place, 1 or 3; nothing if it is empty
 	agent "SCD GETATTR KEY-FPR" || return 0
