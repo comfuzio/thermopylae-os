@@ -103,6 +103,14 @@ try:
     lab.wait("the kernel stops the other one", lambda: "/thermo-container@full.service" in vm.run("journalctl -k -o cat | grep 'oom-kill:' || true"), 60)
     apply(conf); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
 
+    step("extra safety: a container can ask for no-new-privileges")
+    nnp = lambda: vm.run("awk '/NoNewPrivs/{print $2}' /proc/$(podman inspect -f '{{.State.Pid}}' web)/status").strip()
+    assert nnp() == "0", "no-new-privileges must be off by default"
+    safe = copy.deepcopy(conf); safe["containers"][0]["no_new_privs"] = True
+    apply(safe); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
+    assert nnp() == "1", "no-new-privileges was not set when the container asked for it"
+    apply(conf); lab.wait("the container", lambda: running("web") and answers("pc"), 60)
+
     step("a container that eats all memory: it is stopped, routing goes on")
     netd, api = pid("thermo-netd"), pid("thermo-api")
     hungry = copy.deepcopy(conf); hungry["containers"].append(hog)

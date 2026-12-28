@@ -39,6 +39,10 @@ type Container struct {
 	Stopped bool    `json:"stopped,omitempty"`
 	// Systemd is for an image that starts systemd, like a whole small computer.
 	Systemd bool `json:"systemd,omitempty"`
+	// NoNewPrivs stops a program in the container from gaining more rights
+	// through a setuid program in its image. Off by default, because some images
+	// need setuid to work. Turn it on for an image you do not fully trust.
+	NoNewPrivs bool `json:"no_new_privs,omitempty"`
 }
 
 const (
@@ -290,6 +294,9 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 		"--cpus=" + strconv.FormatFloat(x.CPUs, 'f', -1, 64), "--pids-limit=2048",
 		"--security-opt=seccomp=" + ContainerCalls,
 		"--log-driver=journald", "--pull=missing", "--label=thermopylae=1",
+	}
+	if x.NoNewPrivs {
+		a = append(a, "--security-opt=no-new-privileges")
 	}
 	// Never the values: every user of the router may read a command line.
 	if file, own := x.Variables(); file != "" || len(own) > 0 {
