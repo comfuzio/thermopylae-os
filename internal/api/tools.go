@@ -29,6 +29,17 @@ func (s *Server) toolRoutes(private *http.ServeMux) {
 		}
 		answer(w, nil, s.Call(rpc.NetdAPI, "tool", q, nil, time.Minute))
 	})
+	private.HandleFunc("GET /api/speed-server", func(w http.ResponseWriter, r *http.Request) {
+		var v netd.SpeedTest
+		err := s.Call(rpc.NetdAPI, "speed-server", nil, &v, quick)
+		answer(w, &v, err)
+	})
+	private.HandleFunc("POST /api/speed-server", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.SpeedWish
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "speed-server-set", q, nil, time.Minute))
+		}
+	})
 	private.HandleFunc("POST /api/report", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Hide *bool `json:"hide"`

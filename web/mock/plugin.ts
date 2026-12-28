@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import type { Files } from '../src/lib/files.ts'
+import type { SpeedTest } from '../src/lib/speed.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
 import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
@@ -432,6 +433,14 @@ class Router {
       ].sort((a, b) => b.time.localeCompare(a.time)),
     }
   }
+  /** The speed test server. */
+  speed = { on: [] as string[], until: 0 }
+  speedTest(): SpeedTest {
+    const places = [...this.config.networks.filter((n) => n.kind !== 'containers').map((n) => ({ id: `network:${n.name}`, name: n.name, address: n.address.split('/')[0]! })),
+      ...(this.config.wireguard ?? []).filter((w) => !w.off).map((w) => ({ id: `wireguard:${w.name}`, name: w.name, address: w.range!.replace(/\d+\/\d+$/, '1') }))]
+    const on = this.speed.until > Date.now() ? this.speed.on : []
+    return { places, on, port: 5201, running: on.length > 0, ...(on.length ? { until: new Date(this.speed.until).toISOString() } : {}) }
+  }
   /** Files for devices. */
   tftp = { on: false, until: 0, files: [] as Files['files'] }
   filesOf(): Files {
@@ -783,6 +792,11 @@ export function mock(): Plugin {
       return send(204)
     }
     switch (key) {
+      case 'GET /api/speed-server': return send(200, r.speedTest())
+      case 'POST /api/speed-server':
+        if (body.on.length && !(body.minutes >= 1 && body.minutes <= 240)) return fail(422, 'minutes must be 1 to 240')
+        r.speed = { on: body.on, until: Date.now() + body.minutes * 60_000 }
+        return send(204)
       case 'GET /api/tftp': return send(200, r.filesOf())
       case 'POST /api/tftp':
         if (!r.config.tftp) return fail(409, 'no network may fetch files yet')
