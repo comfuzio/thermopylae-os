@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -83,6 +84,11 @@ func (p *path) hops() []Hop {
 	return append([]Hop{}, p.all[:last]...)
 }
 
+// ours is in each question, and comes back in its answer. The socket hears the
+// answers to every program, and two can have the same id: the router pings, too,
+// to know whether its lines work.
+const ours = "thermopylae-os"
+
 // echo is an ICMP question. The kernel adds the checksum for IPv6.
 func echo(v4 bool, id, number uint16) []byte {
 	b := make([]byte, 40)
@@ -92,6 +98,7 @@ func echo(v4 bool, id, number uint16) []byte {
 	}
 	binary.BigEndian.PutUint16(b[4:], id)
 	binary.BigEndian.PutUint16(b[6:], number)
+	copy(b[8:], ours)
 	if v4 {
 		sum := uint32(0)
 		for i := 0; i < len(b); i += 2 {
@@ -121,7 +128,9 @@ func echoed(b []byte, v4 bool, id uint16) (number uint16, last, ok bool) {
 	}
 	switch b[0] {
 	case reply:
-		last = true
+		if last = true; !bytes.HasPrefix(b[8:], []byte(ours)) {
+			return 0, false, false
+		}
 	case exceeded, unreachable:
 		last = b[0] == unreachable
 		if b = b[8:]; len(b) < 20 {
