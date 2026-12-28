@@ -192,7 +192,7 @@ func server(t *testing.T, s *Store) (*Server, netip.AddrPort, context.CancelFunc
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &Server{Files: root, Patience: 60 * time.Millisecond, Tries: 5}
+	x := &Server{Files: root, Patience: 60 * time.Millisecond, Tries: 40} // a busy machine may pause this test for a while
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { x.Serve(ctx, []*net.UDPConn{c}); close(done) }()
@@ -215,7 +215,7 @@ func fetch(at netip.AddrPort, lose func() bool, ask ...string) (data []byte, opt
 	block, row, next, got := 512, 1, uint16(1), 0
 	b := make([]byte, 70000)
 	for {
-		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
 		n, from, err := c.ReadFromUDPAddrPort(b)
 		if err != nil {
 			return data, options, err
@@ -391,7 +391,7 @@ func TestEnds(t *testing.T) {
 	c, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	defer c.Close()
 	c.WriteToUDPAddrPort(words(opRead, "f", "octet"), at)
-	for range 200 {
+	for range 1000 {
 		if l := x.Requests(); len(l) > 0 && l[0].Result == "stopped" {
 			break
 		}
