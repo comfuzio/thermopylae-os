@@ -1,0 +1,18 @@
+[Unit]
+Description=Disk %i for the data of containers (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/disks/%i
+# When the router stops, containers stop first: they start after this service.
+Before=thermo-container-setup.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/thermo disk-mount %i
+ExecStop=/usr/bin/thermo disk-unmount %i
+TimeoutStopSec=60
+# It may be plugged in later.
+Restart=on-failure
+RestartSec=10
+RestartSteps=5
+RestartMaxDelaySec=60

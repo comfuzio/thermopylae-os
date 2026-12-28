@@ -50,7 +50,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		if args.(Credentials).Password != "correct" {
 			return &rpc.Error{Text: "wrong"}
 		}
-		return nil
+		return give("pass for " + args.(Credentials).User)
 	case "netd.sock status":
 		return give(map[string]any{"gen": 2, "confirmed": 2, "mode": "normal"})
 	case "alerts.sock list":
@@ -76,7 +76,7 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 	case "netd.sock services":
 		return give([]netd.ServiceState{{Name: "dns", State: "on"}})
 	case "netd.sock usage":
-		return give(traffic.Usage{Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
+		return give(traffic.Usage{Counting: true, Devices: []traffic.Device{{MAC: "02:00:00:00:00:05", Down: uint64(args.(int))}}})
 	case "netd.sock vpn-devices":
 		return give([]netd.VPNDevices{{Kind: "wireguard", Up: true, Devices: []netd.VPNDevice{{Name: "phone", Addresses: []string{"10.100.0.2"}, State: "online"}}}})
 	case "netd.sock ping":
@@ -122,9 +122,11 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
 	}
 	switch op {
+	case "tftp":
+		return nil
 	case "captures":
 		return give(netd.Captures{Files: []capture.Capture{{Request: capture.Request{ID: "20261222-120000"}, State: "done"}}})
-	case "capture":
+	case "capture", "tftp-set":
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)
 		return nil
@@ -136,6 +138,9 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 	case "tool":
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)
+		return nil
+	case "emergency":
+		f.asked = fmt.Sprintf("%s %+v", op, args)
 		return nil
 	case "capture-stop", "tool-stop":
 		f.asked = op
@@ -492,5 +497,25 @@ func TestDashboard(t *testing.T) {
 		if got := b.want(200, "GET", "/api/usage"+q, ""); !strings.Contains(got, `"down":`+hours+",") {
 			t.Errorf("%q: %s", q, got)
 		}
+	}
+}
+
+func TestEmergency(t *testing.T) {
+	f, s, b := start(t)
+	b.want(401, "POST", "/api/emergency", `{"on":true}`)
+	b.want(204, "POST", "/api/login", `{"user":"admin","password":"correct"}`)
+	other := s.sessions.create("admin", "")
+	b.want(204, "POST", "/api/emergency", `{"on":true}`)
+	if !strings.Contains(f.asked, "emergency") || !strings.Contains(f.asked, "192.0.2.1") && !strings.Contains(f.asked, "127.0.0.1") {
+		t.Error(f.asked)
+	}
+	if s.sessions.open[other] != nil || len(s.sessions.open) != 1 {
+		t.Error("another login is still valid")
+	}
+	b.want(200, "GET", "/api/status", "")
+	s.sessions.create("admin", "")
+	b.want(204, "POST", "/api/emergency", `{"on":false}`)
+	if len(s.sessions.open) != 2 {
+		t.Error("the end of an emergency logged somebody out")
 	}
 }

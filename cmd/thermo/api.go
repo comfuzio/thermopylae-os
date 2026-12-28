@@ -18,6 +18,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/api"
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
+	"github.com/comfuzio/thermopylae-os/internal/terminal"
 )
 
 // runAPI serves the web interface. It runs as the user thermo-api.
@@ -64,16 +65,21 @@ func auth([]string) error {
 			time.Sleep(time.Until(start.Add(1500 * time.Millisecond)))
 			return nil, errors.New("wrong user name or password")
 		}
-		return nil, nil
+		pass, err := terminal.System.New(q.User, api.Longest)
+		if err != nil {
+			log.Printf("this login cannot open a terminal: %v", err)
+		}
+		return pass, nil
 	})
 	return nil
 }
 
-func checkPassword(q api.Credentials) error {
-	if !userName.MatchString(q.User) || q.Password == "" || strings.ContainsRune(q.Password, 0) {
-		return errors.New("not a valid name or password")
+// isAdmin fails unless this is an administrator whose account may be used.
+func isAdmin(name string) error {
+	if !userName.MatchString(name) {
+		return errors.New("not a valid name")
 	}
-	u, err := user.Lookup(q.User)
+	u, err := user.Lookup(name)
 	if err != nil {
 		return err
 	}
@@ -90,13 +96,22 @@ func checkPassword(q api.Credentials) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	return exec.CommandContext(ctx, "/usr/bin/unix_chkpwd", name, "chkexpiry").Run()
+}
+
+func checkPassword(q api.Credentials) error {
+	if q.Password == "" || strings.ContainsRune(q.Password, 0) {
+		return errors.New("not a valid password")
+	}
+	if err := isAdmin(q.User); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	// PAM's own helper, which knows every kind of password hash.
 	cmd := exec.CommandContext(ctx, "/usr/bin/unix_chkpwd", q.User, "nonull")
 	cmd.Stdin = strings.NewReader(q.Password + "\x00")
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	return exec.CommandContext(ctx, "/usr/bin/unix_chkpwd", q.User, "chkexpiry").Run()
+	return cmd.Run()
 }
 
 // apiHealth fails if the web interface does not answer.

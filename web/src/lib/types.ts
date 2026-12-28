@@ -2,12 +2,25 @@
 export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number; speed?: number }
-export interface DHCP { start: string; end: string; lease_seconds?: number }
+export interface DHCP { start: string; end: string; lease_seconds?: number; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
-  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; cpus?: number; stopped?: boolean
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean; systemd?: boolean
+}
+/** A disk for the data of containers, and one that is in the router now, used or not. */
+export interface Disk { name: string; uuid: string }
+export interface DiskInfo { path: string; size: number; model: string; serial: string; bus: string; spins?: boolean; system?: boolean; name?: string; ready?: string; label?: string; holds: string[]; empty: boolean; parts?: { size: number; holds?: string }[]; asks?: boolean; data?: boolean }
+/** Downloads of games are kept in a container. No services: all of them. */
+export interface GameCache { container: string; networks: string[]; services?: string[]; preload?: { from: string[]; at?: string } }
+/** The program for access points and switches, in a container. */
+export interface Controller { kind: 'unifi' | 'omada'; container: string; networks: string[] }
+export interface Game { id: string; name?: string }
+/** Games of one service that are loaded into the cache ahead. */
+export interface Preload {
+  service: string; login: boolean; signed_in: boolean; games: Game[]; choice?: Game[]; what: ('chosen' | 'recent' | 'bought' | 'all')[]; state: 'idle' | 'waiting' | 'running'; progress?: string
+  last?: { time: string; run?: { games: number; failed: number; size: string }; stopped?: boolean; problem?: string }
 }
 export interface ContainerState {
   name: string; state: 'running' | 'starting' | 'stopping' | 'stopped' | 'failed' | 'off'; memory: number; restarts: number; since?: string; updating?: boolean
@@ -15,8 +28,12 @@ export interface ContainerState {
 }
 export interface WAN {
   port: string; name?: string; path: number; addressing: 'dhcp' | 'static' | 'pppoe'; address?: string; gateway?: string
+  /** Addresses that the provider sends here in addition to its own. */
+  subnets?: string[]
+  /** Who goes out with one of these: networks by name, devices by address. */
+  outgoing?: Outgoing[]
   username?: string; password?: string; vlan?: number
-  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto'
+  tier?: number; weight?: number; check?: string[]; down_kbit?: number; up_kbit?: number; ipv6?: 'auto' | 'static'; address6?: string; gateway6?: string; prefix6?: string
   /** Smart queues: on with the speeds, unless off. */
   queues?: { off?: boolean; link?: Link }
   /** The provider's voice service instead of the internet: only for these addresses. */
@@ -45,16 +62,20 @@ export interface VPN {
 /** A device of the WireGuard server. reach: router (only the router), networks (also those named), all (also the internet through home). */
 export interface Peer { name: string; address?: string; reach: 'router' | 'networks' | 'all'; off?: boolean; networks?: string[]; public_key?: string; private_key?: string; preshared_key?: string }
 /** A WireGuard server, for your own phone or laptop. quiet: no alert when a device connects from a new network. */
-export interface WireGuard { name: string; off?: boolean; quiet?: boolean; wans?: string[]; port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
+export interface WireGuard { name: string; countries?: CountryRule; off?: boolean; quiet?: boolean; wans?: string[]; port?: number; host?: string; range?: string; range6?: string; private_key?: string; peers?: Peer[] }
 export interface Member { wan: string; tier?: number; weight?: number }
 export interface Group { name: string; members: Member[]; when_all_down?: 'block' | 'default' }
 export interface Rule { network?: string; source?: string; dest?: string; protocol?: string; ports?: string[]; via: string }
 export interface List { name: string; presets?: string[]; entries?: string[] }
-export interface Forward { wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
+/** From which countries: only some, or all but some. Codes such as GR. */
+export interface CountryRule { only?: string[]; except?: string[] }
+export interface Countries { networks?: { network: string; block: string[] }[]; allow?: string[] }
+export interface Outgoing { address: string; from: string[] }
+export interface Forward { /** One of the subnets of the WAN; left out: its own. */ address?: string; countries?: CountryRule; wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
-export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened'
-export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone', 'terminal.opened']
+export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency'
+export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone', 'terminal.opened', 'emergency']
 export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
 export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
 /**
@@ -74,7 +95,15 @@ export interface NetBird { range?: string; management_url?: string; hostname?: s
 /** community: whom others noticed. off: CrowdSec talks to nobody. share: also report whom this router noticed. */
 export interface CrowdSec { community?: 'off' | 'receive' | 'share'; allow?: string[] }
 /** ids: Suricata reads a copy of the traffic and tells. ips: the traffic waits for it, and it also stops malware and attacks. ignore: rules turned off. */
-export interface Suricata { mode?: 'ids' | 'ips'; ignore?: number[] }
+export interface Suricata {
+  mode?: 'ids' | 'ips'; ignore?: number[]
+  /** Traffic that is no attack, but that some do not want. What is not there has its default, see traffic in suricata.ts. */
+  kinds?: Partial<Record<Kind, Watch>>
+  /** What it leaves alone: devices by MAC address, networks by name. */
+  except?: { devices?: string[]; networks?: string[] }
+}
+export type Kind = 'torrents' | 'tor' | 'games' | 'chat'
+export type Watch = 'off' | 'tell' | 'stop'
 /** What Suricata noticed. The same rule between the same addresses counts up. severity 1 is high. */
 export interface SuricataAlert { id: number; time: string; first: string; count: number; sid: number; rule: string; category: string; severity: number; proto: string; from: string; to: string; blocked: boolean }
 export interface RuleSet { version: string; date: string; rules: number; failed: number }
@@ -96,7 +125,14 @@ export interface Config {
   alerts?: { channels?: AlertChannel[] }
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
+  statistics_days?: number
   containers?: Container[]
+  disks?: Disk[]
+  game_cache?: GameCache
+  controllers?: Controller[]
+  /** Networks that may fetch files from the router. */
+  tftp?: { networks: string[] }
+  countries?: Countries
   fast_path?: 'on' | 'off'
   terminal?: 'on' | 'off'
 }
@@ -117,7 +153,16 @@ export interface Status {
   crowdsec?: { state: 'starting' | 'on'; problem?: string; noticed: { address: string; reason: string; until: string }[]; community: number; refused: number; console?: string }
   suricata?: SuricataStatus
   containers?: { list: ContainerState[]; storage_limit: number }
+  /** Of the processor, as Go says it. */
+  arch?: string
+  disks?: { name: string; state: 'ready' | 'missing' | 'starting'; size: number; free: number }[]
+  /** traffic: bytes from the cache and from the internet, by service. */
+  game_cache?: { working: boolean; problem?: 'container' | 'disk' | 'names'; traffic: Record<string, { hit: number; miss: number }>; since?: string }
+  /** installed: how the last installation of a newer UniFi Network ended. */
+  controllers?: { kind: Controller['kind']; working: boolean; version?: string; installing?: boolean; installed?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string } }[]
   system?: System
+  /** Every connection is cut, except that of one device. Without keeps, only the console is left. */
+  emergency?: { since: string; keeps?: string }
   pending: { from: number; to: number } | null
   left: number
 }
@@ -125,7 +170,7 @@ export interface Status {
 export interface System { version: string; update?: string; ready?: string; failed?: string; early?: boolean; support_end?: string; support?: 'soon' | 'ended'; keys?: string[] }
 /** What is new in one version. Plain text: never show it as HTML. */
 export interface Release { version: string; intro?: string; groups: { kind: '' | 'security' | 'new' | 'changed' | 'fixed' | 'removed'; items: string[] }[] }
-export interface Update extends System { supported: boolean; latest: string; news: Release[]; history: Release[]; checked: string | null; check: Progress; install: Progress }
+export interface Update extends System { supported: boolean; development?: boolean; latest: string; news: Release[]; history: Release[]; checked: string | null; check: Progress; install: Progress }
 export interface Cloud {
   supported: boolean; updates: boolean; report: Record<string, unknown>
   linked: boolean; account?: string; since?: string; contact?: string; problem?: string; sent?: unknown; ended?: string
@@ -135,7 +180,7 @@ export interface Package {
   name: string; title: string; about: string; service: string; license: string; memory_mb: number
   version: string; versions: string[]; latest: string; size: number; unsafe: string[]; data: boolean; problem?: string; fetch: Progress
 }
-export interface Packages { supported: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
+export interface Packages { supported: boolean; development?: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 /** Processor, memory and temperature: now, and one value a minute, the newest last (null: not measured). */
@@ -147,12 +192,12 @@ export interface Load {
 export interface ServiceState { name: string; state: 'on' | 'starting' | 'failed' | 'stopped'; since?: string; restarts?: number }
 /** Bytes a device exchanged with the internet. Without a mac it is in a VPN. */
 export interface UsageDevice { mac?: string; addresses?: string[]; down: number; up: number }
-export interface Usage { since: string; devices: UsageDevice[]; others: UsageDevice }
+export interface Usage { /** false: nothing is counted now */ counting: boolean; since: string; devices: UsageDevice[]; others: UsageDevice }
 
 export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
 /** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */
 export interface VPNDevice {
-  name?: string; addresses: string[]; mac?: string; state: 'online' | 'offline' | 'off'; seen?: string; way?: 'direct' | 'relay'; relay?: string; from?: string
+  name?: string; addresses: string[]; mac?: string; state: 'online' | 'offline' | 'off' | 'idle'; seen?: string; way?: 'direct' | 'relay'; relay?: string; from?: string
   latency_ms?: number; rx?: number; tx?: number; os?: string; version?: string; owner?: string; id?: string; added?: string; expires?: string; networks?: string[]
 }
 export interface VPNDevices { kind: VPNKind; name?: string; up: boolean; problem?: string; devices: VPNDevice[] }
@@ -187,6 +232,17 @@ export interface DNSStatus {
   lists: { name: string; title: string; url: string; entries: number; updated?: string; tried?: string; error?: string; problem?: string }[]
   presets: BlockPreset[]
 }
+export interface CountryRuleStatus { kind: 'forward' | 'wireguard' | 'network'; name: string; codes: string[]; only: boolean }
+export interface CountriesStatus {
+  data: { month?: string; updated?: string; tried?: string; error?: string; ready: boolean; countries: number }
+  continents: { name: string; countries: string[] }[]
+  rules: (CountryRuleStatus & { refused: number })[]
+  /** A device is there if one of yours wanted to go out. */
+  refused: { time: string; address: string; country?: string; device?: string; protocol: string; port: number }[]
+}
+export interface SubnetSender { time: string; address: string; protocol: string; port?: number }
+export interface SubnetsStatus { since?: string; addresses: { address: string; packets: number; bytes: number; last: string; from: SubnetSender[] }[] }
+export interface CountryAnswer { address: string; country?: string; never: boolean; refused: CountryRuleStatus[] }
 export interface Event { id: number; time: string; level: 'info' | 'warning' | 'error'; text: string }
 export type Traffic = Record<string, { rx_bps: number; tx_bps: number }>
 export interface Alert { id: number; time: string; kind: AlertKind | 'test'; subject?: string; level: 'info' | 'warning' | 'error'; text: string }

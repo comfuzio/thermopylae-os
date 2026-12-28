@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -239,6 +240,12 @@ type Status struct {
 	System    *SystemStatus     `json:"system,omitempty"`    // missing where the system is not updated from here
 	// Missing while the configuration has no network for containers.
 	Containers *ContainersStatus `json:"containers,omitempty"`
+	Arch       string            `json:"arch"`
+	Disks      []DiskStatus      `json:"disks,omitempty"` // for the data of containers
+	GameCache  *GameCacheStatus  `json:"game_cache,omitempty"`
+	// Controllers of access points and switches, in the order of the configuration.
+	Controllers []ControllerStatus `json:"controllers,omitempty"`
+	Emergency   *Emergency         `json:"emergency,omitempty"`
 }
 
 // WithoutSecrets returns a copy for programs that may only look.
@@ -263,8 +270,8 @@ func (d *Daemon) Status() (*Status, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	s := &Status{Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
-		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg)}
+	s := &Status{Arch: runtime.GOARCH, Gen: d.state.Gen, Mode: d.state.Mode, Confirmed: d.Store.Confirmed(),
+		Ports: []PortStatus{}, WANs: []WANStatus{}, Lines: d.lines(ls), VPNs: []VPNStatus{}, Networks: []NetworkStatus{}, Tailscale: d.tailnet, NetBird: d.mesh, ZeroTier: d.zt, CrowdSec: d.guards, Suricata: d.ids, System: d.system, WireGuard: d.wireguardStatus(d.cfg), Emergency: d.emergency}
 	for _, l := range ls {
 		if l.nic() {
 			p := PortStatus{Name: l.Name, MAC: l.mac(), State: l.State, Speeds: d.speeds(l.Name)}
@@ -291,6 +298,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
+		s.Disks, s.GameCache, s.Controllers = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {
@@ -301,7 +309,7 @@ func (d *Daemon) Status() (*Status, error) {
 			if a.IsValid() {
 				x.Address, x.Gateway = a.String(), d.gateway(w).String()
 			}
-			if l := d.leases6[w.ID()]; w.IPv6 == config.IPv6Auto {
+			if l := d.leases6[w.ID()]; w.HasIPv6() {
 				if l.Address.IsValid() {
 					x.Address6 = l.Address.String()
 				}

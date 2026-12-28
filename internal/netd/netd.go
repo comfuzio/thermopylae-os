@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
@@ -60,7 +61,13 @@ type Daemon struct {
 
 	load    load.Recorder
 	traffic *traffic.Counter // nil: not counted
+	// The counter of traffic is at work.
+	watching atomic.Bool
+	stats    sync.Mutex // held while the statistics are written or cleared
+	measures bool       // what was stored is read; under stats
 
+	vpnAsks   vpnQuestions
+	sleepers  sleepers   // devices that NetBird calls idle
 	capturing sync.Mutex // one start of a recording at a time
 	tool      toolState
 
@@ -75,8 +82,10 @@ type Daemon struct {
 	leases6   map[string]Lease6
 	live6     map[string]bool
 	nets6     map[string][]netip.Prefix
-	announces bool // the networks are told about their prefixes
-	retry6    bool // the last attempt failed
+	former6   map[string]map[netip.Prefix]time.Time // subnets that a network lost, until when its devices are told
+	announces bool                                  // the networks are told about their prefixes
+	retry6    bool                                  // the last attempt failed
+	soon6     bool                                  // a new address was not ready to send from
 	// Addresses of VPN servers, once known.
 	endpoints map[string]netip.AddrPort
 	wgAddrs   map[string]string  // of each WireGuard interface, as last set
@@ -91,6 +100,7 @@ type Daemon struct {
 	sessions, problems map[string]string
 	listed             string            // version of the premade lists in use
 	stop               func()            // ends the health checks
+	emergency          *Emergency        // nil: none
 	guard              loop.Guard        // networks blocked on ports that make a loop
 	missing            map[string]string // why packages do not run
 	tailnet            *TailscaleStatus  // nil: not installed
@@ -100,6 +110,9 @@ type Daemon struct {
 	guards             *CrowdSecStatus   // nil: not installed
 	blocks             crowdsec.Blocks   // whom CrowdSec wants blocked
 	csWake             chan struct{}     // asks CrowdSec for its list at once
+	abroad             string            // what the table of countries was made from
+	subnets            string            // the table that counts for extra addresses
+	subnetsSince       time.Time
 	ids                *SuricataStatus   // nil: not installed
 	system             *SystemStatus     // nil: not updated from here
 	fast               string            // the cards on the fast path, see fastPath
@@ -112,6 +125,12 @@ type Daemon struct {
 	blockUse           map[string]listUse
 	pausedPID          string  // the DNS server process that has blocking paused
 	counts             counter // DNS questions and blocked answers
+	cache              cacheState
+	controllers        []ControllerStatus
+	preload            preloadState
+	preloading         sync.Mutex // one run is started at a time
+	preparing          sync.Mutex // one disk is erased at a time
+	adopting           adoption
 }
 
 func New(s store.Store) *Daemon {
@@ -151,6 +170,7 @@ func New(s store.Store) *Daemon {
 func (d *Daemon) Boot() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.resumeEmergency()
 	first := d.Store.Confirmed()
 	if first == 0 {
 		if err := d.factory(); err != nil {
@@ -221,6 +241,9 @@ func (d *Daemon) Check(raw []byte) (*config.Config, error) {
 		return nil, err
 	}
 	if err := havePackages(c); err != nil {
+		return nil, err
+	}
+	if err := countriesFit(c); err != nil {
 		return nil, err
 	}
 	ls, err := links()
@@ -479,7 +502,19 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 			stale = append(stale, e.Path)
 		}
 	}
-	cut := cutOff(d.cfg, c) // WireGuard devices that may reach less now
+	// Before the rules that open a port: nobody shall slip in between.
+	if err := d.byCountry(c); err != nil {
+		return err
+	}
+	if err := d.watchSubnets(c); err != nil {
+		return err
+	}
+	for _, w := range c.WANs {
+		if err := extraAddresses(w.Dev(), c.Extra(&w)); err != nil {
+			return err
+		}
+	}
+	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c)); err != nil {
@@ -489,8 +524,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.fastPath(c)
 
 	for name := range d.leases6 {
-		if w := c.WAN(name); w == nil || w.IPv6 != config.IPv6Auto {
+		if w := c.WAN(name); w == nil || !w.HasIPv6() {
 			d.storeLease6(name, Lease6{})
+		} else if d.leases6[name].Fixed && w.IPv6 == config.IPv6Auto {
+			d.storeLease6(name, d.leases6[name].update(Event6{What: "down"}, time.Now()))
 		}
 	}
 	d.sync6() // never a reason to undo the configuration
@@ -503,6 +540,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 		forget(path)
 	}
 	forgetDevices(cut)
+	d.cutRefused(was, c)
 	d.stamp()
 	d.mainRoute()
 	d.blocking(c)
@@ -525,6 +563,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := d.services(c, files); err != nil {
 		return err
 	}
+	disks(c)
 	containers(c)
 	if err := verify(c, nics); err != nil {
 		return err
@@ -589,7 +628,7 @@ func (d *Daemon) Reconcile() {
 		return
 	}
 	d.watchCables(time.Now())
-	again := d.retry6
+	again := d.retry6 || d.soon6
 	for _, l := range d.leases6 {
 		// An old prefix has had its time.
 		again = again || slices.ContainsFunc(l.Old, func(r Retired) bool { return !r.Until.After(time.Now()) })
@@ -604,6 +643,7 @@ func (d *Daemon) Reconcile() {
 		d.listed = now
 	}
 	d.refreshBlocking()
+	d.refreshCountries()
 	d.applyPause()
 	d.fastPath(d.cfg)
 	ls, err := links()
@@ -1019,6 +1059,11 @@ func (d *Daemon) lease(port string, l Lease) error {
 			log.Print(err)
 		}
 	}
+	if w := d.cfg.WAN(port); l.Gateway.IsValid() { // PPPoE has a new interface
+		if err := extraAddresses(w.Dev(), d.cfg.Extra(w)); err != nil {
+			log.Print(err)
+		}
+	}
 	if err := d.serviceDNS(d.cfg, true); err != nil {
 		log.Print(err)
 	}
@@ -1062,6 +1107,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	if err := blockLists(c); err != nil {
 		return err
 	}
+	if err := wantCountries(c); err != nil {
+		return err
+	}
 	zones, err := d.writeZones(c) // before the DNS server, which cannot start without them
 	if err != nil {
 		return err
@@ -1083,6 +1131,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	}
 	if err := tvService(c, dir); err != nil {
 		return err
+	}
+	if err := tftpService(c, d.tftpState(), time.Now()); err != nil {
+		log.Printf("files for devices: %v", err) // no reason to undo a change
 	}
 	if changed, err = writeFile(dir+"kea.json", files["kea.json"]); err != nil {
 		return err
@@ -1156,7 +1207,14 @@ func (d *Daemon) factory() error {
 	d.guard.Set(nil)
 	d.packages(new(config.Config))
 	d.blocking(new(config.Config))
+	if err := d.byCountry(new(config.Config)); err != nil {
+		log.Print(err)
+	}
+	if err := d.watchSubnets(new(config.Config)); err != nil {
+		log.Print(err)
+	}
 	containers(new(config.Config))
+	disks(new(config.Config))
 	if ls, err := links(); err == nil {
 		var s script
 		bridges(&s, new(config.Config), ls)

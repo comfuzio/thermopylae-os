@@ -6,6 +6,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,6 +32,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
+	"github.com/comfuzio/thermopylae-os/internal/tftp"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
 )
 
@@ -170,6 +172,29 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("POST /api/dns/update", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "dns-update", nil, nil, quick))
 	})
+	private.HandleFunc("GET /api/countries", func(w http.ResponseWriter, r *http.Request) {
+		var c netd.CountriesStatus
+		err := s.Call(rpc.NetdAPI, "countries", nil, &c, quick)
+		answer(w, &c, err)
+	})
+	private.HandleFunc("GET /api/subnets", func(w http.ResponseWriter, r *http.Request) {
+		var x netd.SubnetsStatus
+		err := s.Call(rpc.NetdAPI, "subnets", nil, &x, quick)
+		answer(w, &x, err)
+	})
+	private.HandleFunc("POST /api/countries/find", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Address string `json:"address"`
+		}
+		if read(w, r, &q) {
+			var c netd.CountryAnswer
+			err := s.Call(rpc.NetdAPI, "country", q.Address, &c, quick)
+			answer(w, &c, err)
+		}
+	})
+	private.HandleFunc("POST /api/countries/update", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "countries-update", nil, nil, quick))
+	})
 	private.HandleFunc("GET /api/clients", func(w http.ResponseWriter, r *http.Request) {
 		var c netd.Configuration
 		if err := s.Call(rpc.NetdAPI, "config", 0, &c, quick); err != nil {
@@ -183,9 +208,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		answer(w, l, err)
 	})
+	// hours is how far back a request wants to look; netd refuses what makes no sense.
+	hours := func(r *http.Request) int {
+		n, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("hours"), "24"))
+		if err != nil || n == 0 {
+			return -1
+		}
+		return n
+	}
+	private.HandleFunc("POST /api/statistics/clear", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, nil, s.Call(rpc.NetdAPI, "statistics-clear", nil, nil, quick))
+	})
 	private.HandleFunc("GET /api/load", func(w http.ResponseWriter, r *http.Request) {
 		var h load.History
-		err := s.Call(rpc.NetdAPI, "load", nil, &h, quick)
+		err := s.Call(rpc.NetdAPI, "load", hours(r), &h, quick)
 		answer(w, h, err)
 	})
 	private.HandleFunc("GET /api/services", func(w http.ResponseWriter, r *http.Request) {
@@ -193,10 +229,30 @@ func (s *Server) Handler() http.Handler {
 		err := s.Call(rpc.NetdAPI, "services", nil, &l, quick)
 		answer(w, l, err)
 	})
+	private.HandleFunc("POST /api/services", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.ServiceWish
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "service", q, nil, quick))
+		}
+	})
+	// The router is under attack: only the device that asks stays connected, and
+	// only its login stays valid.
+	private.HandleFunc("POST /api/emergency", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			On bool `json:"on"`
+		}
+		if !read(w, r, &q) {
+			return
+		}
+		err := s.Call(rpc.NetdAPI, "emergency", netd.EmergencyWish{On: q.On, Address: address(r)}, nil, slow)
+		if err == nil && q.On {
+			s.sessions.only(r)
+		}
+		answer(w, nil, err)
+	})
 	private.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
-		hours := map[string]int{"": 24, "1": 1, "24": 24}[r.URL.Query().Get("hours")] // 0 is refused
 		var u *traffic.Usage
-		err := s.Call(rpc.NetdAPI, "usage", hours, &u, quick)
+		err := s.Call(rpc.NetdAPI, "usage", hours(r), &u, quick)
 		answer(w, u, err)
 	})
 	private.HandleFunc("GET /api/vpn-devices", func(w http.ResponseWriter, r *http.Request) {
@@ -269,13 +325,47 @@ func (s *Server) Handler() http.Handler {
 	})
 	private.HandleFunc("POST /api/vpn/parse", parseVPN)
 	private.HandleFunc("POST /api/containers/compose", parseCompose)
-	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update"} {
+	for path, op := range map[string]string{"restart": "container-restart", "update": "container-update", "unifi": "container-unifi"} {
 		private.HandleFunc("POST /api/containers/"+path, func(w http.ResponseWriter, r *http.Request) {
 			var q struct {
 				Name string `json:"name"`
 			}
 			if read(w, r, &q) {
 				answer(w, nil, s.Call(rpc.NetdAPI, op, q.Name, nil, quick))
+			}
+		})
+	}
+	private.HandleFunc("GET /api/disks", func(w http.ResponseWriter, r *http.Request) {
+		var l []netd.DiskInfo
+		err := s.Call(rpc.NetdAPI, "disks", nil, &l, quick)
+		answer(w, l, err)
+	})
+	// Erases a disk. The page asks for its name first.
+	private.HandleFunc("POST /api/disks/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.DiskWish
+		if read(w, r, &q) {
+			var k config.Disk
+			err := s.Call(rpc.NetdAPI, "disk-prepare", q, &k, 3*time.Minute)
+			answer(w, &k, err)
+		}
+	})
+	private.HandleFunc("POST /api/disks/leave", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.DiskWish
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.NetdAPI, "disk-leave", q, nil, quick))
+		}
+	})
+	private.HandleFunc("GET /api/preload", func(w http.ResponseWriter, r *http.Request) {
+		var l []netd.PreloadStatus
+		err := s.Call(rpc.NetdAPI, "preload", nil, &l, quick)
+		answer(w, l, err)
+	})
+	for _, op := range []string{"games", "start", "stop"} {
+		private.HandleFunc("POST /api/preload/"+op, func(w http.ResponseWriter, r *http.Request) {
+			var q netd.PreloadWish
+			if read(w, r, &q) {
+				q.SignedIn = nil // `thermo preload` says that
+				answer(w, nil, s.Call(rpc.NetdAPI, "preload-"+op, q, nil, quick))
 			}
 		})
 	}
@@ -382,6 +472,7 @@ func (s *Server) Handler() http.Handler {
 	s.cloudRoutes(private)
 	s.assistantRoutes(private)
 	s.captureRoutes(private)
+	s.tftpRoutes(private)
 	s.toolRoutes(private)
 	private.HandleFunc("POST /api/terminal", s.openTerminal)
 	private.HandleFunc("GET /api/terminal/{id}", s.readTerminal)
@@ -430,6 +521,8 @@ func (s *Server) Handler() http.Handler {
 			http.NewResponseController(w).SetReadDeadline(time.Now().Add(time.Second))
 			fail(w, http.StatusUnauthorized, "please log in")
 			return
+		case isUpload(r):
+			limit = tftp.MostFile + 1<<10 // the store says it better
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		inner.ServeHTTP(w, r)

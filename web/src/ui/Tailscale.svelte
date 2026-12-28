@@ -4,7 +4,7 @@
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
   import { TAILNET, badTailscaleRange } from '../lib/ip.ts'
-  import { conflictsOf, freeRange, uses } from '../lib/ranges.ts'
+  import { conflictsOf, freeTailnet, uses } from '../lib/ranges.ts'
   import type { Tailscale } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Advanced from './Advanced.svelte'
@@ -36,7 +36,7 @@
   const badRange = $derived(!!d.tailscale?.range && badTailscaleRange(d.tailscale.range))
   /** What else uses Tailscale's addresses, and a part that nothing uses. */
   const clash = $derived(badRange ? [] : conflictsOf(d, 'tailscale'))
-  const free = $derived(clash.length ? freeRange(uses(d), 'tailscale', 16) : '')
+  const free = $derived(clash.length ? freeTailnet(uses(d)) : '')
   const badHost = $derived(!!d.tailscale?.hostname && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.tailscale.hostname))
 </script>
 <section class="card pad stack" aria-label="{t.tailscale.title}: {t.nav.settings}">

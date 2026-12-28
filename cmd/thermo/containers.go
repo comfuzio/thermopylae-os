@@ -37,12 +37,24 @@ const (
 func serveContainers(d *netd.Daemon, op string, decode func(any) error) (any, error) {
 	var name string
 	switch op {
-	case "container-restart", "container-update", "container-logs":
+	case "disks":
+		return d.Disks()
+	case "disk-prepare", "disk-leave":
+		var w netd.DiskWish
+		if err := decode(&w); err != nil {
+			return nil, err
+		}
+		if op == "disk-leave" {
+			return nil, d.LeaveDisk(w)
+		}
+		w.Blank = false // that is only for disks that the router takes by itself
+		return d.PrepareDisk(w)
+	case "container-restart", "container-update", "container-unifi", "container-logs":
 		if err := decode(&name); err != nil {
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("unknown operation %q", op)
+		return servePreload(d, op, decode)
 	}
 	if op == "container-logs" {
 		return d.ContainerLogs(name)
@@ -75,7 +87,7 @@ func containerCommand(args []string) error {
 		return nil
 	}
 	if len(args) != 2 {
-		return errors.New("usage: thermo container restart|update|logs NAME")
+		return errors.New("usage: thermo container restart|update|logs|unifi NAME")
 	}
 	verb, name := args[0], args[1]
 	switch verb {
@@ -88,14 +100,18 @@ func containerCommand(args []string) error {
 		return nil
 	case "restart":
 		return rootHint(rpc.Call(rpc.Netd, "container-restart", name, nil, 30*time.Second))
-	case "update":
-		if err := rpc.Call(rpc.Netd, "container-update", name, nil, 30*time.Second); err != nil {
+	case "update", "unifi":
+		unit, file, says := "thermo-container-update@", netd.ContainerRun+"/"+name+".update", "Looking for a newer image ..."
+		if verb == "unifi" {
+			unit, file, says = "thermo-unifi-network@", netd.UniFiResult(name), "Asking Ubiquiti for the newest UniFi Network. Installing it takes some minutes ..."
+		}
+		if err := rpc.Call(rpc.Netd, "container-"+verb, name, nil, 30*time.Second); err != nil {
 			return rootHint(err)
 		}
-		fmt.Println("Looking for a newer image ...")
+		fmt.Println(says)
 		// Wait for the unit to finish, then say how it ended.
-		out, err := exec.Command("systemctl", "start", "thermo-container-update@"+name+".service").CombinedOutput()
-		if b, rerr := os.ReadFile(netd.ContainerRun + "/" + name + ".update"); rerr == nil {
+		out, err := exec.Command("systemctl", "start", unit+name+".service").CombinedOutput()
+		if b, rerr := os.ReadFile(file); rerr == nil {
 			var u netd.ContainerUpdate
 			if json.Unmarshal(b, &u) == nil {
 				fmt.Println(u.Result + ": " + u.Text)
@@ -110,7 +126,7 @@ func containerCommand(args []string) error {
 		}
 		return nil
 	}
-	return errors.New("usage: thermo container restart|update|logs NAME")
+	return errors.New("usage: thermo container restart|update|logs|unifi NAME")
 }
 
 func readSpec(name string) (*netd.ContainerSpec, error) {
@@ -131,12 +147,22 @@ func containerRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := waitForDisks(s.Args); err != nil {
+		return err
+	}
 	// The folders of its volumes must exist; Podman hands them to the container's own root.
 	for _, a := range s.Args {
 		if v, ok := strings.CutPrefix(a, "--volume="); ok {
 			dir, _, _ := strings.Cut(v, ":")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return err
+			}
+			// Here root's files are root's on the router too, also a program that
+			// anybody may start as root: nobody else gets to them.
+			if slices.Contains(s.Args, "--systemd=always") {
+				if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
+					return err
+				}
 			}
 		}
 	}

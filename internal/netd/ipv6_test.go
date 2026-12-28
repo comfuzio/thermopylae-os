@@ -3,6 +3,7 @@ package netd
 import (
 	"net/netip"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -43,6 +44,49 @@ func TestLease6(t *testing.T) {
 	}
 	if x := l.update(Event6{What: "dhcp6", Prefix: netip.MustParsePrefix("2001:db8:300::1/56"), Valid: 60}, now); x.Prefix.String() != "2001:db8:300::/56" {
 		t.Errorf("not masked: %v", x.Prefix)
+	}
+}
+
+func TestFixedLease6(t *testing.T) {
+	now := time.Now()
+	gw := netip.MustParseAddr("fe80::1")
+	one, two := netip.MustParsePrefix("2001:db8:1::/64"), netip.MustParsePrefix("2001:db8:2::/64")
+	e := Event6{What: "fixed", Gateway: gw, Prefix: one}
+	l := Lease6{}.update(e, now)
+	if l.Prefix != one || l.Gateway != gw || !l.Fixed || len(l.Old) != 0 {
+		t.Error(l)
+	}
+	if again := l.update(e, now.Add(time.Hour)); !reflect.DeepEqual(again, l) {
+		t.Error("the same again is a change:", again)
+	}
+	e.Prefix = two
+	if l = l.update(e, now); l.Prefix != two || len(l.Old) != 1 || l.Old[0].Prefix != one || !l.Old[0].Until.Equal(now.Add(retireFor)) {
+		t.Error(l)
+	}
+	// Back to what the provider announces: the fixed one is not current any more.
+	if l = l.update(Event6{What: "down"}, now); l.Prefix.IsValid() || l.Gateway.IsValid() || l.Fixed || len(l.Old) != 2 {
+		t.Error(l)
+	}
+}
+
+func TestSource6(t *testing.T) {
+	p := netip.MustParsePrefix
+	d := &Daemon{cfg: &config.Config{Networks: []config.Network{{Name: "guest"}, {Name: "lan"}}},
+		nets6: map[string][]netip.Prefix{"lan": {p("2001:db8:b::/64"), p("2001:db8:a::/64")}}}
+	w := config.WAN{IPv6: config.IPv6Static, Prefix6: p("2001:db8:a::/56"), Address6: p("fe80::2/64")}
+	if a := d.source6(w); a.String() != "2001:db8:a::1" {
+		t.Error(a)
+	}
+	w.Address6 = p("fd00:1::2/64")
+	if a := d.source6(w); a.String() != "2001:db8:a::1" {
+		t.Error("nobody answers a private address:", a)
+	}
+	w.Address6 = p("2001:db8:f::2/64")
+	if a := d.source6(w); a.IsValid() {
+		t.Error("it has an address of its own there:", a)
+	}
+	if a := d.source6(config.WAN{IPv6: config.IPv6Auto}); a.IsValid() {
+		t.Error(a)
 	}
 }
 
@@ -109,5 +153,37 @@ func TestNoPrefix(t *testing.T) {
 		if got := noPrefix(c.leases, 3); got != c.want {
 			t.Errorf("%v: got %q, want %q", c.leases, got, c.want)
 		}
+	}
+}
+
+func TestLinkLocal(t *testing.T) {
+	for in, want := range map[string]bool{
+		`[{"ifname":"wan1","addr_info":[{},{"local":"2001:db8::1","prefixlen":64},{"local":"fe80::1","prefixlen":64}]}]`: true,
+		`[{"ifname":"wan1","addr_info":[{"local":"fd5f:41c5:9e07::2","prefixlen":64}]}]`:                                 false,
+		`[{}]`: false, ``: false,
+	} {
+		if got := linkLocal([]byte(in)); got != want {
+			t.Errorf("%s: %v", in, got)
+		}
+	}
+}
+
+// A device must not go on with an address from a subnet that its network lost.
+func TestFormer6(t *testing.T) {
+	p := netip.MustParsePrefix
+	a, b, now := p("2001:db8:1::/64"), p("2001:db8:2::/64"), time.Now()
+	one := former6(nil, map[string][]netip.Prefix{"lan": {a}}, map[string][]netip.Prefix{"lan": {b}}, now)
+	if until := one["lan"][a]; len(one["lan"]) != 1 || !until.Equal(now.Add(retireFor)) {
+		t.Fatal(one)
+	}
+	later := now.Add(time.Hour)
+	if two := former6(one, map[string][]netip.Prefix{"lan": {b}}, map[string][]netip.Prefix{"lan": {b}}, later); !two["lan"][a].Equal(now.Add(retireFor)) || len(two["lan"]) != 1 {
+		t.Error("the time must run from when it was lost", two)
+	}
+	if x := former6(one, nil, map[string][]netip.Prefix{"lan": {b}, "iot": {a}}, later); len(x["lan"]) != 0 {
+		t.Error("another network has it now", x)
+	}
+	if x := former6(one, nil, map[string][]netip.Prefix{"lan": {b}}, now.Add(retireFor)); len(x["lan"]) != 0 {
+		t.Error("it is over", x)
 	}
 }

@@ -1,0 +1,19 @@
+[Unit]
+Description=Which UniFi Network container %i has (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/containers/%i.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo unifi-version-run %i
+TimeoutStartSec=30
+# It may read what only UniFi's own user may, and do nothing else.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/thermopylae/containers
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

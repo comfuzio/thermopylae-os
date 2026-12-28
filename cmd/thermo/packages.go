@@ -284,6 +284,7 @@ func packageInstall(args []string) error {
 		fmt.Printf("%s %s is installed already.\n", name, version)
 		return nil
 	}
+	old := c.Package(name)
 	c.SetPackage(name, version)
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {
@@ -291,6 +292,9 @@ func packageInstall(args []string) error {
 	}
 	if err := commit(gen, *seconds); err != nil {
 		return err
+	}
+	if old != "" { // it is set up already
+		return nil
 	}
 	switch name {
 	case "tailscale":

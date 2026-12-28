@@ -9,7 +9,8 @@
 # PUBRING      the public keyring routers check with (default /work/keys/import-pubring.pgp)
 #
 # On the server:
-#   pool/FILE                   every file ever published; old versions stay downloadable
+#   pool/ARCH/FILE              every file ever published; old versions stay downloadable.
+#                               The boot file has the same name for each architecture.
 #   snapshots/ARCH-TIME/        hard links to the pool, then SHA256SUMS, then SHA256SUMS.gpg
 #   CHANNEL/ARCH -> ../snapshots/ARCH-TIME
 # The channel's link is swapped in one step once the snapshot is complete, so a
@@ -40,11 +41,11 @@ incoming=incoming-$arch-$stamp
 
 # 2. To the server: the payload into the pool, where files of earlier releases
 # stay, and the manifest aside, where nobody downloads it yet.
-remote "$root" "$incoming" <<'EOF'
-mkdir -p "$1/pool" "$1/snapshots/$2"
+remote "$root" "$incoming" "$arch" <<'EOF'
+mkdir -p "$1/pool/$3" "$1/snapshots/$2"
 EOF
 # shellcheck disable=SC2086 # one word per file
-rsync -t --ignore-existing --chmod=F644 $files "${host:+$host:}$root/pool/"
+rsync -t --ignore-existing --chmod=F644 $files "${host:+$host:}$root/pool/$arch/"
 rsync -t --chmod=F644 SHA256SUMS SHA256SUMS.gpg "${host:+$host:}$root/snapshots/$incoming/"
 
 # 3. There: a complete snapshot, checked again, the manifest and its signature
@@ -54,7 +55,7 @@ set -eu
 root=$1 channel=$2 arch=$3 in=$1/snapshots/$4 snap=$1/snapshots/$3-$5
 mkdir "$snap.part"
 for f in $(awk '{sub(/^\*/, "", $2); print $2}' "$in/SHA256SUMS"); do
-	ln "$root/pool/$f" "$snap.part/$f"
+	ln "$root/pool/$arch/$f" "$snap.part/$f"
 done
 (cd "$snap.part" && sha256sum --quiet --strict -c "$in/SHA256SUMS") || { echo "the pool does not match SHA256SUMS" >&2; rm -rf "$snap.part"; exit 1; }
 mv "$in/SHA256SUMS" "$snap.part/SHA256SUMS"

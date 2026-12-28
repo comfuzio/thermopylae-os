@@ -13,9 +13,9 @@ import (
 var private = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/3",
 	"fe80::/10", "fc00::/7", "ff00::/8", "::/127"}
 
-// Never lists whom CrowdSec can never block: your own networks, the next hop
-// of each provider, VPN servers given by address, and your own list.
-func Never(c *config.Config) []netip.Prefix {
+// own lists what is never a stranger: your own networks, the next hop of each
+// provider, and VPN servers given by address.
+func own(c *config.Config) []netip.Prefix {
 	var out []netip.Prefix
 	one := func(a netip.Addr) {
 		if a.IsValid() {
@@ -39,6 +39,12 @@ func Never(c *config.Config) []netip.Prefix {
 			one(a.Addr().Unmap())
 		}
 	}
+	return out
+}
+
+// Never lists whom CrowdSec can never block: what is your own, and your list.
+func Never(c *config.Config) []netip.Prefix {
+	out := own(c)
 	if c.CrowdSec != nil {
 		for _, a := range c.CrowdSec.Allow {
 			p, _ := config.AllowEntry(a) // validated

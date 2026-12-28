@@ -7,11 +7,13 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +31,8 @@ func archive(t testing.TB, files map[string]string) []byte {
 	z := gzip.NewWriter(&b)
 	w := tar.NewWriter(z)
 	w.WriteHeader(&tar.Header{Name: "rules/", Typeflag: tar.TypeDir, Mode: 0o755})
-	for name, text := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) { // always in the same order
+		text := files[name]
 		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(text)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -118,12 +121,112 @@ func TestPrepare(t *testing.T) {
 		{Settings{Mode: "ips"}, "drop" + strings.TrimPrefix(ruleA, "alert") + "\n" + ruleB + "\n"},
 		{Settings{Mode: "ips", Ignore: []int{2000001}}, ruleB + "\n"},
 	} {
-		if err := Prepare(from, to, c.s); err != nil {
+		if err := Prepare(dir, to, c.s); err != nil {
 			t.Fatal(err)
 		}
 		if b, _ := os.ReadFile(to); string(b) != c.want {
 			t.Errorf("%+v:\n%s", c.s, b)
 		}
+	}
+}
+
+// Normal searches of your own devices are no attack; the same from outside is.
+func TestOutside(t *testing.T) {
+	for rule, want := range map[string]string{
+		`alert udp any any -> $HOME_NET 1900 (msg:"SSDP scan"; sid:2019102; rev:1;)`:                      `alert udp !$OWN_NET any -> $HOME_NET 1900 (msg:"SSDP scan"; sid:2019102; rev:1;)`,
+		`alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"SUBSCRIBE"; sid:2030272; rev:3;)`:            `alert http !$OWN_NET any -> $HOME_NET any (msg:"SUBSCRIBE"; sid:2030272; rev:3;)`,
+		`alert udp $HOME_NET 5351 -> $EXTERNAL_NET any (msg:"NAT-PMP"; sid:2019491; rev:2;)`:              `alert udp $HOME_NET 5351 -> !$OWN_NET any (msg:"NAT-PMP"; sid:2019491; rev:2;)`,
+		`alert udp $HOME_NET 5351 -> [!224.0.0.1,$EXTERNAL_NET] any (msg:"NAT-PMP"; sid:2019490; rev:3;)`: `alert udp $HOME_NET 5351 -> [!224.0.0.1,!$OWN_NET] any (msg:"NAT-PMP"; sid:2019490; rev:3;)`,
+		// Any other rule, and one that ET Open has changed, stay as they are.
+		`alert udp any any -> $HOME_NET 1900 (msg:"other"; sid:2032326; rev:2;)`:       "",
+		`alert udp 192.0.2.0/24 any -> any 1900 (msg:"SSDP"; sid:2019102; rev:2;)`:     "",
+		`alert udp any any <> $HOME_NET 1900 (msg:"both ways"; sid:2019102; rev:3;)`:   "",
+		`alert udp [any, any] any -> $HOME_NET 1900 (msg:"list"; sid:2019102; rev:4;)`: "",
+	} {
+		if want == "" {
+			want = rule
+		}
+		if got := outside(rule); got != want {
+			t.Errorf("%s\n%s", got, want)
+		}
+	}
+}
+
+// Playing and sharing files is no malware.
+func TestHarmless(t *testing.T) {
+	const torrent = `alert udp $HOME_NET any -> $EXTERNAL_NET any (msg:"ET P2P BitTorrent DHT ping request"; content:"x"; classtype:policy-violation; sid:2008581; rev:5; metadata:confidence High, signature_severity Informational;)`
+	for rule, want := range map[string]string{
+		torrent: strings.TrimSuffix(torrent, ")") + " priority:3;)",
+		`alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown;)`: `alert tcp any any -> any any (msg:"GPL P2P BitTorrent transfer"; classtype:policy-violation; sid:2102181; metadata:signature_severity Unknown; priority:3;)`,
+		// These stay as they are.
+		`alert tcp any any -> any any (msg:"ET PHISHING x"; classtype:policy-violation; sid:1; metadata:signature_severity Major;)`:       "",
+		`alert tcp any any -> any any (msg:"ET MALWARE x"; classtype:trojan-activity; sid:2; metadata:signature_severity Informational;)`: "",
+		`alert tcp any any -> any any (msg:"ET P2P Phatbot"; classtype:trojan-activity; sid:3;)`:                                          "",
+	} {
+		if want == "" {
+			want = rule
+		}
+		if got := harmless(rule); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	dir := t.TempDir()
+	steam := `alert http any any -> any any (msg:"ET USER_AGENTS Steam HTTP Client User-Agent"; classtype:policy-violation; sid:2028651; rev:3;)`
+	if err := os.WriteFile(dir+"/all.rules", []byte(steam+"\n"+torrent+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prepare(dir, dir+"/run", Settings{Mode: "ips", Kinds: map[string]string{"torrents": "tell"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(dir + "/run")
+	if got := string(b); strings.Contains(got, "Steam") || !strings.HasPrefix(got, "alert ") || !strings.Contains(got, " priority:3;)") {
+		t.Error(got)
+	}
+}
+
+// Kinds of traffic are a choice, malware is not, and a rule that only makes a
+// note for another one never stops anything.
+func TestKinds(t *testing.T) {
+	r := func(msg, class, more, sid string) string {
+		return `alert tcp any any -> any any (msg:"` + msg + `"; ` + more + `classtype:` + class + `; sid:` + sid + `; rev:1;)`
+	}
+	mal, evil := r("ET MALWARE x", "trojan-activity", "flowbits:isset,ET.chat; ", "1"), r("ET P2P Phatbot", "trojan-activity", "", "2")
+	note := r("ET MALWARE x (set)", "trojan-activity", "flowbits:set,ET.m; flowbits:noalert; ", "3")
+	torrent, torP2P := r("ET P2P BitTorrent", "policy-violation", "", "4"), r("ET P2P TOR 1.0", "policy-violation", "", "5")
+	bit := r("ET P2P Marks", "policy-violation", "flowbits:set,ET.p; ", "6")
+	tor, game, chat := r("ET TOR Known Relay", "misc-attack", "", "7"), r("ET GAMES Minecraft", "policy-violation", "", "8"), r("GPL CHAT IRC", "misc-activity", "flowbits:set,ET.chat; ", "9")
+	dir := t.TempDir()
+	if n, err := Unpack(bytes.NewReader(archive(t, map[string]string{"rules/emerging-malware.rules": mal + "\n" + note + "\n", "rules/emerging-p2p.rules": evil + "\n" + torrent + "\n" + torP2P + "\n" + bit + "\n",
+		"rules/tor.rules": tor + "\n", "rules/emerging-games.rules": game + "\n", "rules/emerging-chat.rules": chat + "\n",
+		"rules/classification.config": "x", "rules/reference.config": "x"})), dir); err != nil || n != 6 {
+		t.Fatal(n, err)
+	}
+	stop := func(r string) string { return "drop" + strings.TrimPrefix(r, "alert") }
+	quiet := func(r string) string { return strings.TrimSuffix(r, ")") + " noalert;)" }
+	for name, c := range map[string]struct {
+		s    Settings
+		want []string
+	}{
+		"nothing asked, ids": {Settings{Mode: "ids"}, []string{mal, note, evil, quiet(bit), quiet(chat)}},
+		"by default, ips":    {Settings{Mode: "ips", Kinds: map[string]string{"torrents": "tell"}}, []string{stop(mal), note, stop(evil), low(torrent), low(bit), quiet(chat)}},
+		"everything stops": {Settings{Mode: "ips", Kinds: map[string]string{"torrents": "stop", "tor": "stop", "games": "stop", "chat": "stop"}},
+			[]string{stop(low(tor)), stop(low(game)), stop(low(chat)), stop(mal), note, stop(evil), stop(low(torrent)), stop(low(torP2P)), stop(low(bit))}},
+		"Tor and chat tell": {Settings{Mode: "ids", Kinds: map[string]string{"torrents": "off", "tor": "tell", "chat": "tell"}, Ignore: []int{7}},
+			[]string{low(chat), mal, note, evil, low(torP2P), quiet(bit)}},
+	} {
+		if err := Prepare(dir, dir+"/run", c.s); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(dir + "/run"); string(b) != strings.Join(c.want, "\n")+"\n" {
+			t.Errorf("%s:\n%s\nwant\n%s", name, b, strings.Join(c.want, "\n"))
+		}
+	}
+	// A set from before has no files for the kinds.
+	for _, f := range []string{"tor", "games", "chat"} {
+		os.Remove(filepath.Join(dir, f+".rules"))
+	}
+	if err := Prepare(dir, dir+"/run", Settings{Mode: "ids", Kinds: map[string]string{"tor": "tell"}}); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -189,13 +292,19 @@ func TestTake(t *testing.T) {
 func TestConfig(t *testing.T) {
 	ids := Config(Settings{Mode: "ids", Devices: []string{"br0.10", "br0.20"}, Home: []netip.Prefix{netip.MustParsePrefix("192.168.1.1/24"), netip.MustParsePrefix("203.0.113.0/24")}}, "/r/run.rules", "/r/set", "/run/suricata")
 	for _, want := range []string{"interface: br0.10", "cluster-id: 91", `HOME_NET: "[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10,203.0.113.0/24]"`,
-		"rule-files: [ /r/run.rules ]", "filename: /run/suricata/eve.sock", "profile: low", "classification-file: /r/set/classification.config"} {
+		`OWN_NET: "[fc00::/7,fe80::/10,192.168.1.0/24,203.0.113.0/24]"`, "rule-files: [ /r/run.rules ]", "filename: /run/suricata/eve.sock", "profile: low", "classification-file: /r/set/classification.config"} {
 		if !strings.Contains(ids, want) {
 			t.Errorf("no %q in\n%s", want, ids)
 		}
 	}
 	if strings.Contains(ids, "nfq:") {
 		t.Error("nfq in IDS mode")
+	}
+	if !strings.Contains(ids, `bpf-filter: "not multicast"`) {
+		t.Error("the filter")
+	}
+	if c := Config(Settings{Mode: "ids", Devices: []string{"br0.10"}, Except: []string{"02:00:00:00:00:01", "02:00:00:00:00:02"}}, "/r", "/s", "/run"); !strings.Contains(c, `bpf-filter: "not multicast and not ether host 02:00:00:00:00:01 and not ether host 02:00:00:00:00:02"`) {
+		t.Error(c)
 	}
 	ips := Config(Settings{Mode: "ips"}, "/r", "/s", "/run")
 	if !strings.Contains(ips, "bypass-mark: 0x40000000") || strings.Contains(ips, "af-packet") {
@@ -230,8 +339,11 @@ func TestDownload(t *testing.T) {
 	if err != nil || v != "11362" || !bytes.Equal(b, body) {
 		t.Fatal(v, len(b), err)
 	}
-	if v, b, err := download(context.Background(), &RuleSet{Version: "11362"}); err != nil || b != nil || v != "11362" {
+	if v, b, err := download(context.Background(), &RuleSet{Version: "11362", Kinds: true}); err != nil || b != nil || v != "11362" {
 		t.Error("the same version again", err)
+	}
+	if _, b, _ := download(context.Background(), &RuleSet{Version: "11362"}); b == nil {
+		t.Error("a set from before there were kinds of traffic must be fetched again")
 	}
 	md5s = "0123"
 	if _, _, err := download(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "damaged") {

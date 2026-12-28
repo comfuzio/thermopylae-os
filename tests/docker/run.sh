@@ -42,6 +42,9 @@ step "kernel settings start read-only"
 if r sh -c 'grep 1 /proc/sys/net/bridge/bridge-nf-call-*' 2>/dev/null; then fail "br_netfilter would cut off the LAN"; fi
 if r sh -c 'cat /proc/sys/kernel/dmesg_restrict > /proc/sys/kernel/dmesg_restrict' 2>/dev/null; then fail "/proc/sys is writable"; fi
 
+step "the traffic of each device is counted"
+[ "$(r cat /proc/sys/net/netfilter/nf_conntrack_acct)" = 1 ] || fail "nf_conntrack_acct is not 1, so the dashboard cannot say who uses the most"
+
 step "attach-nic refuses a card the host needs, also inside a bridge"
 attach() {  # attach INTERFACE, on a pretend host whose default route goes through vmbr0
   docker run --rm -i --cap-add NET_ADMIN --entrypoint bash thermopylae-os:dev -c '
@@ -70,14 +73,23 @@ step "the web interface answers on the LAN, not on the WAN"
 wait_for 30 "port 443 on the LAN" client nc -z -w2 10.0.10.1 443
 if outside nc -z -w2 192.168.250.2 443 2>/dev/null; then fail "web interface open to the WAN"; fi
 page() { client wget -q --no-check-certificate -O- "https://10.0.10.1$1"; }
-script=$(page / | grep -o '/assets/[^"]*\.js') || fail "no web page"
-[ "$(page "$script" | wc -c)" -gt 50000 ] || fail "$script is not served"
+scripts=$(page / | grep -o '/assets/[^"]*\.js') || fail "no web page"
+size=0  # the first script is small, and loads the others
+for script in $scripts; do
+  n=$(page "$script" | wc -c) && [ "$n" -gt 0 ] || fail "$script is not served"
+  size=$((size + n))
+done
+[ "$size" -gt 50000 ] || fail "the scripts of the page are only $size bytes"
 r sh -c 'useradd -m -G wheel admin && echo admin:test-only-pw | chpasswd 2>/dev/null'
 api() { r curl -sk -o /dev/null -w '%{http_code}' -b /tmp/jar -c /tmp/jar "$@"; }
 login() { api -H 'Content-Type: application/json' -d "{\"user\":\"admin\",\"password\":\"$1\"}" https://10.0.10.1/api/login; }
 [ "$(login wrong)" = 401 ] || fail "wrong password accepted"
 [ "$(login test-only-pw)" = 204 ] || fail "login: $(r journalctl -b -u thermo-api -u 'thermo-auth@*' -o cat -n 20)"
 [ "$(api https://10.0.10.1/api/status)" = 200 ] || fail "status after login"
+
+json() { r curl -sk -b /tmp/jar "https://10.0.10.1$1"; }
+counted() { client ping -c3 -i0.2 -W2 192.168.250.1 >/dev/null && json '/api/usage?hours=1' | r jq -e '.counting and any(.devices[]; .up > 0)'; }
+wait_for 40 "the traffic of the LAN device in the dashboard's list: $(json '/api/usage?hours=1')" counted
 
 step "a change nobody confirms is undone"
 r sh -c 'thermo show | jq ".hostname = \"unconfirmed\"" > /tmp/next.json && thermo apply -t 30 /tmp/next.json'

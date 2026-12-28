@@ -86,6 +86,9 @@ try:
     r = use("ping", target="does-not.exist.invalid"); assert r["state"] == "failed" and "no address" in r["problem"], r
 
     step("route trace")
+    # The router asks for the root servers all the time, and there are none here:
+    # the provider's refusals would use up what it may answer.
+    vm.run("ip netns exec isp sysctl -qw net.ipv4.icmp_ratelimit=0")
     r = good("trace", target="192.0.2.1", via="wan:wan2"); assert [h["address"] for h in r["hops"]] == ["192.0.2.1"] and r["hops"][0]["received"] >= 9, r
     for via, gw in (("wan:wan2", "203.0.113.1"), ("wan:wan1", "198.51.100.1")):
         r = good("trace", target="100.64.9.2", via=via); assert [h["address"] for h in r["hops"]] == [gw, "100.64.9.2"] and all(h["received"] >= 8 for h in r["hops"]), r

@@ -127,3 +127,33 @@ func TestBlockingWithOwnServer(t *testing.T) {
 		t.Error(u)
 	}
 }
+
+func TestGameCacheZone(t *testing.T) {
+	c := load(t)
+	c.Networks = append(c.Networks, config.Network{Name: "cachenet", Kind: config.KindContainers, Address: netip.MustParsePrefix("10.99.7.1/24")})
+	c.Containers = append(c.Containers, config.Container{Name: "lancache", Image: "docker.io/lancachenet/monolithic:latest", Network: "cachenet", Address: netip.MustParseAddr("10.99.7.5"),
+		Ports: []string{"80", "443"}, From: []string{"lan"}, MemoryMB: 1024, CPUs: 2})
+	c.GameCache = &config.GameCache{Container: "lancache", Networks: []string{"lan"}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	u := unbound(c)
+	if !strings.Contains(u, `module-config: "respip validator iterator"`) || !strings.Contains(u, `define-tag: "n_lan"`) || !strings.Contains(u, "gamecache.zone\"\n  tags: \"n_lan\"\n") {
+		t.Error(u)
+	}
+	if strings.Contains(u, "dnstap") || strings.Contains(u, "rpz-signal") || len(Paused(c)) != 0 {
+		t.Error("a cache does not block and does not count")
+	}
+	// With blocking: after your own names, before the lists.
+	c.DNS.Blocking = &config.Blocking{Lists: []config.BlockList{{Name: "ads", Preset: "hagezi_light"}}, Networks: []config.BlockingNetwork{{Network: "iot", Lists: []string{"ads"}}}}
+	var names []string
+	for _, z := range Zones(c) {
+		names = append(names, z.Name)
+	}
+	if got := strings.Join(names, " "); got != "allow own gamecache list_ads" {
+		t.Error(got)
+	}
+	if u := unbound(c); !strings.Contains(u, `define-tag: "n_lan n_iot"`) {
+		t.Error(u)
+	}
+}

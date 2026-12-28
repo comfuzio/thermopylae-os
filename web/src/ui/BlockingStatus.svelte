@@ -39,7 +39,7 @@
     <div class="row wrap">
       {#if s.paused_until}<button class="button" onclick={() => pause(0)}>{t.blocking.resume}</button>
       {:else}<button class="button" onclick={() => pause(5)}>{t.blocking.pause5}</button><button class="button" onclick={() => pause(60)}>{t.blocking.pause60}</button>{/if}
-      {#if !full}<a class="more" href="/settings/blocking">{t.blocking.more}</a>{/if}
+      {#if !full}<a class="more" href="/dns">{t.blocking.more}</a>{/if}
     </div>
     {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
     {#if c}

@@ -2,9 +2,11 @@
   // Suricata: what it noticed, its rules, and whether it only tells or also stops.
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import type { Suricata } from '../lib/types.ts'
+  import { change, kinds, watch } from '../lib/suricata.ts'
+  import type { Suricata, Watch } from '../lib/types.ts'
   import { t } from '../texts.ts'
   import Check from '../ui/Check.svelte'
+  import Emergency from '../ui/Emergency.svelte'
   import Page from '../ui/Page.svelte'
   const d = $derived(app.draft!)
   const s = $derived(app.status?.suricata)
@@ -17,13 +19,17 @@
   const shown = $derived((s?.alerts ?? []).filter((a) => filter === 'all' || (filter === 'high' ? a.severity === 1 : a.blocked)))
   const names = $derived(new Map((s?.alerts ?? []).map((a) => [a.sid, a.rule])))
 
-  /** Empty settings are left out, so that nothing looks changed. */
-  function set(change: Suricata) {
-    const x: Suricata = { ...$state.snapshot(d.suricata), ...change }
-    const next: Suricata = { ...(x.mode === 'ips' ? { mode: 'ips' as const } : {}), ...(x.ignore?.length ? { ignore: x.ignore } : {}) }
-    if (Object.keys(next).length) d.suricata = next
+  function set(by: Suricata) {
+    const next = change($state.snapshot(d.suricata), by)
+    if (next) d.suricata = next
     else delete d.suricata
   }
+  const devices = $derived(d.suricata?.except?.devices ?? []), alone = $derived(d.suricata?.except?.networks ?? [])
+  const except = (by: Suricata['except']) => set({ except: { devices, networks: alone, ...by } })
+  const known = $derived([...new Map(app.clients.filter((c) => c.mac).map((c) => [c.mac, c])).values()])
+  const device = (mac: string) => { const c = known.find((x) => x.mac === mac); return c?.hostname || c?.ip || mac }
+  const more = $derived(known.filter((c) => !devices.includes(c.mac)).sort((a, b) => device(a.mac).localeCompare(device(b.mac))))
+  let adding = $state('')
   async function rules() {
     problem = ''
     try { await post('/api/suricata/rules'); asked = true } catch (e) { problem = message(e) }
@@ -32,6 +38,7 @@
   const date = (x: string) => new Date(x).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })
 </script>
 <Page title={t.security.title} intro={t.security.intro}>
+  <div class="row"><Emergency /></div>
   {#if !planned}
     <section class="card pad stack"><p>{t.security.none}</p><div class="row"><a class="button primary" href="/settings/packages">{t.security.install}</a></div></section>
   {:else}
@@ -62,6 +69,32 @@
         {#each ['ids', 'ips'] as const as m (m)}<Check type="radio" label={t.security.modes[m][0]} hint={t.security.modes[m][1]} value={m} group={mode} onpick={() => set({ mode: m })} />{/each}</fieldset>
     </section>
 
+    <section class="card pad stack" aria-label={t.security.kindsTitle}>
+      <h2>{t.security.kindsTitle}</h2>
+      <p class="soft small">{t.security.kindsAbout} {t.security.kindsMalware}</p>
+      {#each kinds as k (k)}
+        <label class="spread kind"><span><strong>{t.security.kinds[k][0]}</strong><span class="soft small more">{t.security.kinds[k][1]}</span></span>
+          <select value={watch(d.suricata, k)} aria-label={t.security.kinds[k][0]} onchange={(e) => set({ kinds: { ...d.suricata?.kinds, [k]: e.currentTarget.value as Watch } })}>
+            {#each ['off', 'tell', 'stop'] as const as w (w)}<option value={w} disabled={w === 'stop' && mode !== 'ips'}>{t.security.watch[w]}</option>{/each}</select></label>
+      {/each}
+      {#if mode !== 'ips'}<p class="soft small">{t.security.needsIps}</p>{/if}
+      <p class="soft small">{t.security.ads} <a href="/dns">{t.security.adsLink}</a>.</p>
+    </section>
+
+    <section class="card pad stack" aria-label={t.security.except}>
+      <h2>{t.security.except}</h2>
+      <p class="soft small">{t.security.exceptAbout}</p>
+      <h3>{t.security.exceptDevices}</h3>
+      {#if devices.length}<ul class="plain">{#each devices as m (m)}<li class="spread"><span>{device(m)} {#if device(m) !== m}<span class="mono small soft">{m}</span>{/if}</span>
+        <button class="button" aria-label={t.security.exceptRemove(device(m))} onclick={() => except({ devices: devices.filter((x) => x !== m) })}>{t.security.remove}</button></li>{/each}</ul>{/if}
+      {#if more.length}<label class="row"><span>{t.security.exceptDevice}</span>
+        <select bind:value={adding} onchange={() => { if (adding) except({ devices: [...devices, adding] }); adding = '' }}><option value="">{t.security.choose}</option>{#each more as c (c.mac)}<option value={c.mac}>{device(c.mac)} ({c.ip})</option>{/each}</select></label>{/if}
+      <p class="soft small">{t.security.exceptMac}</p>
+      <h3>{t.security.exceptNetworks}</h3>
+      <div role="group" aria-label={t.security.exceptNetworks}>{#each d.networks as n (n.name)}<Check label={n.name} checked={alone.includes(n.name)} onchange={(on) => except({ networks: on ? [...alone, n.name] : alone.filter((x) => x !== n.name) })} />{/each}</div>
+      <p class="soft small">{t.security.exceptNetworksHint}</p>
+    </section>
+
     {#if running && s}
       <section class="card pad stack" aria-label={t.security.alerts}>
         <div class="spread"><h2>{t.security.alerts}</h2>
@@ -90,7 +123,8 @@
   {/if}
 </Page>
 <style>
-  .pad { padding: 18px; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } h2 { margin: 0; font-size: 16px; }
+  .pad { padding: 18px; } legend { font-weight: 500; padding: 0; margin-bottom: 4px; } h2 { margin: 0; font-size: 16px; } h3 { margin: 4px 0 0; font-size: 14px; }
+  .kind { display: flex; flex-wrap: nowrap; gap: 16px; } .kind .more { display: block; } .kind select { width: auto; flex: none; min-width: 110px; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; } dt { color: var(--soft); }
   .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   .alert { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }

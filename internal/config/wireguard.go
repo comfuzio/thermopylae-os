@@ -55,6 +55,8 @@ type WireGuard struct {
 	WANs []string `json:"wans,omitempty"`
 	// Quiet: no message when a device connects from a network it never used before.
 	Quiet bool `json:"quiet,omitempty"`
+	// Countries are those from which its port can be reached.
+	Countries CountryRule `json:"countries,omitzero"`
 }
 
 // Peer is one device. The router makes its keys unless the device brings its

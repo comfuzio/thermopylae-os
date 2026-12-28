@@ -44,6 +44,7 @@ try:
     step("full-size packets, smart queues, and work for every core")
     assert mtu() == 1500, mtu()
     both = copy.deepcopy(conf(vlan=7)); both["rules"] = [{"network": "iot", "via": "private"}, {"network": "lan", "via": "wan2"}]
+    both["wans"][1].update(subnets=["198.18.6.8/29"], outgoing=[{"address": "198.18.6.9", "from": ["iot"]}])
     vm.run(f"thermo apply {write('both', both)} && thermo confirm"); wans("wan1", "wan2", "wan3")
     assert passes(1500) and not passes(1501)
     q = vm.run("tc qdisc show dev ppp.2; tc qdisc show dev ifb2"); print(q); assert q.count("cake") == 2 and "overhead 50" in q  # Ethernet 38, PPPoE 8, VLAN 4
@@ -63,6 +64,7 @@ try:
     vm.run(f"/root/lab pppoe '{SECRET}' 7 1500 {B}"); t = time.time(); wait("wan2", lambda: wan2()["up"], 60)
     print(f"online after {time.time()-t:.0f} s"); s = sources("pc"); print("pc", s); assert s == {ours(2): 40}
     assert "cake" in vm.run("tc qdisc show dev ppp.2"), "the new interface needs its queues, too"
+    extra = vm.run("ip -c=never -4 addr show dev ppp.2"); assert "198.18.6.9/32 scope link" in extra, f"the new interface needs the extra address, too: {extra}"
 
     step("crashes of either side")
     vm.run("systemctl kill -s KILL thermo-pppoe@wan2"); wait("reconnect", lambda: wan2()["up"] and "none" not in sources("pc"), 60)

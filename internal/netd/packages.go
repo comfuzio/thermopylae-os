@@ -32,6 +32,8 @@ type PackagesStatus struct {
 	Checked   string            `json:"checked"` // date of the list from the update server
 	Refresh   packages.Progress `json:"refresh"`
 	FreeMB    int               `json:"free_mb"` // memory programs could still use
+	// A development image outside our tests: nobody answers there. See noUpdates.
+	Development bool `json:"development,omitempty"`
 }
 
 // packages starts and stops programs. Whatever goes wrong with one of them is
@@ -98,7 +100,7 @@ func (d *Daemon) Packages() *PackagesStatus {
 	c, missing := d.cfg, d.missing
 	d.mu.Unlock()
 	index := packages.Cached()
-	out := &PackagesStatus{Supported: packages.Supported(), Packages: []PackageStatus{}, Refresh: packages.Current("index"), FreeMB: availableMB()}
+	out := &PackagesStatus{Supported: packages.Supported(), Packages: []PackageStatus{}, Refresh: packages.Current("index"), FreeMB: availableMB(), Development: noUpdates()}
 	if index != nil {
 		out.Checked = index.Date.Format("2006-01-02")
 	}
@@ -151,6 +153,9 @@ func (d *Daemon) FetchPackage(name string) error {
 func (d *Daemon) fetch(name string) error {
 	if name != "index" && name != packages.System && packages.Find(name) == nil {
 		return unknownPackage(name)
+	}
+	if noUpdates() {
+		return &rpc.Error{Text: "this is a development image, which gets no updates. For updates, install a release", Code: 409}
 	}
 	if !packages.Supported() {
 		return &rpc.Error{Text: "this edition cannot install packages", Code: 409}

@@ -1,4 +1,5 @@
 # No visitor logs, for any name: requests to updates would reveal routers' addresses.
+# Only the days' checks for updates are counted, without anything about who asked.
 {
 	admin off
 	log default {
@@ -20,6 +21,51 @@
 updates.thermopylae-os.eu {
 	import common
 	root * /srv/updates
+	# A router asks for this file once a day. Each time is one line with the day and
+	# the kind of processor: no address, no time, no version. See count-updates.
+	log checks {
+		output file /data/counts/updates.log {
+			roll_size 10MiB
+			roll_keep 20
+			roll_keep_for 87600h
+		}
+		format filter {
+			wrap json {
+				time_format 2006-01-02
+				level_key ""
+				name_key ""
+				message_key ""
+			}
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+				bytes_read delete
+				duration delete
+				size delete
+				status delete
+			}
+		}
+	}
+	# Go's name: systemd fetches the same file again to install a version.
+	@amd64 {
+		method GET
+		path /stable/x86-64/SHA256SUMS
+		header User-Agent Go-http-client/*
+	}
+	@arm64 {
+		method GET
+		path /stable/arm64/SHA256SUMS
+		header User-Agent Go-http-client/*
+	}
+	@other not {
+		method GET
+		path /stable/x86-64/SHA256SUMS /stable/arm64/SHA256SUMS
+		header User-Agent Go-http-client/*
+	}
+	log_skip @other
+	log_append @amd64 for x86-64
+	log_append @arm64 for arm64
 	@channels path /stable/* /pool/*
 	handle @channels {
 		file_server

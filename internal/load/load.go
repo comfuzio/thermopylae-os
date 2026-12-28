@@ -1,5 +1,5 @@
 // Package load tells how busy the router is: processor, memory and temperature,
-// now and for the last day. The history is in memory only.
+// now, for each minute of the last day, and for each hour before that.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package load
 
@@ -19,6 +19,10 @@ const (
 	every = 10 * time.Second
 	step  = time.Minute
 	keep  = 24 * 60
+	// MaxDays is how long the hours are kept at most.
+	MaxDays = 365
+	// maxValues is about how many values one answer has at most.
+	maxValues = 24 * 60
 )
 
 // Now is the last measurement. Temp is missing where no sensor tells it, as in
@@ -33,7 +37,7 @@ type Now struct {
 	Measured bool     `json:"measured"`              // false in the first seconds
 }
 
-// History has one value a minute, the newest last. null: not measured.
+// History has one value for each step, the newest last. null: not measured.
 type History struct {
 	Now    Now        `json:"now"`
 	Step   int        `json:"step"` // seconds
@@ -45,12 +49,21 @@ type History struct {
 
 type point struct{ cpu, memory, temp *float64 }
 
+// State is what survives a restart.
+type State struct {
+	Minutes [][3]*float64 `json:"minutes"`
+	Hours   [][3]*float64 `json:"hours"`
+	Part    int           `json:"part"` // minutes of the hour that runs
+}
+
 type Recorder struct {
 	Root string // "" is the real system
 
 	mu     sync.Mutex
 	now    Now
-	points []point // the oldest first
+	points []point // minutes, the oldest first
+	hours  []point
+	part   int // minutes since the last of the hours
 	cpu    [2]uint64
 	// The minute that runs: sums and how many.
 	cpuSum, memSum, tempMax float64
@@ -163,7 +176,7 @@ func (r *Recorder) sample() {
 func (r *Recorder) minute(missed int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.points = append(r.points, make([]point, min(missed, keep))...)
+	r.gap(missed)
 	var p point
 	if r.n > 0 {
 		p.cpu, p.memory = round(r.cpuSum/float64(r.n)), round(r.memSum/float64(r.n))
@@ -171,9 +184,96 @@ func (r *Recorder) minute(missed int) {
 	if r.temps > 0 {
 		p.temp = round(r.tempMax)
 	}
-	r.points = append(r.points, p)
-	r.points = append([]point(nil), r.points[max(0, len(r.points)-keep):]...)
+	r.add(p)
 	r.cpuSum, r.memSum, r.tempMax, r.n, r.temps = 0, 0, 0, 0, 0
+}
+
+// gap adds minutes without a measurement. The caller holds the lock.
+func (r *Recorder) gap(minutes int) {
+	for range min(minutes, MaxDays*24*60) {
+		r.add(point{})
+	}
+}
+
+// add ends a minute and, with every 60th, an hour. The caller holds the lock.
+func (r *Recorder) add(p point) {
+	r.points = append(r.points, p)
+	if r.part++; r.part >= 60 {
+		r.part = 0
+		r.hours = append(r.hours, together(r.points[max(0, len(r.points)-60):]))
+		if len(r.hours) > (MaxDays+30)*24 { // not with every hour
+			r.hours = append([]point(nil), r.hours[len(r.hours)-MaxDays*24:]...)
+		}
+	}
+	if len(r.points) > 2*keep {
+		r.points = append([]point(nil), r.points[len(r.points)-keep:]...)
+	}
+}
+
+// together makes one point of several: the average, and the highest temperature.
+func together(l []point) (out point) {
+	mean := func(of func(point) *float64) *float64 {
+		sum, n := 0.0, 0
+		for _, p := range l {
+			if v := of(p); v != nil {
+				sum += *v
+				n++
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+		return round(sum / float64(n))
+	}
+	out.cpu, out.memory = mean(func(p point) *float64 { return p.cpu }), mean(func(p point) *float64 { return p.memory })
+	for _, p := range l {
+		if p.temp != nil && (out.temp == nil || *p.temp > *out.temp) {
+			out.temp = p.temp
+		}
+	}
+	return out
+}
+
+func last(l []point, n int) []point { return l[max(0, len(l)-n):] }
+
+// State returns the history to store, with the hours of so many days. A day
+// needs none: it has its minutes.
+func (r *Recorder) State(days int) State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if days <= 1 {
+		r.hours = nil
+	}
+	r.hours = append([]point(nil), last(r.hours, days*24)...)
+	out := State{Part: r.part}
+	for _, p := range last(r.points, keep) {
+		out.Minutes = append(out.Minutes, [3]*float64{p.cpu, p.memory, p.temp})
+	}
+	for _, p := range r.hours {
+		out.Hours = append(out.Hours, [3]*float64{p.cpu, p.memory, p.temp})
+	}
+	return out
+}
+
+// Restore continues a stored history, which ended this long ago.
+func (r *Recorder) Restore(s State, ago time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.points, r.hours, r.part = nil, nil, min(max(0, s.Part), 59)
+	for _, v := range s.Minutes[max(0, len(s.Minutes)-keep):] {
+		r.points = append(r.points, point{v[0], v[1], v[2]})
+	}
+	for _, v := range s.Hours[max(0, len(s.Hours)-MaxDays*24):] {
+		r.hours = append(r.hours, point{v[0], v[1], v[2]})
+	}
+	r.gap(int(ago / step))
+}
+
+// Clear forgets the history.
+func (r *Recorder) Clear() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.points, r.hours, r.part = nil, nil, 0
 }
 
 // Run measures until ctx ends.
@@ -196,11 +296,26 @@ func (r *Recorder) Run(ctx context.Context) {
 	}
 }
 
-func (r *Recorder) History() History {
+// History returns the minutes of the last day or, for more days, longer steps.
+func (r *Recorder) History(days int) History {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := History{Now: r.now, Step: int(step / time.Second), To: time.Now().Unix(), CPU: []*float64{}, Memory: []*float64{}, Temp: []*float64{}}
-	for _, p := range r.points {
+	l := last(r.points, keep)
+	if days > 1 {
+		l = last(r.hours, days*24)
+		h.Step = 3600
+		h.To -= int64(r.part) * 60 // the hour that runs is not in it
+		if n := (len(l) + maxValues - 1) / maxValues; n > 1 {
+			var less []point
+			for i := len(l) % n; i < len(l); i += n { // whole steps, up to the newest
+				less = append(less, together(l[i:i+n]))
+			}
+			l = less
+			h.Step *= n
+		}
+	}
+	for _, p := range l {
 		h.CPU, h.Memory, h.Temp = append(h.CPU, p.cpu), append(h.Memory, p.memory), append(h.Temp, p.temp)
 	}
 	return h

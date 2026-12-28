@@ -303,6 +303,26 @@ func (s *Store) flush(keep bool) error {
 	return errors.Join(errs...)
 }
 
+// Clear deletes the history of all series.
+func (s *Store) Clear() error {
+	if s == nil {
+		return nil
+	}
+	s.disk.Lock()
+	defer s.disk.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, r := range s.all {
+		r.f.Close()
+		delete(s.all, k)
+	}
+	files, err := filepath.Glob(filepath.Join(s.dir, "*.ring"))
+	for _, f := range files {
+		err = errors.Join(err, os.Remove(f))
+	}
+	return err
+}
+
 // Close writes what changed and closes the files.
 func (s *Store) Close() error {
 	if s == nil {

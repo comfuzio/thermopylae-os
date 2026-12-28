@@ -20,8 +20,8 @@ h1 { font-size: clamp(34px, 5.4vw, 52px); line-height: 1.05; font-weight: 700; l
 h2 { font-size: clamp(26px, 3.4vw, 36px); line-height: 1.1; font-weight: 700; letter-spacing: -.015em; max-width: 24ch; text-wrap: balance; }
 h3 { font-size: 18px; } a { color: var(--blue); } p { max-width: 66ch; }
 .band { padding: clamp(36px, 5vw, 72px) max(5vw, 16px); } .band > * { max-width: 1240px; margin-inline: auto; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px max(5vw, 16px); }
-header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } .brand { gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); }
+header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } nav { display: flex; gap: 0 22px; } .brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
 .hero { padding-block: clamp(20px, 3vw, 40px) clamp(24px, 3vw, 40px); } .hero p { margin-top: 16px; font-size: 19px; color: var(--soft); }
 .row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 24px; }
 .button { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 8px; background: #1d4f91; color: #fff; font-weight: 600; text-decoration: none; }
@@ -31,6 +31,8 @@ a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radi
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 30px 44px; margin-top: 34px; } .grid p { color: var(--soft); margin-top: 6px; }
 .grid > div { border-top: 1px solid var(--line); padding-top: 16px; }
 .shot { background: var(--field); } .shot img { display: block; width: 100%; height: auto; margin-top: 28px; border-radius: 10px; border: 1px solid var(--line); } .shot p { margin-top: 12px; color: var(--soft); }
+.more { display: grid; grid-template-columns: 1fr .79fr .36fr; gap: 0 24px; align-items: start; } .more figure { margin: 0; } .more figcaption { margin-top: 10px; font-size: 15px; color: var(--soft); }
+@media (max-width: 900px) { .more { grid-template-columns: 1fr; } .more .phone { max-width: 320px; } }
 .lines { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 26px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 40px 64px; } ul { padding-left: 1.1em; margin-top: 18px; } li { margin-top: 8px; }
 footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); } footer p + p { margin-top: 8px; }
@@ -39,13 +41,13 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a>
+  <nav><a href="/proxmox/">Proxmox network tool</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></nav>
 </header>
 <main>
 <section class="band hero"><div>
   <h1>A router you can’t lock yourself out of</h1>
   <p>thermopylae-os is a free, open-source router and firewall system, made in Europe. It runs as a virtual machine on Proxmox VE, or on its own PC. It is in early development, for testing only.</p>
-  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a><a href="#today">What works today</a></div>
+  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Download 0.2.0, early access</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#readme">Read how it works</a></div>
 </div></section>
 <svg class="pass" viewBox="0 0 1600 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A narrow pass between steep cliffs and the sea, closed by a wall with one gate. A road runs through the gate.">
   <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)"/><stop offset="1" stop-color="var(--s2)"/></linearGradient>
@@ -67,7 +69,12 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <path d="M852 352V276a36 36 0 0 1 72 0V352Z" fill="var(--rock2)"/>
   <path d="M888 440V300" stroke="var(--go)" stroke-width="8" stroke-linecap="round" stroke-dasharray="26 20" fill="none"/>
 </svg>
-<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server, on one mini PC for a short time, and in many automated tests. There is no release to download. We are preparing the first one, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
+<section class="band status"><div><p><b>Early development, for testing only.</b> It has run on one real Proxmox server, on one mini PC for a short time, and in many automated tests. Version 0.2.0 is the first one you can download, as early access. Don’t put it in front of anything you depend on, and keep another router ready.</p></div></section>
+<section class="band shot"><div>
+  <h2>Proxmox with only one public IP?</h2>
+  <p style="margin-top:16px;color:var(--ink)">Paste the network file of your server, and get it back so that a router in a virtual machine receives every port. It has steps for OPNsense, pfSense, OpenWrt, MikroTik, VyOS and thermopylae-os, for IPv4, IPv6 and extra addresses. Everything is calculated in your browser.</p>
+  <div class="row"><a class="button" href="/proxmox/">Open the Proxmox network tool</a></div>
+</div></section>
 <section class="band"><div>
   <h2>Internet, telephone and TV on one port</h2>
   <p style="margin-top:16px">Many providers send all three over one fibre, each in a VLAN of its own. thermopylae-os takes as many as your provider uses, with the numbers you enter, on Proxmox VE or a PC you choose. No account, no licence to buy, and no cloud needed.</p>
@@ -101,8 +108,16 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 </div></section>
 <section class="band shot"><div>
   <h2>Everything at a glance, in your browser</h2>
-  <img src="/dashboard.png" alt="The dashboard: internet connections, throughput, devices and recent events." loading="lazy">
-  <p>The dashboard, with made-up data.</p>
+  <img src="/dashboard-n100-dark.png" width="1920" height="1706" alt="The dashboard of a router: throughput, processor, memory, temperature, attacks and services." loading="lazy">
+  <p>A real router: a mini PC with an Intel N100, running a test version on 24 December 2026. Addresses and device names are replaced.</p>
+  <div class="more">
+    <figure><img src="/devices-n100-dark.png" width="1920" height="1809" alt="The devices of each network, of the WireGuard server, and of NetBird, with their addresses." loading="lazy"><figcaption>Your devices, by network and by VPN</figcaption></figure>
+    <div>
+      <figure><img src="/latency-n100-dark.png" width="1920" height="1187" alt="Charts of latency, jitter and packet loss over an hour." loading="lazy"><figcaption>Latency, jitter and packet loss, for up to a year</figcaption></figure>
+      <figure><img src="/ports-n100-dark.png" width="1920" height="1050" alt="The four ports of the mini PC, what each is for, and its speed." loading="lazy"><figcaption>The ports. Several of them work as a switch</figcaption></figure>
+    </div>
+    <figure class="phone"><img src="/phone-n100-dark.png" width="780" height="2006" alt="The dashboard on a phone." loading="lazy"><figcaption>On a phone, too</figcaption></figure>
+  </div>
 </div></section>
 <section class="band"><div class="two">
   <div id="today"><h2>Working today</h2><ul>
@@ -111,21 +126,21 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
     <li>Internet, telephone and TV in several VLANs on one internet port</li>
     <li>VLANs, DHCP and DNS for your networks</li>
     <li>WireGuard to your VPN provider, from the provider’s own file</li>
-    <li>Tailscale, NetBird and CrowdSec as optional packages, tested in virtual machines. They come with the first release</li>
+    <li>WireGuard servers of your own, to reach home from outside. You choose what each device may reach</li>
+    <li>Alerts, for example when an internet connection fails: in the web interface and your browser, by Discord, Telegram or email. Tested with pretend services</li>
+    <li>Blocking ads for each network, with lists you choose</li>
+    <li>Small services in containers on the router, behind its firewall</li>
+    <li>Tailscale, NetBird, CrowdSec and Suricata as optional packages, tested in virtual machines. ZeroTier too, but its connection to a real ZeroTier network is not part of our regular tests yet</li>
     <li>Secure Boot on Proxmox VE</li>
     <li>14 to 19 Gbit/s on one processor core, measured with large packets in virtual machines on a laptop</li>
   </ul></div>
   <div><h2>Being built now</h2><ul>
-    <li>The first early-access release, signed on a computer that is never online</li>
     <li>A cloud, to see and update your routers from anywhere. It will be optional, and part of it paid. The router stays free and works without it</li>
-    <li>ZeroTier, as the next optional package</li>
-    <li>Alerts in the browser and on Discord</li>
-    <li>A WireGuard server, to reach home from outside</li>
   </ul><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#being-worked-on">Follow the work on GitHub</a></p></div>
 </div></section>
 <section class="band"><div class="two">
   <div><h2>Yours to read, change and share</h2><p style="margin-top:16px">The source is public under the AGPLv3 licence. It is built on Fedora 45, with our own build of the Linux kernel. Testers and contributors are welcome.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Open tasks and bug reports</a></p></div>
-  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul></div>
+  <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul><p style="margin-top:14px">There is a version for ARM computers too. It has only run in an emulator so far.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Which file to download</a></p></div>
 </div></section>
 </main>
 <footer class="band"><div><p>thermopylae-os is a free project in development, not a finished product. It comes as it is, <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#no-warranty">without any warranty</a>, and you use it at your own risk.</p><p>This site sets no cookies, has no trackers, and its server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>

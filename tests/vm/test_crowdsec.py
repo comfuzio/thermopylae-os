@@ -247,7 +247,7 @@ try:
     print(vm.run("thermo package remove crowdsec && thermo confirm")); lab.wait("the removal", lambda: active() != "active" and not cs())
     assert "thermopylae_blocks" not in vm.run("nft list tables") and "crowdsec" not in json.loads(vm.run("thermo show"))
     assert vm.run("ls /var/lib/crowdsec"); print(vm.run("thermo package wipe crowdsec")); assert vm.run("ls -d /var/lib/crowdsec", check=False)[0] != 0
-    assert vm.run("systemctl --failed --no-legend | grep -v package", check=False)[1] == ""
+    assert vm.run("systemctl --failed --no-legend", check=False)[1] == ""
     print("CROWDSEC TEST PASSED")
 finally:
     vm.kill(); httpd.shutdown()

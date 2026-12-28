@@ -28,11 +28,17 @@ type Container struct {
 	Command []string          `json:"command,omitempty"` // instead of the image's
 	Env     map[string]string `json:"env,omitempty"`
 	// Volumes keep data over restarts and updates: "name:/path", or "name:/path:ro".
-	// Their folders are under /var/lib/containers/thermo/NAME.
+	// Their folders are under /var/lib/containers/thermo/NAME, and with
+	// "name@disk:/path" on another disk, see disks.go.
 	Volumes  []string `json:"volumes,omitempty"`
 	MemoryMB int      `json:"memory_mb,omitempty"` // 256 if not set
-	CPUs     float64  `json:"cpus,omitempty"`      // cores it may use, 1 if not set
-	Stopped  bool     `json:"stopped,omitempty"`
+	// ShmMB is the size of /dev/shm, the memory that its programs share with each
+	// other. It counts towards MemoryMB. 64 if not set.
+	ShmMB   int     `json:"shm_mb,omitempty"`
+	CPUs    float64 `json:"cpus,omitempty"` // cores it may use, 1 if not set
+	Stopped bool    `json:"stopped,omitempty"`
+	// Systemd is for an image that starts systemd, like a whole small computer.
+	Systemd bool `json:"systemd,omitempty"`
 }
 
 const (
@@ -88,6 +94,7 @@ func ParseContainerPort(s string) (ContainerPort, error) {
 // Volume is one entry of Volumes.
 type Volume struct {
 	Name, Path string
+	Disk       string // empty: the router's own
 	ReadOnly   bool
 }
 
@@ -98,9 +105,14 @@ func ParseVolume(s string) (Volume, error) {
 	case len(f) == 3 && f[2] == "ro":
 		v.ReadOnly = true
 	case len(f) != 2:
-		return v, fmt.Errorf("volume %q must look like name:/path or name:/path:ro", s)
+		return v, fmt.Errorf("volume %q must look like name:/path, name:/path:ro or name@disk:/path", s)
 	}
 	v.Name, v.Path = f[0], f[1]
+	name, disk, other := strings.Cut(v.Name, "@")
+	if other && !DiskName(disk) {
+		return v, fmt.Errorf("volume %q: %q is not the name of a disk", s, disk)
+	}
+	v.Name, v.Disk = name, disk
 	if !volumeRe.MatchString(v.Name) {
 		return v, fmt.Errorf("volume %q: the name may have lower case letters, digits and . _ -", s)
 	}
@@ -130,6 +142,15 @@ func (c *Config) containerDefaults() {
 			x.CPUs = 1
 		}
 	}
+}
+
+// opens tells whether other networks may reach this port of the container.
+func (x *Container) opens(protocol string, port int) bool {
+	return slices.ContainsFunc(x.Ports, func(s string) bool {
+		p, err := ParseContainerPort(s)
+		lo, hi, _ := PortRange(p.Ports)
+		return err == nil && p.Protocol == protocol && lo <= port && port <= hi
+	})
 }
 
 // validateContainers checks the networks for containers and the containers in them.
@@ -199,6 +220,8 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 				bad("%s: %w", what, err)
 			} else if seen[v.Path] {
 				bad("%s: two volumes at %s", what, v.Path)
+			} else if v.Disk != "" && c.Disk(v.Disk) == nil {
+				bad("%s: there is no disk %q", what, v.Disk)
 			}
 			seen[v.Path] = true
 		}
@@ -209,6 +232,9 @@ func (c *Config) validateContainers(nets map[string]bool) []error {
 		}
 		if x.MemoryMB < 16 || x.MemoryMB > 262144 {
 			bad("%s: the memory must be between 16 and 262144 MB", what)
+		}
+		if x.ShmMB < 0 || x.ShmMB > x.MemoryMB {
+			bad("%s: the shared memory must be between 1 MB and its memory, %d MB", what, x.MemoryMB)
 		}
 		if x.CPUs < 0.05 || x.CPUs > 256 {
 			bad("%s: cpus must be between 0.05 and 256", what)
@@ -244,12 +270,22 @@ func (x *Container) Variables() (file string, own []string) {
 // with its own user IDs, limits, and no port of the router.
 func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 	n := c.Network(x.Network)
+	// Systemd starts programs as many users, up to nobody (65534), and Podman's
+	// guess of how many there are is too low for that.
+	users, stop := "auto", 10
+	if x.Systemd {
+		users = "auto:size=65536"
+	}
+	// Databases need longer to end well.
+	if x.Systemd || slices.ContainsFunc(c.Controllers, func(k Controller) bool { return k.Container == x.Name }) {
+		stop = 60
+	}
 	a := []string{"run", "--name", x.Name, "--replace", "--rm", "--detach",
 		"--cidfile=" + cidfile, "--cgroups=split", "--sdnotify=conmon",
 		"--network=" + n.PodmanNetwork() + ":ip=" + x.Address.String(),
 		"--dns=" + n.Gateway().String(), "--hostname=" + x.Name,
 		// Root in the container is nobody on the router.
-		"--userns=auto",
+		"--userns=" + users, "--stop-timeout=" + strconv.Itoa(stop),
 		"--memory=" + strconv.Itoa(x.MemoryMB) + "m", "--memory-swap=" + strconv.Itoa(x.MemoryMB) + "m",
 		"--cpus=" + strconv.FormatFloat(x.CPUs, 'f', -1, 64), "--pids-limit=2048",
 		"--security-opt=seccomp=" + ContainerCalls,
@@ -263,13 +299,26 @@ func (c *Config) PodmanArgs(x *Container, cidfile string) []string {
 			a = append(a, "--env="+k) // Podman takes the value from its own variables
 		}
 	}
+	if x.Systemd {
+		// With its own part of the control groups, and no more rights than others.
+		a = append(a, "--systemd=always")
+	}
+	if x.ShmMB > 0 {
+		a = append(a, "--shm-size="+strconv.Itoa(x.ShmMB)+"m")
+	}
 	for _, s := range x.Volumes {
 		v, _ := ParseVolume(s) // validated
 		opt := "U"             // owned by the container's own root
+		if v.Disk != "" || x.Systemd {
+			// Large disks have millions of files, and U changes the owner of each at
+			// every start. The kernel shows them with other owners instead. Behind
+			// systemd are programs of many users, who would lose what is theirs.
+			opt = "idmap"
+		}
 		if v.ReadOnly {
 			opt += ",ro"
 		}
-		a = append(a, fmt.Sprintf("--volume=%s/%s/%s:%s:%s", ContainerDir, x.Name, v.Name, v.Path, opt))
+		a = append(a, fmt.Sprintf("--volume=%s:%s:%s", x.VolumeDir(v), v.Path, opt))
 	}
 	// After "--" nothing is an option of Podman any more.
 	return append(append(a, "--", x.Image), x.Command...)
