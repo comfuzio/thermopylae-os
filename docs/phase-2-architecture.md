@@ -946,7 +946,7 @@ Adding or removing an admin key needs the local UI, the console, or a signature 
 | Attack | Limit |
 |---|---|
 | Read configs | Backups are encrypted with keys the cloud does not have |
-| Push malicious firmware | Images need our offline signing key |
+| Push malicious firmware | Images need our signing key, which is in a YubiKey |
 | Push a malicious config | Rejected without an admin signature |
 | Trick an admin into signing | **Remaining risk.** A hacked web page could show one change and request a signature for another, or steal a recovery key typed into it |
 | Reach the LAN | No forwarding from the management tunnel |
@@ -961,7 +961,7 @@ To reduce the remaining risk, a small open-source signing app can later show and
 2. They are operated by EU-owned providers. A US-owned provider's EU region keeps data in the EU, but the provider may still face US legal demands.
 3. Update downloads and time servers are EU-hosted too, since each request reveals a router's IP address.
 4. Every subprocessor is listed publicly, with a data processing agreement available.
-5. Image signing happens offline in the EU. Public CI may build images, but it never holds the signing key or customer data.
+5. Images are signed in the EU, with keys in YubiKeys that were made offline. Public CI may build images, but it never holds the signing key or customer data.
 6. Cloudflare is a US company. Using it only for DNS exposes no customer data, but it must **not** proxy the controller, because it would then decrypt customer traffic and break the routers' mTLS. For a cleaner EU story, move DNS to an EU provider before launch.
 
 ### 9.3 Third-party services on the router

@@ -1,15 +1,17 @@
 #!/bin/bash
-# The owner's steps on the offline computer: make the release keys once, and
-# sign each release. Runs on a Fedora live system without a network, from the
-# transfer stick that release/kit filled. See release/README.md.
+# The owner's steps on the offline computer: make the release keys once, put the
+# primary ones into two YubiKeys, and sign without those if they are lost. Runs
+# on a Fedora live system without a network, from the transfer stick that
+# release/kit filled. See release/README.md.
 #   sudo bash offline keys       make the keys, into one encrypted file
+#   sudo bash offline yubikeys   put the primary keys from that file into two YubiKeys
 #   sudo bash offline sign       sign the builds on this stick, with that file
 # It writes to the transfer stick only. The disks of the computer are never
 # mounted. The keys are made and used in memory; what leaves it is locked with a
 # passphrase that this script makes, so that the file may be kept anywhere.
 # TEST=yes makes throwaway keys, for a rehearsal.
 set -euo pipefail
-what=${1:-}; [ "$what" = keys ] || [ "$what" = sign ] || { sed -n '2,11p' "$0"; exit 2; }
+what=${1:-}; [ "$what" = keys ] || [ "$what" = yubikeys ] || [ "$what" = sign ] || { sed -n '2,12p' "$0"; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "Start this with sudo." >&2; exit 1; }
 kit=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 work=/run/thermopylae-offline; image=thermopylae-builder:f45
@@ -35,6 +37,8 @@ offline() {
 	# Or the desktop opens what is plugged in. What it mounted before, such as
 	# the transfer stick, stays.
 	systemctl mask --quiet --runtime --now udisks2.service 2>/dev/null || true
+	# And a YubiKey answers one program at a time: ours.
+	systemctl mask --quiet --runtime --now pcscd.socket pcscd.service 2>/dev/null || true
 	# Last: systemd turns swap on again when anything above makes it reload.
 	local i off=0
 	for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -52,7 +56,7 @@ offline() {
 	findmnt -rno SOURCE / | grep -qE 'live|overlay|LiveOS' || [ -n "${TEST:-}" ] || die "this is not a live system from a USB stick"
 	# Everything is kept in memory, and without swap a full one just stops.
 	# One build after the other, but the signed files of each stay.
-	local need=7 have; [ "$what" = keys ] || need=$((18 + 4 * ${#builds[@]}))
+	local need=7 have; [ "$what" != sign ] || need=$((18 + 4 * ${#builds[@]}))
 	have=$(($(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) / 1000000))
 	[ $have -ge $need ] || die "this computer has $have GB of memory, and this needs $need"
 	echo "Good: no network, no swap, a live system."
@@ -125,6 +129,22 @@ open_keys() { # $file as it is on the stick, read only
 	[ -s "$keys/generation.json" ] || die "there are no release keys in ${file##*/}"
 }
 
+have_file() {
+	[ -s "$file" ] || die "copy ${file##*/} onto the transfer stick first"
+	[ ! -s "$file.sha256" ] || (cd "$kit" && sha256sum --quiet -c "${file##*/}.sha256") || die "${file##*/} is damaged. Take another copy of it."
+}
+ask_passphrase() {
+	local a
+	say "4. The keys"
+	while :; do
+		read -rp "The passphrase, from your paper: " a
+		wipe_screen
+		pass=$(plain "$a"); a=
+		! open_keys || break
+		echo "It does not open with that. Check each sign, and that the keyboard writes English letters."
+	done
+}
+
 if [ "$what" = sign ]; then
 	builds=("$kit"/unsigned/*/*/BUNDLE.SHA256SUMS)
 	[ -s "${builds[0]}" ] || die "there is no build in \"unsigned\" on the transfer stick"
@@ -167,19 +187,29 @@ if [ "$what" = keys ]; then
 	echo "On the transfer stick are two things for the build computer:"
 	echo "  ${file##*/}    the keys, locked. Keep copies in several places."
 	echo "  public                   the public half, for the repository."
+elif [ "$what" = yubikeys ]; then
+	have_file
+	ask_passphrase
+	for i in one two; do
+		say "YubiKey $i"
+		while :; do
+			read -rp "Plug in the YubiKey that becomes number $i, and no other. Then press Enter. " _
+			# The YubiKey is a USB device, and the keys are copied into memory only.
+			! pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src:ro -w /src \
+				--privileged -v /dev/bus/usb:/dev/bus/usb -v /run/udev:/run/udev:ro --tmpfs /tmp:rw,size=64m,mode=0700 -v "$keys:/keys:ro" "$image" \
+				bash -c 'cp -a /keys /tmp/keys; release/yubikey fill /tmp/keys "$1"' - $i || break
+			read -rp "That did not work. Press Enter to try again, or Ctrl and C to stop. " _
+		done
+	done
+	close_keys
+	say "DONE. Shut this computer down now: that clears its memory."
+	echo "Write \"1\" and \"2\" on the YubiKeys, or remember which is which."
+	echo "Keep the locked file and the two papers: they are the way back if a YubiKey is lost."
 else
-	[ -s "$file" ] || die "copy ${file##*/} onto the transfer stick first"
-	[ ! -s "$file.sha256" ] || (cd "$kit" && sha256sum --quiet -c "${file##*/}.sha256") || die "${file##*/} is damaged. Take another copy of it."
+	have_file
 	rm -rf "${work:?}/out"; mkdir $work/out
 	[ ! -f "$kit/packages.tar" ] || { mkdir $work/out/packages; tar xpf "$kit/packages.tar" -C $work/out/packages; }
-	say "4. The keys"
-	while :; do
-		read -rp "The passphrase, from your paper: " a
-		wipe_screen
-		pass=$(plain "$a"); a=
-		! open_keys || break
-		echo "It does not open with that. Check each sign, and that the keyboard writes English letters."
-	done
+	ask_passphrase
 	# The keys are copied into memory: OpenPGP writes next to its keys.
 	with_keys() {
 		pod run --rm -it --network none --security-opt label=disable --pull never -v $work/src:/src -w /src \
