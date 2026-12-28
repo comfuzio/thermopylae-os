@@ -1,0 +1,190 @@
+#!/bin/bash
+# Make a release of a tag that CI built: fetch and check it, sign it with the
+# YubiKeys, start it in a virtual machine, ask, and publish it. On Windows:
+# release\make.cmd, with the same words.
+#   release/make VERSION     sign and publish the release of the tag vVERSION
+#   release/make packages    build, sign and publish the optional packages
+# What is done already is not done again: start it once more if it stopped.
+# SERVER       another server than ours; its key must be in release/server.known
+# Needs Docker, gh (logged in), ssh to the server, GnuPG and the YubiKeys.
+# TEST_PUBLIC  a rehearsal: the public half of test keys, which the YubiKeys (or
+#              TEST_SOFT_KEYS, see release/yubikey) hold. Uses the scripts as they
+#              are here instead of the tag's, and never publishes.
+# shellcheck disable=SC2016 # much of this runs in the shell of a container or the server
+set -euo pipefail
+export GH_PAGER=cat GH_PROMPT_DISABLED=1
+[ $# = 1 ] || { sed -n '2,14p' "$0" >&2; exit 2; }
+repo=comfuzio/thermopylae-os container=thermopylae-build
+server=${SERVER:-root@download.thermopylae-os.eu}
+# Our server only: its key is in the repository.
+remote() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=release/server.known "$server" "$@"; }
+say() { printf '\n== %s\n' "$*"; }
+die() { echo "$*" >&2; exit 1; }
+cd "$(dirname "$0")/.."
+# shellcheck source=release/lib.sh
+. release/lib.sh
+box() { MSYS_NO_PATHCONV=1 docker exec -i "$container" "$@"; }
+yes() { local a; read -rp "$1 Type yes: " a < /dev/tty; [ "$a" = yes ] || die "Stopped. Nothing was published."; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+test=${TEST_PUBLIC:-}
+[ -z "$test" ] || test_keys "$test" || die "TEST_PUBLIC is for test keys only"
+for i in docker gh ssh openssl; do command -v $i >/dev/null || die "$i is missing"; done
+build/in-container.sh true </dev/null
+box sh -c 'command -v pesign certutil >/dev/null' || die "The build container is too old: make it again from build/Containerfile."
+
+# What the YubiKeys sign must fit the public half that is in the release itself.
+public() { # REF
+	mkdir "$tmp/public"
+	if [ -n "$test" ]; then cp -r "$test/." "$tmp/public/"; else git -c core.autocrlf=false archive "$1:release/keys" | tar x -C "$tmp/public"; fi
+	[ ! -e "$tmp/public/secureboot.key" ] || die "$test has private keys: give the public half only"
+	box sh -c 'rm -rf "$1"; mkdir -p "$1"' - "$work/public"; tar c -C "$tmp/public" . | box tar x --no-same-owner -C "$work/public"
+}
+source_of() { # REF: the scripts that sign
+	box sh -c 'rm -rf "$1"; mkdir -p "$1"' - "$work/src"
+	if [ -n "$test" ]; then box cp -a /work/src/. "$work/src/"; else git -c core.autocrlf=false archive "$1" | box tar x -C "$work/src"; fi
+}
+yubikey() { PUBLIC_KEYS=$tmp/public release/yubikey run "$container" "$@"; }
+to_server() { # what is in the container goes to a folder of the server, and is published from there
+	# shellcheck disable=SC2029 # our own folder name
+	remote "rm -rf $there; mkdir -p -m 700 $there"
+	git -c core.autocrlf=false archive "$1" server/updates release/keys | remote "tar x --no-same-owner -C $there"
+}
+there_run() { remote "set -euo pipefail; cd $there; $1"; }
+
+if [ "$1" = packages ]; then
+	work=/work/make/packages there=/root/publish-packages
+	[ -n "$test" ] || [ -z "$(git status --porcelain)" ] || die "Commit your changes first."
+	box mkdir -p "$work"; public HEAD; source_of HEAD
+	say "Fetching the packages and checking their makers' signatures"
+	box bash -c 'cd "$1/src" && rm -rf "$1/tree" && packages/build "$1/tree"' - "$work"
+	box sh -c 'cd "$1/tree"; ls -d */; sha256sum CONTENT' - "$work"
+	say "Signing them, with YubiKey two"
+	yubikey "$work/src/packages/sign" "$work/tree" "$work/signed" yubikey "$work/public/packages.crt"
+	[ -z "$test" ] || { say "REHEARSAL finished: nothing is published"; exit 0; }
+	yes "Publish these packages for all routers?"
+	to_server HEAD
+	box tar c -C "$work" signed | remote "tar x --no-same-owner -C $there"
+	there_run 'PKGCERT=release/keys/packages.crt bash server/updates/publish-packages signed /srv/updates'
+	there_run "rm -rf $there"
+	say "Published."
+	exit 0
+fi
+
+v=$1 tag=v$1 work=/work/make/$1 there=/root/publish-$1
+[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "That is not a version: $v"
+done_file() { echo "$work/${test:+test-}done-$1"; }
+is_done() { box test -e "$(done_file "$1")"; }
+mark() { box touch "$(done_file "$1")"; }
+
+say "1. The build of $tag"
+git fetch -q origin main "refs/tags/$tag:refs/tags/$tag" || die "There is no tag $tag on GitHub, or it is not the one here."
+commit=$(git rev-parse "$tag^{commit}")
+git merge-base --is-ancestor "$commit" origin/main || die "$tag is not on main."
+run=$(gh run list -R $repo -w build.yml -b "$tag" -c "$commit" --json databaseId,status,conclusion -q '.[0] | [.databaseId, .status, .conclusion] | @tsv' </dev/null)
+read -r run state result <<<"$run"
+[ -n "$run" ] || die "CI has not built $tag."
+[ "$state $result" = "completed success" ] || die "CI is not green for $tag: $state $result. See https://github.com/$repo/actions/runs/$run"
+echo "commit $commit, and every test passed"
+box mkdir -p "$work"
+gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name | startswith("release")) | [.id, .name] | @tsv' </dev/null > "$tmp/jobs"
+gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | [.id, .name, .digest] | @tsv' </dev/null > "$tmp/artifacts"
+for a in amd64 arm64; do
+	job=$(grep "($a" "$tmp/jobs" | cut -f1) || die "CI has no release build for $a."
+	# The hash that CI wrote in its log, before anybody could touch the build.
+	hash=$(gh api --allow-escape-sequences "repos/$repo/actions/jobs/$job/logs" </dev/null | sed -nE 's/.*check before signing: ([0-9a-f]{64}) .*/\1/p')
+	[[ $hash =~ ^[0-9a-f]{64}$ ]] || die "The log of CI does not say one hash for $a."
+	echo "$hash" > "$tmp/$a.hash"
+done
+fetch() { # ARCH
+	local id name digest
+	read -r id name digest < <(grep -P "\tthermopylae-os-$tag-$1-unsigned\t" "$tmp/artifacts") || { echo "the build for $1 is gone from GitHub: it is kept for 30 days" >&2; return 1; }
+	gh api "repos/$repo/actions/artifacts/$id/zip" </dev/null | box sh -c 'cat > "$1"' - "$work/$1.zip"
+	box bash -euc 'cd "$1"; echo "${3#sha256:}  $2.zip" | sha256sum --quiet -c
+		rm -rf "$2"; mkdir -p "$2/$4"; python3 -I -m zipfile -e "$2.zip" "$2/$4"; rm "$2.zip"
+		cd "$2/$4"; [ "$(sha256sum BUNDLE.SHA256SUMS | cut -c1-64)" = "$5" ] || { echo "not the build in the log of CI" >&2; exit 1; }
+		sha256sum --quiet --strict -c BUNDLE.SHA256SUMS' - "$work" "$1" "$digest" "$v" "$(cat "$tmp/$1.hash")" &&
+		echo "$name: complete, and the same as in the log of CI"
+}
+if ! is_done fetched && ! is_done signed; then
+	fetch amd64 & one=$!; fetch arm64 & two=$!
+	ok=yes; wait $one || ok=; wait $two || ok=
+	[ -n "$ok" ] || die "The build could not be fetched."
+	mark fetched
+fi
+
+say "2. Signing"
+public "$tag"; source_of "$tag"
+if ! is_done signed; then
+	for a in amd64 arm64; do
+		is_done "signed-$a" && continue
+		# A build that was signed half way is not used again. Links share the space.
+		yubikey bash -euc 'work=$1 a=$2 v=$3; cd "$work/src"; rm -rf "$work/out/$a"; mkdir -p "$work/out/$a"
+			cp -a --reflink=auto "$work/$a/$v" "$work/out/$a/"
+			BUNDLE_SHA256=$4 bash release/sign "$work/out/$a/$v" "$work/public"
+			OUT=$work/out/$a VERSION=$v KEYS_DIR=$work/public bash packaging/package.sh' - "$work" "$a" "$v" "$(cat "$tmp/$a.hash")"
+		mark "signed-$a"
+	done
+	mark signed
+fi
+
+say "3. Checking what was signed"
+box bash -euc 'work=$1 v=$2; . "$work/src/release/lib.sh"; P=$work/public; cd /tmp
+	for a in amd64 arm64; do
+		d=$work/out/$a/$v
+		gpgv --quiet --keyring "$P/import-pubring.pgp" "$d/update/SHA256SUMS.gpg" "$d/update/SHA256SUMS" 2>/dev/null
+		gpgv --quiet --keyring "$P/import-pubring.pgp" "$d/dist/SHA256SUMS_$a.gpg" "$d/dist/SHA256SUMS_$a" 2>/dev/null
+		(cd "$d/update"; sha256sum --quiet --strict -c SHA256SUMS); (cd "$d/dist"; sha256sum --quiet --strict -c "SHA256SUMS_$a")
+		[ "$(efi_arch "$d/update/thermopylae-os_$v.efi")" = "$a" ]
+		sbverify --cert "$P/secureboot.crt" "$d/update/thermopylae-os_$v.efi" >/dev/null
+		sbverify --cert "$P/secureboot.crt" "$d/installer/thermopylae-installer.efi" >/dev/null
+		echo "$a: every signature and every file is right"
+	done' - "$work" "$v"
+if ! is_done started; then
+	echo "Starting the signed version in a virtual machine, with Secure Boot ..."
+	box env SECURE_BOOT=yes bash -euc 'cd "$1/src"; mkdir -p /work/vm; python3 -u tests/vm/test_release.py "$1/out/amd64/$2/dist/thermopylae-os_$2_amd64.qcow2" > "$1/start.log" 2>&1 || { tail -c 3000 "$1/start.log"; exit 1; }' - "$work" "$v" || die "The signed version does not start as it should. Nothing was published."
+	mark started
+fi
+echo "The signed version starts with Secure Boot, and can be set up."
+
+[ -z "$test" ] || { say "REHEARSAL finished: nothing is published"; exit 0; }
+
+say "4. Publishing"
+git show "$tag:release/notes/$v.txt" | head -40
+echo; echo "Everybody can download it afterwards, and routers offer it as an update."
+yes "Publish $v now?"
+to_server "$tag"
+if ! is_done source; then
+	echo "The source code first, about 4 GB ..."
+	for a in amd64 arm64; do
+		read -r id _ digest < <(grep -P "\tthermopylae-os-$tag-$a-source\t" "$tmp/artifacts") || die "The source for $a is gone from GitHub."
+		gh api "repos/$repo/actions/artifacts/$id/zip" </dev/null | remote "cat > $there/$a.zip"
+		there_run "echo '${digest#sha256:}  $a.zip' | sha256sum --quiet -c; mkdir source-$a; python3 -I -m zipfile -e $a.zip source-$a; rm $a.zip; bash server/updates/publish-sources source-$a /srv/download; rm -rf source-$a"
+	done
+	mark source
+fi
+if ! is_done github; then
+	echo "The downloads, on GitHub ..."
+	mkdir "$tmp/dist"
+	for a in amd64 arm64; do box tar c -C "$work/out/$a/$v/dist" . | tar x -C "$tmp/dist"; done
+	{
+		git show "$tag:release/page.md" | sed "s/@VERSION@/$v/g; s/@SUPPORT@/$(LC_ALL=C date -d "$(git show "$tag:release/support-end" | tr -d '\r\n')" '+%-d %B %Y')/g"
+		git show "$tag:release/notes/$v.txt" | sed -E 's/^(Security|New|Changed|Fixed|Removed):\r?$/### \1/'
+	} > "$tmp/page.md"
+	path() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+	gh release view "$tag" -R $repo >/dev/null 2>&1 </dev/null ||
+		gh release create "$tag" -R $repo --verify-tag --draft --prerelease --title "thermopylae-os $v (early access)" --notes-file "$(path "$tmp/page.md")" </dev/null
+	files=(); for f in "$tmp"/dist/*; do files+=("$(path "$f")"); done
+	gh release upload "$tag" -R $repo --clobber "${files[@]}" </dev/null
+	mark github
+fi
+echo "The update for routers ..."
+for a in amd64:x86-64 arm64:arm64; do
+	is_done "update-${a%:*}" && continue
+	box tar c -C "$work/out/${a%:*}/$v" update | remote "rm -rf $there/update; tar x --no-same-owner -C $there"
+	there_run "PUBRING=\$PWD/release/keys/import-pubring.pgp bash server/updates/publish update /srv/updates stable ${a#*:}"
+	mark "update-${a%:*}"
+done
+gh release edit "$tag" -R $repo --draft=false --prerelease </dev/null
+there_run "rm -rf $there"
+box sh -c 'rm -rf "$1/amd64" "$1/arm64" "$1/src"' - "$work"
+say "Published: https://github.com/$repo/releases/tag/$tag"

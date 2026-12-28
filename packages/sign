@@ -3,23 +3,41 @@
 # them. Needs the key, and no internet: releases are signed on a machine that
 # is offline, with a key that signs packages only. CI signs with throwaway keys.
 #   packages/sign IN OUT KEY CERTIFICATE
+# KEY is a file, or "yubikey": then each signature is asked for in the directory
+# SIGNER, see release/lib.sh.
 # OUT then goes to server/updates/publish-packages.
 set -euo pipefail
-[ $# -eq 4 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
-here=$(cd "$(dirname "$0")" && pwd); in=$(cd "$1" && pwd); key=$(realpath "$3"); crt=$(realpath "$4")
+[ $# -eq 4 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd); in=$(cd "$1" && pwd); crt=$(realpath "$4"); key=$3
+. "$here/../release/lib.sh"
+[ "$key" = yubikey ] || key=$(realpath "$key")
+[ "$key" != yubikey ] || [ -d "${SIGNER:-}" ] || { echo "SIGNER is not a directory" >&2; exit 1; }
 (cd "$in" && sha256sum --quiet --strict -c CONTENT && diff <(find . -mindepth 2 ! -type d | LC_ALL=C sort) <(cut -c67- CONTENT | LC_ALL=C sort)) ||
   { echo "the files are not those in CONTENT" >&2; exit 1; }
 rm -rf "$2"; mkdir -p "$2"; out=$(cd "$2" && pwd)
 list='[]'
 for tree in "$in"/*/; do
   tree=${tree%/}; file=$(basename "$tree"); IFS=_ read -r name version arch <<< "$file"
-  SYSTEMD_REPART_MKFS_OPTIONS_EROFS="-zlz4hc,12 -C65536" systemd-repart --make-ddi=sysext --architecture="${arch/amd64/x86-64}" \
-    --copy-source="$tree" --private-key="$key" --certificate="$crt" "$out/$file.raw" > "$out/log" 2>&1 || { cat "$out/log" >&2; exit 1; }
+  export SYSTEMD_REPART_MKFS_OPTIONS_EROFS="-zlz4hc,12 -C65536"
+  repart=(systemd-repart --architecture="${arch/amd64/x86-64}" --certificate="$crt")
+  if [ "$key" = yubikey ]; then
+    # In two steps: the image with an empty place for the signature of its hash, then that.
+    "${repart[@]}" --make-ddi=sysext --copy-source="$tree" --defer-partitions=root-verity-sig --json=short "$out/$file.raw" 2> "$out/log" > "$out/made" || { cat "$out/log" >&2; exit 1; }
+    hash=$(jq -r '.[-1].roothash' "$out/made"); [[ $hash =~ ^[0-9a-f]{64}$ ]] || { echo "$file has no hash" >&2; exit 1; }
+    printf %s "$hash" > "$out/hash"
+    ask_rsa packages "$crt" "$out/hash" "$out/signature"
+    /usr/lib/systemd/systemd-keyutil pkcs7 --certificate="$crt" --signature="$out/signature" --hash-algorithm=sha256 --output="$out/p7s"
+    "${repart[@]}" --definitions=/usr/lib/systemd/repart/definitions/sysext.repart.d --dry-run=no --join-signature="$hash:$out/p7s" "$out/$file.raw" > "$out/log" 2>&1 || { cat "$out/log" >&2; exit 1; }
+    rm "$out"/{made,hash,signature,p7s}
+  else
+    "${repart[@]}" --make-ddi=sysext --copy-source="$tree" --private-key="$key" "$out/$file.raw" > "$out/log" 2>&1 || { cat "$out/log" >&2; exit 1; }
+  fi
   rm "$out/log"
   list=$(jq --arg n "$name" --arg v "$version" --arg a "$arch" --arg f "$file.raw" --argjson s "$(stat -c %s "$out/$file.raw")" \
     --arg h "$(sha256sum "$out/$file.raw" | cut -d' ' -f1)" '. + [{name: $n, version: $v, arch: $a, file: $f, size: $s, sha256: $h}]' <<< "$list")
 done
 jq -Rn --argjson p "$list" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{date: $d, packages: $p, unsafe: [inputs | select(. != "" and (startswith("#") | not))]}' "$here/unsafe" > "$out/index.json"
-openssl dgst -sha256 -sign "$key" -out "$out/index.json.sig" "$out/index.json"
+if [ "$key" = yubikey ]; then ask_rsa packages "$crt" "$out/index.json" "$out/index.json.sig"
+else openssl dgst -sha256 -sign "$key" -out "$out/index.json.sig" "$out/index.json"; fi
 openssl dgst -sha256 -verify <(openssl x509 -in "$crt" -pubkey -noout) -signature "$out/index.json.sig" "$out/index.json" > /dev/null || { echo "the key does not belong to the certificate" >&2; exit 1; }
 cat "$out/index.json"
