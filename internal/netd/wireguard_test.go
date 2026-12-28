@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/dyndns"
 )
 
 func TestServerConf(t *testing.T) {
@@ -45,6 +46,19 @@ func TestPublicHost(t *testing.T) {
 	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "203.0.113.9" || !strings.Contains(note, "dynamic DNS") {
 		t.Error(h, note)
 	}
+	c.DynDNS = []dyndns.Name{{Host: "gate.example.eu"}}
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "gate.example.eu" || note != "" {
+		t.Error("the name that follows the address:", h, note)
+	}
+	d.leases["wan1"] = Lease{Address: netip.MustParsePrefix("192.168.1.20/24")}
+	if h, note := d.publicHost(c, &c.WireGuard[0]); h != "gate.example.eu" || !strings.Contains(note, "Forward UDP port 51820") {
+		t.Error("behind another router:", h, note)
+	}
+	d.leases["wan1"] = Lease{Address: netip.MustParsePrefix("100.70.0.5/24")}
+	if h, _ := d.publicHost(c, &c.WireGuard[0]); h != "100.70.0.5" {
+		t.Error("a name cannot help with a shared address:", h)
+	}
+	c.DynDNS = nil
 	c.WireGuard[0].WANs = []string{"voice"}
 	if h, _ := d.publicHost(c, &c.WireGuard[0]); h != "" {
 		t.Error("the address of a connection on which the port is closed:", h)

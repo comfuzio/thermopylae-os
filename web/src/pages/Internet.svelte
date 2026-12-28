@@ -13,6 +13,7 @@
   import Add from '../ui/Add.svelte'
   import Advanced from '../ui/Advanced.svelte'
   import Check from '../ui/Check.svelte'
+  import DynDNS from '../ui/DynDNS.svelte'
   import Editor from '../ui/Editor.svelte'
   import Field from '../ui/Field.svelte'
   import Page from '../ui/Page.svelte'
@@ -250,6 +251,7 @@
       </tbody>
     </table></div>
   {/if}
+  <DynDNS />
 </Page>
 {#snippet outcome(x: QueueTest | undefined)}{#if x}<span class="tag {grade(x)}">{t.internet.grades[grade(x)]}</span>
   <br /><span class="small numbers">{t.internet.idle(ms(x.idle_ms))}</span><br /><span class="small numbers">{t.internet.loaded(ms(Math.max(0, x.down_ms - x.idle_ms)), ms(Math.max(0, x.up_ms - x.idle_ms)))}</span>

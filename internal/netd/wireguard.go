@@ -139,6 +139,7 @@ func (d *Daemon) publicHost(c *config.Config, server *config.WireGuard) (host, n
 	if h := server.Host; h != "" {
 		return h, ""
 	}
+	name := c.DynDNSHost(server.On)
 	for _, w := range c.WANs {
 		a := w.Address
 		if w.Addressing != "static" {
@@ -148,12 +149,18 @@ func (d *Daemon) publicHost(c *config.Config, server *config.WireGuard) (host, n
 			continue
 		}
 		ip := a.Addr()
+		if behind := ip.IsPrivate(); name != "" && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+			if !behind {
+				return name, ""
+			}
+			return name, fmt.Sprintf("This router is behind another router. Forward UDP port %d there to %s.", server.Port, ip)
+		}
 		if ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
 			return ip.String(), fmt.Sprintf("The file uses %s, an address behind another router. Forward UDP port %d there to this router, and enter its internet address or name as the address of the server.", ip, server.Port)
 		}
 		note := ""
 		if w.Addressing != "static" {
-			note = "The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS) is better."
+			note = "The file uses the internet address the router has now. Most providers change it now and then: a name that follows it (dynamic DNS, on the page Internet) is better."
 		}
 		return ip.String(), note
 	}

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/comfuzio/thermopylae-os/internal/dyndns"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 )
 
@@ -37,6 +38,8 @@ type Config struct {
 	Countries *Countries     `json:"countries,omitempty"` // see countries.go
 	DNS       DNS            `json:"dns,omitzero"`
 	Alerts    Alerts         `json:"alerts,omitzero"`
+	// DynDNS are names that follow the router's internet address, see dyndns.go.
+	DynDNS []dyndns.Name `json:"dyndns,omitempty"`
 
 	Packages  []Package     `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale    `json:"tailscale,omitempty"`
@@ -753,6 +756,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.validateAlerts()...)
+	errs = append(errs, c.validateDynDNS()...)
 	errs = append(errs, c.validateBlocking(nets)...)
 	errs = append(errs, c.validateCountries(nets)...)
 	errs = append(errs, c.validateDisks()...)

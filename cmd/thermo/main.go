@@ -414,6 +414,12 @@ func runNetd([]string) error {
 				return string(f), err
 			}
 			return netd.OpenSettings([]byte(q.File), q.Password)
+		case "outside":
+			var wan string
+			if err := decode(&wan); err != nil {
+				return nil, err
+			}
+			return d.Outside(wan)
 		case "queue-test":
 			var a netd.QueueTestArgs
 			if err := decode(&a); err != nil {

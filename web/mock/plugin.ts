@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 import type { Files } from '../src/lib/files.ts'
 import type { SpeedTest } from '../src/lib/speed.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { DynDNSState, SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
 export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; unifi?: string;
   reset?: boolean
@@ -435,6 +435,16 @@ class Router {
   }
   /** The speed test server. */
   speed = { on: [] as string[], until: 0 }
+  named = new Map<string, string>()
+  /** Dynamic DNS. The password "wrong" is refused. */
+  names(): DynDNSState[] {
+    return (this.config.dyndns ?? []).map((n) => {
+      if (this.wrong.has(n.host)) return { host: n.host, state: 'refused', wan: 'wan1', error: 'the service does not accept the login' }
+      if (!this.named.has(n.host)) this.named.set(n.host, new Date(Date.now() - 86_400_000).toISOString())
+      return { host: n.host, state: 'ok', wan: n.wan ?? 'wan1', ipv4: '203.0.113.7', ...(n.ipv6 ? { ipv6: '2001:db8::7' } : {}), updated: this.named.get(n.host)! }
+    })
+  }
+  wrong = new Set<string>()
   speedTest(): SpeedTest {
     const places = [...this.config.networks.filter((n) => n.kind !== 'containers').map((n) => ({ id: `network:${n.name}`, name: n.name, address: n.address.split('/')[0]! })),
       ...(this.config.wireguard ?? []).filter((w) => !w.off).map((w) => ({ id: `wireguard:${w.name}`, name: w.name, address: w.range!.replace(/\d+\/\d+$/, '1') }))]
@@ -620,6 +630,12 @@ class Router {
       if (c.type === 'email') s.target = mailTarget(c)
       this.secrets.set(c.name, s)
     }
+    for (const n of hidden.dyndns ?? []) {
+      if (n.password === 'wrong') this.wrong.add(n.host)
+      else if (n.password && n.password !== 'hidden') this.wrong.delete(n.host)
+      if (n.password) n.password = 'hidden'
+      if (n.url) n.url = 'hidden'
+    }
     if (hidden.wireguard) this.wireguard(hidden)
     if (hidden.zabbix) hidden.zabbix.key = 'hidden'
     for (const w of hidden.wans) {
@@ -792,6 +808,11 @@ export function mock(): Plugin {
       return send(204)
     }
     switch (key) {
+      case 'GET /api/dyndns': return send(200, r.names())
+      case 'POST /api/dyndns/update':
+        if (!r.config.dyndns?.some((n) => n.host === body.host)) return fail(422, `the running configuration does not have the name ${body.host}`)
+        r.named.set(body.host, new Date().toISOString())
+        return send(204)
       case 'GET /api/speed-server': return send(200, r.speedTest())
       case 'POST /api/speed-server':
         if (body.on.length && !(body.minutes >= 1 && body.minutes <= 240)) return fail(422, 'minutes must be 1 to 240')
