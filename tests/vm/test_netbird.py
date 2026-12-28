@@ -12,7 +12,7 @@ WORK, ROOT, KEYS = "/work/vm/netbird", "/work/vm/netbird-server", "/work/keys"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VERSION = re.search(r"^version=(\S+)$", open(f"{REPO}/packages/netbird/recipe").read(), re.M)[1]
 # The server, from the same tag as the client. go.sum checks its modules.
-SERVER_COMMIT = {"0.86.0": "238c80ebf915cd3492dd06eac0d2db18592d8590"}[VERSION]
+SERVER_COMMIT = {"0.86.1": "dbbf6a730b75af45b6b62b0805b5ed6b14f14048"}[VERSION]
 sh = lambda *a, **k: subprocess.run(a, check=True, **k)
 
 for d in (WORK, ROOT): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
