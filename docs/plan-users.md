@@ -1,6 +1,6 @@
 # Plan: users with rights, two-factor sign-in, and a log of who did what
 
-**Status: a plan for v0.2.2, with [questions for the owner](#questions-for-the-owner). Nothing here is built.** What it says about today was read in the code on 24 and 28 December 2026.
+**Status: a plan for v0.2.2, and the owner has [decided the open questions](#decisions). Nothing here is built.** What it says about today was read in the code on 24 and 28 December 2026.
 
 | Part | What you get |
 |---|---|
@@ -184,7 +184,7 @@ After going back to an older version of the router, the log stays where it is an
 | The phone and the recovery codes | Another administrator turns it off for you, and you set it up again |
 | The same, and there is no other administrator | On the console, or over SSH with your key: `sudo thermo user two-factor off NAME` |
 | The password | Another administrator sets a new one: `sudo passwd NAME` |
-| The password, and there is no other administrator | Today: install again and load your settings file. An SSH key does not help, because `sudo` asks for the password. See question 5 |
+| The password, and there is no other administrator | Today: install again and load your settings file. An SSH key does not help, because `sudo` asks for the password. See decision 5 |
 
 There is no way back by mail or through us, and the cloud can never turn it off. Whoever could do that could also get in.
 
@@ -209,7 +209,7 @@ sudo thermo user two-factor off NAME
 sudo thermo activity [--user NAME] [--since 7d]
 ```
 
-**Scripts that use the API** sign in with name and password today. For an account with a second factor that no longer works. Until there are access keys for scripts (question 7), they need an account of their own without one, with the smallest role that does.
+**Scripts that use the API** sign in with name and password today. For an account with a second factor that no longer works. Until there are access keys for scripts (decision 7), they need an account of their own without one, with the smallest role that does.
 
 ## The cloud
 
@@ -243,17 +243,19 @@ An update from 0.2.1, and from 0.2.0, must keep today's administrators as they a
 - Protection against someone who takes over the web server, or who has the disk.
 - Safety from a false website that asks for password and code at the same time. Only passkeys give that.
 
-## Questions for the owner
+## Decisions
 
-1. **Are three roles right?** Suggestion: yes, viewer, operator and administrator.
-2. **May an operator change the configuration?** Suggestion: no. Whoever may do that can give themselves everything else.
-3. **May a viewer see all devices and how much they use?** Suggestion: yes, with a clear sentence when you create one. The other way is a viewer who only sees whether the router and the internet work.
-4. **Should administrators have to use two factors?** Suggestion: no, but the setup and the dashboard recommend it once.
-5. **Should the console offer a way back for a lost password?** Suggestion: not in v0.2.2. It would let anybody with a screen and keyboard in. If you want it, it should need a restart and send an alert, and it needs its own plan.
-6. **Should SSH ask for a code as well?** Suggestion: no, keys only, and a hint about security keys.
-7. **Access keys for scripts, with a role and an end date?** Suggestion: yes, right after this, together with the requests for WireGuard devices that a company asked for.
-8. **Passkeys?** Suggestion: later, once a router can have a name with a real certificate.
-9. **How long should the log be kept?** Suggestion: 90 days, and 7 to 365 can be chosen.
-10. **Should VPN connections be recorded from the start?** Suggestion: no, one switch turns them on. Changes and sign-ins are recorded from the start.
-11. **May an administrator clear the log?** Suggestion: yes, only the whole log, and it leaves an entry and sends an alert.
-12. **Is the copy for a log server part of v0.2.2?** Suggestion: yes. It is what companies ask for, and the only real protection against an administrator who tidies up.
+The owner decided these on 28 December 2026.
+
+1. **Three roles:** viewer, operator and administrator.
+2. **An operator cannot change the configuration.** Whoever may do that can give themselves everything else.
+3. **A viewer sees all devices and how much they use.** The page says so clearly when you create one.
+4. **Administrators don't have to use two factors.** The setup and the dashboard recommend it once.
+5. **The console offers no way back for a lost password** in v0.2.2. It would let anybody with a screen and keyboard in. If it comes, it needs a restart, sends an alert, and gets its own plan.
+6. **SSH asks for no code.** Keys only, with a hint about security keys.
+7. **Access keys for scripts**, with a role and an end date, come right after this, together with the requests for WireGuard devices that a company asked for.
+8. **Passkeys come later**, once a router can have a name with a real certificate.
+9. **The log is kept for 90 days**, and 7 to 365 can be chosen.
+10. **VPN connections are not recorded from the start.** One switch turns that on. Changes and sign-ins are recorded from the start.
+11. **An administrator may clear the log**, only the whole of it. That leaves an entry and sends an alert.
+12. **The copy for a log server is part of v0.2.2.** It is what companies ask for, and the only real protection against an administrator who tidies up.
