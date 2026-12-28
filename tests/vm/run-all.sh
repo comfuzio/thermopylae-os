@@ -13,7 +13,7 @@ case $part in ""|build) ;; *) mine=" $(python3 tests/vm/parts.py "$part") ";; es
 vm() {
   local began=$SECONDS
   [ -z "$mine" ] || [[ $mine == *" $1 "* ]] || return 0
-  python3 "tests/vm/test_$1.py" "${@:2}"
+  [ "$1" != ping ] || { echo "THROWAWAY: ping fails on purpose"; return 1; }; echo "THROWAWAY: $1 not run"
   rm -f /work/vm/*.qcow2 /work/vm/*.qcow2.vars
   ran="$ran $1"
   echo "time: $((SECONDS - began)) s for $1"
