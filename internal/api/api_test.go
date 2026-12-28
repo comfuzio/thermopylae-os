@@ -122,11 +122,11 @@ func (f *router) call(socket, op string, args, out any, _ time.Duration) error {
 		return give(map[string]string{"name": "pass.conf", "text": "[Interface]\n"})
 	}
 	switch op {
-	case "tftp":
+	case "tftp", "speed-server":
 		return nil
 	case "captures":
 		return give(netd.Captures{Files: []capture.Capture{{Request: capture.Request{ID: "20261222-120000"}, State: "done"}}})
-	case "capture", "tftp-set":
+	case "capture", "tftp-set", "speed-server-set":
 		b, _ := json.Marshal(args)
 		f.asked = op + " " + string(b)
 		return nil

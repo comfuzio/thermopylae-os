@@ -28,6 +28,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/loop"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
+	"github.com/comfuzio/thermopylae-os/internal/speed"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
@@ -518,7 +519,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c) + speedPort(c, speed.Read(speed.WishFile), time.Now())); err != nil {
 		return err
 	}
 	d.fast = ""

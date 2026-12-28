@@ -10,6 +10,8 @@ func TestTools(t *testing.T) {
 	b.want(401, "GET", "/api/tools", "")
 	b.want(401, "POST", "/api/tools", "{}")
 	b.want(401, "POST", "/api/report", "{}")
+	b.want(401, "GET", "/api/speed-server", "")
+	b.want(401, "POST", "/api/speed-server", "{}")
 	b.want(204, "POST", "/api/login", right)
 	if s := b.want(200, "GET", "/api/tools", ""); strings.TrimSpace(s) != `{"last":null}` {
 		t.Error(s)
@@ -23,6 +25,12 @@ func TestTools(t *testing.T) {
 	if f.asked != "tool-stop" {
 		t.Error(f.asked)
 	}
+	b.want(200, "GET", "/api/speed-server", "")
+	b.want(204, "POST", "/api/speed-server", `{"on":["network:lan"],"minutes":15}`)
+	if f.asked != `speed-server-set {"on":["network:lan"],"minutes":15}` {
+		t.Error(f.asked)
+	}
+	b.want(400, "POST", "/api/speed-server", `{"port":22}`)
 	for body, want := range map[string]string{`{}`: "report true", `{"hide":true}`: "report true", `{"hide":false}`: "report false"} {
 		if b.want(200, "POST", "/api/report", body); f.asked != want {
 			t.Error(body, f.asked)

@@ -297,6 +297,15 @@ One tool at a time. `via` is the way out, `wan:NAME` or `vpn:NAME`; without it, 
 
 The tools run as a user of their own, whose only right is to send and receive raw packets. Only `blocked` runs in the network daemon, because only that may see the firewall.
 
+### `/api/speed-server`
+
+The other end of a speed test: iperf3 on the router, TCP and UDP port 5201, one test at a time.
+
+- `GET` gives `{places, on, until, port, running}`. `places` is where it can be reached: `[{id, name, address}]`, with `id` `network:NAME` or `wireguard:NAME`, and the router's address there. `on` lists the chosen ones, and is empty while it is off.
+- `POST` takes `{on, minutes}`, 1 to 240 minutes. An empty `on` turns it off.
+
+It never opens a port to the internet, and is not part of the configuration: it takes effect at once, is off after a restart, and other changes leave it alone. The firewall closes the port when the time is over, also if the server should still run. It runs as a user of its own without any capability.
+
 ### `/api/report`
 
 What helps others to find a fault, as `sections`: `[{name, text}]`, with `name` one of `system`, `status`, `config`, `history`, `network`, `firewall`, `services`, `warnings`, `log`, `kernel` and `before` (the last warnings before the last restart). The router sends it to nobody, and keeps no copy. `thermo report` makes the same on the console, also while the network daemon does not run.

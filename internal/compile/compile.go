@@ -11,6 +11,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/speed"
 )
 
 // Files returns the content of a generation directory, by file name.
@@ -70,6 +71,8 @@ func Ruleset(c *config.Config) string {
 		p("  # Servers for encrypted DNS. thermo-netd fills these sets from the list.")
 		p("  set bypass4 { type ipv4_addr; flags interval; auto-merge; }\n  set bypass6 { type ipv6_addr; flags interval; auto-merge; }")
 	}
+	p("  # Where the speed test server can be reached. thermo-netd fills this, for a while.")
+	p("  set speed_ifs { type ifname; flags timeout; }")
 	p("  # IPv6 prefixes come from the providers. thermo-netd fills these sets as they arrive.")
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
@@ -282,6 +285,7 @@ func Ruleset(c *config.Config) string {
 	if devs := c.ZabbixDevs(); len(devs) > 0 {
 		p("    iifname { %s } ip saddr %s tcp dport %d accept", quote(devs), c.Zabbix.Server, config.ZabbixPort)
 	}
+	p("    iifname @speed_ifs meta l4proto { tcp, udp } th dport %d accept", speed.Port)
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
