@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<!-- Made by web/build-site.ts from web/changelog.html, release/notes and server/changes.txt. Change it there. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Changelog of thermopylae-os</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="What is new in each version of thermopylae-os, the free router and firewall system, and on its website.">
+<link rel="icon" href="/icon.svg">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
+  --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --go: #f2662b; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+h1 { font-size: clamp(34px, 5.4vw, 52px); line-height: 1.05; letter-spacing: -.02em; }
+h2 { font-size: clamp(26px, 3.4vw, 36px); line-height: 1.1; letter-spacing: -.015em; }
+h3 { font-size: 20px; line-height: 1.3; margin-top: 30px; } .text > h3:first-child { margin-top: 4px; }
+a { color: var(--blue); } p, li { max-width: 72ch; overflow-wrap: break-word; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); }
+header a, .jump a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; } nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+main { max-width: 1100px; margin: 0 auto; padding: clamp(20px, 3vw, 40px) max(5vw, 16px) 60px; }
+.lead { margin-top: 16px; font-size: 19px; color: var(--soft); } .jump { margin-top: 12px; font-weight: 600; }
+section { display: grid; grid-template-columns: 190px 1fr; gap: 16px 40px; border-top: 1px solid var(--line); margin-top: 40px; padding-top: 32px; scroll-margin-top: 8px; }
+.side { position: sticky; top: 24px; align-self: start; } .side p { margin-top: 6px; color: var(--soft); } .next .side p { color: var(--ink); font-weight: 600; }
+.text > p + p { margin-top: 14px; } .text > p + ul { margin-top: 18px; } ul { padding-left: 1.1em; margin-top: 10px; } li { margin-top: 10px; }
+a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
+footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); padding: 28px max(5vw, 16px) 40px; } footer p { margin: 0 auto; max-width: 1012px; }
+@media (max-width: 760px) { section { grid-template-columns: 1fr; } .side { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
+  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/" aria-current="page">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav>
+</header>
+<main>
+  <h1>Changelog</h1>
+  <p class="lead">What is new in each version, and on this website. Your router shows the same notes before it installs an update.</p>
+  <nav class="jump" aria-label="On this page">
+    <a href="#v0.2.1">0.2.1</a>
+    <a href="#v0.2.0">0.2.0</a>
+    <a href="#v0.1.0">0.1.0</a>
+    <a href="#website">Website</a>
+  </nav>
+<section id="v0.2.1" class="next">
+<div class="side"><h2>0.2.1</h2><p>Not released yet</p></div>
+<div class="text">
+<p>What is finished so far. It can still change until this version is released.</p>
+<h3>New</h3>
+<ul>
+<li><b>Game cache:</b> the router keeps downloads of games and Windows updates, and gives them to the next PC that wants them as fast as your network is. Set it up on the page Game cache, which also explains how it works. Keep everything it can, only games, only Windows updates, or your own choice. It runs LanCache in a container, on x86-64 only. If it fails, games come from the internet as before. The first download is not faster, and what a service sends encrypted cannot be kept.</li>
+<li><b>Load games ahead:</b> ask for a game from your phone over your VPN, and your PC gets it from the router when you are home. For Steam, Epic Games and Battle.net, with programs of tpill90. Steam and Epic Games need a login once, in a terminal of the router.</li>
+<li><b>Controllers for access points and switches:</b> UniFi (UniFi OS Server, with UniFi Network 11) and Omada run on the router, in a container, and their devices find them by themselves. Set them up on the page Controllers. The router downloads images made by the community; neither maker is connected with us. A router with 8 GB of memory has room for one of the two. Tried without real access points so far.</li>
+<li><b>Countries:</b> choose from which countries each port forward and WireGuard server can be reached, and which countries a network cannot reach. See whom it refused, and in which country an address is. The data is IP Geolocation by DB-IP (<a target="_blank" rel="noopener" href="https://db-ip.com">db-ip.com</a>), fetched once a month and only if you use it. It is a filter, not a proof: anybody can use a VPN in a country you allow.</li>
+<li><b>Addresses from your provider, in Settings &gt; Tools:</b> paste the network file of your Proxmox VE host, and get it back with what the router needs. With a single public address, every port goes to the router, except those that the host keeps. Extra addresses or a subnet can follow later. The list says which cannot be used and why, and shows what arrives for each. Each address can have port forwards of its own, and devices and networks can go out with one.</li>
+<li><b>Files for devices:</b> IP phones, switches and access points can fetch their settings and firmware from the router, over TFTP. You upload the files in the web interface, choose which networks may have them, and see who asked for which file and why it did not work. DHCP tells the devices where to ask. It is off until you turn it on. Not tried with a real phone yet.</li>
+<li><b>Zabbix agent, as an optional package:</b> your own Zabbix server watches the router, with a template that the router gives you. It sees connections, VPNs, ports, services, temperature, memory and waiting updates, and cannot change or run anything. Tried with Zabbix 7.0 and 8.0.</li>
+<li>DNS blocking and the game cache have their own buttons in the main menu.</li>
+<li>A second disk for the data of containers. A new, blank one is taken into use by itself. If anything is on it, the router shows what, and asks: use it, erase it, or leave it alone. It never offers the disk it runs on. If the disk is missing or pulled out, routing goes on, and only the containers that need it wait.</li>
+<li>Fixed IPv6 subnets, as Hetzner and other hosts of servers give them: enter the subnet under Internet, IPv6. The tool for Proxmox VE writes both sides.</li>
+<li><b>Suricata:</b> torrents, Tor, games and chat can each be off, told, or stopped. Tor is now off at first; six rules told about it before.</li>
+<li>Suricata can leave devices and networks alone. In IPS mode, their traffic no longer waits for it.</li>
+<li>Suricata in IPS mode never touches VPN tunnels of your devices: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. The router's own VPNs and its page never went through it.</li>
+<li><b>Speed test server, in Settings &gt; Tools:</b> the router runs iperf3 for a while, and the page has the commands for Windows, Mac and Linux. It shows how fast your cable or Wi-Fi to the router is. You choose the networks that reach it, never the internet.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.</li>
+<li>Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.</li>
+</ul>
+</div>
+</section>
+<section id="v0.2.0">
+<div class="side"><h2>0.2.0</h2><p><time datetime="2026-12-25">25 December 2026</time></p></div>
+<div class="text">
+<p>The first public version of thermopylae-os, an operating system that turns a small computer into your router. It has a firewall, separate networks, DHCP, DNS and VPN, for IPv4 and IPv6, over one or several internet connections. You set it up on the console, then use the web interface. A change that nobody confirms is undone after 60 seconds. Updates are installed only when you say so, and if a new version does not start, the old one comes back.</p>
+<p>EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. Everything here was tested automatically, most of it in virtual machines, with pretend providers and pretend VPN services. On real hardware, only test versions ran, on one mini PC and one Proxmox server. The version for ARM computers (arm64) has only been installed and started in an emulator so far, never on a real ARM computer.</p>
+<p>This is not a finished product. It comes as it is, without any warranty, and you use it at your own risk. If your telephone runs through this router, keep another way to call for help. This version is supported until 31 July 2027. After that it keeps working, but problems are no longer fixed in it: please update before.</p>
+<h3>Security</h3>
+<ul>
+<li>More than one try at a time to guess the password is refused, for each address. Very many or very slow requests can no longer use up the memory of the web interface.</li>
+<li>Names on the internet that point to this router, to your networks or to other private addresses are not answered in any form, also over IPv6.</li>
+<li>The keys that sign updates can be replaced and withdrawn. Routers follow the new ones by themselves.</li>
+<li>A new firewall rule also cuts the open connections it refuses, at once, and leaves the others alone. The same happens when you remove a port forward, and when a change is undone.</li>
+<li><b>&quot;Under attack?&quot;:</b> one button cuts every connection except that of the device you press it on, which then reaches only the router. This lasts until you end it, also through a restart. It cannot stop a flood that fills your internet line. We tried it on a real router, over NetBird and WireGuard.</li>
+</ul>
+<h3>New</h3>
+<ul>
+<li><b>WireGuard servers:</b> your phone or laptop reaches home from anywhere. You can have several, each with its own port, keys and devices. For each device you choose what it reaches: only the router, some networks, or everything and the internet through home. It gets a QR code or a file, and can be turned off without losing its keys.</li>
+<li>The router watches these servers. It cuts off a flood of packets from strangers, and tells you about it. It also tells when a device connects from a network it never used before.</li>
+<li>Alerts, when an internet connection or a VPN fails or comes back, when a change is undone, when a port keeps losing its link, and more. You see them in the web interface, and get them by Discord, Telegram, email or as notifications of your browser. You choose which, for each of them.</li>
+<li>The dashboard shows processor, memory and temperature, whether all services run, who tried to get in, which containers the internet can reach, and which devices use the most traffic. It never keeps with whom a device talked.</li>
+<li>Load, traffic and latency figures survive a restart. You choose for how many days they are kept, and can clear them.</li>
+<li>Start, stop and restart the parts of the router from the dashboard, or with &quot;thermo service&quot;.</li>
+<li>The Devices page groups devices by network, and shows the devices of each VPN: WireGuard server, Tailscale, NetBird and ZeroTier. ZeroTier does not tell the router who else is in a network, so its list shows only members that talked to the router lately.</li>
+<li>NetBird connects to a device only when it is needed. While you look at the Devices page, the router asks such devices whether they are there, instead of calling them offline.</li>
+<li>One click copies any IP or MAC address on that page.</li>
+<li>Block ads and other unwanted names, for each network, with lists you choose. You can pause it, and allow single names.</li>
+<li>Your own DNS server, such as a Pi-hole. Then nobody else is asked.</li>
+<li><b>Suricata, as an optional package:</b> it looks for known attacks and malware in your traffic, and tells you. If you like, it also stops them. That costs speed, and we have not measured yet how much on real hardware.</li>
+<li>ZeroTier, as an optional package.</li>
+<li>Tailscale and NetBird side by side. Both use the same range of addresses, so the router says when they clash, and gives Tailscale a free part of it with one click.</li>
+<li><b>CrowdSec:</b> block an address by hand, unblock one at once, and join its console.</li>
+<li><b>Containers:</b> small services on the router itself, in a network of their own behind the firewall. A docker-compose file can be read in.</li>
+<li><b>Smart queues:</b> calls and games stay quick while somebody downloads. They are for connections with a known speed, which you enter.</li>
+<li>Latency, jitter and loss of each connection, now and in the past.</li>
+<li>The speed of each port, with a hint when a bad cable makes it slow.</li>
+<li><b>Several ports as a switch:</b> a loop between two cables is found and stopped.</li>
+<li>Your provider's TV on your own devices, without the provider's box.</li>
+<li><b>Tools to find a fault:</b> ping, route, DNS, ports, devices in a network, recording traffic for Wireshark, and &quot;Why is this blocked?&quot;.</li>
+<li>A report for whoever helps you, without passwords and keys. You read it first, and the router sends it to nobody.</li>
+<li>A settings file, encrypted with your own password, for a reinstall or a new router.</li>
+<li>A terminal in the web interface, for administrators. It is off until you allow it. An alert tells you whenever somebody opens it.</li>
+<li>An assistant that explains the router and proposes changes. It is off, and needs a key of an AI provider or a model of your own. You see what is sent before it is sent, and it never changes anything itself. We tested it with a pretend provider only.</li>
+<li>What changed in a version is shown before you install it, also for the versions you skipped.</li>
+<li>The web interface can be translated. So far there is only English: if you would like to help with your language, see CONTRIBUTING.md.</li>
+<li>See what you changed in /etc, and go back, with &quot;thermo etc&quot;.</li>
+<li>More ready-made address lists, for services that check your website and for webhooks.</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+<li>Names on the internet that point to an address from 100.64.0.0 to 100.127.255.255 are no longer answered, as before for other private addresses. Providers and VPNs such as Tailscale use these addresses. If you reach a device that way, use its address instead of the public name.</li>
+<li>Connections that the firewall has let through take a shorter way through the router. You can turn this off under Settings, System.</li>
+<li>VPN has its own place in the menu. On a phone, more pages are under &quot;More&quot;.</li>
+<li>Addresses used twice, by networks, connections and VPNs, are refused with a message that names both.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>An internet connection whose cable or card failed for a moment comes back by itself.</li>
+<li>NetBird logs in again by itself if its server could not be reached while the router started.</li>
+<li>When a provider takes back an IPv6 prefix, the networks keep IPv6 from another provider.</li>
+<li>A router whose clock is slightly behind can install updates.</li>
+<li>The web interface opens when the disk is full.</li>
+<li>After an update, the firewall uses the rules of the new version at once.</li>
+<li>Setup with cloud-init waits for the network cards, and makes no account that nobody asked for.</li>
+</ul>
+</div>
+</section>
+<section id="v0.1.0">
+<div class="side"><h2>0.1.0</h2><p>Never published</p></div>
+<div class="text">
+<p>The first version. It was used for tests only and was never published. EARLY ACCESS: not for production, and not as your only router. Keep your old router ready. It was tested in virtual machines, on one Proxmox server, and for a short time on one mini PC.</p>
+<ul>
+<li>Setup on the console, then the web interface.</li>
+<li>Internet over DHCP, static addresses and PPPoE, with several connections shared or as backup.</li>
+<li>IPv4 and IPv6, networks (VLANs), DHCP, DNS, firewall rules and port forwards.</li>
+<li>WireGuard connections to a VPN provider, with a kill switch.</li>
+<li>A change that nobody confirms is undone after 60 seconds.</li>
+<li>Updates from the web interface, installed only when you say so. If a new version does not start, the old one comes back.</li>
+<li><b>Optional packages:</b> Tailscale, NetBird and CrowdSec.</li>
+<li>This version is supported until 31 July 2027. After that it keeps working, but problems are no longer fixed in it: please update before.</li>
+<li>The router can be linked to our cloud, to see and update it from anywhere. This is optional, and the cloud is not open yet.</li>
+<li>This is not a finished product. It comes as it is, without any warranty, and you use it at your own risk. If your telephone runs through this router, keep another way to call for help.</li>
+</ul>
+</div>
+</section>
+<section id="website">
+<div class="side"><h2>Website</h2><p>What changed on this site</p></div>
+<div class="text">
+<h3><time datetime="2026-12-28">28 December 2026</time></h3>
+<ul>
+<li>This changelog, for the versions and for the website.</li>
+</ul>
+<h3><time datetime="2026-12-27">27 December 2026</time></h3>
+<ul>
+<li><b>Proxmox network tool:</b> paste the network file of a Proxmox VE server, and get it back so that a router in a virtual machine receives every port of one public address. Extra addresses, subnets and IPv6 can be used too.</li>
+<li>The tool has steps for OPNsense, pfSense, OpenWrt, MikroTik, VyOS and thermopylae-os, and its own place on the main page.</li>
+</ul>
+<h3><time datetime="2026-12-25">25 December 2026</time></h3>
+<ul>
+<li>Version 0.2.0 can be downloaded.</li>
+<li>Pictures in the dark theme, with the pages for devices, latency and ports, and one from a phone.</li>
+</ul>
+<h3><time datetime="2026-12-24">24 December 2026</time></h3>
+<ul>
+<li>Pictures of a real router instead of an example.</li>
+<li>WireGuard servers, alerts and ZeroTier moved to &quot;Working today&quot;.</li>
+</ul>
+<h3><time datetime="2026-12-21">21 December 2026</time></h3>
+<ul>
+<li>Internet, telephone and TV on one port, with a drawing.</li>
+<li>The page says clearly that there is no warranty, and what was only tested in a lab.</li>
+</ul>
+<h3><time datetime="2026-12-18">18 December 2026</time></h3>
+<ul>
+<li>The first draft of this website.</li>
+</ul>
+</div>
+</section>
+</main>
+<footer><p>All versions before 1.0 are early access: not for production, and not as your only router. Every single change is <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/commits/main">on GitHub</a>.</p></footer>
+</body>
+</html>
