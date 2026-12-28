@@ -273,7 +273,7 @@ If one key of the old generation is lost, sign with the other: `release/rotate-k
 
 ## Optional packages
 
-They're signed the same way, but not with every release: only when a package gets a new version. On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with the key file open at `/mnt/keys` and the directory in `/tmp/release/packages`:
+They're signed the same way, but not with every release: only when a package gets a new version. `release/make packages` does all of it with YubiKey two. By hand, offline: On a machine with internet, `packages/build /tmp/packages` downloads and checks them, without a key. Compare `CONTENT` with a second person's, or with a second computer's, and write down its SHA-256. Carry the directory over, check that hash again, and prepare the offline computer as above. Then, with the key file open at `/mnt/keys` and the directory in `/tmp/release/packages`:
 
 ```
 docker run --rm --network none --tmpfs /tmp/keys:rw,size=16m,mode=0700 \

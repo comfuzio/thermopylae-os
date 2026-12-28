@@ -25,7 +25,7 @@ try:
     vm.p.expect(rb"admin@[^\n]*\$ ", timeout=30); vm.p.sendline(b"sudo thermo status"); say(rb"assword[^\n]*: ", PASSWORD)
     vm.p.expect(rb"wan1 +10\.0\.2\.\d+/24 +(up|down)", timeout=30); print(vm.p.after.decode())
     if os.environ.get("SECURE_BOOT") == "yes":
-        vm.p.sendline(b"bootctl status 2>/dev/null | grep -i 'secure boot'"); vm.p.expect(rb"Secure Boot: enabled[^\n]*", timeout=30); print(vm.p.after.decode())
+        vm.p.sendline(b"bootctl status 2>/dev/null | grep --color=never -i 'secure boot'"); vm.p.expect(rb"Secure Boot: enabled[^\n]*", timeout=30); print(vm.p.after.decode())
     vm.p.sendline(b"sudo thermo ssh-key; stat -c '%A %U' .ssh/authorized_keys .ssh"); vm.p.expect(rb"ssh-ed25519  SHA256:\S+  test\s+-rw------- admin\s+drwx------ admin", timeout=30)
     vm.p.sendline(b"exit")
     vm.p.expect(rb"thermopylae login: ", timeout=60)

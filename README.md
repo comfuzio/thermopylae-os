@@ -306,7 +306,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 
 ## Signing keys
 
-`build/genkeys.sh` creates **development** keys in the build container's volume. Anyone with that volume can sign images, so never ship what it signs. Release keys have to be created offline and passed in with `KEYS_DIR` and `CI_RELEASE=1`.
+`build/genkeys.sh` creates **development** keys in the build container's volume. Anyone with that volume can sign images, so never ship what it signs. Release keys are made on an offline computer and kept in YubiKeys: see [signing releases](release/README.md).
 
 In VMs with blank firmware variables, our Secure Boot certificates are enrolled automatically. On bare metal, install with Secure Boot off, then enroll them once by hand: see [Secure Boot on a real computer](docs/secure-boot.md).
 

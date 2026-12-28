@@ -75,7 +75,7 @@ Connections that are already up should survive the short stop, as they run direc
 
 **Exact versions.** The configuration names a version, and the router stores the digest of the image that it got for it. A tag that is changed later cannot bring in something else unnoticed.
 
-**The client** is a package that we check and sign offline, so it cannot follow every release. That stays, as it runs on the router itself and not in a container. The trial must show how far client and server may be apart.
+**The client** is a package that we check and sign ourselves, so it cannot follow every release. That stays, as it runs on the router itself and not in a container. The trial must show how far client and server may be apart.
 
 ## Safety
 
