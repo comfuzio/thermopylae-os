@@ -21,7 +21,7 @@ release\make 0.2.1          on Windows, in PowerShell or cmd
 release/make 0.2.1          elsewhere, or in Git Bash
 ```
 
-It asks for the PIN of the YubiKeys once for each, and for a touch for every signature: about 6 for each architecture. Then:
+It asks for the PIN of the YubiKeys once for each, and for a touch for every signature: 5 for each architecture. After a longer pause it waits until you press Enter, and a touch that came too late can be repeated. Then:
 
 1. it checks that the tag is on `main`, that the whole CI run for it is green, and that the build it fetches has the hash in CI's log;
 2. it signs in the build container, with the scripts of the tag. The container never sees a key: it puts what has to be signed into a folder, and `release/yubikey` has the YubiKey sign it;

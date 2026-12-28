@@ -113,6 +113,10 @@ sign_here() {
 		agent "SCD RESET" || true
 	done
 	signed=$((${signed:-0} + 1))
+	# It blinks for some seconds only. After a long pause, wait until somebody looks.
+	if [ $((SECONDS - ${last:-0})) -gt 20 ]; then
+		read -rp $'\a'"Ready for the next signatures? Press Enter. " _ < /dev/tty
+	fi
 	echo "Signature $signed ($1): touch the YubiKey when it blinks."$'\a' >&2
 	if [ "$1" = updates ]; then
 		gpg --homedir "$(path "$home")" --batch --quiet --import "$(path "$public/import-pubring.pgp")" 2>/dev/null
@@ -120,7 +124,8 @@ sign_here() {
 		gpg --homedir "$(path "$home")" --yes --quiet --trust-model always --local-user "$(fpr_of "$public")!" --detach-sign -o "$(path "$3")" "$(path "$2")"
 	else
 		rsa_at "$at" "$2" "$3" || { why >&2; return 1; }
-	fi
+	fi || return 1
+	last=$SECONDS
 }
 
 check() {
