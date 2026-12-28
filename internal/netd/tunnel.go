@@ -42,3 +42,15 @@ func (d *Daemon) checkTunnel(c *config.Config) {
 	}
 	d.mu.Unlock()
 }
+
+// tunnelStatus follows the configuration at once: the last answer may belong to
+// one that is gone, and a new tunnel was not asked yet. The caller holds the lock.
+func (d *Daemon) tunnelStatus() *TunnelStatus {
+	if d.cfg == nil || d.cfg.Tunnel == nil {
+		return nil
+	}
+	if d.tunnel == nil {
+		return &TunnelStatus{}
+	}
+	return d.tunnel
+}

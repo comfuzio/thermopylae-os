@@ -302,7 +302,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
-		s.Disks, s.GameCache, s.Controllers, s.Tunnel = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus(), d.tunnel
+		s.Disks, s.GameCache, s.Controllers, s.Tunnel = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus(), d.tunnelStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {

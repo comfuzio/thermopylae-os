@@ -9,7 +9,9 @@ from vm import step
 ROOT = "/work/vm/tunnel"
 shutil.rmtree(ROOT, ignore_errors=True); os.makedirs(ROOT)
 REF = "localhost/thermo-test:1"
-build(f"{ROOT}/v1.tar", REF, "1", user="65532:65532")  # as cloudflared's own image
+TUNNEL = "localhost/thermo-tunnel:1"
+build(f"{ROOT}/v1.tar", REF, "1")
+build(f"{ROOT}/tunnel.tar", TUNNEL, "2", user="65532:65532")  # as cloudflared's own image
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -21,7 +23,7 @@ lab = Lab(sys.argv[1], "tunnel"); vm = lab.vm
 TOKEN = base64.b64encode(json.dumps({"a": "account", "t": "tunnel", "s": "secret"}).encode()).decode()
 conf = copy.deepcopy(CONF)
 conf["networks"] += [{"name": "apps", "kind": "containers", "address": "10.89.0.1/24"}, {"name": "tunnel", "kind": "containers", "address": "10.89.9.1/24"}]
-conf["containers"] = [{"name": "cloudflared", "image": REF, "network": "tunnel", "address": "10.89.9.2", "command": ["tunnel", "run"], "memory_mb": 64},
+conf["containers"] = [{"name": "cloudflared", "image": TUNNEL, "network": "tunnel", "address": "10.89.9.2", "command": ["tunnel", "run"], "memory_mb": 64},
                       {"name": "web", "image": REF, "network": "apps", "address": "10.89.0.2", "memory_mb": 64}]
 # A rule that opens everything: the tunnel must not profit from it.
 conf["firewall"] = [{"from": "any", "to": "any", "action": "accept"}] + conf.get("firewall", [])
@@ -33,10 +35,11 @@ connections = lambda: lab.status().get("tunnel", {}).get("connections")
 try:
     lab.up(); lab.install()
     vm.run(f"thermo apply {lab.write('first', CONF)} && thermo confirm", timeout=120); lab.wans("wan1", "wan2", "wan3")
-    vm.run(f"curl -fsS -o /root/v1.tar http://10.0.2.2:{server.server_port}/v1.tar && podman load -q -i /root/v1.tar", timeout=120)
+    for f in ("v1", "tunnel"):
+        vm.run(f"curl -fsS -o /root/{f}.tar http://10.0.2.2:{server.server_port}/{f}.tar && podman load -q -i /root/{f}.tar", timeout=120)
     apply(conf)
     vm.run("/root/lab dhcp pc", timeout=60)
-    pc = vm.run("ip -n pc -4 -o addr show scope global").split("inet ")[1].split("/")[0]; print("pc", pc)
+    pc = vm.run("ip -c=never -n pc -4 -o addr show scope global").split("inet ")[1].split("/")[0]; print("pc", pc)
 
     step("the program has its token, as the user of its image, and nobody sees it")
     lab.wait("the tunnel", lambda: connections() == 4, 90)
@@ -46,7 +49,7 @@ try:
     assert vm.run("stat -c %a /run/thermopylae/containers/cloudflared.env").split()[-1] == "600"
 
     step("it reaches its service, and nothing else, although a rule allows all")
-    vm.run("ip netns exec pc sh -c 'python3 -m http.server 8123 >/dev/null 2>&1 & echo started'")
+    vm.run("systemd-run -q --unit pc-web ip netns exec pc python3 -m http.server 8123")
     lab.wait("a server on the PC", lambda: vm.run(f"curl -fsS -m 2 -o /dev/null http://{pc}:8123/", check=False)[0] == 0, 20)
     got = dial("10.89.0.2:80", f"{pc}:8123", "10.89.9.1:443", "10.89.9.1:22", "10.0.10.1:443"); print(got)
     assert got.pop("10.89.0.2:80") == "open" and "open" not in got.values(), got
@@ -59,7 +62,7 @@ try:
 
     step("a tunnel that has lost Cloudflare is seen")
     vm.run("systemctl restart thermo-container@cloudflared", timeout=120)
-    lab.wait("not connected", lambda: connections() == 0, 30, )
+    lab.wait("not connected", lambda: connections() == 0, 30)
     lab.wait("connected again", lambda: connections() == 4, 60)
     apply(CONF)
     assert "tunnel" not in lab.status() and "ct-tunnel" not in vm.run("nft list ruleset")
