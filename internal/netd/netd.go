@@ -1,5 +1,5 @@
 // Package netd applies compiled generations to the kernel and keeps the paths
-// to the internet healthy. Routing never depends on the database.
+// to the internet healthy.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package netd
 

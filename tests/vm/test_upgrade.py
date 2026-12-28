@@ -56,6 +56,16 @@ try:
     vm.run("/root/lab triple 837 836"); session = lambda: vm.run("cat /sys/class/net/ppp.2/ifindex; systemctl show -P MainPID thermo-pppoe@wan2"); before = session()
     vm.run(f"thermo apply {lab.write('more', more)} && thermo confirm"); wait("voice", lambda: vm.run("/root/lab who pc 10.99.7.7").splitlines()[-1] == "10.99.0.50", 60)
     assert session() == before and wan2()["up"], "the internet was interrupted"
+
+    step("the database that nothing used does not run any more, and its data stays for the way back")
+    assert vm.run("systemctl list-unit-files 'postgresql*' 'thermo-db*' --no-legend --plain; true").strip() == "", "the database is still there"
+    print(vm.run("systemctl --failed --no-legend --plain; ls -d /var/lib/pgsql/data 2>&1; free -m | sed -n 2p; true"))
+
+    step("back to the old version")
+    vm.run("bootctl set-oneshot thermopylae-os_%s.efi && sync" % was)
+    vm.p.sendline(b"thermo restart"); vm.login(180); s = vm.wait_booted(); print(version(), s)
+    assert version() == was and s == "running", vm.run("systemctl --failed")
+    vm.run("systemctl is-active thermo-health thermo-netd thermo-api"); works()
     print("UPGRADE TEST PASSED")
 finally:
     vm.kill(); caddy.terminate()

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run a project script inside the build container, from any host that has Docker:
-#   build/in-container.sh tests/db/run.sh
+#   build/in-container.sh bash tests/lint.sh
 # Sources are copied in, not mounted: network drives cannot be mounted by Docker
 # Desktop, and Windows mounts would leak wrong file modes into the image.
 set -euo pipefail

@@ -1,7 +1,6 @@
 enable thermo-*.service
 enable thermo-*.timer
 enable thermo-*.socket
-enable postgresql.service
 enable cloud-init-*.service
 enable cloud-config.service
 enable cloud-final.service

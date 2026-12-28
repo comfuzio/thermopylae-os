@@ -2,8 +2,6 @@
 # Runs on the build host with the image at $BUILDROOT.
 set -euo pipefail
 r=$BUILDROOT
-install -d "$r/usr/share/thermopylae/migrations"
-cp "$SRCDIR"/staged/migrations/*.sql "$r/usr/share/thermopylae/migrations/"
 install -m 644 "$SRCDIR/staged/import-pubring.pgp" "$r/usr/lib/systemd/import-pubring.pgp"
 # The generation of keys this image trusts, and the chain to newer ones (internal/keys).
 install -d "$r/usr/share/thermopylae/keys"

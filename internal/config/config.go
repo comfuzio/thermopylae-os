@@ -1,5 +1,5 @@
 // Package config defines the router configuration document and its rules.
-// It mirrors the cfg schema in db/migrations. SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package config
 
 import (
