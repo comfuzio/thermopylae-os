@@ -40,7 +40,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 
 | Area | What it does |
 |---|---|
-| Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
+| Setup | Questions on the console at first boot, then the web interface. Before login, the monitor and the serial port show live figures (processor, memory, storage, disk, traffic), the addresses and the web address. F9 there cuts every connection, after asking |
 | **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, your own TVs can watch the provider's TV, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider, or with a fixed subnet as rented servers have. Each network can be sent through a chosen connection or VPN |

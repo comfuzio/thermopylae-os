@@ -1,4 +1,10 @@
 #!/bin/sh
 # A new router asks its setup questions before it offers a login.
 /usr/bin/thermo setup -first
+# The live screen draws on this terminal and prints the name that was typed.
+# Whatever goes wrong with it, there is a plain login.
+if user=$(/usr/bin/thermo login-screen) && [ -n "$user" ]; then
+  exec /usr/bin/agetty --noissue --nonewline --skip-login --login-options "-p -- $user" "$@"
+fi
+stty sane 2>/dev/null
 exec /usr/bin/agetty "$@"

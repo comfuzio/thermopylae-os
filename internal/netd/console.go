@@ -20,9 +20,13 @@ import (
 
 // The screen before login on the console, on the monitor and the serial port:
 // what someone standing at the router needs. Anyone at the console sees it, so
-// it holds nothing secret, and no device names or client addresses. agetty
+// it holds nothing secret, and no device names or client addresses. "thermo
+// login-screen" shows it below the live figures; agetty, if that fails,
 // shows it from /run/issue.d, where tmpfiles.d links to this file.
 const consoleFile = runDir + "/console.issue"
+
+// ConsoleFile is for the program that shows it.
+const ConsoleFile = consoleFile
 
 // consoleState is everything the screen shows, gathered by Console.
 type consoleState struct {
@@ -118,6 +122,13 @@ func consoleText(s consoleState) string {
 		if n.Management {
 			web = append(web, "https://"+n.Address.Addr().String())
 		}
+	}
+	if e := s.Status.Emergency; e != nil {
+		who := "only the console stays"
+		if e.Keeps.IsValid() {
+			who = "one device stays"
+		}
+		line(red, "Emergency", "since %s every connection is cut, %s. End: thermo emergency off", e.Since.Local().Format("15:04"), who)
 	}
 	if len(web) > 0 {
 		line(green, "Web", "%s", paint(bold, strings.Join(web, "  ")))
@@ -236,6 +247,9 @@ func bootID() string {
 	b, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	return strings.TrimSpace(string(b))
 }
+
+// Version is that of the running system.
+func Version() string { return osVersion() }
 
 func osVersion() string { return osRelease("IMAGE_VERSION") }
 

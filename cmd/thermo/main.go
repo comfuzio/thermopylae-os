@@ -169,7 +169,7 @@ func main() {
 		"cache": cacheCommand, "preload": preloadCommand, "preload-run": preloadRun, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
 		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
-		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
+		"setup": setup, "login-screen": loginScreen, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
 		"export": exportSettings, "import": importSettings, "report": makeReport,
 		"version": func([]string) error { fmt.Println(version); return nil },
