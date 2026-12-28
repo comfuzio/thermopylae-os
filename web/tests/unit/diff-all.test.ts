@@ -52,6 +52,7 @@ const everything: Config = {
   zerotier: [{ name: 'family', id: '8056c2e21c000001', range: '10.147.17.0/24', manage: true, networks: ['lan'] }],
   crowdsec: { community: 'receive', allow: ['192.0.2.7'] },
   suricata: { mode: 'ips', ignore: [2100498], kinds: { torrents: 'stop', tor: 'tell', games: 'stop', chat: 'stop' }, except: { devices: ['02:00:00:00:00:01'], networks: ['lan'] } },
+  zabbix: { server: '10.0.10.5', from: ['lan'], send: true, host: 'Office', key: 'hidden' },
   updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],

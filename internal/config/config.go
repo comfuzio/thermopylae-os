@@ -44,6 +44,7 @@ type Config struct {
 	ZeroTier  []ZeroTierNet `json:"zerotier,omitempty"` // see zerotier.go
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 	Suricata  *Suricata     `json:"suricata,omitempty"`
+	Zabbix    *Zabbix       `json:"zabbix,omitempty"` // see zabbix.go
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go

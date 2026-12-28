@@ -32,6 +32,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
+	"github.com/comfuzio/thermopylae-os/internal/zabbix"
 )
 
 const runDir = "/run/thermopylae"
@@ -547,7 +548,13 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.ips(c)
 	again := d.crowdsecSettings(c)
 	look := d.suricataSettings(c)
+	anew := d.zabbixSettings(c)
 	d.packages(c)
+	if verb := map[bool]string{true: "stop", false: "restart"}[c.Zabbix == nil]; (anew || c.Zabbix == nil) && d.missing["zabbix"] == "" {
+		if err := service(verb, zabbix.Unit); err != nil {
+			log.Print(err)
+		}
+	}
 	if again && d.missing["crowdsec"] == "" {
 		d.guards = nil // "starting", until it answers again
 		if err := service("restart", crowdsecUnit); err != nil {

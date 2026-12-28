@@ -61,6 +61,9 @@ func (d *Daemon) monitor() {
 		}
 		go d.zerotier(ctx, d.cfg)
 	}
+	if d.cfg.Zabbix != nil && d.missing["zabbix"] == "" {
+		go d.reportZabbix(ctx)
+	}
 	if d.cfg.Package("crowdsec") == "" || d.missing["crowdsec"] != "" {
 		d.guards = nil
 	} else {

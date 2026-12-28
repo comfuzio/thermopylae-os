@@ -303,6 +303,8 @@ func packageInstall(args []string) error {
 		fmt.Println("Then join your NetBird network with: thermo netbird login")
 	case "zerotier":
 		fmt.Println("Then add your ZeroTier networks under VPN in the web interface, or to \"zerotier\" in the configuration")
+	case "zabbix":
+		fmt.Println("Then name your Zabbix server under Settings, Zabbix in the web interface, or in \"zabbix\" in the configuration")
 	}
 	return nil
 }
@@ -336,6 +338,8 @@ func packageRemove(args []string) error {
 		c.CrowdSec = nil
 	case "suricata":
 		c.Suricata = nil
+	case "zabbix":
+		c.Zabbix = nil
 	}
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {

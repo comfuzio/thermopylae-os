@@ -78,6 +78,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/crowdsec/block` | `{address, hours}`: an address or a network (at most a /16, or a /32 for IPv6), for 1 to 8760 hours | 204. Blocked at once by hand, and never reported. 422 for your own networks, your providers' gateways, VPN servers and your exceptions |
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
 | `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
+| `GET /api/zabbix/template` | `?active=1`: for an agent that sends by itself | The template to import into Zabbix, as a JSON file |
 | `POST /api/suricata/rules` | | 204: Suricata looks for new rules now |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `POST /api/containers/compose` | `{text, network, config}`: a compose file, the network for containers to use (empty: the first one), and the configuration it is for, such as the draft being edited | `{containers, notes}`: entries for `containers` with free addresses, and what was left out. 422 for what is refused, such as `privileged` or the Docker socket |

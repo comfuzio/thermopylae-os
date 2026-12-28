@@ -80,6 +80,12 @@ var Known = []Info{{
 	Service:  "Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day",
 	License:  "GPL-2.0-only; rules BSD and GPL-2.0",
 	MemoryMB: 500, Unit: "thermo-suricata.service", State: "/var/lib/suricata",
+}, {
+	Name: "zabbix", Title: "Zabbix agent",
+	About:    "Tells your Zabbix server how the router is: its internet connections, VPNs, temperature, space, and updates that wait.",
+	Service:  "Nobody but your own Zabbix server",
+	License:  "AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause",
+	MemoryMB: 15, Unit: "thermo-zabbix.service", State: "/var/lib/zabbix",
 }}
 
 func Find(name string) *Info {

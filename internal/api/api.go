@@ -34,6 +34,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
 	"github.com/comfuzio/thermopylae-os/internal/tftp"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
+	"github.com/comfuzio/thermopylae-os/internal/zabbix"
 )
 
 const (
@@ -422,6 +423,13 @@ func (s *Server) Handler() http.Handler {
 		if read(w, r, &q) {
 			answer(w, nil, s.Call(rpc.NetdAPI, "netbird-login", q.Key, nil, 2*time.Minute))
 		}
+	})
+	// The template holds nothing of this router, only what to ask for.
+	private.HandleFunc("GET /api/zabbix/template", func(w http.ResponseWriter, r *http.Request) {
+		active := r.URL.Query().Get("active") == "1"
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="thermopylae-os-zabbix`+map[bool]string{true: "-active"}[active]+`.json"`)
+		w.Write(zabbix.Template(active))
 	})
 	private.HandleFunc("POST /api/suricata/rules", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, nil, s.Call(rpc.NetdAPI, "suricata-rules", nil, nil, time.Minute))

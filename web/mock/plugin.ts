@@ -178,6 +178,7 @@ class Router {
     zerotier: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    zabbix: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
@@ -363,6 +364,7 @@ class Router {
       { name: 'zerotier', title: 'ZeroTier', about: 'Put this router in ZeroTier networks, to reach it and your networks from anywhere, without opening a port.', service: 'ZeroTier Inc., USA, or your own ZeroTier controller', license: 'MPL-2.0', memory_mb: 30, latest: '1.16.2', size: 2_441_216 },
       { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
+      { name: 'zabbix', title: 'Zabbix agent', about: 'Tells your Zabbix server how the router is: its internet connections, VPNs, temperature, space, and updates that wait.', service: 'Nobody but your own Zabbix server', license: 'AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause', memory_mb: 15, latest: '7.0.33', size: 2_097_152 },
     ]
     const packages = about.map((a): Package => {
       const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
@@ -610,6 +612,7 @@ class Router {
       this.secrets.set(c.name, s)
     }
     if (hidden.wireguard) this.wireguard(hidden)
+    if (hidden.zabbix) hidden.zabbix.key = 'hidden'
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
