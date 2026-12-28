@@ -1,5 +1,8 @@
 [Unit]
 Description=Download the package %i
+# No internet, or nothing new on the server, is normal: the router says it where
+# updates are shown, and asks again in an hour. The system is not "degraded" by it.
+CollectMode=inactive-or-failed
 
 [Service]
 Type=oneshot

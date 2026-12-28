@@ -60,6 +60,16 @@ try:
     wait("dhcp again", lambda: service("dhcp")["state"] == "on" and service("dhcp")["since"])
     vm.run("systemctl kill -s KILL thermo-dns"); wait("it says how often it began again", lambda: service("dns")["state"] == "on" and service("dns").get("restarts", 0) >= 1)
 
+    step("start, stop and restart a service by hand")
+    since = service("alerts")["since"]; time.sleep(1.1); lab.api("service", {"name": "alerts", "action": "restart"})
+    wait("a new start", lambda: service("alerts")["state"] == "on" and service("alerts")["since"] > since)
+    vm.run("thermo service stop dhcp"); wait("dhcp stopped", lambda: service("dhcp")["state"] == "stopped")
+    print(vm.run("thermo service")); assert vm.run("systemctl is-system-running", check=False)[1].splitlines()[-1] == "running"
+    vm.run("thermo service start dhcp"); wait("dhcp started", lambda: service("dhcp")["state"] == "on"); vm.run("/root/lab dhcp pc", timeout=60); vm.run("ip -n pc addr replace 10.0.10.50/24 dev eth0")
+    for args in ("stop undo", "stop wireguard", "stop netd", "mask dns"):
+        rc, txt = vm.run(f"thermo service {args}", check=False); print(txt); assert rc != 0, args
+    vm.run("thermo service restart undo"); wait("undo again", lambda: service("undo")["state"] == "on")
+
     step("a download and an upload on the fast path are counted for the device")
     assert sum(usage(pc)) < 2, "traffic of its own"
     vm.run("systemd-run -q sh -c 'sleep 14; conntrack -L 2>/dev/null | grep -c OFFLOAD > /root/off.txt'")
@@ -80,12 +90,46 @@ try:
     assert iperf("pc", to, "-n", "50M") > 40; vm.run("systemd-run -q --unit iperf-router iperf3 -s -p 5299; nft insert rule inet thermopylae input tcp dport 5299 accept; sleep 1"); assert iperf("pc", "10.0.10.1", "-p", "5299", "-n", "50M") > 40
     time.sleep(22); assert usage(pc)[0] - a[0] < 2 and usage(pc)[1] - a[1] < 2 and usage(iot)[0] - b[0] < 2, (a, b, usage(pc), usage(iot))
 
-    step("a restart of netd begins anew, and a connection that goes on counts from then")
-    vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); assert sum(usage(pc)) < 2
-    mb = iperf("pc", "192.0.2.5", "-R", "-n", "30M"); wait("counting again", lambda: usage(pc)[0] > mb * 0.98, 25)
+    step("a restart of netd keeps the sums, and a connection that goes on counts from then")
+    a = usage(pc); vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); b = usage(pc); print(a, b); assert b[0] > 50 and all(x <= y < x + 2 for x, y in zip(a, b))
+    f = "/var/lib/thermopylae/statistics.json.gz"; print(vm.run(f"stat -c '%a %U %s' {f}")); assert vm.run(f"stat -c '%a %U' {f}").splitlines()[-1] == "600 root"
+    assert "192.0.2.5" not in vm.run(f"zcat {f}; echo"), "with whom a device talks was stored"
+    a = usage(pc)[0]; mb = iperf("pc", "192.0.2.5", "-R", "-n", "30M"); wait("counting again", lambda: usage(pc)[0] - a > mb * 0.98, 25)
+
+    step("without the kernel's counting, it says so")
+    assert lab.api("usage", 24)["counting"] is True
+    vm.run("sysctl -qw net.netfilter.nf_conntrack_acct=0"); assert lab.api("usage", 24)["counting"] is False
+    vm.run("sysctl -qw net.netfilter.nf_conntrack_acct=1"); assert lab.api("usage", 24)["counting"] is True
 
     step("the history has a value each minute")
     wait("a minute", lambda: lab.api("load")["cpu"], 70); h = lab.api("load"); print(h); assert len(h["cpu"]) == len(h["memory"]) == len(h["temperature"]) and h["memory"][-1] > 0 and h["temperature"][-1] is None
+
+    step("the statistics survive a restart of the router, and are cleared on request")
+    a, n = usage(pc), len(lab.api("load")["cpu"]); vm.reboot(); vm.login(); vm.wait_booted(); lab.wans("wan1", "wan2", "wan3"); b = usage(pc); print(a, b)
+    assert b[0] >= a[0] > 50, "the traffic is lost"
+    wait("the load from before", lambda: len(lab.api("load")["cpu"]) >= n, 30); week = lab.api("usage", 168); assert any(d.get("mac") == pc and d["down"] / MB > 50 for d in week["devices"]), week
+    vm.run("thermo statistics clear"); assert sum(usage(pc)) < 2 and lab.api("load")["cpu"] == [] and lab.api("usage", 168)["devices"] == []
+    vm.run("systemctl restart thermo-netd"); lab.wans("wan1", "wan2", "wan3"); assert sum(usage(pc)) < 2, "it came back from the disk"
+    for ns in ("isp", "pc", "iot"): vm.run(f"systemd-run -q --unit iperf-{ns} ip netns exec {ns} iperf3 -s")
+
+    step("a WireGuard device that uses IPv4 and IPv6 is one entry, not two")
+    vm.run("/root/lab v6", timeout=90); c = copy.deepcopy(conf); c["wireguard"] = {"peers": [{"name": "phone", "reach": "all"}]}
+    for w in c["wans"][:2]: w["ipv6"] = "auto"
+    c["networks"][0]["ipv6"] = {"subnet": 1}
+    vm.run(f"thermo apply {lab.write('w', c)} && thermo confirm", timeout=90); lab.wans("wan1", "wan2", "wan3")
+    wait("a prefix", lambda: any(w.get("prefix6") for w in lab.status()["wans"]), 90)
+    vm.run(f"""thermo vpn peer home phone > /root/phone.conf; (set -e
+ip netns add phone; ip -n phone link set lo up; ip link add d9 type veth peer name e9; ip link set d9 netns isp name o9; ip -n isp addr add 100.64.10.1/30 dev o9; ip -n isp link set o9 up
+ip link set e9 netns phone name eth0; ip -n phone addr add 100.64.10.2/30 dev eth0; ip -n phone link set eth0 up; ip -n phone route add {W1} via 100.64.10.1
+ip -n phone link add wg0 type wireguard; grep -v -e '^Address' -e '^DNS' /root/phone.conf > /root/phone.wg; ip netns exec phone wg setconf wg0 /root/phone.wg
+ip -n phone addr add 10.100.0.2/32 dev wg0; ip -n phone addr add fd3c:9e4b:1a07::2/128 dev wg0 nodad; ip -n phone link set wg0 up mtu 1420
+ip -n phone route add default dev wg0; ip -n phone -6 route add default dev wg0)""")
+    wait("the phone", lambda: vm.run("ip netns exec phone ping -c1 -W2 10.100.0.1 >/dev/null", check=False)[0] == 0)
+    v4 = iperf("phone", "192.0.2.5", "-R", "-n", "20M"); v6 = iperf("phone", "2001:db8:ffff::5", "-R", "-n", "20M"); print("arrived over IPv4 and IPv6:", v4, v6); assert v4 > 20 and v6 > 20
+    phones = lambda: [d for d in lab.api("usage", 24)["devices"] if any(x in ("10.100.0.2", "fd3c:9e4b:1a07::2") for x in d.get("addresses", []))]
+    try: wait("both in one entry", lambda: len(phones()) == 1 and phones()[0]["down"] / MB > (v4 + v6) * 0.99, 25)
+    finally: print(phones())
+    assert sorted(phones()[0]["addresses"]) == ["10.100.0.2", "fd3c:9e4b:1a07::2"]
     assert vm.run("systemctl show -P NRestarts thermo-netd").splitlines()[-1] == "0"
     print(vm.run("systemctl show -p MemoryCurrent -p CPUUsageNSec thermo-netd"))
     print("DASHBOARD TEST PASSED")

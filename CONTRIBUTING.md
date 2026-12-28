@@ -29,11 +29,14 @@ Everything runs in the build container, see the [README](README.md#build).
 bash build/in-container.sh bash tests/lint.sh
 bash build/in-container.sh go test ./...
 bash build/in-container.sh bash tests/vm/run-all.sh    # needs KVM, about 25 minutes
+bash tests/proxmox.sh    # on the PC itself, if you changed web/src/lib/proxmox.ts: needs Docker and Node.js, about a minute
 ```
 
 CI runs the VM tests in parts, on several machines at the same time. A new test goes into `tests/vm/run-all.sh` and into one part in `tests/vm/parts`. If it is in no part, `tests/lint.sh` fails.
 
 For the web interface, see `web/` in the [README](README.md#test). All its texts are in `web/src/texts.ts`.
+
+**To translate it into your language**, add one file, no programming needed: see [`web/src/languages/`](web/src/languages/README.md).
 
 For network changes, the router lab alone takes 5 minutes:
 

@@ -48,6 +48,8 @@ func support(end string, now time.Time) string {
 // UpdateStatus is everything about it.
 type UpdateStatus struct {
 	Supported bool `json:"supported"`
+	// A development image outside our tests, which gets no updates.
+	Development bool `json:"development,omitempty"`
 	SystemStatus
 	Latest string `json:"latest"` // on the update server, when last asked
 	// What is new in it, and in the versions between it and the one that runs.
@@ -75,6 +77,7 @@ func (d *Daemon) Update() *UpdateStatus {
 	if !u.Supported {
 		return u
 	}
+	u.Development = noUpdates()
 	a, checked := packages.LastAvailable()
 	ready, failed := packages.SystemSlots(running)
 	u.SystemStatus = systemStatus(running, a.Version, ready, failed)
@@ -89,6 +92,15 @@ func (d *Daemon) Update() *UpdateStatus {
 	u.Check, u.Install = packages.Current(packages.System), packages.Current(packages.SystemInstall)
 	return u
 }
+
+// noUpdates tells whether nobody can answer this router: a development image asks
+// the computer that runs the tests, and only our VM tests have one. Tests replace it.
+var noUpdates = func() bool { return packages.Development() && !testVM() }
+
+// testVM tells whether this is a virtual machine of our tests: tests/vm/vm.py
+// writes this into its firmware, as the family of computers it belongs to. No
+// other machine has it, real or virtual, unless somebody gives it this name.
+func testVM() bool { return line("/sys/class/dmi/id/product_family") == "thermopylae-os VM test" }
 
 // CheckUpdate asks the update server for a new version, in the background.
 func (d *Daemon) CheckUpdate() error { return d.fetch(packages.System) }
@@ -150,7 +162,7 @@ func (d *Daemon) Updates() {
 	for _, up := range d.live {
 		online = online || up
 	}
-	ask := d.cfg != nil && d.state.Mode == "normal" && d.cfg.Updates.Check != "never" && online && !u.Check.Busy &&
+	ask := d.cfg != nil && !u.Development && d.state.Mode == "normal" && d.cfg.Updates.Check != "never" && online && !u.Check.Busy &&
 		readUptime() > time.Minute && due(time.Now(), lastCheck(u), d.asked)
 	if ask {
 		d.asked = time.Now()

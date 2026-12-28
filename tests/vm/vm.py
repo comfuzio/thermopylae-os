@@ -90,7 +90,9 @@ class VM:
                 "-drive", f"if=pflash,format=raw,unit=1,file={self.vars}",
                 "-drive", f"if=none,id=d0,format=qcow2,file={self.disk},discard=unmap",
                 "-device", "virtio-scsi-pci", "-device", "scsi-hd,drive=d0",
-                "-device", "virtio-rng-pci"]
+                "-device", "virtio-rng-pci",
+                # Only our tests say this: development images ask 10.0.2.2 for updates here, and nowhere else.
+                "-smbios", "type=1,family=thermopylae-os VM test"]
         for i in range(self.nics):
             args += ["-netdev", f"user,id=n{i}", "-device", f"virtio-net-pci,netdev=n{i},mac=52:54:00:00:00:{i+1:02x}"]
         self.p = pexpect.spawn(f"qemu-system-{ARCH}", args + self.extra, timeout=240 * SLOW, encoding=None)

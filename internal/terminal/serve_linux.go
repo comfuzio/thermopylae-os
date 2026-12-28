@@ -19,7 +19,7 @@ import (
 type Guard struct {
 	// Allowed fails with an *rpc.Error if the terminal is turned off.
 	Allowed func() error
-	Check   func(user, password string) error
+	Check   func(user, pass string) error
 	// Opened tells the administrator. Without that, there is no shell.
 	Opened func(user, from string) error
 	Shell  func(user string) *exec.Cmd
@@ -54,11 +54,8 @@ func (g Guard) Serve(c net.Conn) error {
 		}
 		return errors.Join(err, refuse("the router could not check whether the terminal is allowed", 503))
 	}
-	start := time.Now()
-	if err := g.Check(q.User, q.Password); err != nil {
-		// The same answer, at the same time, whatever was wrong.
-		time.Sleep(time.Until(start.Add(1500 * time.Millisecond)))
-		return refuse("wrong password", 401)
+	if err := g.Check(q.User, q.Pass); err != nil {
+		return refuse("this login is not valid for a terminal any more: log out and in again", 401)
 	}
 	if err := g.Opened(q.User, q.From); err != nil {
 		return errors.Join(err, refuse("the router could not record that the terminal was opened", 503))

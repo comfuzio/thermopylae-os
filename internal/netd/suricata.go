@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net/netip"
 	"os"
 	"strconv"
@@ -40,15 +41,23 @@ func (d *Daemon) suricataSettings(c *config.Config) (restart bool) {
 	if c.Package("suricata") == "" {
 		return false
 	}
-	s := suricata.Settings{Mode: c.SuricataMode(), Devices: []string{}, Home: []netip.Prefix{}, Ignore: []int{}}
+	s := suricata.Settings{Mode: c.SuricataMode(), Devices: []string{}, Home: []netip.Prefix{}, Ignore: []int{}, Kinds: maps.Clone(config.SuricataKinds)}
 	for _, n := range c.Networks {
-		s.Devices = append(s.Devices, n.Dev())
+		if s.Mode == "ips" || c.Watched(n.Name) {
+			s.Devices = append(s.Devices, n.Dev())
+		}
 		if n.Address.IsValid() {
 			s.Home = append(s.Home, n.Address.Masked())
 		}
 	}
 	if c.Suricata != nil && c.Suricata.Ignore != nil {
 		s.Ignore = c.Suricata.Ignore
+	}
+	if c.Suricata != nil {
+		maps.Copy(s.Kinds, c.Suricata.Kinds)
+	}
+	if s.Mode != "ips" {
+		s.Except = c.UnwatchedDevices()
 	}
 	b, _ := json.Marshal(s)
 	changed, err := writeFile(suricata.SettingsFile, b)
@@ -96,6 +105,7 @@ func (d *Daemon) suricata(ctx context.Context) {
 		s := &SuricataStatus{State: "starting", Alerts: []suricata.Alert{}, Checked: up.Checked, Update: up.Problem}
 		d.mu.Lock()
 		s.Mode = d.cfg.SuricataMode()
+		wants := d.cfg.Suricata != nil && len(d.cfg.Suricata.Kinds) > 0
 		d.mu.Unlock()
 		if st != nil {
 			s.State, s.Problem, s.Rules, s.Packets, s.Missed, s.Blocked = suricataState(st, s.Mode), st.Problem, st.Rules, st.Packets, st.Missed, st.Blocked
@@ -111,8 +121,9 @@ func (d *Daemon) suricata(ctx context.Context) {
 					log.Print(err)
 				}
 			}
-			// Without rules yet: fetch them now, not at the next daily turn.
-			if st.State == "rules" && time.Since(up.Checked) > 10*time.Minute && time.Since(asked) > 10*time.Minute {
+			// Without rules yet, or with a set from before there were kinds of
+			// traffic: fetch them now, not at the next daily turn.
+			if (st.State == "rules" || wants && up.Current != nil && !up.Current.Kinds) && time.Since(up.Checked) > 10*time.Minute && time.Since(asked) > 10*time.Minute {
 				asked = time.Now()
 				if err := service("start", suricata.RulesUnit); err != nil {
 					log.Print(err)

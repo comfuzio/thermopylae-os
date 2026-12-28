@@ -1,2 +1,4 @@
 # Scripts run on Linux, so Windows must never convert their line endings.
 * text=auto eol=lf
+# Except this kind, which only Windows runs.
+*.cmd text eol=crlf

@@ -45,7 +45,7 @@ The password check differs from the OS image in one way: Docker never grants `CA
 |---|---|
 | `cap_add: NET_ADMIN, NET_RAW` | Ports, routes, nftables, DHCP |
 | `cap_add: SYS_ADMIN`, `apparmor=unconfined`, `cgroup: private` | systemd as PID 1, and the sandboxing in the unit files. The container makes its own cgroup tree writable at start ([container-start](container-start)); with a private cgroup namespace, that tree holds only the container's own groups |
-| `sysctls` | The per-namespace part of the image's `sysctl.d` file |
+| `sysctls` | The per-namespace part of the image's `sysctl.d` file. If the container does not start because of `net.netfilter.nf_conntrack_acct`, load the module on the host first: `modprobe nf_conntrack` |
 
 **Treat root in this container like root on the host.** It does not run with `--privileged`, and `/proc/sys` and `/sys` start read-only, which prevents accidents. But `SYS_ADMIN` without AppArmor lets root in the container make them writable again, and from there reach the host. For a router that must be isolated from its host, use the OS image in a VM.
 

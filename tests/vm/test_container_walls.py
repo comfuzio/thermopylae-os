@@ -45,7 +45,7 @@ ct = lambda name, network, address, **more: {"name": name, "image": REF, "networ
 conf = copy.deepcopy(CONF)
 conf["networks"] += [net("apps", "10.89.0.1/24"), net("other", "10.90.0.1/24")]
 conf["containers"] = [ct("web", "apps", "10.89.0.10", volumes=["data:/data"], env={"PASSWORD": "swordfish", "KEY": "first line\nswordfish two"}), ct("near", "apps", "10.89.0.11"), ct("far", "other", "10.90.0.10", ports=["80"], **{"from": ["lan"]})]
-app = lambda args, name="web": vm.run(f"podman exec {name} /app {args}", timeout=90)
+app = lambda args, name="web": vm.run(f"podman exec {name} /thermo-test {args}", timeout=90)
 running = lambda: {x["name"]: x["state"] for x in lab.status()["containers"]["list"]} == {"web": "running", "near": "running", "far": "running"}
 used = lambda path: int(vm.run(f"du -sm {path} | cut -f1"))
 
@@ -117,7 +117,7 @@ try:
     assert "quota" in out and int(out.split()[0]) <= 110, out
 
     step("the limit also holds for a new subvolume, whoever makes it")
-    vm.run("cp $(podman mount web)/app /root/walls && podman unmount web && install -m 755 /root/walls /run/walls && install -d -o 65534 /var/lib/containers/thermo/web/mine")
+    vm.run("cp $(podman mount web)/thermo-test /root/walls && podman unmount web && install -m 755 /root/walls /run/walls && install -d -o 65534 /var/lib/containers/thermo/web/mine")
     nobody = "setpriv --reuid 65534 --regid 65534 --clear-groups --bounding-set=-all /run/walls"
     print(vm.run(f"{nobody} subvolume /var/lib/containers/thermo/web/mine sub"))
     out = vm.run(f"{nobody} fill /var/lib/containers/thermo/web/mine/sub/big 300", timeout=90); print(out)

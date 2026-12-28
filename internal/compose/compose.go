@@ -42,11 +42,11 @@ var refused = map[string]string{
 // Left out, because it does not matter here or the router does it its own way.
 var ignored = map[string]bool{
 	"container_name": false, "image": false, "command": false, "environment": false, "ports": false, "volumes": false,
-	"mem_limit": false, "cpus": false, "deploy": false, "restart": false,
+	"mem_limit": false, "shm_size": false, "cpus": false, "deploy": false, "restart": false,
 	"depends_on": true, "networks": true, "healthcheck": true, "labels": true, "logging": true, "hostname": true,
 	"stop_grace_period": true, "stop_signal": true, "tty": true, "stdin_open": true, "expose": true, "init": true,
 	"working_dir": true, "user": true, "ulimits": true, "dns": true, "extra_hosts": true, "domainname": true,
-	"mem_reservation": true, "shm_size": true, "tmpfs": true, "platform": true, "pull_policy": true, "profiles": true,
+	"mem_reservation": true, "tmpfs": true, "platform": true, "pull_policy": true, "profiles": true,
 }
 
 // Convert reads a compose file and makes containers for the network named, or
@@ -256,11 +256,24 @@ func service(key string, s *Map) (*config.Container, []string, error) {
 		}
 	}
 	if memory != "" {
-		mb, err := megabytes(memory)
+		mb, err := megabytes(memory, 16)
 		if err != nil {
 			return nil, nil, err
 		}
 		x.MemoryMB = mb
+	}
+	if shm := str(get(s, "shm_size")); shm != "" {
+		mb, err := megabytes(shm, 1)
+		if err != nil {
+			return nil, nil, fmt.Errorf("shm_size: %w", err)
+		}
+		x.ShmMB = mb
+		if x.MemoryMB == 0 { // the file sets no limit, and the shared memory counts towards ours
+			x.MemoryMB = config.DefaultContainerMemory + mb
+			notes = append(notes, fmt.Sprintf("it may use %d MB of memory: %d MB, and its shared memory", x.MemoryMB, config.DefaultContainerMemory))
+		} else if mb > x.MemoryMB {
+			return nil, nil, fmt.Errorf("shm_size is more than its memory limit, %d MB, and counts towards it", x.MemoryMB)
+		}
 	}
 	if cpus != "" {
 		f, err := strconv.ParseFloat(cpus, 64)
@@ -379,8 +392,8 @@ func volume(v any) (string, string, error) {
 	return out, note, nil
 }
 
-// megabytes reads "512m", "1g", "1.5GB" or a number of bytes.
-func megabytes(s string) (int, error) {
+// megabytes reads "512m", "1g", "1.5GB" or a number of bytes, and gives at least least.
+func megabytes(s string, least int) (int, error) {
 	t := strings.ToLower(strings.TrimSpace(s))
 	t = strings.TrimSuffix(strings.TrimSuffix(t, "b"), "i")
 	mult := 1.0 / (1 << 20)
@@ -396,7 +409,7 @@ func megabytes(s string) (int, error) {
 	if err != nil || f <= 0 {
 		return 0, fmt.Errorf("memory %q is not valid", s)
 	}
-	return max(16, int(math.Round(f*mult))), nil
+	return max(least, int(math.Round(f*mult))), nil
 }
 
 // split cuts a command line into words, with quotes as a shell has them.

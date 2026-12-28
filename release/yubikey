@@ -1,0 +1,323 @@
+#!/bin/bash
+# Release keys in two YubiKeys (series 5, firmware 5.2.3 or later). Uses only
+# their OpenPGP part: logins, passkeys and codes on them are not touched.
+#   release/yubikey check                    what is on the YubiKey plugged in; changes nothing
+#   release/yubikey try                      sign once with each key on it, and check that
+#   release/yubikey fill KEYS one|two        put the primary keys into an empty OpenPGP part
+#   release/yubikey run CONTAINER COMMAND... run COMMAND in a container, and sign what it
+#                                            asks for (see SIGNER in release/lib.sh).
+#                                            CONTAINER "-": run it here
+#                  signature place                 authentication place
+#   YubiKey one    updates (OpenPGP, Ed25519)      Secure Boot (RSA 4096)
+#   YubiKey two    optional packages (RSA 4096)    Secure Boot (RSA 4096)
+# KEYS    see release/lib.sh. Real keys: only on the offline computer.
+# PUBLIC_KEYS  the public half that everything is checked against (default release/keys)
+# TEST_SOFT_KEYS  test keys in files, which play the YubiKey in our tests
+# Every signature needs a touch. Runs on Linux, and in Git Bash on Windows.
+set -euo pipefail
+usage() { sed -n '2,18p' "$0" >&2; exit 2; }
+die() { echo "$*" >&2; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd)
+public=$(cd "${PUBLIC_KEYS:-$here/keys}" && pwd)
+# shellcheck source=release/lib.sh
+. "$here/lib.sh"
+soft=${TEST_SOFT_KEYS:-}
+[ -z "$soft" ] || test_keys "$soft" || die "TEST_SOFT_KEYS is for test keys only"
+
+case $(uname -s) in
+MINGW* | MSYS*)
+	PATH="/c/Program Files/GnuPG/bin:$PATH" # Git's own cannot reach a YubiKey
+	path() { cygpath -m "$1"; } ;;
+*)
+	path() { echo "$1"; }
+	# Fedora's GnuPG reaches a YubiKey through this service, which a container has
+	# to start itself. It is told of a change by the computer's udev, or not at
+	# all: so plug the YubiKey in first.
+	if [ -z "$soft" ] && [ "$(id -u)" = 0 ] && [ -x /usr/sbin/pcscd ] && [ ! -e /run/pcscd/pcscd.comm ]; then
+		mkdir -p /run/pcscd; /usr/sbin/pcscd --disable-polkit
+	fi ;;
+esac
+# Without windows, GnuPG asks for the PIN in this terminal, and has to be told which.
+if [ -t 0 ]; then GPG_TTY=$(tty); export GPG_TTY; fi
+umask 077
+tmp=$(mktemp -d)
+# A home of its own: whoever uses GnuPG for other things keeps those settings.
+home=$tmp/gnupg; mkdir "$home"
+stop() {
+	gpgconf --homedir "$(path "$home")" --kill all 2>/dev/null || true
+	# shellcheck disable=SC2016 # for the shell over there
+	[ -z "${asked:-}" ] || box sh -c 'cd "$1" 2>/dev/null && echo "stopped" > refused' - "$asked" || true
+	rm -rf "$tmp"
+}
+trap stop EXIT
+trap 'exit 130' INT TERM HUP
+
+# agent COMMAND...: talk to gpg-agent; "SCD ..." goes on to the YubiKey. The
+# commands go in as input, because Git Bash would change words that start with "/".
+agent() {
+	printf '%s\n' "$@" /bye | gpg-connect-agent --homedir "$(path "$home")" > "$tmp/said" 2>&1 || return 1
+	! grep -q '^ERR' "$tmp/said"
+}
+why() { sed -n 's/^ERR [0-9]* //p' "$tmp/said" | tail -1; }
+tries() { agent "SCD GETATTR CHV-STATUS" && sed -n 's/^S CHV-STATUS //p' "$tmp/said" | tr '+' ' ' | awk '{print $5 " for the PIN, " $7 " for the admin PIN"}'; }
+hex() { od -An -v -tx1 "$1" | tr -d ' \n'; }
+
+# The service that finds it may need a moment after it started.
+plugged() {
+	for _ in 1 2 3 4 5; do
+		! agent "SCD SERIALNO openpgp" || return 0
+		sleep 1
+	done
+	return 1
+}
+number() { agent "SCD GETATTR SERIALNO"; sed -n 's/^S SERIALNO //p' "$tmp/said" | cut -c21-28; }
+fingerprint() { # of a place, 1 or 3; nothing if it is empty
+	agent "SCD GETATTR KEY-FPR" || return 0
+	sed -n "s/^S KEY-FPR $1 //p" "$tmp/said" | grep -v '^0*$' || true
+}
+note() { agent "SCD GETATTR LOGIN-DATA" || return 0; sed -n 's/^S LOGIN-DATA //p' "$tmp/said" | tr '+' ' '; }
+
+modulus() { openssl x509 -in "$1" -noout -modulus | cut -d= -f2 | tr '[:upper:]' '[:lower:]'; }
+fpr_of() { tr -d '\r' < "$1/generation.json" | grep -B1 -A3 '"role": "primary"' | sed -n 's/.*"fingerprint": "\([0-9A-F]*\)".*/\1/p' | head -1; }
+
+# place KEY: where the YubiKey plugged in has it, or nothing.
+place() {
+	local p crt=$public/$1.crt
+	if [ "$1" = updates ]; then
+		p=$(fpr_of "$public")
+		[ -z "$p" ] || [ "$(fingerprint 1)" != "$p" ] || echo 1
+		return
+	fi
+	for p in 1 3; do
+		rm -f "$tmp/pub"
+		agent "/datafile $(path "$tmp/pub")" "SCD READKEY OPENPGP.$p" /datafile || continue
+		[[ $(hex "$tmp/pub") != *"$(modulus "$crt")"* ]] || { echo $p; return; }
+	done
+}
+
+# rsa_at PLACE FILE OUT: PKCS#1 v1.5 with SHA-256.
+rsa_at() {
+	local h; h=$(sha256sum < "$2" | cut -c1-64)
+	rm -f "$3"
+	case $1 in
+	1) agent "SCD SETDATA $h" "/datafile $(path "$3")" "SCD PKSIGN --hash=sha256 OPENPGP.1" ;;
+	3) agent "SCD SETDATA 3031300d060960864801650304020105000420$h" "/datafile $(path "$3")" "SCD PKAUTH OPENPGP.3" ;;
+	esac
+}
+
+# sign_here KEY FILE OUT: ask for the right YubiKey until it is there, then sign.
+sign_here() {
+	local at which=one
+	if [ -n "$soft" ]; then
+		case $1 in
+		updates) GNUPGHOME=$soft/gnupg gpg --batch --yes --quiet --local-user "$(cat "$soft/gnupg/primary.fpr")" --detach-sign -o "$3" "$2" ;;
+		*) openssl dgst -sha256 -sign "$soft/$1.key" -out "$3" "$2" ;;
+		esac
+		return
+	fi
+	[ "$1" != packages ] || which=two
+	until plugged && at=$(place "$1") && [ -n "$at" ]; do
+		echo "Plug in YubiKey $which, and no other. It has the key for: $1." >&2
+		read -rp "Then press Enter. " _ < /dev/tty
+		agent "SCD RESET" || true
+	done
+	signed=$((${signed:-0} + 1))
+	# It blinks for some seconds only. After a long pause, wait until somebody looks.
+	if [ $((SECONDS - ${last:-0})) -gt 20 ]; then
+		read -rp $'\a'"Ready for the next signatures? Press Enter. " _ < /dev/tty
+	fi
+	echo "Signature $signed ($1): touch the YubiKey when it blinks."$'\a' >&2
+	if [ "$1" = updates ]; then
+		gpg --homedir "$(path "$home")" --batch --quiet --import "$(path "$public/import-pubring.pgp")" 2>/dev/null
+		gpg --homedir "$(path "$home")" --batch --card-status >/dev/null 2>&1
+		gpg --homedir "$(path "$home")" --yes --quiet --trust-model always --local-user "$(fpr_of "$public")!" --detach-sign -o "$(path "$3")" "$(path "$2")"
+	else
+		rsa_at "$at" "$2" "$3" || { why >&2; return 1; }
+	fi || return 1
+	last=$SECONDS
+}
+
+check() {
+	local p f
+	plugged || die "No YubiKey with an OpenPGP part answers: $(why)"
+	echo "YubiKey $(number)"
+	for p in 1 2 3; do
+		f=$(fingerprint $p)
+		echo "  place $p: ${f:-empty}"
+	done
+	f=$(note); [ -z "$f" ] || echo "  note: $f"
+	for p in updates secureboot packages; do
+		[ -z "$(place $p)" ] || echo "  has the key of $public for: $p"
+	done
+	echo "  tries left: $(tries)"
+}
+
+# into PLACE GRIP MADE: move a key of the agent to the YubiKey. MADE is part of
+# its OpenPGP fingerprint.
+into() { agent "KEYTOCARD --force $2 $serial OPENPGP.$1 $3" || failed "The YubiKey did not take the key for place $1"; }
+# "Bad PIN" also means "not allowed": the tries that are left show which it was.
+failed() { local w; w=$(why); die "$1: $w. Tries left: $(tries)"; }
+
+# kind PLACE NUMBER NAME: get a place ready for this kind of key. With such a
+# change a YubiKey forgets that the admin PIN was given, and GnuPG does not notice.
+# So this comes before the key, and GnuPG starts anew after it.
+kind() {
+	local now
+	agent "SCD GETATTR KEY-ATTR" || failed "The YubiKey does not say its kinds of keys"
+	now=$(sed -n "s/^S KEY-ATTR $1 //p" "$tmp/said" | tr '[:upper:]' '[:lower:]')
+	[[ "$now " != "$2 $3 "* ]] || return 0
+	agent "SCD SETATTR KEY-ATTR --force $1 $2 $3" || failed "Place $1 cannot hold the key"
+	gpgconf --homedir "$(path "$home")" --kill scdaemon
+	plugged || failed "The YubiKey does not answer any more"
+}
+
+fill() {
+	local keys which first label made grip k
+	[ $# = 2 ] || usage
+	keys=$(cd "$1" && pwd); which=$2
+	case $which in one) first=updates ;; two) first=packages ;; *) usage ;; esac
+	public=$keys # checked against the public half next to them
+	label="thermopylae-os $which"
+	if test_keys "$keys"; then label="TEST $label"
+	elif [ -n "$(ip route show default 2>/dev/null)$(ip -6 route show default 2>/dev/null)" ] || ! command -v ip >/dev/null; then
+		die "This computer has, or may have, a network. Real keys are used only on the offline computer."
+	fi
+	plugged || die "No YubiKey with an OpenPGP part answers: $(why)"
+	# Nothing of somebody else's is ever overwritten. Test keys of ours may be.
+	if [ -n "$(fingerprint 1)$(fingerprint 2)$(fingerprint 3)" ]; then
+		[[ $(note) == "TEST thermopylae-os "* ]] || die "The OpenPGP part of this YubiKey is in use. Nothing was changed."
+	fi
+	cat <<-E
+
+		This is your YubiKey $(number). It becomes YubiKey $which.
+		  Changes:      only its OpenPGP part, which holds nothing of yours.
+		  Stays as is:  logins, passkeys, codes, certificates, and their PINs.
+		  Keys:         $(if [[ $label == TEST* ]]; then echo "throwaway ones, for a trial"; else echo "the real release keys"; fi)
+
+	E
+	read -rp "Go on? Type yes, or anything else to stop: " k < /dev/tty
+	[ "$k" = yes ] || die "Stopped. Nothing was changed."
+	cat <<-'E'
+
+		The OpenPGP part has two PINs of its own. On a new YubiKey they are
+		123456 (the PIN) and 12345678 (the admin PIN). Three wrong tries lock one.
+		  PIN        for signing: at least 6 signs
+		  admin PIN  only to change keys: at least 8 signs. Write it on the papers.
+	E
+	read -rp "Choose your own now? yes, or no if you did before: " k < /dev/tty
+	if [ "$k" = yes ]; then
+		agent "SCD PASSWD 3" || die "The admin PIN was not changed: $(why)"
+		agent "SCD PASSWD 1" || die "The PIN was not changed: $(why)"
+	fi
+	serial=$(agent "SCD GETATTR SERIALNO"; sed -n 's/^S SERIALNO //p' "$tmp/said")
+	echo "Putting the keys in. It asks for the admin PIN, up to four times: that is normal."
+	# The note first: if this stops half way, it may be done again.
+	[[ $label != TEST* ]] || [ "$(note)" = "$label" ] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || failed "The YubiKey did not take the note"
+	if [ $first = updates ]; then kind 1 22 ed25519; else kind 1 1 rsa4096; fi
+	kind 3 1 rsa4096
+	mkdir -p "$home/private-keys-v1.d"
+	if [ $first = updates ]; then
+		k=$(fpr_of "$keys")
+		cp -r "$keys/gnupg/." "$home/"; rm -f "$home"/S.*
+		made=$(gpg --homedir "$(path "$home")" --batch --with-colons --list-secret-keys "$k" | awk -F: '$1 == "sec" {print $6; exit}')
+		grip=$(gpg --homedir "$(path "$home")" --batch --with-colons --with-keygrip --list-secret-keys "$k" | awk -F: '$1 == "grp" {print $10; exit}')
+	else
+		made=1766620800
+		grip=$(rsa_grip "$keys/packages.key")
+	fi
+	into 1 "$grip" "$(stamp "$made")"
+	into 3 "$(rsa_grip "$keys/secureboot.key")" "$(stamp 1766620800)"
+	agent "SCD SETATTR UIF-1 %01%20" "SCD SETATTR UIF-3 %01%20" || failed "The YubiKey would not ask for a touch"
+	[ "$(note)" = "$label" ] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || failed "The YubiKey did not take the note"
+	# Emptied, not removed: GnuPG notes there which key is on the YubiKey.
+	rm -f "$home/private-keys-v1.d"/*
+	agent RELOADAGENT || true
+	try
+	echo "YubiKey $which is ready."
+}
+
+try() {
+	local k n=0
+	plugged || die "No YubiKey with an OpenPGP part answers: $(why)"
+	echo; echo "One signature with each key, checked against its public half. It asks for the PIN."
+	printf 'thermopylae-os' > "$tmp/data"
+	for k in updates packages secureboot; do
+		[ -n "$(place $k)" ] || continue
+		sign_here "$k" "$tmp/data" "$tmp/sig" || die "It could not sign. Tries left: $(tries)"
+		fits "$k" "$tmp/data" "$tmp/sig" || die "The signature of the key for $k is wrong."
+		echo "The signature for $k is right."; n=$((n + 1))
+	done
+	[ $n = 2 ] || die "This YubiKey has $n of the keys in $public, not 2."
+}
+stamp() { date -u -d "@$1" +%Y%m%dT%H%M%S; }
+
+fits() {
+	case $1 in
+	updates) gpgv --homedir "$(path "$home")" --quiet --keyring "$(path "$public/import-pubring.pgp")" "$(path "$3")" "$(path "$2")" 2>/dev/null ;;
+	*)
+		openssl x509 -in "$public/$1.crt" -pubkey -noout > "$tmp/pem"
+		openssl dgst -sha256 -verify "$tmp/pem" -signature "$3" "$2" >/dev/null ;;
+	esac
+}
+
+# rsa_grip PEM: give the agent an RSA key, and print the name it has there.
+rsa_grip() {
+	openssl pkey -in "$1" -text -noout | "$(command -v python3 || command -v python)" -I -c '
+import hashlib, os, re, sys
+num, name = {}, None
+for line in sys.stdin:
+    m = re.match(r"(\w+):", line)
+    if m: name = m[1]; num[name] = ""
+    elif name and re.fullmatch(r"[0-9a-f:\s]+", line): num[name] += re.sub(r"[:\s]", "", line)
+n, d, p, q = (int(num[k], 16) for k in ("modulus", "privateExponent", "prime1", "prime2"))
+assert p * q == n
+if p > q: p, q = q, p
+raw = lambda v: v.to_bytes(v.bit_length() // 8 + 1, "big")   # a zero in front: never negative
+part = lambda k, v: b"(" + b"%d:%s" % (len(k), k) + b"%d:%s" % (len(raw(v)), raw(v)) + b")"
+grip = hashlib.sha1(raw(n)).hexdigest().upper()
+with open(os.path.join(sys.argv[1], grip + ".key"), "wb") as f:
+    f.write(b"(11:private-key(3:rsa" + part(b"n", n) + part(b"e", 65537) + part(b"d", d) + part(b"p", p) + part(b"q", q) + part(b"u", pow(p, -1, q)) + b"))")
+print(grip)' "$(path "$home/private-keys-v1.d")" | tr -d '\r'
+}
+
+run() {
+	local key code ok again
+	[ $# -ge 2 ] || usage
+	container=$1; shift
+	if [ "$container" = - ]; then box() { "$@"; }
+	else box() { MSYS_NO_PATHCONV=1 docker exec -i "$container" "$@"; }; fi
+	asked=$(box mktemp -d)
+	(
+		code=0
+		box env SIGNER="$asked" "$@" < /dev/null || code=$?
+		echo $code > "$tmp/code"
+		box touch "$asked/done"
+	) &
+	# shellcheck disable=SC2016 # for the shell over there
+	while key=$(box sh -c 'cd "$1"; until [ -e request ] || [ -e done ]; do sleep 0.2; done; cat request/key 2>/dev/null' - "$asked" < /dev/null); do
+		[[ $key =~ ^(secureboot|packages|updates)$ ]] || die "asked for a strange key"
+		box cat "$asked/request/data" < /dev/null > "$tmp/data"
+		ok=
+		while :; do
+			rm -f "$tmp/sig"
+			! sign_here "$key" "$tmp/data" "$tmp/sig" || ! fits "$key" "$tmp/data" "$tmp/sig" || { ok=yes; break; }
+			# Too late with the touch, most often: that must not cost the whole release.
+			[ -z "$soft" ] || break
+			echo "Not signed. Tries left: $(tries)" >&2
+			read -rp "Press Enter to try again, or type stop: " again < /dev/tty
+			[ "$again" != stop ] || break
+		done
+		if [ -n "$ok" ]; then
+			box sh -c 'cd "$1"; rm -r request; cat > new && mv new answer' - "$asked" < "$tmp/sig"
+		else
+			box sh -c 'cd "$1"; rm -r request; echo "the YubiKey did not sign" > refused' - "$asked" < /dev/null
+		fi
+	done
+	wait
+	box rm -r "$asked"; asked=
+	return "$(cat "$tmp/code")"
+}
+
+[ $# -ge 1 ] || usage
+what=$1; shift
+case $what in check | try | fill | run) $what "$@" ;; *) usage ;; esac

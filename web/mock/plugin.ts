@@ -3,10 +3,11 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import type { Files } from '../src/lib/files.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
-export interface Control {
+export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; unifi?: string;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -23,6 +24,8 @@ export interface Control {
   failed?: string
   /** How near the end of support is. */
   support?: 'soon' | 'ended'
+  /** A development image outside the VM tests, which gets no updates. */
+  development?: boolean
   /** The cloud removed this router. */
   removed?: boolean
   down?: string[]
@@ -44,6 +47,8 @@ export interface Control {
   cool?: boolean
   /** The terminal ends for this reason. */
   endTerminal?: string
+  /** The kernel does not count traffic, as in a container without the setting. */
+  uncounted?: boolean
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -98,7 +103,7 @@ const releases: Release[] = [
 const changes = (running: string) => ({ news: releases.filter((r) => r.version > running), history: releases.filter((r) => r.version <= running) })
 
 /** A pretend shell: it echoes, and knows a few commands. */
-interface PretendShell { owner: string; out: string; line: string; size: string; why: string | null }
+interface PretendShell { owner: string; out: string; line: string; size: string; why: string | null; seen: number }
 
 class Router {
   shells = new Map<string, PretendShell>()
@@ -130,7 +135,7 @@ class Router {
     r.updated = new Date().toISOString()
     if (r.state !== 'running' || Date.now() - Date.parse(r.started) < 500) return r
     const found: Record<string, Partial<ToolResult>> = {
-      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['64 bytes from 192.0.2.7: icmp_seq=1 ttl=57 time=9.12 ms', 'no answer yet for icmp_seq=2'] } },
+      ping: { ping: { sent: 10, received: 9, min: 8.1, avg: 9.4, max: 12.7, lines: ['answer 1 from 192.0.2.7 after 9.12 ms', 'no answer to question 2'] } },
       trace: { address: '192.0.2.7', hops: [{ address: '198.51.100.1', name: 'gw.isp.example', sent: 10, received: 10, avg: 3.2, best: 2.9, worst: 4.4 }, { sent: 10, received: 0, avg: 0, best: 0, worst: 0 }, { address: '192.0.2.7', name: 'example.org', sent: 10, received: 9, avg: 9.4, best: 8.1, worst: 12.7 }] },
       dns: { dns: r.target === 'nowhere.example' ? { server: '127.0.0.1', ms: 12, status: 'unknown', secure: false, records: [] } : { server: '127.0.0.1', ms: 23.4, status: 'ok', secure: true, records: [{ name: r.target, type: 'A', ttl: 300, value: '192.0.2.7' }] } },
       port: { open: r.port === 443 ? 'open' : 'refused', ms: 9.3 },
@@ -177,6 +182,22 @@ class Router {
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
   // Containers: what their last image update found.
+  disks: DiskInfo[] = [
+    { path: '/dev/nvme0n1', size: 128_035_676_160, model: 'System SSD', serial: 'A1', bus: 'nvme', system: true, holds: ['vfat ESP'], empty: false },
+    { path: '/dev/sda', size: 2_000_398_934_016, model: 'Big SSD 2TB', serial: 'B2', bus: 'sata', holds: ['ntfs Photos'], empty: false, asks: true, parts: [{ size: 16_777_216 }, { size: 2_000_380_000_000, holds: 'ntfs Photos' }] },
+    { path: '/dev/sdb', size: 4_000_787_030_016, model: 'Hard Disk 4TB', serial: 'C3', bus: 'sata', spins: true, holds: [], empty: true },
+  ]
+  ahead: Record<string, { games: Game[]; since?: number; last?: Preload['last'] }> = {}
+  /** Epic has no login yet, and each run takes five seconds. */
+  preloads(): Preload[] {
+    return (this.config.game_cache?.preload?.from ?? []).map((service) => {
+      const x = (this.ahead[service] ??= { games: [] }), gone = x.since ? Date.now() - x.since : 0
+      if (gone > 5000) { x.since = 0; x.last = { time: new Date().toISOString(), run: { games: x.games.length, failed: 0, size: '1.42 GB' } } }
+      return { service, login: service !== 'blizzard', signed_in: service === 'steam', games: x.games, what: service === 'blizzard' ? ['chosen'] : service === 'steam' ? ['chosen', 'recent', 'bought', 'all'] : ['chosen', 'all'],
+        ...(service === 'blizzard' ? { choice: [{ id: 'd3', name: 'Diablo III' }, { id: 's1', name: 'StarCraft Remastered' }, { id: 'wow', name: 'World of Warcraft' }] } : {}),
+        state: x.since ? 'running' : 'idle', ...(x.since ? { progress: `Downloading..: ${Math.min(99, Math.round(gone / 50))}%` } : {}), ...(x.last ? { last: x.last } : {}) }
+    })
+  }
   ct: Record<string, { result: 'updated' | 'newest'; restarts: number }> = {}
   version = '0.1.0'
   ready = ''
@@ -275,8 +296,9 @@ class Router {
     const c = this.config
     return {
       gen: this.gen, confirmed: this.confirmed, mode: this.control.mode ?? 'normal',
+      ...(this.emergency ? { emergency: this.emergency } : {}),
       ports: [...c.ports.map((p) => ({ name: p.name, mac: p.mac, state: p.name === 'spare' || p.name === 'lan2' ? 'DOWN' : 'UP', role: p.role, speeds: [10, 100, 1000, 2500], ...(p.name === 'spare' || p.name === 'lan2' ? {} : { speed: p.speed || (p.name === 'lan1' ? 100 : p.name === 'wan1' ? 2500 : 1000) }), ...(this.control.loop && p.name === 'trunk1' ? { loop: { with: 'lan1', networks: ['home'] } } : {}) })), { name: 'enp9s0', mac: mac(9), state: 'DOWN' }],
-      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
+      wans: c.wans.map((w) => ({ name: w.name ?? w.port, port: w.port, ...(w.only || w.dhcp?.routes ? { service: true } : {}), up: !this.down.has(w.name ?? w.port), ...(w.addressing === 'static' ? { address: w.address!, gateway: w.gateway! } : w.addressing === 'pppoe' ? (this.down.has(w.port) ? { address: '', gateway: '', problem: 'the provider refused the user name or password' } : { address: '203.0.113.77/32', gateway: '203.0.113.1' }) : w.only || w.dhcp?.routes ? { address: '10.99.0.50/24', gateway: '10.99.0.1' } : { address: '203.0.113.40/24', gateway: '203.0.113.1' }), ...(w.ipv6 ? { prefix6: this.prefix6(c, w.port), address6: w.ipv6 === 'static' ? w.address6 : w.port === 'wan1' ? '2001:db8:f1::100/128' : '2001:db8:f2::100/128', up6: !this.down.has(w.port) } : {}) })),
       lines: [...c.wans.map((w) => { const down = this.down.has(w.name ?? w.port); return { name: w.name ?? w.port, port: w.port, role: w.only || w.dhcp?.routes ? 'service' as const : 'internet' as const, vlan_id: w.vlan ?? 0, mode: w.addressing, pbit: w.pbit ?? 0, state: down ? 'down' as const : 'up' as const, ...(down ? {} : { up_since: new Date(Date.now() - 3600_000).toISOString() }) } }),
         ...(c.through ?? []).map((x) => ({ name: x.name, port: x.port, role: 'bridge' as const, vlan_id: x.vlan, mode: 'bridge', pbit: x.pbit ?? 0, state: 'up' as const }))],
       vpns: (c.vpns ?? []).map((v) => ({ name: v.name, address: v.address, endpoint: v.endpoint, up: !this.down.has(v.name) })),
@@ -290,6 +312,10 @@ class Router {
       ...(c.networks.some((n) => n.kind === 'containers') ? { containers: { storage_limit: 15_000_000_000, list: (c.containers ?? []).map((x) => ({ name: x.name, state: x.stopped ? 'off' as const : 'running' as const, memory: x.stopped ? 0 : 42_000_000, restarts: this.ct[x.name]?.restarts ?? 0,
         ...(this.ct[x.name]?.result ? { update: { time: new Date().toISOString(), result: this.ct[x.name]!.result } } : {}) })) } } : {}),
       ...(c.wireguard ? { wireguard: c.wireguard.map((w, n) => ({ name: w.name, ...(w.off ? { off: true } : {}), strangers: w.off ? 0 : n ? 0 : 23, ...(this.control.flood === w.name ? { flood: true } : {}), peers: (w.peers ?? []).map((p, i) => ({ name: p.name, off: p.off, seen: p.off || w.off ? 0 : i === 0 ? Math.floor(Date.now() / 1000) - 40 : i === 1 ? Math.floor(Date.now() / 1000) - 7200 : 0, ...(p.off || w.off ? {} : i === 0 ? { rx: 820 * 2 ** 20, tx: 5.4 * 2 ** 30 } : {}) })) })) } : {}),
+      arch: this.control.arch ?? 'amd64',
+      ...(c.disks?.length ? { disks: c.disks.map((k) => ({ name: k.name, state: 'ready' as const, size: 2_000_398_934_016, free: 1_400_000_000_000 })) } : {}),
+      ...(c.game_cache ? { game_cache: this.control.cacheDown ? { working: false, problem: 'container' as const, traffic: {} } : { working: true, since: new Date(Date.now() - 9 * 86400_000).toISOString(), traffic: { steam: { hit: 412 * 2 ** 30, miss: 96 * 2 ** 30 }, wsus: { hit: 9.5 * 2 ** 30, miss: 4.2 * 2 ** 30 } } } } : {}),
+      ...(c.controllers?.length ? { controllers: c.controllers.map((k) => ({ kind: k.kind, working: !this.control.controllersDown, version: k.kind === 'omada' ? '6.4.0.53' : (this.control.unifi ?? '10.6.109'), ...(this.control.unifi ? { installed: { time: new Date().toISOString(), result: 'updated' as const, text: this.control.unifi } } : {}) })) } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
     }
@@ -297,6 +323,7 @@ class Router {
   /** Each WAN with IPv6 delegates a /56: wan1 2001:db8:a00::/56, wan2 2001:db8:b00::/56. */
   prefix6(c: Config, port: string): string | undefined {
     const i = c.wans.findIndex((w) => w.port === port)
+    if (c.wans[i]?.ipv6 === 'static') return this.down.has(port) ? undefined : c.wans[i]!.prefix6
     return c.wans[i]?.ipv6 && !this.down.has(port) ? `2001:db8:${(i + 10).toString(16)}00::/56` : undefined
   }
   noIPv6(c: Config, network: string): string {
@@ -308,7 +335,7 @@ class Router {
     const n = c.networks.find((x) => x.name === network)
     if (!n?.ipv6 || this.noIPv6(c, network) || n.ipv6.subnet > 255) return []
     const s = n.ipv6.subnet
-    return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).map((p) => p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
+    return c.wans.flatMap((w) => this.prefix6(c, w.port) ?? []).flatMap((p) => p.endsWith('/64') ? (s ? [] : [p]) : p.replace('::/56', s ? `:${s.toString(16)}::/64` : '::/64'))
   }
   suricata(): NonNullable<Status['suricata']> {
     const ips = this.config.suricata?.mode === 'ips', ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
@@ -342,6 +369,7 @@ class Router {
       if (this.installed(a.name)) k.data = true
       return { ...a, version: this.installed(a.name), versions: k.versions, unsafe: [], data: k.data, fetch }
     })
+    if (this.control.development) return { supported: true, development: true, packages: packages.map((p) => ({ ...p, latest: '' })), checked: '', refresh: { busy: false }, free_mb: 1400 }
     return { supported: true, packages, checked: '2026-12-18', refresh: { busy: false }, free_mb: 1400 }
   }
   system() {
@@ -349,6 +377,7 @@ class Router {
     return { version, early: true, support_end: '2027-07-31', ...(this.control.support ? { support: this.control.support } : {}), ...(ready ? { ready } : {}), ...(failed ? { failed } : {}), ...(version !== '0.2.0' && !ready && !failed ? { update: '0.2.0' } : {}) }
   }
   update(): Update {
+    if (this.control.development) return { supported: true, development: true, version: this.version, early: true, latest: '', news: [], history: [], checked: null, check: { busy: false }, install: { busy: false } }
     let install: Progress = { busy: false }
     if (this.installing) {
       const done = Math.min(100, Math.round((Date.now() - this.installing) / 20))
@@ -380,6 +409,48 @@ class Router {
         : { name: l.name, title: presets.find((p) => p.name === l.preset)?.title ?? l.url!, url: l.url ?? '', entries: presets.find((p) => p.name === l.preset)?.names ?? 1200, updated: day, tried: day }),
     }
   }
+  /** What the country rules do, as compile.CountryRules names them. */
+  countries(): CountriesStatus {
+    const c = this.config, was = (s: number) => new Date(Date.now() - s * 1000).toISOString(), on = !this.control.noCountries
+    const rule = (kind: 'forward' | 'wireguard' | 'network', name: string, x: CountryRule | undefined, refused: number) => (x ? [{ kind, name, codes: x.only ?? x.except ?? [], only: !!x.only, refused }] : [])
+    const rules = [
+      ...(c.forwards ?? []).flatMap((f) => rule('forward', `${f.wan} ${f.protocol.toUpperCase()} ${f.port}`, f.countries, 1843)), ...(c.wireguard ?? []).filter((w) => !w.off).flatMap((w) => rule('wireguard', w.name, w.countries, 212)),
+      ...(c.countries?.networks ?? []).flatMap((n) => rule('network', n.network, { except: n.block }, 37)),
+    ]
+    return {
+      data: on ? { month: '2026-12', updated: was(9 * 86400), tried: was(3600), ready: true, countries: 250 } : { ready: false, countries: 0, ...(rules.length ? { tried: was(60), error: 'dial tcp: lookup download.db-ip.com: no such host' } : {}) },
+      continents: [
+        { name: 'europe', countries: ['AT', 'CH', 'CY', 'DE', 'FR', 'GB', 'GR', 'IT', 'NL', 'RU', 'SE'] }, { name: 'asia', countries: ['CN', 'IN', 'JP', 'KP', 'KR', 'SG'] },
+        { name: 'north_america', countries: ['CA', 'MX', 'US'] }, { name: 'south_america', countries: ['AR', 'BR'] }, { name: 'africa', countries: ['CI', 'EG', 'ZA'] }, { name: 'oceania', countries: ['AU', 'NZ'] },
+        { name: 'eu', countries: ['AT', 'CY', 'DE', 'FR', 'GR', 'IT', 'NL', 'SE'] },
+      ], rules,
+      refused: [
+        ...(rules.some((r) => r.kind !== 'network') ? [{ time: was(12), address: '203.0.113.77', country: 'BR', protocol: 'tcp', port: 443 }, { time: was(95), address: '2001:db8:77::5', country: 'US', protocol: 'tcp', port: 443 }, { time: was(340), address: '198.51.100.201', protocol: 'udp', port: 51820 }] : []),
+        ...(rules.some((r) => r.kind === 'network') ? [{ time: was(41), address: '203.0.113.12', country: 'CN', device: this.clients().find((x) => x.hostname === 'camera-door')!.ip, protocol: 'tcp', port: 8883 }] : []),
+      ].sort((a, b) => b.time.localeCompare(a.time)),
+    }
+  }
+  /** Files for devices. */
+  tftp = { on: false, until: 0, files: [] as Files['files'] }
+  filesOf(): Files {
+    const networks = this.config.tftp?.networks ?? [], t = this.tftp, was = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+    if (t.until && t.until < Date.now()) t.on = false
+    const on = t.on && networks.length > 0, has = (n: string) => t.files.find((f) => f.name === n), at = this.clients().find((c) => networks.includes(c.network) && c.hostname)?.ip ?? '10.0.10.100'
+    const loads = has('term41.default.loads')
+    return { networks, on, running: on, ...(on && t.until ? { until: new Date(t.until).toISOString() } : {}), files: t.files, most_file: 500 * 2 ** 20, most_all: 2 ** 31,
+      requests: on ? [
+        ...(loads ? [{ time: was(4), address: at, file: loads.name, result: 'sent' as const, bytes: loads.size, size: loads.size, count: 1 }, { time: was(9), address: at, file: 'TERM41.default.loads', result: 'case' as const, other: loads.name, count: 1 }] : []),
+        { time: was(12), address: at, file: 'SEP001122334455.cnf.xml', result: 'missing' as const, count: 3 }] : [] }
+  }
+  subnetsBegan = Date.now()
+  subnets(): SubnetsStatus {
+    const all = (this.config.wans ?? []).flatMap((w) => w.subnets ?? []).flatMap((s) => { const [a, bits] = s.split('/') as [string, string], p = a.split('.').map(Number); return Array.from({ length: Math.min(8, 2 ** (32 - Number(bits))) }, (_, i) => [...p.slice(0, 3), p[3]! + i].join('.')) })
+    if (!all.length) return { addresses: [] }
+    const s = (Date.now() - this.subnetsBegan) / 1000, at = (x: number) => new Date(Date.now() - x * 1000).toISOString()
+    // The last one of each eight is quiet.
+    return { since: new Date(this.subnetsBegan).toISOString(), addresses: all.filter((_, i) => i % 8 !== 7).map((address, i) => ({ address, packets: Math.round(40 + i * 13 + (i < 3 ? s * (3 - i) * 4 : 0)), bytes: Math.round(2400 + i * 900 + (i < 3 ? s * 5000 : 0)), last: at(i < 3 ? 0 : i * 700),
+      from: [{ time: at(i * 5 + 2), address: `192.0.2.${10 + i}`, protocol: 'tcp', port: [443, 22, 3389][i % 3]! }, { time: at(i * 60 + 90), address: '198.51.100.99', protocol: 'icmp' }] })) }
+  }
   traffic(): Traffic {
     const s = (Date.now() - this.began) / 1000
     const wave = (period: number, shift: number) => 0.5 + 0.5 * Math.sin((s + shift) / period)
@@ -408,22 +479,27 @@ class Router {
   }
 
   /** A day of measurements, with a busy hour and a gap. */
-  load(): Load {
-    const n = 1440, wave = (i: number, size: number, phase = 0) => Math.sin(i / 45 + phase) * size + Math.sin(i / 7) * size * 0.3
+  cleared = false
+  load(hours: number): Load {
+    const n = this.cleared ? 0 : hours > 24 ? hours : 1440, wave = (i: number, size: number, phase = 0) => Math.sin(i / 45 + phase) * size + Math.sin(i / 7) * size * 0.3
     const each = (f: (i: number) => number) => Array.from({ length: n }, (_, i) => (i > 1180 && i < 1200 ? null : Math.round(f(i) * 10) / 10))
-    return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: 60, to: Math.floor(Date.now() / 1000),
+    return { now: { cpu: 14.2, cores: 4, memory_used: 1.4 * 2 ** 30, memory_total: 4 * 2 ** 30, ...(this.control.cool ? {} : { temperature: 51.5 }), up: 93 * 3600, measured: true }, step: hours > 24 ? 3600 : 60, to: Math.floor(Date.now() / 1000),
       cpu: each((i) => 14 + wave(i, 6) + (i > 1290 && i < 1340 ? 48 : 0)), memory: each((i) => 33 + wave(i, 1.5, 2) + i / 700), temperature: this.control.cool ? Array(n).fill(null) : each((i) => 50 + wave(i - 8, 3) + (i > 1295 && i < 1350 ? 13 : 0)) }
   }
+  halted = new Set<string>()
+  emergency: Status['emergency']
   services(): ServiceState[] {
     const since = new Date(Date.now() - 93 * 3600_000).toISOString()
     return ['dns', 'dhcp', 'undo', 'alerts', ...(this.config.packages ?? []).map((p) => p.name), ...(this.config.wireguard?.some((w) => !w.off) ? ['wireguard'] : [])]
-      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : { name, state: 'on', since }))
+      .map((name) => (name === this.control.broken ? { name, state: 'failed', restarts: 7 } : this.halted.has(name) ? { name, state: 'stopped' } : { name, state: 'on', since }))
   }
   usage(hours: number): Usage {
-    const part = hours === 1 ? 1 / 19 : 1, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
+    if (this.cleared) return { counting: true, since: new Date().toISOString(), devices: [], others: { down: 0, up: 0 } }
+    const part = hours === 1 ? 1 / 19 : hours / 24, GB = 2 ** 30, l = this.clients(), mac = (name: string) => l.find((c) => c.hostname === name)!
     const d = (name: string, down: number, up: number) => ({ mac: mac(name).mac, addresses: [mac(name).ip], down: Math.round(down * GB * part), up: Math.round(up * GB * part) })
-    return { since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
-      ...(this.config.wireguard ? [{ addresses: ['10.100.0.2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
+    if (this.control.uncounted) return { counting: false, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [], others: { down: 0, up: 0 } }
+    return { counting: true, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
+      ...(this.config.wireguard ? [{ addresses: ['10.100.0.2', 'fd3c:9e4b:1a07::2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
   }
   everyVPN() {
     const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='
@@ -503,7 +579,10 @@ class Router {
       if (!c.networks.some((n) => n.name === x.network && n.kind === 'containers')) out.push(`container ${x.name}: "${x.network}" is not a network for containers`)
       if (used.has(x.address)) out.push(`container ${x.name}: the address ${x.address} is used twice`)
       used.add(x.address)
+      for (const v of x.volumes ?? []) { const k = /^[^:@]+@([^:]+):/.exec(v)?.[1]; if (k && !c.disks?.some((y) => y.name === k)) out.push(`container ${x.name}: there is no disk "${k}"`) }
     }
+    for (const k of c.controllers ?? []) if (!c.containers?.some((x) => x.name === k.container)) out.push(`controller ${k.kind}: there is no container "${k.container}"`)
+    if (c.game_cache && !c.containers?.some((x) => x.name === c.game_cache!.container)) out.push(`game cache: there is no container "${c.game_cache.container}"`)
     return out
   }
   run(gen: number) {
@@ -614,7 +693,8 @@ export function mock(): Plugin {
     if (path !== '/mock' && !path.startsWith('/api/')) return next()
     let text = ''
     for await (const part of q) text += part
-    const body = text ? JSON.parse(text) : {}
+    const isFile = path.startsWith('/api/tftp/files')
+    const body = text && !isFile ? JSON.parse(text) : {}
     const send = (status: number, v?: unknown) => {
       if (r.cut) return void a.destroy()
       a.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(r.pending ? { Connection: 'close' } : {}) })
@@ -643,9 +723,8 @@ export function mock(): Plugin {
     if (key === 'POST /api/terminal') {
       await new Promise((f) => setTimeout(f, 200))
       if (r.config.terminal !== 'on') return fail(409, 'the terminal is turned off under Settings, System')
-      if (body.password === 'wrong') return fail(422, 'wrong password')
       const n = Math.random().toString(36).slice(2)
-      r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null })
+      r.shells.set(n, { owner: id, out: '\x1b[32madmin@gate\x1b[0m:~$ ', line: '', size: '', why: null, seen: 0 })
       r.say('warning', 'admin opened the terminal in the web interface', 'terminal.opened')
       return send(200, { id: n })
     }
@@ -655,6 +734,7 @@ export function mock(): Plugin {
       if (!s || s.owner !== id) return fail(404, 'this terminal is closed')
       if (at[1] === 'DELETE') { r.shells.delete(at[2]!); s.why = ''; return send(204) }
       if (at[1] === 'POST') {
+        s.seen = Math.max(s.seen, body.seen ?? 0)
         if (body.cols) s.size = `${body.rows} ${body.cols}`
         for (const c of Buffer.from(body.data ?? '', 'base64').toString()) {
           if (c === '\r') {
@@ -664,6 +744,7 @@ export function mock(): Plugin {
             if (line === 'exit') { s.why = 'exit'; break }
             if (line === 'stty size') s.out += s.size + '\r\n'
             else if (line === 'thermo status') s.out += 'Configuration 1 (normal)\r\n\r\n\x1b[1mPORT   ROLE  LINK\x1b[0m\r\nwan1   wan   \x1b[32m2.5 Gbit/s\x1b[0m\r\nlan1   lan   \x1b[32m1 Gbit/s\x1b[0m\r\n'
+            else if (/^seq \d+$/.test(line)) for (let i = 1; i <= Number(line.slice(4)); i++) s.out += i + '\r\n'
             else if (line) s.out += `ran: ${line}\r\n`
             s.out += '\x1b[32madmin@gate\x1b[0m:~$ '
           } else if (c === '\x03') { s.line = ''; s.out += '^C\r\n$ ' } else { s.line += c; s.out += c }
@@ -672,10 +753,12 @@ export function mock(): Plugin {
       }
       a.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
       let sent = Number(q.headers['last-event-id'] ?? 0)
+      s.seen = Math.max(s.seen, sent)
       const more = () => {
         if (r.cut) { clearInterval(timer); a.destroy(); return }
-        if (s.out.length > sent) { a.write(`id: ${s.out.length}\nevent: data\ndata: ${Buffer.from(s.out.slice(sent)).toString('base64')}\n\n`); sent = s.out.length }
-        if (s.why !== null) { clearInterval(timer); r.shells.delete(at[2]!); a.end(`event: end\ndata: ${JSON.stringify(s.why)}\n\n`) }
+        const upTo = Math.min(s.out.length, sent + 32768, s.seen + 262144) // like the router, it waits for the browser
+        if (upTo > sent) { a.write(`id: ${upTo}\nevent: data\ndata: ${Buffer.from(s.out.slice(sent, upTo)).toString('base64')}\n\n`); sent = upTo }
+        if (s.why !== null && sent === s.out.length) { clearInterval(timer); r.shells.delete(at[2]!); a.end(`event: end\ndata: ${JSON.stringify(s.why)}\n\n`) }
       }
       const timer = setInterval(more, 20)
       a.write('retry: 1000\n\n')
@@ -690,7 +773,21 @@ export function mock(): Plugin {
       a.writeHead(200, { 'Content-Type': 'application/vnd.tcpdump.pcap', 'Content-Disposition': `attachment; filename="capture-${recording[2]}.pcap"` }).end('pretend packets')
       return
     }
+    if (isFile) {
+      const name = decodeURIComponent(path.slice('/api/tftp/files/'.length)), others = r.tftp.files.filter((f) => f.name !== name)
+      if (name.startsWith('.')) return fail(422, `the name "${name}" cannot be used`)
+      r.tftp.files = !name ? [] : q.method === 'PUT' ? [...others, { name, size: text.length, time: new Date().toISOString() }] : others
+      return send(204)
+    }
     switch (key) {
+      case 'GET /api/tftp': return send(200, r.filesOf())
+      case 'POST /api/tftp':
+        if (!r.config.tftp) return fail(409, 'no network may fetch files yet')
+        r.tftp.on = body.on; r.tftp.until = body.minutes ? Date.now() + body.minutes * 60_000 : 0
+        return send(204)
+      case 'POST /api/tftp/unzip':
+        r.tftp.files = [...r.tftp.files.filter((f) => f.name !== body.name), ...['term41.default.loads', 'jar41sip.sbn'].map((name, i) => ({ name, size: 700 + i * 2_400_000, time: new Date().toISOString() }))]
+        return send(200, { files: 2 })
       case 'GET /api/status': return send(200, r.status())
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
       case 'GET /api/history': return send(200, r.history)
@@ -704,8 +801,16 @@ export function mock(): Plugin {
         return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
       }
       case 'GET /api/clients': return send(200, r.clients())
-      case 'GET /api/load': return send(200, r.load())
+      case 'GET /api/load': return send(200, r.load(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
+      case 'POST /api/statistics/clear': r.cleared = true; return send(204)
+      case 'POST /api/emergency':
+        if (body.on) { r.emergency = { since: new Date().toISOString(), keeps: '10.0.10.23' }; for (const s of r.sessions) if (s !== id) r.sessions.delete(s) } else r.emergency = undefined
+        return send(204)
       case 'GET /api/services': return send(200, r.services())
+      case 'POST /api/services':
+        if (body.name === 'undo' && body.action === 'stop') return fail(422, 'undo cannot be stopped')
+        if (body.action === 'stop') r.halted.add(body.name); else { r.halted.delete(body.name); if (r.control.broken === body.name) r.control.broken = undefined }
+        return send(204)
       case 'GET /api/usage': return send(200, r.usage(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
@@ -742,6 +847,14 @@ export function mock(): Plugin {
       case 'GET /api/dns': return send(200, r.dns())
       case 'POST /api/dns/pause': r.pausedUntil = body.minutes ? Date.now() + body.minutes * 60_000 : 0; return send(204)
       case 'POST /api/dns/update': return r.dns().on ? send(204) : fail(422, 'no network uses a list')
+      case 'GET /api/subnets': return send(200, r.subnets())
+      case 'GET /api/countries': return send(200, r.countries())
+      case 'POST /api/countries/update': r.control.noCountries = false; return send(204)
+      case 'POST /api/countries/find': {
+        if (!/^[0-9.]+$|:/.test(body.address)) return fail(400, `${body.address} is not an address`)
+        const country = body.address.startsWith('203.0.113.') ? 'BR' : body.address.startsWith('192.0.2.') ? 'GR' : undefined, never = body.address.startsWith('10.')
+        return send(200, { address: body.address, ...(country ? { country } : {}), never, refused: never ? [] : r.countries().rules.filter((x) => x.codes.includes(country ?? '') !== x.only).map(({ refused: _, ...x }) => x) })
+      }
       case 'GET /api/tools': return send(200, { last: r.tools() })
       case 'POST /api/tools':
         if (r.tool?.state === 'running') return fail(409, 'another test is still running, please stop it first')
@@ -882,8 +995,21 @@ export function mock(): Plugin {
         return send(200, { containers: services.map(([, name, image]) => ({ name: name!.replace(/-/g, '_'), image: qualify(image!), network: net.name, address: free(), memory_mb: 256, cpus: 1 })),
           notes: /volumes:\s*\n\s*- \.\//.test(text) ? ['a folder on your computer became a volume on the router: copy its files there'] : [] })
       }
+      case 'GET /api/preload': return send(200, r.preloads())
+      case 'POST /api/preload/games': r.ahead[body.service] = { ...r.ahead[body.service], games: body.games }; return send(204)
+      case 'POST /api/preload/start': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: Date.now() }; return send(204)
+      case 'POST /api/preload/stop': r.ahead[body.service] = { games: [], ...r.ahead[body.service], since: 0, last: { time: new Date().toISOString(), stopped: true } }; return send(204)
+      case 'GET /api/disks': return send(200, r.disks.map((x) => ({ ...x, name: r.config.disks?.find((k) => k.uuid === x.ready)?.name })))
+      case 'POST /api/disks/leave': r.disks.find((y) => y.path === body.path)!.asks = false; return send(204)
+      case 'POST /api/disks/prepare': {
+        const x = r.disks.find((y) => y.path === body.path && y.serial === body.serial && y.size === body.size)
+        if (!x || x.system) return fail(409, 'the router uses this disk itself, so it cannot be erased')
+        Object.assign(x, { ready: `0f0e0d0c-0b0a-4908-8706-0504030201${r.disks.indexOf(x)}0`, label: body.name, holds: [`btrfs thermo-${body.name}`], empty: false, parts: [] })
+        return send(200, { name: body.name, uuid: x.ready })
+      }
       case 'POST /api/containers/restart': r.ct[body.name] = { result: r.ct[body.name]?.result ?? 'newest', restarts: (r.ct[body.name]?.restarts ?? 0) + 1 }; return send(204)
       case 'POST /api/containers/update': r.ct[body.name] = { restarts: r.ct[body.name]?.restarts ?? 0, result: r.ct[body.name] ? 'newest' : 'updated' }; return send(204)
+      case 'POST /api/containers/unifi': r.control.unifi = '11.1.65'; return send(204)
       case 'GET /api/containers/logs': return send(200, { text: `${new URL(q.url!, 'http://x').searchParams.get('name')}: listening on :80\n` })
       case 'POST /api/config/check': { const p = r.problems(body.config); return p.length ? fail(422, p.join('\n')) : send(204) }
       case 'POST /api/vpn/parse': {

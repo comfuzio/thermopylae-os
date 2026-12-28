@@ -213,6 +213,12 @@ func TestNetBirdRules(t *testing.T) {
 			t.Errorf("not its own addresses: %s", line)
 		}
 	}
+	// Or both in the same large range, each in its own part.
+	c.NetBird.Range, c.Tailscale.Range = netip.MustParsePrefix("100.91.0.0/16"), netip.MustParsePrefix("100.64.0.0/16")
+	r = Ruleset(c)
+	if strings.Contains(r, "saddr 100.64.0.0/10") || strings.Count(r, `iifname "tailscale0" ip saddr 100.64.0.0/16 `) != 2 || strings.Count(r, `iifname "wt0" ip saddr 100.91.0.0/16 `) != 2 {
+		t.Error("each should be let in from its own part only")
+	}
 	if r := Ruleset(c); strings.Count(r, `"wt0"`) != 2 || strings.Count(r, `"tailscale0"`) != 4 {
 		t.Error("rules are missing with both")
 	}
@@ -460,5 +466,77 @@ func TestWireGuardServers(t *testing.T) {
 	}
 	if strings.Contains(r, "51822") || strings.Contains(r, "10.102.0") || strings.Contains(r, "wgs-old") {
 		t.Error("a server that is off has rules")
+	}
+}
+
+func TestControllers(t *testing.T) {
+	c := load(t)
+	x := &c.Containers[0]
+	x.Address = netip.MustParseAddr("10.89.0.30")
+	if strings.Contains(string(kea(c))+unbound(c), "unifi") || strings.Contains(string(kea(c)), "vendor-encapsulated") {
+		t.Error("nobody asked for a controller")
+	}
+	c.Controllers = []config.Controller{{Kind: config.UniFi, Container: x.Name, Networks: []string{"lan"}}, {Kind: config.Omada, Container: x.Name, Networks: []string{"lan"}}}
+	var k struct {
+		Dhcp4 struct {
+			Subnet4 []struct {
+				Interface  string
+				OptionData []struct{ Name, Data string } `json:"option-data"`
+			}
+		}
+	}
+	if err := json.Unmarshal(kea(c), &k); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range k.Dhcp4.Subnet4 {
+		got := map[string]string{}
+		for _, o := range n.OptionData {
+			got[o.Name] = o.Data
+		}
+		lan := n.Interface == c.Network("lan").Dev()
+		if (got["vendor-encapsulated-options"] == "01040A59001E") != lan || (got["capwap-ac-v4"] == "10.89.0.30") != lan {
+			t.Errorf("%s: %v", n.Interface, got)
+		}
+	}
+	if !strings.Contains(unbound(c), `local-data: "unifi. 60 IN A 10.89.0.30"`) {
+		t.Error("the name unifi")
+	}
+}
+
+func TestTFTP(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), "dport 69") || strings.Contains(string(kea(c)), "tftp") {
+		t.Error("nobody asked for files")
+	}
+	c.TFTP = &config.TFTP{Networks: []string{"lan"}}
+	c.Network("lan").DHCP.TFTP = "router"
+	var k struct {
+		Dhcp4 struct {
+			Subnet4 []struct {
+				Interface  string
+				OptionData []struct {
+					Name, Data string
+					Code       int
+				} `json:"option-data"`
+			}
+		}
+	}
+	if err := json.Unmarshal(kea(c), &k); err != nil {
+		t.Fatal(err)
+	}
+	a := c.Network("lan").Address.Addr()
+	for _, n := range k.Dhcp4.Subnet4 {
+		found := 0
+		for _, o := range n.OptionData {
+			if o.Code == 150 && o.Data == fmt.Sprintf("%X", a.As4()) || o.Name == "tftp-server-name" && o.Data == a.String() {
+				found++
+			}
+		}
+		if (found == 2) != (n.Interface == c.Network("lan").Dev()) {
+			t.Errorf("%s: %+v", n.Interface, n.OptionData)
+		}
+	}
+	if want := fmt.Sprintf("iifname { %q } udp dport 69 accept", c.Network("lan").Dev()); strings.Count(Ruleset(c), "dport 69") != 1 || !strings.Contains(Ruleset(c), want) {
+		t.Error("the firewall has not only", want)
 	}
 }

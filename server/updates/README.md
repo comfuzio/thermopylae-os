@@ -80,7 +80,7 @@ PUBRING=/path/to/import-pubring.pgp server/updates/publish out/0.2.0/update user
 The script:
 
 1. checks the signature of `SHA256SUMS` with the **public** key routers use, and refuses anything else;
-2. uploads the files into `pool/`, where every earlier release stays available;
+2. uploads the files into `pool/ARCHITECTURE/`, where every earlier release stays available;
 3. on the server, builds a new snapshot from hard links and checks every file again, then adds `SHA256SUMS` and `SHA256SUMS.gpg` last;
 4. points `stable/<architecture>` at it in one rename, so a router sees the old release or the complete new one, never a mix.
 

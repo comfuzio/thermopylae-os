@@ -3,6 +3,7 @@
   import { app, hasSaved } from '../lib/app.svelte.ts'
   import { t } from '../texts.ts'
   import Field from '../ui/Field.svelte'
+  import Language from '../ui/Language.svelte'
   let user = $state(''), password = $state(''), error = $state(''), busy = $state(false)
   const confirming = hasSaved()
   async function go(e: SubmitEvent) {
@@ -22,6 +23,7 @@
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
     <button class="button primary" disabled={busy}>{busy ? t.login.busy : t.login.go}</button>
     <p class="small soft">{t.login.hint}</p>
+    <Language />
   </form>
 </main>
 <style>

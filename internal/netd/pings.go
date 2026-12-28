@@ -34,6 +34,7 @@ func (d *Daemon) OpenPings() {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-stop
+		d.saveStatistics()
 		if err := p.Close(); err != nil {
 			log.Printf("ping history: %v", err)
 		}

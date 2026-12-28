@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -270,7 +271,11 @@ type netbirdRun struct {
 	connected bool
 	loggedIn  bool
 	asked     time.Time // when we last asked whether it is logged in
+	failed    string    // why there was no answer to that
 }
+
+// refusal is an answer of the server, while other errors mean that it gave none.
+var refusal = regexp.MustCompile(`PermissionDenied|InvalidArgument|NotFound|Unauthenticated|not support SSO`)
 
 func stopped(why string) *NetBirdStatus { return &NetBirdStatus{State: "stopped", Problem: why} }
 
@@ -290,7 +295,7 @@ func (r *netbirdRun) step(ctx context.Context, g *grpcClient, w netbirdWant) (*N
 		} else if why != "" {
 			return stopped(why), nil
 		}
-		r.pid, r.connected, r.loggedIn, r.asked = pid, false, false, time.Time{}
+		r.pid, r.connected, r.loggedIn, r.asked, r.failed = pid, false, false, time.Time{}, ""
 	}
 	st, err := g.call(ctx, "Status", (&pb{}).flag(1, true), 15*time.Second)
 	if err != nil {
@@ -336,21 +341,26 @@ func (r *netbirdRun) step(ctx context.Context, g *grpcClient, w netbirdWant) (*N
 			}
 		}
 		s.State = "up"
-	case "Idle":
+	case "Idle", "LoginFailed":
 		// It connects only when we say so, after the checks above, and only
 		// once it is logged in: like NetBird's own "netbird up", which asks
 		// first. Otherwise it would keep trying to connect without a login.
+		// "LoginFailed" is also what it says for good when its server could not
+		// be reached, for example because the router started before the internet
+		// was there. So that one is asked again, too.
+		r.loggedIn = r.loggedIn && state == "Idle"
 		if !r.loggedIn && time.Since(r.asked) > 30*time.Second {
 			r.asked = time.Now()
 			got, err := g.call(ctx, "Login", profile(&pb{}, 30, 31).str(3, w.server).str(9, w.name), 60*time.Second)
-			if err != nil {
-				s.State, s.Problem = "connecting", err.Error()
-				break
+			if r.failed = ""; err != nil {
+				r.failed = err.Error()
 			}
-			r.loggedIn = !got.flag(1) // else it offers a login link, which we do not show unasked
+			r.loggedIn = err == nil && !got.flag(1) // else it offers a login link, which we do not show unasked
 		}
 		if !r.loggedIn {
-			s.State = "login"
+			if s.State, s.Problem = "connecting", r.failed; r.failed == "" || refusal.MatchString(r.failed) {
+				s.State = "login"
+			}
 			break
 		}
 		if _, err := g.call(ctx, "Up", profile(&pb{}, 1, 2).flag(4, true), 30*time.Second); err != nil {
@@ -359,7 +369,7 @@ func (r *netbirdRun) step(ctx context.Context, g *grpcClient, w netbirdWant) (*N
 		s.State = "connecting"
 	case "Connecting":
 		s.State = "connecting"
-	case "NeedsLogin", "LoginFailed", "SessionExpired":
+	case "NeedsLogin", "SessionExpired":
 		r.loggedIn = false
 		s.State = "login"
 	default:

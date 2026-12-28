@@ -7,7 +7,7 @@
 set -eu
 arch=amd64; . /p/recipe
 go=1.26.10 go_sha=ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5
-commit=4e4ed365f7691babb7a44d5d5be85a70784ea8a9 date=2026-12-17T13:40:12Z
+commit=238c80ebf915cd3492dd06eac0d2db18592d8590 date=2026-12-23T16:01:35Z
 # The release keeps the paths of NetBird's CI, so ours must be the same.
 src=/home/runner/work/netbird/netbird root=/opt/hostedtoolcache/go/$go/x64
 mkdir -p "$(dirname "$root")" "$(dirname "$src")" /tmp/nb && cd /tmp/nb

@@ -74,7 +74,7 @@ func Ruleset(c *config.Config) string {
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
 	for _, w := range c.WANs {
-		if w.IPv6 == config.IPv6Auto {
+		if w.HasIPv6() {
 			p("  set prefix6_%d { type ipv6_addr; flags interval; }", w.Path)
 		}
 	}
@@ -272,6 +272,13 @@ func Ruleset(c *config.Config) string {
 	if w := c.TVWAN(); w != nil {
 		p("    iifname { %q, %s } meta l4proto igmp accept", w.Dev(), quote(tvDevs(c, w)))
 	}
+	if c.TFTP != nil {
+		var devs []string
+		for _, n := range c.TFTP.Networks {
+			devs = append(devs, c.Network(n).Dev())
+		}
+		p("    iifname { %s } udp dport 69 accept", quote(devs))
+	}
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
@@ -319,7 +326,7 @@ func Ruleset(c *config.Config) string {
 		if w := c.WAN(f.WAN); w != nil {
 			dev = w.Dev()
 		}
-		to := fmt.Sprintf("fib daddr type local %s dport %d dnat ip to %s:%d", f.Protocol, f.Port, f.To, f.ToPort)
+		to := fmt.Sprintf("%s %s dport %d dnat ip to %s:%d", reachedAt(c, f), f.Protocol, f.Port, f.To, f.ToPort)
 		for _, l := range f.From {
 			p("    iifname %q ip saddr @list_%s %s", dev, l, to)
 		}
@@ -330,7 +337,11 @@ func Ruleset(c *config.Config) string {
 		// limited by lists stays limited: only networks that may manage the
 		// router, or addresses in its lists, so that a guest or IoT network
 		// cannot get around it.
-		hairpin := fmt.Sprintf("ip daddr @addr_%d %s dport %d dnat ip to %s:%d", c.Path(f.WAN), f.Protocol, f.Port, f.To, f.ToPort)
+		at := fmt.Sprintf("@addr_%d", c.Path(f.WAN))
+		if f.Address.IsValid() {
+			at = f.Address.String()
+		}
+		hairpin := fmt.Sprintf("ip daddr %s %s dport %d dnat ip to %s:%d", at, f.Protocol, f.Port, f.To, f.ToPort)
 		if len(f.From) == 0 {
 			p("    iifname @lan_ifs %s", hairpin)
 			continue
@@ -351,6 +362,9 @@ func Ruleset(c *config.Config) string {
 	if len(c.Forwards) > 0 {
 		p("    # A device that reached a forward by the public address gets its answer through the router.")
 		p("    oifname @lan_ifs ct status dnat ip saddr @lan_nets masquerade")
+	}
+	for _, r := range outgoing(c) {
+		p("    %s", r)
 	}
 	p("    oifname @egress_ifs meta nfproto ipv4 masquerade")
 	var tunnels6 []string
@@ -581,7 +595,7 @@ func GroupRules(c *config.Config, g config.Group, healthy, v6 map[string]bool) [
 		addr := map[string]string{"ipv4": "ip", "ipv6": "ip6"}[family]
 		return fmt.Sprintf("meta nfproto %s ct mark set jhash %s saddr . %s daddr mod %d map { %s }", family, addr, addr, total, strings.Join(parts, ", "))
 	}
-	if !slices.ContainsFunc(c.WANs, func(w config.WAN) bool { return w.IPv6 == config.IPv6Auto }) {
+	if !slices.ContainsFunc(c.WANs, func(w config.WAN) bool { return w.HasIPv6() }) {
 		return []string{split("ipv4", use)} // IPv6 meets the unreachable end of the path's table
 	}
 	return append(groupIPv6(c, g, use, healthy, v6, split), split("ipv4", use))
@@ -640,12 +654,30 @@ func kea(c *config.Config) []byte {
 			continue
 		}
 		gw := n.Address.Addr().String()
+		options := []m{{"name": "routers", "data": gw}, {"name": "domain-name-servers", "data": gw}}
+		// Access points and switches ask for these, to find their controller.
+		for _, k := range c.Controllers {
+			if x := c.Container(k.Container); slices.Contains(k.Networks, n.Name) {
+				switch k.Kind {
+				case config.UniFi: // option 43, with a part 1 that has the address
+					options = append(options, m{"name": "vendor-encapsulated-options", "csv-format": false, "data": fmt.Sprintf("0104%X", x.Address.As4())})
+				case config.Omada: // option 138
+					options = append(options, m{"name": "capwap-ac-v4", "data": x.Address.String()})
+				}
+			}
+		}
+		// IP phones and others ask for these, to find their files. Cisco made 150,
+		// addresses, and 66 is the name of a server, or its address.
+		if a := n.TFTPServer(); a.IsValid() {
+			options = append(options, m{"code": 150, "csv-format": false, "data": fmt.Sprintf("%X", a.As4())},
+				m{"name": "tftp-server-name", "data": a.String()})
+		}
 		devs = append(devs, n.Dev())
 		subnets = append(subnets, m{
 			"id": n.VLAN, "subnet": n.Address.Masked().String(), "interface": n.Dev(),
 			"pools":          []m{{"pool": fmt.Sprintf("%s - %s", n.DHCP.Start, n.DHCP.End)}},
 			"valid-lifetime": n.DHCP.LeaseSeconds,
-			"option-data":    []m{{"name": "routers", "data": gw}, {"name": "domain-name-servers", "data": gw}},
+			"option-data":    options,
 		})
 	}
 	b, err := json.MarshalIndent(m{"Dhcp4": m{
@@ -689,6 +721,10 @@ func unbound(c *config.Config) string {
 	} {
 		p("  private-address: %s", x)
 	}
+	if k := c.Controller(config.UniFi); k != nil {
+		p("  # UniFi devices that know no controller look for this name.")
+		p("  local-data: \"unifi. 60 IN A %s\"", c.Container(k.Container).Address)
+	}
 	if len(c.DNS.Servers) > 0 {
 		p("  # Your own server is trusted. It may block names, which no signature allows.")
 		if len(Zones(c)) == 0 { // otherwise see unboundBlocking
@@ -731,7 +767,7 @@ type overlay struct {
 func overlays(c *config.Config) []overlay {
 	var out []overlay
 	if t := c.Tailscale; t != nil {
-		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + config.Tailnet.String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
+		out = append(out, overlay{config.TailscaleDev, []string{"ip saddr " + c.TailscaleRange().String(), "ip6 saddr " + config.TailnetV6.String()}, t.Manage, t.Networks})
 	}
 	if b := c.NetBird; b != nil {
 		out = append(out, overlay{config.NetBirdDev, []string{"ip saddr " + c.NetBirdRange().String()}, b.Manage, b.Networks})

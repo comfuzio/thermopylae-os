@@ -1,0 +1,16 @@
+[Unit]
+Description=Erase a disk and make it ready for containers (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/disk-prepare.json
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thermo disk-prepare-run
+TimeoutStartSec=150
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/thermopylae
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

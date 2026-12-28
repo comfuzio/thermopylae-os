@@ -40,11 +40,13 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `lists` | *Optional.* Named sets of addresses, see [Address lists](#address-lists). |
 | `forwards` | *Optional.* Port forwards, see [Port forwards](#port-forwards). |
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
+| `countries` | *Optional.* Countries that your networks cannot reach, see [Countries](#countries). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
-| `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies to new connections, with or without it. |
-| `terminal` | *Optional.* `on` or `off` (the default). `on` allows a terminal in the web interface: a shell of the administrator who is logged in, for whoever can enter the password again. See [the API](api.md#apiterminal). |
+| `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies at once, with or without it: see [Firewall](#firewall). |
+| `terminal` | *Optional.* `on` or `off` (the default). `on` allows a terminal in the web interface: a shell of the administrator who is logged in, without the password again. `sudo` in it still asks for it. See [the API](api.md#apiterminal). |
+| `statistics_days` | *Optional.* For how many days the router keeps its load and how much each device exchanged with the internet: 1 to 365, or 30 if left out. Fewer days delete what is older, some minutes after you keep the change. With whom a device talks is never kept, and what it asks the DNS server stays in memory for 24 hours. The latency history has its own, fixed length of a year. |
 | `packages` | *Optional.* Optional programs, see [Packages](#packages). |
 | `tailscale` | *Optional*, with the package `tailscale` only, see [Tailscale](#tailscale). |
 | `netbird` | *Optional*, with the package `netbird` only, see [NetBird](#netbird). |
@@ -52,6 +54,10 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
+| `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
+| `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
+| `controllers` | *Optional.* Programs that manage your access points and switches, see [Controllers](#controllers). |
+| `tftp` | *Optional.* Files for IP phones, switches and other devices, see [Files for devices](#files-for-devices). |
 
 Names are one of two kinds:
 - **Port, VPN names:** lower-case letter first, then letters, digits, `-` or `_`; at most 12. Not allowed: `lo`, `br0`, `all`, `default`, or names starting with `ifb`, `docker`, `podman`, `veth`, `tailscale`, `wt`, `zt`, `thm`, `tmp`, `ct-`, which other software uses.
@@ -84,10 +90,10 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `name` | See the name rules above. Unique. |
 | `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
-| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). Without `dhcp`, devices need fixed addresses. |
+| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
-| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix a WAN with `"ipv6": "auto"` delegates. Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
+| `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
 
@@ -111,11 +117,16 @@ One for each connection to a provider. A port with the role `wan` can have sever
 | `queues` | *Optional*, with `down_kbit` and `up_kbit`. `{"off": true}` keeps the speeds but turns smart queues off. `{"link": "vdsl"}` names the kind of line, see [Smart queues](#smart-queues). |
 | `only` | *Optional.* Makes this a service of the provider, such as voice, instead of the internet: a list of IPv4 ranges, `["10.99.0.0/16"]`. Traffic from your networks to them always uses this WAN, and stops when it is down. Nothing else uses it, unless a rule names it. It is not pinged, unless you set `check`. |
 | `tv` | *Optional.* The networks that get this connection's TV streams (multicast), `["lan"]`. One WAN at most. See [TV in your networks](#tv-in-your-networks). |
+| `subnets` | *Optional.* IPv4 addresses that the provider sends here in addition to `address`: `["203.0.113.40/29", "198.51.100.7/32"]`. The router counts what arrives for each of them. A port forward can answer on one, and `outgoing` can use one. See [Addresses from your provider](#addresses-from-your-provider). |
+| `outgoing` | *Optional.* Who goes out with an address of `subnets` instead of the WAN's own: `[{"address": "203.0.113.42", "from": ["guests", "10.0.10.5"]}]`. `from` names networks, and devices by their address. A device comes before its network. |
 | `pbit` | *Optional*, default 0, with `vlan` only. The 802.1p priority, 0 to 7, of everything the router sends in this VLAN. |
 | `domains` | *Optional*, for a service only. The provider's own names, `["ims.example.gr"]`. The router asks only this service's DNS servers for them, through this WAN. While it is down, such a question is refused, and never goes anywhere else. |
 | `dns` | *Optional*, with `domains`. IPv4 addresses of the servers. Left out: the ones DHCP names. Needed with `static` and `pppoe`. |
 | `dhcp` | *Optional*, for `dhcp` only: what the provider's server wants to hear, see [DHCP options](#dhcp-options). |
-| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). Left out: no IPv6 on this WAN. |
+| `ipv6` | *Optional.* `auto` asks the provider for an address and a prefix (router advertisements and DHCPv6 with prefix delegation, also over PPPoE and VLANs). `static` uses the three values below, as hosting providers assign them; not with PPPoE. Left out: no IPv6 on this WAN. |
+| `gateway6` | With `static`: the provider's router, often `fe80::1`. Otherwise an address in the subnet of `address6`. |
+| `prefix6` | With `static`, *optional*: the subnet for your networks, `/32` to `/64`, such as `2001:db8:1::/64`. The provider must send it to this router. A `/64` is enough for one network, the one with `subnet` 0. |
+| `address6` | With `static`, *optional*: the router's own address on this WAN, such as `2001:db8:9::2/64`, or one with `fe80` if the provider sends `prefix6` to that. Without it, the router goes out with its address in your networks. |
 
 ### Smart queues
 
@@ -227,6 +238,7 @@ There can be up to 16 servers, for groups of devices that have nothing to do wit
 | `port` | *Optional.* The UDP port. Left out: the first from 51820 on that no other server has. With the package `netbird`, whose own WireGuard uses 51820, from 51821 on. |
 | `wans` | *Optional.* The names of the WANs on which the port is open. Left out: all of them. |
 | `quiet` | *Optional.* `true`: no message when a device connects from a network it never used before. |
+| `countries` | *Optional.* From which countries its port can be reached, see [Countries](#countries). |
 | `host` | *Optional.* The name or address that devices connect to, `home.example.eu`. Left out: the router's internet address at the moment the file is made. If that address changes, as most home connections' do now and then, use a name that follows it (dynamic DNS). |
 | `range` | *Optional.* Private IPv4 addresses for the devices, from /16 to /29. The router has the first. Left out: the first free /24 from `10.100.0.0/24` on, chosen once and then stored. Like every range, it must not overlap anything else, see [Addresses used twice](#addresses-used-twice). |
 | `range6` | *Optional.* A private IPv6 /64 for the devices, `fd00::/8`. Left out: `fd3c:9e4b:1a07::/64`, or the next one that is free, `fd3c:9e4b:1a07:1::/64`. A device has the same host number as in `range`. It goes to the internet with the router's own IPv6 address. |
@@ -297,10 +309,12 @@ A list needs at least one preset or entry. A list in use cannot be deleted.
 |---|---|
 | `wan` | The WAN or VPN whose address is used. |
 | `protocol` | `tcp` or `udp`. |
-| `port` | The port from outside, 1 to 65535. Once per WAN and protocol. |
+| `address` | *Optional.* An address of the WAN's [`subnets`](#addresses-from-your-provider). Left out: the WAN's own address, and only that. |
+| `port` | The port from outside, 1 to 65535. Once per address and protocol. |
 | `to` | A device in one of your networks, not the router itself: `10.0.10.5`. |
 | `to_port` | Its port, 1 to 65535. |
 | `from` | *Optional.* Names of address lists that may connect. Left out: everyone. |
+| `countries` | *Optional.* From which countries it can be reached, see [Countries](#countries). With `from` as well, a visitor must pass both. |
 
 Forwards are IPv4 only.
 
@@ -320,6 +334,92 @@ Networks can reach the internet, but not each other. Rules change that; the firs
 | `to_lists` | *Optional.* Names of address lists: the rule then matches only destinations in one of them. For example, drop traffic to known bad addresses, or let a network reach only a few services (an accept with `to_lists`, then a drop). Lists hold IPv4 addresses, so such a rule doesn't match IPv6. |
 
 A list in use by a rule cannot be deleted.
+
+**Open connections.** A change works at once: connections that the old rules allowed and the new ones refuse are cut, and everything else goes on. The same happens after a port forward is removed or limited, after a network loses `management`, and when a change is undone. When an address list gets new entries by itself, they apply to new connections.
+
+## Addresses from your provider
+
+A provider can give you more than one public IPv4 address: a subnet such as a `/29`, or single ones. **Settings > Tools > Addresses from your provider** lists them, says which cannot be used and why, and changes the network file of a Proxmox VE host in front of the router.
+
+The way it proposes is *routed*: the Proxmox host keeps its own address and passes all others on to the router. The router's own address is a private one between the two, `172.31.255.2/30`, and stays the same whatever you add later. No address of a subnet is lost. With only one public address, the host passes on every port of it, except those that it keeps for itself.
+
+**IPv6** can go the same way. Hetzner, for example, sends a /64 to every rented server. Add it to the addresses: the host then keeps only one address of it for itself (`/128`), and sends the subnet on to the router, over a private link of its own, `fd5f:41c5:9e07::/64`. In the router, set `"ipv6": "static"`, `"prefix6"` to the subnet, `"gateway6": "fd5f:41c5:9e07::1"` and `"address6": "fd5f:41c5:9e07::2/64"`; the tool does that with one click. A /64 is enough for one network, the one with `"subnet": 0`. From behind the router, the host does not answer at its IPv6 address: use its private one, `172.31.255.1`. This does not work where the provider's gateway is an address of the subnet itself, because then the provider does not send the subnet to the host.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"]}
+```
+
+With `subnets`, the router counts what arrives for each address, also what the firewall refuses. The counters start again after a restart.
+
+**Using them.** The router takes an address of `subnets` as its own as soon as a port forward names it as `address`, or `outgoing` of the WAN does. It then answers pings to it and, where the addresses are on the provider's cable, ARP. All others stay unused.
+
+```json
+{"port": "wan1", "path": 1, "addressing": "static", "address": "172.31.255.2/30", "gateway": "172.31.255.1", "subnets": ["203.0.113.40/29"],
+ "outgoing": [{"address": "203.0.113.41", "from": ["10.0.10.5"]}, {"address": "203.0.113.42", "from": ["guests"]}]}
+```
+
+```json
+"forwards": [
+  {"wan": "wan1", "address": "203.0.113.41", "protocol": "tcp", "port": 443, "to": "10.0.10.5", "to_port": 443},
+  {"wan": "wan1", "address": "203.0.113.42", "protocol": "tcp", "port": 443, "to": "10.0.20.6", "to_port": 443}
+]
+```
+
+- `outgoing` counts only for what leaves through this WAN. If the device goes out through another one, for example because this one fails, it has the address of that one.
+- The WAN's own address and its gateway cannot be used in this way, nor the first and the last address of a subnet that is on the cable.
+- A change of `outgoing` is for new connections. Open ones keep their address until they end.
+- WireGuard servers and the router's own connections use the WAN's own address.
+
+## Countries
+
+Choose from which countries your open ports can be reached, and which countries your networks cannot reach. A country is its two-letter code in capitals, such as `GR` or `DE` ([ISO 3166](https://www.iso.org/iso-3166-country-codes.html); `XK` is Kosovo).
+
+**Coming in.** A port forward and a WireGuard server each have an optional `countries`, with one of these:
+
+| Field | What it is |
+|---|---|
+| `only` | Only these countries: `{"only": ["GR", "CY"]}`. An address in no country is refused, too. |
+| `except` | Everyone but these: `{"except": ["XX"]}`. |
+
+**Going out.** The object `countries` of the configuration:
+
+```json
+"countries": {
+  "networks": [{"network": "iot", "block": ["XX", "YY"]}],
+  "allow": ["203.0.113.0/24"]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `networks` | *Optional.* For each `network`, the countries it cannot reach in `block`. IPv4 and IPv6. |
+| `allow` | *Optional.* Addresses and networks that no country rule refuses, in either direction. At most 200. |
+
+- **It is a filter, not a proof.** Anybody can rent a server or use a VPN in a country you allow. Passwords and keys must be as good as before.
+- **It can lock you out abroad.** If a WireGuard server only accepts Greece, you cannot reach home from a hotel in Italy.
+- **Blocking a country going out can break websites.** Large services answer from many countries, and the data is sometimes wrong. The device is told at once that the connection is refused.
+- **Never refused:** your own networks, private addresses, the gateways of your providers, VPN servers given by address, and `allow`. The router's own traffic is not filtered, nor is what your WireGuard devices send to the internet through home.
+- **Open connections:** when you change the countries, those that no longer fit are ended. New data applies to new connections.
+
+**The data** is [IP Geolocation by DB-IP](https://db-ip.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The router downloads it once a month, and only if you use countries or ask for it; DB-IP then sees the router's address. Data that cannot be read, has shrunk or grown a lot, or lacks a country you chose is not used, and the last good one stays. **Until the first download, `only` refuses everyone from the internet**, and the other rules nobody. Without the internet, get `dbip-country-lite` as CSV [from DB-IP](https://db-ip.com/db/download/ip-to-country-lite) and use `thermo countries update FILE`.
+
+`thermo countries` shows how much each rule refused, and whom in the last hour; `thermo countries find ADDRESS` in which country an address is, and which rules refuse it. Many countries at once take memory: the router says so if your choice does not fit.
+
+## Emergency
+
+If the router is under attack, one button cuts every connection at once and refuses new ones: **Under attack?** on the dashboard and the Security page, or on the console:
+
+```
+sudo thermo emergency on                    # over SSH: your own address stays connected
+sudo thermo emergency on -keep 10.0.10.5    # this one does
+sudo thermo emergency on -console           # nobody does
+sudo thermo emergency off
+```
+
+- **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends. A device in your network is recognised by its hardware address (MAC), so stay on the same connection: over Wi-Fi instead of the cable, it is a stranger.
+- **Everybody else is offline,** the internet for your own devices included. The router keeps its own connections, for its health checks, alerts, updates, and the VPN that you come through.
+- **It lasts until you end it,** also through a restart.
+- **What it cannot do:** devices in the same network reach each other through a switch, without the router. And a flood that fills your internet line still fills it; only your provider can stop that.
 
 ## DNS
 
@@ -347,7 +447,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface), `emergency` (someone cut every connection, or ended that). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
@@ -388,13 +488,13 @@ Where a VPN rule sends a network's DNS questions to the VPN's server, that serve
 
 | Field | What it is |
 |---|---|
-| `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. |
+| `check` | *Optional.* `daily` (default): the router asks our server once a day for a new version of itself and tells you. `never`: only when you ask. Our server counts these checks per day and kind of processor, to know about how many routers there are. It does not keep who asked. |
 
 Installing a version, and restarting into it, is always up to you: see "Updates of the system" in the [README](../README.md).
 
 ## Addresses used twice
 
-Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale (`100.64.0.0/10`), NetBird (its `range`) and ZeroTier (the `range` of each network). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
+Many things bring addresses of their own: your networks, a WAN with a fixed address, what a service of the provider is for (`only`), the addresses of a VPN tunnel and its DNS server, and the packages Tailscale and NetBird (the `range` of each) and ZeroTier (the `range` of each network). The router refuses a configuration in which two of them overlap, and names both and which one to change. These may overlap:
 
 - two VPN tunnels: providers often give every customer the same address;
 - WANs and services of the provider, with each other;
@@ -408,7 +508,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, NetBird needs another [range](#netbird). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -421,8 +521,9 @@ Leaving a package out removes it. Its data stays until `thermo package wipe NAME
 | `hostname` | *Optional.* This router's name in the tailnet. Left out: its own `hostname`. |
 | `manage` | *Optional*, default `false`. The tailnet may reach SSH and the web interface of the router. |
 | `networks` | *Optional.* Names of your networks that the tailnet may reach. Left out: none. |
+| `range` | *Optional*, default `100.64.0.0/10`. The part of `100.64.0.0/10` that all devices of your tailnet have their addresses in, `/24` or larger, like `100.64.0.0/16`. Only for a tailnet with an [IP pool](https://tailscale.com/kb/1304/ip-pool). |
 
-Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `100.64.0.0/10`. Devices in your networks cannot open connections to the tailnet. Only Tailscale's own addresses are let in: `100.64.0.0/10`, and `fd7a:115c:a1e0::/48` for IPv6.
+Logging in is not part of the configuration: use the web interface or `thermo tailscale login`. With this package, no network may use addresses in `range`. Devices in your networks cannot open connections to the tailnet. Only Tailscale's own addresses are let in: `range`, and `fd7a:115c:a1e0::/48` for IPv6. The status names devices with an address outside `range`: they do not reach the router over IPv4.
 
 ## NetBird
 
@@ -436,7 +537,19 @@ Logging in is not part of the configuration: use the web interface or `thermo ta
 
 Logging in is not part of the configuration, and a setup key is never stored: use the web interface or `thermo netbird login`. With this package, no network may use addresses in `range`, and only those addresses are let in from NetBird. If NetBird's server gives the router an address outside it, the router stops NetBird and says which range it saw.
 
-To run it next to Tailscale, which always uses `100.64.0.0/10`: first change the range in NetBird's dashboard, which gives every device in it a new address. Then set `range` to the same. NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+NetBird's own access policies do not apply on the router: its own firewall, DNS, routes, SSH and remote desktop are off, and the router stops NetBird if any of them is not.
+
+### Tailscale and NetBird together
+
+Both take their addresses from `100.64.0.0/10`, which reaches from 100.64.0.0 to 100.127.255.255. If two devices, one in each, had the same address, the router could not tell them apart. So each needs a part of its own:
+
+- **Give Tailscale a part.** In its admin console, set an [IP pool](https://tailscale.com/kb/1304/ip-pool) for all devices, and give devices that are outside it another address, under Machines. Then enter that part as the `range` of `tailscale`, and what NetBird's dashboard shows as the `range` of `netbird`. NetBird's addresses stay.
+- **Or move NetBird** out of the way in its dashboard, under Settings, Networks, and enter the new range as the `range` of `netbird`. Every NetBird device then gets a new address. Until the router knows the new range, nobody reaches it through NetBird, so do this from your own network.
+
+```json
+"tailscale": {"manage": true, "range": "100.64.0.0/16"},
+"netbird": {"manage": true, "range": "100.91.0.0/16"}
+```
 
 ## ZeroTier
 
@@ -475,8 +588,10 @@ Only with the package `suricata`. Without this section, Suricata watches in IDS 
 |---|---|
 | `mode` | *Optional.* `ids` (default): Suricata reads a copy of the traffic of your networks and tells what it notices; it never slows the traffic down. `ips`: the traffic that the firewall lets through waits for Suricata, which also stops connections of malware, of its servers, and of attacks. Slower: see [the package](../packages/README.md#suricata). |
 | `ignore` | *Optional.* Up to 1,000 numbers (`sid`) of rules that are turned off, such as one that is wrong for your network. |
+| `kinds` | *Optional.* What to do about traffic that is no attack, but that some do not want: `torrents` (file sharing between users, default `tell`), `tor`, `games` and `chat` (default `off`). Each is `off`, `tell` (an alert of low importance) or `stop`, which needs the mode `ips`: `{"torrents": "stop", "tor": "tell"}`. Suricata sees typical signs; a program that hides well gets past it. Rules on malware always work, also those about such programs. |
+| `except` | *Optional.* What Suricata leaves alone, and does not protect. `devices`: up to 200 hardware addresses (MAC). `networks`: names; their traffic with networks that Suricata watches is still looked at. `{"devices": ["02:00:00:00:00:01"], "networks": ["guests"]}`. A connection that is open when you change this in IPS mode may keep the old setting until it ends. |
 
-Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
+Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. What is stopped is that one connection, never the device, its address or a VPN. The way to the router itself (its page, SSH, and its own VPN tunnels) never goes through Suricata, so it cannot lock you out, also long after the 60 seconds in which a change can be undone. VPN tunnels of devices are not looked at in IPS mode: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. What comes out of the router's own VPNs into your networks is looked at like other traffic. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
 
 The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
 
@@ -502,10 +617,12 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `from` | *Optional.* Names of other networks that may reach `ports`. Left out: none. |
 | `command` | *Optional.* A list of words, instead of the image's own command. |
 | `env` | *Optional.* Environment variables, `{"TZ": "Europe/Athens"}`. `thermo show` shows them, so they are no place for a password you want to keep from other administrators. No other user of the router can read them; a password in `command` could be read by all of them. |
-| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. Folders of the router cannot be given to a container. |
+| `volumes` | *Optional.* Data that is kept over restarts, updates of the image and of the router: `"name:/path"`, or `"name:/path:ro"` for read only. The folder is `/var/lib/containers/thermo/<container>/<name>`. `"name@disk:/path"` keeps it on one of your [disks](#disks) instead. Folders of the router cannot be given to a container. |
 | `memory_mb` | *Optional*, default 256. The most memory it may use, 16 to 262144. A container that takes more is stopped and started again. |
+| `shm_mb` | *Optional*, default 64. The size of `/dev/shm` in MB, the memory that the programs in the container share with each other. Video recorders and some databases need more, and otherwise stop with "Bus error". It counts towards `memory_mb`, and can't be more. |
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
 | `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
+| `systemd` | *Optional*, default `false`. For an image that starts systemd, like a whole small computer; others don't need it. It gets no more rights: only 65,536 users of its own and its own part of the control groups. Choose it before the first start: volumes made without it have other owners. |
 
 How the router keeps routing:
 - All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.
@@ -515,3 +632,127 @@ How the router keeps routing:
 - Images and volumes are on `/var`, which updates of the router leave alone. Where `/var` is btrfs, they may use at most half of it, downloads included, so that they cannot fill the disk under the configuration. That is set up at every start of the router, so it also counts what you download with Podman by hand. A container cannot make btrfs subvolumes or snapshots, which would be outside of that limit.
 
 `thermo container` shows how each one is; `thermo container logs NAME` what it wrote; `thermo container update NAME` downloads its image again and restarts it if the image changed. Nothing is updated by itself. `thermo compose FILE` turns a compose file into entries for `containers`, and says what it left out; the web interface does the same.
+
+## Disks
+
+A second disk keeps the data of containers that need much room, such as a [game cache](#game-cache) or video recordings. What is on it does not count towards the limit for containers on the router's own disk.
+
+```json
+"disks": [{"name": "games", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100"}]
+```
+
+| Field | What it is |
+|---|---|
+| `name` | Like a network name. Unique. Volumes use it: `"cache@games:/data/cache"`. |
+| `uuid` | The UUID of the disk's file system. `thermo disk prepare` and the web interface tell it. |
+
+**A new, blank disk is taken into use by itself.** The router finds it, also while it runs, makes it ready, and adds it to the configuration as `data`, `data2` and so on. Blank means: no partitions and no file system, and only zeros (or only ones) at its start, at its end, and in 256 places between. A USB disk is never taken by itself.
+
+**About every other disk, the router asks.** The page Game cache shows what is on it. You choose: use it as it is (if a router made it ready before), erase it and use it, or leave it alone. Until then nothing on it is touched. A disk that you take out of the settings is not taken again by itself.
+
+**What erasing does.** On the page Game cache, or with `thermo disk prepare /dev/sdb games`, the router deletes everything on it and makes one btrfs file system. It never offers a disk that it uses itself, and asks for the name before it erases one. This happens at once, and undoing the configuration does not bring the data back. A disk that was made ready before, also by another router, can be used again without erasing it.
+
+`thermo disk` lists the disks in the router. If a disk is missing, also when it is pulled out while in use, routing goes on, and only the containers that keep data on it wait for it. The disk is mounted under `/run/thermo-disks/<name>`; a container's data is in `containers/<container>/<volume>` there. There is no RAID and no copy: if the disk breaks, what is on it is lost. A backup of the settings does not contain it.
+
+## Game cache
+
+Keeps downloads of games on the router, so that a second PC, or a new installation, gets them from there and not from the internet. It is [LanCache](https://lancache.net), in a [container](#containers) that the page Game cache makes for you. `game_cache` tells the router's DNS server to answer the address of that container for the names of the game services.
+
+```json
+"disks": [{"name": "games", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100"}],
+"containers": [{"name": "lancache", "image": "docker.io/lancachenet/monolithic:latest", "network": "apps", "address": "10.89.0.20",
+  "ports": ["80", "443"], "from": ["lan"], "volumes": ["cache@games:/data/cache", "logs@games:/data/logs"], "memory_mb": 1024, "cpus": 2,
+  "env": {"UPSTREAM_DNS": "10.89.0.1", "CACHE_DISK_SIZE": "900g", "MIN_FREE_DISK": "50g", "CACHE_INDEX_SIZE": "225m", "NGINX_WORKER_PROCESSES": "2"}}],
+"game_cache": {"container": "lancache", "networks": ["lan"]}
+```
+
+| Field | What it is |
+|---|---|
+| `container` | The container with LanCache. It needs the ports 80 and 443, and every network below in its `from`. `UPSTREAM_DNS` must be the router's address in the container's own network: there, names have their real answers. |
+| `networks` | The networks whose devices use the cache. Not one for containers. |
+| `services` | *Optional.* Only these: `steam`, `epicgames`, `blizzard`, `riot`, `origin` (EA), `uplay`, `rockstar`, `cod`, `xboxlive`, `sony`, `nintendo`, `wsus` (Windows Update), `wargaming`, `warframe`, `pathofexile`, `square`, `arenanet`, `teso`, `bsg`, `frontier`, `daybreak`, `nexusmods`, `neverwinter`, `cityofheroes`, `renegadex`, `blur`. Left out: all. The page has ready-made choices: only games, only for PCs, only for consoles, only Windows updates. |
+| `preload` | *Optional.* Loads games ahead, see below: `from` are the services, `steam`, `epicgames` and `blizzard` (Battle.net), and `at` is a time of day, such as `"04:00"`, to get new versions of the chosen games. Without `at`: only when you ask. |
+
+The cache works through DNS, and the router's own DNS server does that part: you need no `lancache-dns` or other second server. The router must be the only DNS server of a device, as it is when the device gets its address from the router. A Pi-hole or AdGuard Home in between must ask the router. To test it, `nslookup lancache.steamcontent.com` on a PC must answer the address of the container.
+
+What to know:
+- **If the cache fails, games come from the internet.** The router asks it every five seconds. When it does not answer twice, or its disk is gone, names get their real answers again. Devices notice within about a minute; a download that is running may stop and must be continued.
+- **Only the second download is faster,** and only what a service sends without encryption is kept. Encrypted downloads pass through unchanged and are not kept. Which is which is up to each service.
+- Only these services can be kept, not all traffic: websites, videos and most apps are encrypted between the device and the server.
+- Devices must ask the router for names. One with its own encrypted DNS does not use the cache; [`force` and `block_bypass`](#blocking) help there. A network whose DNS questions go to a VPN does not use it either.
+- What the cache fetches leaves through the default WAN, also for a network with a [routing rule](#routing-rules) of its own.
+- LanCache exists for x86-64 only, not for ARM. It gets its image from Docker Hub, and lists of names from [uklans/cache-domains](https://github.com/uklans/cache-domains) on GitHub, as the router does.
+- A name in `allow` of [DNS blocking](#blocking) gets its real answer, so it bypasses the cache.
+
+`thermo cache` shows whether it works, and how much came from the cache and from the internet, by service. The router reads that from LanCache's log, which also has the addresses of the devices and what they downloaded; it is emptied when it reaches 32 MB.
+
+### Loading games ahead
+
+The router can fill the cache with a game before anybody wants it: ask for it on the page Game cache, for example from a phone over your VPN, and your PC gets it from the router later. This uses programs of [tpill90](https://github.com/tpill90) (MIT), one for each service. They run in a container that shares the network of the cache, and throw away what they download, because the cache keeps it.
+
+```json
+"game_cache": {"container": "lancache", "networks": ["lan"], "preload": {"from": ["steam", "blizzard"], "at": "04:00"}}
+```
+
+- **Steam and Epic Games** give out only games that you own, so log in once, in a terminal of the router: `sudo thermo preload choose steam`. You also choose games there. What you type goes to that program. It keeps a key for the login in `/var/lib/containers/thermo-preload`, which only root can read; `sudo thermo preload forget steam` deletes it. A game of Steam can also be added on the page, with its address in the shop.
+- **Battle.net** needs no login.
+- The chosen games are not part of the configuration: a change works at once, and an exported configuration does not have them.
+- One service loads at a time. What is new in a chosen game is loaded, the rest is skipped.
+- What was loaded ahead counts as "from the internet" in the numbers of the cache.
+
+`thermo preload` shows what is chosen and how the last run ended.
+
+## Files for devices
+
+IP phones, switches and access points fetch their firmware and settings from a TFTP server. The router can be that server, and its DHCP server tells the devices where to look. The page **Files for devices** does all of this: choose a network, add the files, turn it on.
+
+```json
+"networks": [{"name": "phones", "vlan": 30, "address": "10.0.30.1/24", "dhcp": {"start": "10.0.30.100", "end": "10.0.30.200", "tftp": "router"}}],
+"tftp": {"networks": ["phones"]}
+```
+
+| Field | What it is |
+|---|---|
+| `networks` | In `tftp`: the networks that may fetch files from the router. No other network can, and never the internet. |
+| `tftp` in a network's `dhcp` | *Optional.* `router`, or the IPv4 address of another server that has the files. Devices that ask for it get it in option 150 (addresses) and option 66 (a name or an address). They ask when they get their address, so restart one that was there before. |
+
+**Turning it on is not part of the configuration.** The server is off until you turn it on, on the page or with `sudo thermo tftp on`, and turns itself off after an hour, a day, or the time you choose. Phones that fetch their settings at every start need it on all the time: `sudo thermo tftp on 0`. It finishes a file that it is sending when its time ends. It stays on through a restart of the router, until that time.
+
+**The files** are not part of the configuration either, and an exported configuration does not have them. One can have 500 MB, all together 2 GB. A `.zip` can be unpacked. The names must be exactly those the devices ask for, also in capital letters and folders. The page, and `sudo thermo tftp`, show who asked for what and whether it was there.
+
+Good to know:
+- **TFTP has no password and no encryption.** Every device in the chosen networks can fetch every file whose name it knows. Settings of phones often hold the password of the telephone line: give phones a network of their own.
+- Nobody can store or change a file over TFTP.
+- We supply no firmware. It belongs to its maker, who also says which files a model needs and in which order. Do not cut the power of a device while it installs firmware.
+- Starting computers over the network (PXE) is not supported: that needs more settings in DHCP.
+- Not tried with a real phone yet.
+
+## Controllers
+
+Access points and switches of UniFi and Omada are managed by a program, their controller. It can run on the router, in a [container](#containers), and the router tells the devices where it is. The page **Controllers** sets all of this up.
+
+```json
+"containers": [
+  {"name": "omada", "image": "docker.io/mbentley/omada-controller:6", "network": "apps", "address": "10.89.0.21",
+   "ports": ["8043", "8044", "8088", "8843", "19810/udp", "27001/udp", "29810/udp", "29811-29817"], "from": ["lan"],
+   "env": {"MONGOD_EXTRA_ARGS": "--wiredTigerCacheSizeGB 0.25"},
+   "volumes": ["data:/opt/tplink/EAPController/data", "logs:/opt/tplink/EAPController/logs"], "memory_mb": 2048, "cpus": 2}
+],
+"controllers": [{"kind": "omada", "container": "omada", "networks": ["lan"]}]
+```
+
+| Field | What it is |
+|---|---|
+| `kind` | `unifi` or `omada`. One of each at most. |
+| `container` | The container it runs in. Devices must reach it at TCP port 8080 (`unifi`) or 29814 (`omada`), so that port is in its `ports`. The one for `unifi` needs `"systemd": true`. |
+| `networks` | The networks with the devices, which are also in the container's `from`. |
+
+How devices find it: the router's DHCP server gives its address to every device in `networks` that asks for it, in option 43 for UniFi and option 138 for Omada. For UniFi, the router also answers the name `unifi`. A device asks when it gets its address, so restart one that was there before. It then shows up in the controller, where you adopt it. A device that belongs to another controller must be reset first.
+
+Good to know:
+- Neither program is part of thermopylae-os, and neither maker is connected with it. The router downloads images that people of the community make from the makers' files: [mbentley/omada-controller](https://github.com/mbentley/docker-omada-controller) and [lemker/unifi-os-server](https://github.com/lemker/unifi-os-server). The makers' terms apply.
+- They are large. UniFi OS Server gets 3 GB of memory and Omada 2 GB, and all containers together get at most half of the router's. A router with 8 GB has room for one of them, not for both at their limits.
+- Their database, MongoDB, needs a processor with AVX, or on ARM one of the kind armv8.2-a. PCs since about 2012 have AVX, but some small ones with a Celeron or Pentium do not. A Raspberry Pi 5 is new enough, a Raspberry Pi 4 is not. In a VM, give it the processor type `host`.
+- The controller is never reachable from the internet, unless you forward a port to it.
+- UniFi Network 11 only exists in UniFi OS Server, and Ubiquiti offers it in stages: a new installation may start with version 10.6. The button **Install the newest version**, or `thermo container unifi NAME`, installs the newest release at once, with Ubiquiti's own installer and file. There is no way back to an older one. Version 11 deletes the statistics of older versions, and can no longer manage the gateways USG, USG-Pro-4 and USG-XG-8.
+- An update of the image (`thermo container update NAME`) updates UniFi OS Server itself, or Omada. Make a backup in the controller before.

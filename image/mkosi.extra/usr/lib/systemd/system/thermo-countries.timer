@@ -1,0 +1,10 @@
+[Unit]
+Description=Look once a day whether this month's data about countries is there
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+RandomizedDelaySec=6h
+
+[Install]
+WantedBy=timers.target

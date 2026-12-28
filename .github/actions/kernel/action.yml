@@ -12,7 +12,7 @@ runs:
     # so that a failed test does not throw away an hour of building. A pull
     # request finds the kernels of its own runs and those of main.
     - id: kernel
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: rpms
         key: kernel-${{ inputs.arch }}-${{ hashFiles('kernel/**') }}
@@ -27,7 +27,7 @@ runs:
     # Only reached if the step above succeeded: a failed or cancelled build saves nothing.
     - name: Save the kernel
       if: steps.kernel.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       with:
         path: rpms
         key: ${{ steps.kernel.outputs.cache-primary-key }}

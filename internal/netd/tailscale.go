@@ -9,7 +9,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +34,8 @@ type TailscaleStatus struct {
 	// LoginURL is a secret: whoever opens it decides whose tailnet this is.
 	LoginURL string `json:"login_url,omitempty"`
 	Health   string `json:"health,omitempty"`
+	// Problem tells which addresses are outside the range in the configuration.
+	Problem string `json:"problem,omitempty"`
 }
 
 var tailscaled = http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
@@ -101,10 +105,10 @@ func tailscalePrefs(c *config.Config) map[string]any {
 }
 
 // tailscale keeps Tailscale as configured, and watches it.
-func (d *Daemon) tailscale(ctx context.Context, want map[string]any) {
+func (d *Daemon) tailscale(ctx context.Context, want map[string]any, from netip.Prefix) {
 	last := ""
 	for {
-		s, err := tailscaleStep(ctx, want)
+		s, err := tailscaleStep(ctx, want, from)
 		text := ""
 		if err != nil {
 			s = &TailscaleStatus{State: "starting", Address: []string{}}
@@ -139,7 +143,7 @@ func (d *Daemon) tailscale(ctx context.Context, want map[string]any) {
 	}
 }
 
-func tailscaleStep(ctx context.Context, want map[string]any) (*TailscaleStatus, error) {
+func tailscaleStep(ctx context.Context, want map[string]any, from netip.Prefix) (*TailscaleStatus, error) {
 	have := map[string]any{}
 	if err := askTailscale("GET", "prefs", nil, &have); err != nil {
 		return nil, err
@@ -164,7 +168,11 @@ func tailscaleStep(ctx context.Context, want map[string]any) (*TailscaleStatus, 
 		Self                  *struct{ DNSName, HostName string }
 		CurrentTailnet        *struct{ Name string }
 		Health                []string
-		Peer                  map[string]struct{ Online bool }
+		Peer                  map[string]struct {
+			Online            bool
+			DNSName, HostName string
+			TailscaleIPs      []string
+		}
 	}
 	if err := askTailscale("GET", "status", nil, &st); err != nil {
 		return nil, err
@@ -179,11 +187,20 @@ func tailscaleStep(ctx context.Context, want map[string]any) (*TailscaleStatus, 
 	if st.CurrentTailnet != nil {
 		s.Tailnet = st.CurrentTailnet.Name
 	}
+	var strays []string
 	for _, p := range st.Peer {
 		if p.Online {
 			s.Devices++
 		}
+		if outside(p.TailscaleIPs, from) {
+			name, _, _ := strings.Cut(p.DNSName, ".")
+			if name == "" {
+				name = p.HostName
+			}
+			strays = append(strays, name)
+		}
 	}
+	s.Problem = misplacedTailnet(outside(s.Address, from), strays, from)
 	switch st.BackendState {
 	case "Running":
 		s.State, s.Health = "up", strings.Join(st.Health, " ")
@@ -201,6 +218,33 @@ func tailscaleStep(ctx context.Context, want map[string]any) (*TailscaleStatus, 
 		s.State = "down"
 	}
 	return s, nil
+}
+
+// outside tells whether one of a device's IPv4 addresses is not in the range.
+func outside(addresses []string, from netip.Prefix) bool {
+	return slices.ContainsFunc(addresses, func(s string) bool {
+		a, err := netip.ParseAddr(s)
+		return err == nil && a.Is4() && !from.Contains(a)
+	})
+}
+
+// misplacedTailnet names the devices that the range of the configuration
+// leaves out, or "". The firewall lets none of them in, and what else uses
+// their addresses gets the router's answers. An IP pool does not move devices
+// that had an address before.
+func misplacedTailnet(own bool, strays []string, from netip.Prefix) string {
+	slices.Sort(strays)
+	if own {
+		strays = append([]string{"this router"}, strays...)
+	}
+	if len(strays) == 0 {
+		return ""
+	}
+	who := strings.Join(strays[:min(len(strays), 5)], ", ")
+	if n := len(strays) - 5; n > 0 {
+		who += fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("These have an address outside %s, the range of Tailscale here, and do not reach the router over IPv4: %s. Give them another address in Tailscale's admin console, under Machines", from, who)
 }
 
 // tailscaleChange is the difference, as Tailscale's PATCH wants it.

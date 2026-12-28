@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeOf } from '../lib/files.ts'
   import { app } from '../lib/app.svelte.ts'
   import { sayExit } from '../lib/diff.ts'
   import { carried, vlans, clone, exitOf, freeSubnet, isReserved, label, networkProblem, renameNetwork, suggestNetwork, usesOfNetwork } from '../lib/edit.ts'
@@ -66,9 +67,9 @@
     if (x.dhcp) {
       const p = parsePrefix(n.address), a = parseIP(x.start.trim()), b = parseIP(x.end.trim())
       if (p && (a === null || b === null || a > b || a < p.first || b > p.last || (p.ip >= a && p.ip <= b))) e.range = t.errors.range
-      const lease = Number(x.lease)
+      const lease = Number(x.lease), place = self && placeOf(d, self.name) // set on the page Files
       if (!(lease >= 0.1 && lease <= 8760)) e.lease = t.errors.number(1, 8760)
-      n.dhcp = { start: x.start.trim(), end: x.end.trim(), lease_seconds: Math.round(lease * 3600) }
+      n.dhcp = { start: x.start.trim(), end: x.end.trim(), lease_seconds: Math.round(lease * 3600), ...(place ? { tftp: place } : {}) }
     }
     errors = e
     if (Object.values(e).some(Boolean)) return false

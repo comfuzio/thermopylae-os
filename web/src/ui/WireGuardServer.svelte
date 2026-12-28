@@ -2,6 +2,7 @@
   // One WireGuard server: your own devices reach home from anywhere. Each
   // device's file comes from the router, as a QR code and as a download.
   import { get, message } from '../lib/api.ts'
+  import { sayWho } from '../lib/country.ts'
   import { app } from '../lib/app.svelte.ts'
   import { sayReach } from '../lib/diff.ts'
   import { isService, nameOf, serverIn } from '../lib/edit.ts'
@@ -108,6 +109,7 @@
     <div class="pad stack">
       <Check toggle label={t.wg.serverOn} hint={t.wg.serverOnHint} checked={!w.off} onchange={(on) => set({ off: !on })} />
       <Field label={t.wg.host} hint={t.wg.hostHint} error={badHost ? t.wg.badHost : ''}>{#snippet children(a)}<input {...a} value={w.host ?? ''} oninput={(e) => set({ host: e.currentTarget.value.trim().toLowerCase() })} placeholder="home.example.eu" spellcheck="false" autocapitalize="none" />{/snippet}</Field>
+      <p>{t.countries.who}: {sayWho(w.countries)}. <a href="/settings/countries">{t.wg.changeCountries}</a></p>
       <Advanced open={!!nameProblem || badPort || !!portClash || !!rangeProblem || badRange6}>
         <Field label={t.wg.serverName} hint={t.wg.badServer} error={nameProblem}>{#snippet children(a)}<input {...a} value={w.name} oninput={(e) => set({ name: e.currentTarget.value.trim().toLowerCase() })} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
         <Field label={t.wg.port} hint={t.wg.portHint} error={badPort ? t.errors.number(1, 65535) : portClash}>{#snippet children(a)}<input {...a} value={w.port ?? ''} placeholder="51820" inputmode="numeric" oninput={(e) => set({ port: e.currentTarget.value.trim() ? Number(e.currentTarget.value) : 0 })} />{/snippet}</Field>

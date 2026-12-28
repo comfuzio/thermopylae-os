@@ -92,6 +92,9 @@ export function timeTicks(from: number, to: number): number[] {
   return out
 }
 
+/** A time on some day, short. */
+export const moment = (t: number) => new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
 export function timeLabel(t: number, range: Range): string {
   const d = new Date(t * 1000)
   if (range === '1h' || range === '1d') return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })

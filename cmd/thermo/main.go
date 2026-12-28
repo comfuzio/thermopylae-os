@@ -30,6 +30,8 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
+	"github.com/comfuzio/thermopylae-os/internal/terminal"
+	"github.com/comfuzio/thermopylae-os/internal/tftp"
 	"github.com/comfuzio/thermopylae-os/internal/tools"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
@@ -96,18 +98,44 @@ const usage = `thermo: manage this router
   thermo dns                    DNS blocking: lists, what devices asked, what was blocked
   thermo dns pause MINUTES|off  turn blocking off for a while, or on again
   thermo dns update             download the block lists again now
+  thermo countries              which countries are refused, and who was
+  thermo countries find ADDRESS in which country an address is
+  thermo countries update [FILE]
+                                look for new data now, or take it from a file:
+                                dbip-country-lite of DB-IP
   thermo tv                     which TV channels your networks watch
+  thermo tftp                   files for IP phones and other devices, and who asked
+  thermo tftp on [MINUTES]|off  give them out for an hour, some minutes, or with 0
+                                until you turn it off
   thermo container              the containers on this router, and how they are
   thermo container restart|update|logs NAME
+  thermo container unifi NAME   the newest UniFi Network in UniFi OS Server
                                 start one again, look for a newer image, or show
                                 what it wrote
   thermo compose [-network NAME] FILE
                                 print the containers of a compose file, for the
                                 configuration
+  thermo disk                   the disks in this router
+  thermo disk prepare PATH NAME ERASE a disk, and make it ready for the data of
+                                containers
+  thermo cache                  the game cache: whether it works, and what it saved
+  thermo preload                games that are loaded into the cache ahead
+  thermo preload choose SERVICE log in to steam or epicgames and choose games
+  thermo preload start|stop|forget SERVICE
+                                load now, stop, or delete the login
   thermo queues                 the last tests of the delay under load
   thermo queues test [-server URL] WAN
                                 measure the delay without and under load, about
                                 25 seconds; it loads the line from a speed test server
+  thermo service                the parts of the router, and how they are
+  thermo service start|stop|restart NAME
+                                one that is stopped stays so until you start it,
+                                change a setting it needs, or restart the router
+  thermo statistics clear       forget the load, traffic, latency and DNS counts so far
+  thermo emergency on [-keep ADDRESS | -console]
+                                the router is under attack: cut every connection
+                                at once, except yours, until you end it
+  thermo emergency off          work as configured again
   thermo update                 look for a new version of the system
   thermo update install         install it; it starts at the next restart
   thermo restart                restart the router
@@ -128,14 +156,16 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "countries": countriesCommand, "countries-update": countriesUpdate, "vpn": vpn, "etc": etc, "tftp": tftpCommand, "tftp-run": func([]string) error { return tftp.Run() }, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
 		"tools-run": func([]string) error { return tools.Run() },
 		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
 		"suricata-run": func([]string) error { return suricata.Run() }, "suricata-rules-run": func([]string) error { return suricata.RunRules() },
 		"suricata-rules": suricataRules,
-		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "compose": composeCommand,
-		"update": update, "queues": queues, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
+		"container":      containerCommand, "container-run": containerRun, "container-update-run": containerUpdateRun, "container-setup": containerSetup, "unifi-network-run": unifiNetworkRun, "unifi-version-run": unifiVersionRun, "compose": composeCommand,
+		"disk": diskCommand, "disk-mount": oneName(netd.MountDisk), "disk-unmount": oneName(netd.UnmountDisk), "disk-prepare-run": func([]string) error { return netd.RunPrepare() },
+		"cache": cacheCommand, "preload": preloadCommand, "preload-run": preloadRun, "cache-trim": func([]string) error { return netd.TrimCacheLogs() },
+		"update": update, "queues": queues, "service": serviceCommand, "statistics": statisticsCommand, "emergency": emergencyCommand, "restart": restart, "cloud": cloudCommand, "cloud-run": runCloud, "assistant-run": runAssistant,
 		"api": runAPI, "auth": auth, "terminal-run": runTerminal,
 		"setup": setup, "ssh-key": sshKeys, "status": status, "show": show, "check": check, "apply": apply,
 		"confirm": confirm, "rollback": rollback, "restore": restore, "history": history,
@@ -175,6 +205,9 @@ type pppReport struct {
 
 func runNetd([]string) error {
 	d := netd.New(disk)
+	if err := terminal.System.NewKey(); err != nil {
+		log.Printf("no terminal in the web interface: %v", err)
+	}
 	l, err := rpc.Listen(rpc.Netd)
 	if err != nil {
 		return err
@@ -199,6 +232,23 @@ func runNetd([]string) error {
 			d.Reconcile()
 			d.Updates()
 			d.Console()
+		}
+	}()
+	go func() { // apart from the others: it waits for an answer of the cache
+		for range time.Tick(5 * time.Second) {
+			d.WatchCache()
+			d.WatchDisks()
+			d.WatchPreload()
+		}
+	}()
+	go func() { // apart from the others: a controller that starts lets it wait
+		for range time.Tick(10 * time.Second) {
+			d.WatchControllers()
+		}
+	}()
+	go func() { // apart from the others: making a disk ready takes a while
+		for range time.Tick(5 * time.Second) {
+			d.WatchNewDisks()
 		}
 	}()
 	d.Measure()
@@ -246,6 +296,22 @@ func runNetd([]string) error {
 				return nil, err
 			}
 			return d.PeerFile(q.Server, q.Peer)
+		case "statistics-clear":
+			return nil, d.ClearStatistics()
+		case "emergency":
+			var w netd.EmergencyWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Emergency(w)
+		case "services":
+			return d.Services(), nil
+		case "service":
+			var w netd.ServiceWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.Service(w)
 		case "dns":
 			return d.DNS(), nil
 		case "dns-pause":
@@ -256,6 +322,26 @@ func runNetd([]string) error {
 			return nil, d.Pause(minutes)
 		case "dns-update":
 			return nil, d.UpdateLists()
+		case "countries":
+			return d.Countries(), nil
+		case "subnets":
+			return d.Subnets(), nil
+		case "country":
+			var address string
+			if err := decode(&address); err != nil {
+				return nil, err
+			}
+			return d.Country(address)
+		case "countries-update":
+			return nil, d.UpdateCountries()
+		case "tftp":
+			return d.TFTP(), nil
+		case "tftp-set":
+			var w netd.TFTPWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.SetTFTP(w)
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -284,7 +370,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "dns", "dns-pause", "dns-update":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set":
 			return serve(op, decode)
 		case "config":
 			var gen int
@@ -295,9 +381,11 @@ func runNetd([]string) error {
 		case "lists":
 			return d.Lists(), nil
 		case "load":
-			return d.Load(), nil
-		case "services":
-			return d.Services(), nil
+			var hours int
+			if err := decode(&hours); err != nil {
+				return nil, err
+			}
+			return d.Load(hours)
 		case "usage":
 			var hours int
 			if err := decode(&hours); err != nil {
@@ -616,6 +704,13 @@ func status(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(s)
 	}
 	fmt.Printf("Configuration %d (%s)\n", s.Gen, s.Mode)
+	if e := s.Emergency; e != nil {
+		who := "nobody"
+		if e.Keeps.IsValid() {
+			who = "only " + e.Keeps.String()
+		}
+		fmt.Printf("EMERGENCY since %s: %s stays connected. End it with: thermo emergency off\n", e.Since.Local().Format("15:04, 2 January"), who)
+	}
 	if s.Pending != nil {
 		fmt.Printf("NOT CONFIRMED: goes back to %d in %.0f s. Keep it with: thermo confirm\n", s.Pending.From, s.Left)
 	}
@@ -691,6 +786,9 @@ func status(args []string) error {
 		}
 		if t.Health != "" {
 			fmt.Println("  " + t.Health)
+		}
+		if t.Problem != "" {
+			fmt.Println("  " + t.Problem)
 		}
 	}
 	if b := s.NetBird; b != nil {

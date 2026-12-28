@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +46,7 @@ func (b *guest) status(method, path, body string) int {
 
 func (b *guest) open() string {
 	b.t.Helper()
-	a := b.do(b.t.Context(), "POST", "/api/terminal", `{"password":"correct","cols":80,"rows":24}`, "")
+	a := b.do(b.t.Context(), "POST", "/api/terminal", `{"cols":80,"rows":24}`, "")
 	defer a.Body.Close()
 	var x struct{ ID string }
 	if json.NewDecoder(a.Body).Decode(&x); a.StatusCode != 200 || x.ID == "" {
@@ -61,7 +63,7 @@ func (b *guest) until(id, last, text string) (out, number, why string) {
 	defer cancel()
 	a := b.do(ctx, "GET", "/api/terminal/"+id, "", last)
 	defer a.Body.Close()
-	event := ""
+	event, seen := "", 0
 	for in := bufio.NewScanner(a.Body); in.Scan(); {
 		name, v, _ := strings.Cut(in.Text(), ": ")
 		switch {
@@ -76,6 +78,10 @@ func (b *guest) until(id, last, text string) (out, number, why string) {
 			if out += string(d); strings.Contains(out, text) && text != "" {
 				return out, number, ""
 			}
+			if len(out)-seen > 64<<10 { // as the web interface does
+				seen = len(out)
+				b.status("POST", "/api/terminal/"+id, `{"seen":`+number+`}`)
+			}
 		}
 	}
 	b.t.Fatalf("the stream ended after %q", out)
@@ -84,14 +90,34 @@ func (b *guest) until(id, last, text string) (out, number, why string) {
 
 func keys(s string) string { b, _ := json.Marshal(terminal.Input{Data: []byte(s)}); return string(b) }
 
+// wire is a connection as on the router. net.Pipe has no buffer: there, a side
+// that writes waits until the other has read everything, also the last newline.
+func wire(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	l, err := net.Listen("unix", filepath.Join(t.TempDir(), "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	b, err := net.Dial("unix", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, b
+}
+
 func withTerminal(t *testing.T) (*Server, func() *guest) {
 	f := &router{}
 	s := New(nil)
 	s.Call = f.call
 	g := terminal.Guard{
 		Allowed: func() error { return nil },
-		Check: func(user, password string) error {
-			if user != "admin" || password != "correct" {
+		Check: func(user, pass string) error {
+			if user != "admin" || pass != "pass for admin" {
 				return errors.New("no")
 			}
 			return nil
@@ -101,7 +127,7 @@ func withTerminal(t *testing.T) (*Server, func() *guest) {
 		Idle:   time.Minute, Every: time.Second,
 	}
 	s.Shell = func(q terminal.Open) (*terminal.Client, error) {
-		a, b := net.Pipe()
+		a, b := wire(t)
 		go g.Serve(a)
 		return terminal.Start(b, q)
 	}
@@ -124,12 +150,16 @@ func TestTerminal(t *testing.T) {
 	me, other := login(), login()
 	stranger := &guest{t: t, server: me.server}
 
-	if got := stranger.status("POST", "/api/terminal", `{"password":"correct"}`); got != 401 {
+	if got := stranger.status("POST", "/api/terminal", `{}`); got != 401 {
 		t.Errorf("without a login: %d", got)
 	}
 	// Not 401: the page would think that the session has ended.
-	if got := me.status("POST", "/api/terminal", `{"password":"wrong"}`); got != 422 {
-		t.Errorf("a wrong password: %d", got)
+	old := login()
+	s.sessions.mu.Lock()
+	s.sessions.open[strings.TrimPrefix(old.cookie, cookie+"=")].pass = "too old"
+	s.sessions.mu.Unlock()
+	if got := old.status("POST", "/api/terminal", `{}`); got != 422 {
+		t.Errorf("a login whose pass is too old: %d", got)
 	}
 	id := me.open()
 	if got := me.status("POST", "/api/terminal/"+id, keys("echo =$((40+2))=\n")); got != 204 {
@@ -166,7 +196,7 @@ func TestTerminal(t *testing.T) {
 	for range mostTerminals {
 		id = me.open()
 	}
-	if got := me.status("POST", "/api/terminal", `{"password":"correct"}`); got != 409 {
+	if got := me.status("POST", "/api/terminal", `{}`); got != 409 {
 		t.Errorf("too many: %d", got)
 	}
 	sh := s.terminals.get(id, strings.TrimPrefix(me.cookie, cookie+"="))
@@ -175,6 +205,136 @@ func TestTerminal(t *testing.T) {
 	defer sh.mu.Unlock()
 	if !sh.ended {
 		t.Error("open after logging out")
+	}
+}
+
+// line is a connection under the control of the test. It takes everything, as
+// a broken one does until the router notices.
+type line struct {
+	*httptest.ResponseRecorder
+	write func(string) // called before each write
+}
+
+func (l line) Write(b []byte) (int, error) {
+	if l.write != nil {
+		l.write(string(b))
+	}
+	return l.ResponseRecorder.Write(b)
+}
+
+func (b *guest) over(l line, method, path, body, last string) line {
+	l.ResponseRecorder = httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(b.t.Context(), method, b.server.URL+path, strings.NewReader(body))
+	r.Header.Set("Cookie", b.cookie)
+	r.Header.Set("Last-Event-ID", last)
+	b.server.Config.Handler.ServeHTTP(l, r)
+	return l
+}
+
+// Whoever has the end finds the terminal closed, however fast the next request is.
+func TestTerminalAnswersAfterEnd(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	path := "/api/terminal/" + me.open()
+	if got := me.status("POST", path, keys("exit\n")); got != 204 {
+		t.Fatalf("keys: %d", got)
+	}
+	asked := false
+	me.over(line{write: func(s string) {
+		if asked || !strings.Contains(s, "event: end") {
+			return
+		}
+		asked = true
+		// The end is on its way at this moment.
+		if got := me.over(line{}, "GET", path, "", "").Code; got != 404 {
+			t.Errorf("reading after the end: %d", got)
+		}
+		if got := me.over(line{}, "POST", path, keys("x"), "").Code; got != 404 {
+			t.Errorf("writing after the end: %d", got)
+		}
+	}}, "GET", path, "", "")
+	if !asked {
+		t.Error("no end")
+	}
+}
+
+// The end goes into a broken connection. The browser gets it when it is back.
+func TestTerminalEndLost(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	id := me.open()
+	path := "/api/terminal/" + id
+	me.status("POST", path, keys("echo =$((40+2))=\n"))
+	_, last, _ := me.until(id, "", "=42=")
+	typed := false
+	lost := me.over(line{write: func(string) {
+		if !typed { // this connection is the latest now, so the end goes to it
+			typed = true
+			me.over(line{}, "POST", path, keys("echo =$((50+2))=; exit\n"), "")
+		}
+	}}, "GET", path, "", last).Body.String()
+	if !strings.Contains(lost, "event: end") {
+		t.Fatalf("the broken connection did not take the end: %q", lost)
+	}
+
+	a := me.over(line{}, "GET", path, "", last)
+	if n := strings.Count(a.Body.String(), "event: end"); a.Code != 200 || n != 1 {
+		t.Fatalf("back after the end: %d, %d times the end", a.Code, n)
+	}
+	out, number, why := me.until(id, last, "")
+	if !strings.Contains(out, "=52=") || strings.Contains(out, "=42=") || why != `"exit"` {
+		t.Errorf("back after the end: %q, %s", out, why)
+	}
+	if got := me.over(line{}, "GET", path, "", number).Code; got != 404 {
+		t.Errorf("a browser that has the end: %d", got)
+	}
+	// It is only kept for that browser, and does not count as open.
+	for range mostTerminals {
+		me.open()
+	}
+
+	// Without a number, nobody can tell whether it is the same browser: one gets it.
+	if got := me.over(line{}, "GET", path, "", "").Code; got != 200 {
+		t.Errorf("the first without a number: %d", got)
+	}
+	if got := me.over(line{}, "GET", path, "", "").Code; got != 404 {
+		t.Errorf("the second without a number: %d", got)
+	}
+}
+
+func TestTerminalForgotten(t *testing.T) {
+	s, login := withTerminal(t)
+	s.terminals.alone = 200 * time.Millisecond
+	me := login()
+	id := me.open()
+	me.status("POST", "/api/terminal/"+id, keys("exit\n"))
+	me.over(line{}, "GET", "/api/terminal/"+id, "", "")
+	for range 200 {
+		if s.terminals.get(id, strings.TrimPrefix(me.cookie, cookie+"=")) == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("still there long after the end")
+}
+
+// A browser that got no output yet can come back too.
+func TestTerminalNumberFromStart(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	path := "/api/terminal/" + me.open()
+	first := ""
+	me.status("POST", path, keys("exit\n"))
+	me.over(line{write: func(s string) {
+		if first == "" {
+			first = s
+		}
+	}}, "GET", path, "", "")
+	if !strings.HasPrefix(first, "id: 0\n") {
+		t.Fatalf("the stream starts with %q", first)
+	}
+	if a := me.over(line{}, "GET", path, "", "0"); a.Code != 200 || strings.Count(a.Body.String(), "event: end") != 1 {
+		t.Errorf("back after the end: %d %q", a.Code, a.Body)
 	}
 }
 
@@ -190,6 +350,53 @@ func TestTerminalMuchOutput(t *testing.T) {
 	}
 }
 
+// Several MB can be on the way when a connection breaks. The browser confirms
+// nothing here, and has read only a little each time.
+func TestTerminalLostOnTheWay(t *testing.T) {
+	_, login := withTerminal(t)
+	me := login()
+	id := me.open()
+	me.status("POST", "/api/terminal/"+id, keys("seq 300000; echo do''ne\n"))
+	var out strings.Builder
+	last := ""
+	done := func() bool { return strings.Contains(out.String()[max(0, out.Len()-100):], "done") }
+	for n := 0; !done(); n++ {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		a := me.do(ctx, "GET", "/api/terminal/"+id, "", last)
+		if n%10 == 0 {
+			time.Sleep(200 * time.Millisecond) // the buffers fill
+		}
+		in, events := bufio.NewReader(a.Body), 0
+		for events < 3 && !done() {
+			s, err := in.ReadString('\n')
+			if err != nil {
+				t.Fatalf("after %d bytes: %v", out.Len(), err)
+			}
+			name, v, _ := strings.Cut(strings.TrimSpace(s), ": ")
+			if name == "id" {
+				last = v
+			} else if name == "data" {
+				d, _ := base64.StdEncoding.DecodeString(v)
+				out.Write(d)
+				events++
+			}
+		}
+		cancel()
+		a.Body.Close()
+	}
+	want := 1
+	for s := range strings.Lines(out.String()) {
+		if s = strings.TrimSpace(s); s == strconv.Itoa(want) {
+			want++
+		} else if _, err := strconv.Atoi(s); err == nil && want > 1 && want <= 300000 {
+			t.Fatalf("%q where %d should be", s, want)
+		}
+	}
+	if want != 300001 {
+		t.Errorf("only up to %d", want-1)
+	}
+}
+
 func TestTerminalAlone(t *testing.T) {
 	s, login := withTerminal(t)
 	s.terminals.alone = 200 * time.Millisecond
@@ -202,16 +409,4 @@ func TestTerminalAlone(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Error("still open without a browser")
-}
-
-func TestTerminalGuessing(t *testing.T) {
-	_, login := withTerminal(t)
-	me := login()
-	last := 0
-	for range tries + 1 {
-		last = me.status("POST", "/api/terminal", `{"password":"wrong"}`)
-	}
-	if last != 429 {
-		t.Errorf("after %d wrong passwords: %d", tries+1, last)
-	}
 }

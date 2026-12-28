@@ -3,7 +3,7 @@
   // which are part of the configuration, and what its server can still do.
   import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
-  import { TAILNET, badNetBirdRange } from '../lib/ip.ts'
+  import { TAILNET, badNetBirdRange, formatIP, parsePrefix } from '../lib/ip.ts'
   import { conflictsOf, freeRange, uses } from '../lib/ranges.ts'
   import type { NetBird } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -37,13 +37,19 @@
   /** What else uses NetBird's addresses, and a range that nothing uses. */
   const clash = $derived(badRange ? [] : conflictsOf(d, 'netbird'))
   const free = $derived(clash.length ? freeRange(uses(d), 'netbird', 16) : '')
+  /** With no range entered: the one the router's own address is in, as NetBird gives a network a /16. */
+  const now = $derived.by(() => {
+    const p = d.netbird?.range || !s?.address ? null : parsePrefix(`${s.address.split('/')[0]}/16`)
+    return p && clash.length ? `${formatIP(p.first)}/16` : ''
+  })
   const badHost = $derived(!!d.netbird?.hostname && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.netbird.hostname))
 </script>
 <section class="card pad stack" aria-label="{t.netbird.title}: {t.nav.settings}">
   <h2>{t.netbird.title}</h2>
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if clash.length}<div class="note bad" role="alert"><p>{t.netbird.clash}</p><ul>{#each clash as c (c)}<li>{c}</li>{/each}</ul>
-    {#if free}<p>{t.netbird.free(free)}</p><button class="button" onclick={() => set({ range: free })}>{t.netbird.useFree(free)}</button>{/if}</div>{/if}
+    {#if now}<p>{t.netbird.now(s!.address!, now)}</p><button class="button" onclick={() => set({ range: now })}>{t.netbird.useFree(now)}</button>
+    {:else if free}<p>{t.netbird.free(free)}</p><button class="button" onclick={() => set({ range: free })}>{t.netbird.useFree(free)}</button>{/if}</div>{/if}
   {#if !running || !s}<p class="soft">{running ? t.netbird.states.starting : t.netbird.first}</p>
   {:else}
     <div class="spread"><span class="state" role="status"><span class="dot" class:up={s.state === 'up'} class:down={s.state === 'stopped'}></span>{t.netbird.states[s.state]}</span>

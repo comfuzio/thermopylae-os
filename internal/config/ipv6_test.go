@@ -74,6 +74,48 @@ func TestIPv6Validation(t *testing.T) {
 	}
 }
 
+func TestStaticIPv6(t *testing.T) {
+	set := func(address, gateway, prefix string) func(c *Config) {
+		return func(c *Config) {
+			w := &c.WANs[0]
+			w.IPv6, w.Addressing = IPv6Static, "static"
+			w.Address, w.Gateway = netip.MustParsePrefix("198.51.100.2/24"), netip.MustParseAddr("198.51.100.1")
+			if address != "" {
+				w.Address6 = netip.MustParsePrefix(address)
+			}
+			if gateway != "" {
+				w.Gateway6 = netip.MustParseAddr(gateway)
+			}
+			if prefix != "" {
+				w.Prefix6 = netip.MustParsePrefix(prefix)
+			}
+		}
+	}
+	for _, x := range [][4]string{ // address6, gateway6, prefix6, and the complaint
+		{"", "fe80::1", "2001:db8:1::/64", ""},
+		{"fe80::2/64", "fe80::1", "2001:db8:1::/64", ""},
+		{"2001:db8:1::2/128", "fe80::1", "", ""},
+		{"2001:db8:9::2/64", "2001:db8:9::1", "2001:db8:1::/56", ""},
+		{"", "", "2001:db8:1::/64", "needs gateway6"},
+		{"", "192.0.2.1", "2001:db8:1::/64", "needs gateway6"},
+		{"", "2001:db8:9::1", "2001:db8:1::/64", "must begin with fe80"},
+		{"2001:db8:9::1/64", "2001:db8:9::1", "", "are the same"},
+		{"fe80::2/64", "fe80::1", "", "needs prefix6"},
+		{"", "fe80::1", "", "needs prefix6"},
+		{"", "fe80::1", "2001:db8:1::/65", "must be an IPv6 subnet of /32 to /64"},
+		{"", "fe80::1", "2001:db8:1::2/64", "use 2001:db8:1::/64"},
+		{"", "fe80::1", "10.0.0.0/8", "must be an IPv6 subnet"},
+	} {
+		_, err := v6(t, set(x[0], x[1], x[2]))
+		if (x[3] == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), x[3]) {
+			t.Errorf("%q: %v", x, err)
+		}
+	}
+	if _, err := v6(t, func(c *Config) { c.WANs[0].Prefix6 = netip.MustParsePrefix("2001:db8:1::/64") }); err == nil || !strings.Contains(err.Error(), "need \"ipv6\": \"static\"") {
+		t.Error(err)
+	}
+}
+
 func TestNoIPv6(t *testing.T) {
 	sweden := VPN{Name: "sweden", Path: 11, Endpoint: "se1.vpn.example:51820", Address: netip.MustParseAddr("10.70.1.2"),
 		PrivateKey: "YNXtAzepDqRv9H52osJVDQnznT5AM11eCC3ESpwSt04=", PublicKey: "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4="}

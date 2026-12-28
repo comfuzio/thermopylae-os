@@ -1,0 +1,22 @@
+[Unit]
+Description=Load games of %i into the game cache (started by thermo-netd)
+ConditionPathExists=/run/thermopylae/preload/%i.json
+Requires=thermo-container-setup.service
+After=thermo-container-setup.service
+CollectMode=inactive-or-failed
+
+[Service]
+Slice=containers.slice
+Type=exec
+Delegate=yes
+KillMode=mixed
+ExecStart=/usr/bin/thermo preload-run %i
+ExecStop=/usr/bin/podman stop --ignore --time=10 thermo-preload-%i
+ExecStopPost=/usr/bin/podman rm --force --ignore thermo-preload-%i
+# A large library takes hours.
+RuntimeMaxSec=24h
+TimeoutStopSec=30
+# Everybody else first.
+Nice=10
+IOWeight=20
+SyslogIdentifier=preload-%i

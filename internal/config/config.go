@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,7 @@ type Config struct {
 	Lists     []List         `json:"lists,omitempty"`
 	Forwards  []Forward      `json:"forwards,omitempty"`
 	Firewall  []FirewallRule `json:"firewall,omitempty"`
+	Countries *Countries     `json:"countries,omitempty"` // see countries.go
 	DNS       DNS            `json:"dns,omitzero"`
 	Alerts    Alerts         `json:"alerts,omitzero"`
 
@@ -44,13 +46,26 @@ type Config struct {
 	Suricata  *Suricata     `json:"suricata,omitempty"`
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
+	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go
+	GameCache  *GameCache  `json:"game_cache,omitempty"`
+	// Controllers of access points and switches, see controllers.go.
+	Controllers []Controller `json:"controllers,omitempty"`
+	TFTP        *TFTP        `json:"tftp,omitempty"` // see tftp.go
 
 	Updates Updates `json:"updates,omitzero"`
 	// FastPath lets known connections skip the rules: on (default), off.
 	FastPath string `json:"fast_path,omitempty"`
 	// Terminal allows a shell in the web interface: on, off (default).
 	Terminal string `json:"terminal,omitempty"`
+	// StatisticsDays is how long the load and the traffic of devices are kept; 0 is 30.
+	StatisticsDays int `json:"statistics_days,omitempty"`
 }
+
+// MaxStatisticsDays is the longest that statistics are kept.
+const MaxStatisticsDays = 365
+
+// KeepStatistics is for how many days statistics are kept.
+func (c *Config) KeepStatistics() int { return cmp.Or(c.StatisticsDays, 30) }
 
 // Updates of the router itself. Installing one, and restarting, is always up to
 // the administrator.
@@ -90,6 +105,8 @@ type DHCP struct {
 	Start        netip.Addr `json:"start"`
 	End          netip.Addr `json:"end"`
 	LeaseSeconds int        `json:"lease_seconds,omitempty"`
+	// TFTP is where devices find their files: "router", or the address of a server.
+	TFTP string `json:"tftp,omitempty"`
 }
 
 // WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
@@ -109,7 +126,11 @@ type WAN struct {
 	DownKbit   int          `json:"down_kbit,omitempty"` // what the provider really delivers
 	UpKbit     int          `json:"up_kbit,omitempty"`
 	Queues     *Queues      `json:"queues,omitempty"` // smart queues, on by default with the speeds above
-	IPv6       string       `json:"ipv6,omitempty"`   // "auto", or empty for none
+	IPv6       string       `json:"ipv6,omitempty"`   // "auto", "static", or empty for none
+	// For static: what the provider assigned for good. See validateStatic6.
+	Address6 netip.Prefix `json:"address6,omitzero"`
+	Gateway6 netip.Addr   `json:"gateway6,omitzero"`
+	Prefix6  netip.Prefix `json:"prefix6,omitzero"` // for the networks
 	// Only makes this the provider's voice or TV service instead of the internet:
 	// traffic to these addresses, and nothing else, uses it.
 	Only []netip.Prefix `json:"only,omitempty"`
@@ -122,6 +143,11 @@ type WAN struct {
 	// TV names the networks that get this connection's TV streams (multicast):
 	// a device there asks for a channel, and the router asks the provider.
 	TV []string `json:"tv,omitempty"`
+	// Subnets are IPv4 addresses that the provider sends here in addition to
+	// Address: a subnet, or single ones as /32. The router counts what comes.
+	Subnets []netip.Prefix `json:"subnets,omitempty"`
+	// Outgoing says who goes out with one of these instead of Address.
+	Outgoing []Outgoing `json:"outgoing,omitempty"`
 }
 
 // WANDHCP is what a provider's DHCP server may want to hear, or tells.
@@ -182,6 +208,10 @@ type Forward struct {
 	ToPort   int        `json:"to_port"`
 	// From names the lists that may connect. Empty means everyone.
 	From []string `json:"from,omitempty"`
+	// Countries limits it further, by where a visitor is.
+	Countries CountryRule `json:"countries,omitzero"`
+	// Address is one of the WAN's Subnets. Without it, the WAN's own address.
+	Address netip.Addr `json:"address,omitzero"`
 }
 
 // FirewallRule allows or blocks traffic between networks. Networks can reach
@@ -281,6 +311,9 @@ func (c *Config) defaults() {
 	}
 	for i := range c.Ports {
 		c.Ports[i].MAC = strings.ToLower(c.Ports[i].MAC)
+	}
+	for i, m := range c.UnwatchedDevices() {
+		c.Suricata.Except.Devices[i] = strings.ToLower(m)
 	}
 	for i := range c.Networks {
 		if d := c.Networks[i].DHCP; d != nil && d.LeaseSeconds == 0 {
@@ -561,6 +594,7 @@ func (c *Config) Validate() error {
 		bad("at least one WAN for the internet is required")
 	}
 	errs = append(errs, c.validateIPv6()...)
+	errs = append(errs, c.validateSubnets()...)
 	errs = append(errs, c.validatePackages()...)
 	errs = append(errs, c.validateContainers(nets)...)
 	errs = append(errs, c.validateWireGuard()...)
@@ -569,6 +603,9 @@ func (c *Config) Validate() error {
 	}
 	if !slices.Contains([]string{"", "on", "off"}, c.Terminal) {
 		bad("terminal must be on or off, not %q", c.Terminal)
+	}
+	if c.StatisticsDays < 0 || c.StatisticsDays > MaxStatisticsDays {
+		bad("statistics_days must be 1 to %d", MaxStatisticsDays)
 	}
 	if !slices.Contains([]string{"", "daily", "never"}, c.Updates.Check) {
 		bad("updates: check must be daily or never")
@@ -649,7 +686,12 @@ func (c *Config) Validate() error {
 	}
 	used := map[string]bool{}
 	for i, f := range c.Forwards {
-		key := fmt.Sprint(f.WAN, f.Protocol, f.Port)
+		key := fmt.Sprint(f.WAN, f.Address, f.Protocol, f.Port)
+		if f.Address.IsValid() {
+			if err := c.usable(c.WAN(f.WAN), f.Address); err != nil {
+				bad("port forward %d: %w", i+1, err)
+			}
+		}
 		if !withWAN[f.WAN] || used[key] || (f.Protocol != "tcp" && f.Protocol != "udp") || !port(f.Port) || !port(f.ToPort) {
 			bad("port forward %d: WAN, protocol or port is not valid, or the port is used twice", i+1)
 		}
@@ -711,6 +753,11 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.validateAlerts()...)
 	errs = append(errs, c.validateBlocking(nets)...)
+	errs = append(errs, c.validateCountries(nets)...)
+	errs = append(errs, c.validateDisks()...)
+	errs = append(errs, c.validateGameCache()...)
+	errs = append(errs, c.validateControllers()...)
+	errs = append(errs, c.validateTFTP()...)
 	return errors.Join(errs...)
 }
 

@@ -134,6 +134,12 @@ class App {
     if (this.base) this.draft = complete(this.base)
   }
 
+  /** Cuts every connection except that of this device, or ends that. */
+  async emergency(on: boolean) {
+    await post('/api/emergency', { on }, 30)
+    this.status = await get<Status>('/api/status', 10)
+  }
+
   async undoOther() {
     await post('/api/config/rollback').catch(() => {})
   }
@@ -220,8 +226,9 @@ export const app = new App()
 class Place {
   path = $state(location.pathname)
   constructor() {
-    // VPN was one of the settings. Old bookmarks still work.
-    if (this.path === '/settings/vpn') { this.path = '/vpn'; history.replaceState(null, '', '/vpn') }
+    // These were settings before. Old bookmarks still work.
+    const moved = { '/settings/vpn': '/vpn', '/settings/blocking': '/dns', '/settings/cache': '/cache' }[this.path]
+    if (moved) { this.path = moved; history.replaceState(null, '', moved) }
     addEventListener('popstate', () => { this.path = location.pathname })
   }
   go(path: string) {

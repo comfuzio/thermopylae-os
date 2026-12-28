@@ -1,6 +1,6 @@
 # Plan: NetBird's server on the router
 
-**Status: a plan for v0.2.1, with its [questions decided](#decided). Nothing here is built, and nothing has been measured.** The numbers and rules about NetBird come from its documentation and releases, as they were on 23 December 2026.
+**Status: a plan for v0.2.2, with its [questions decided](#decided). Nothing here is built, and nothing has been measured.** The numbers and rules about NetBird come from its documentation and releases, as they were on 23 December 2026.
 
 Today the router can join a NetBird network as a client, also one with a server of your own (`management_url`). This plan makes the router that server: your devices find each other through your own box, without NetBird's cloud. The router is then three things, each with its own switch: the **server**, a **member** of the network, and an **exit node**.
 
@@ -75,7 +75,7 @@ Connections that are already up should survive the short stop, as they run direc
 
 **Exact versions.** The configuration names a version, and the router stores the digest of the image that it got for it. A tag that is changed later cannot bring in something else unnoticed.
 
-**The client** is a package that we check and sign offline, so it cannot follow every release. That stays, as it runs on the router itself and not in a container. The trial must show how far client and server may be apart.
+**The client** is a package that we check and sign ourselves, so it cannot follow every release. That stays, as it runs on the router itself and not in a container. The trial must show how far client and server may be apart.
 
 ## Safety
 

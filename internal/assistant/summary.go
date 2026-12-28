@@ -63,9 +63,16 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 		if name == nil {
 			name = x["port"]
 		}
-		for _, k := range []string{"address", "gateway", "username", "dns"} {
+		for _, k := range []string{"address", "gateway", "username", "dns", "address6", "gateway6", "prefix6"} {
 			hide(x, k, fmt.Sprint(name, "-", k))
 		}
+		hide(x, "subnets", fmt.Sprint(name, "-subnet"))
+		for i, o := range objects(x["outgoing"]) {
+			hide(o, "address", fmt.Sprint(name, "-outgoing-", i+1))
+		}
+	}
+	for i, x := range objects(m["forwards"]) {
+		hide(x, "address", fmt.Sprint("forward-", i+1, "-address"))
 	}
 	for _, x := range objects(m["vpns"]) {
 		for _, k := range []string{"endpoint", "public_key", "address", "address6", "dns"} {
@@ -79,6 +86,11 @@ func Redact(c *config.Config) (map[string]any, Placeholders, error) {
 	}
 	for _, x := range objects(m["zerotier"]) {
 		hide(x, "id", fmt.Sprint("zerotier-", x["name"]))
+	}
+	if x, ok := m["suricata"].(map[string]any); ok {
+		if e, ok := x["except"].(map[string]any); ok {
+			hide(e, "devices", "suricata-left-alone")
+		}
 	}
 	for _, x := range objects(m["wireguard"]) {
 		hide(x, "host", fmt.Sprint("wireguard-", x["name"], "-host"))

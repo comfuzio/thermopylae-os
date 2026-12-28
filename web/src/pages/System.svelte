@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { message, post } from '../lib/api.ts'
   import { app } from '../lib/app.svelte.ts'
+  import { keeps } from '../lib/dashboard.ts'
   import { parseIP } from '../lib/ip.ts'
+  import { languages } from '../lib/language.ts'
   import { t } from '../texts.ts'
   import Check from '../ui/Check.svelte'
+  import Dialog from '../ui/Dialog.svelte'
   import Field from '../ui/Field.svelte'
+  import Language from '../ui/Language.svelte'
   import Page from '../ui/Page.svelte'
   import Settings from '../ui/Settings.svelte'
   const d = $derived(app.draft!)
@@ -15,6 +20,12 @@
   let text = $state('')
   const words = (x: string) => x.split(/[\s,]+/).filter(Boolean)
   const bad = $derived(words(text).find((x) => { const [ip = '', name = ''] = x.split('@'); return parseIP(ip) === null || (choice === 'own' ? x !== ip : !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name) || !name.includes('.') || parseIP(name) !== null) }))
+  const lengths = $derived([...new Set([1, 7, 30, 90, 365, keeps(d)])].sort((x, y) => x - y))
+  let asks = $state(false), busy = $state(false), cleared = $state(false), problem = $state('')
+  async function clear() {
+    busy = true; problem = ''
+    try { await post('/api/statistics/clear', {}, 40); cleared = true; asks = false } catch (e) { problem = message(e) } finally { busy = false }
+  }
   const hostOK = $derived(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.hostname))
   // One kind of server at a time, or some names would pass by your own.
   function use(own: string[], tls: string[]) {
@@ -49,10 +60,24 @@
   </fieldset></div>
   <div class="card pad stack"><h2>{t.fast.title}</h2>
     <Check toggle label={t.fast.on} hint={t.fast.hint} checked={d.fast_path !== 'off'} onchange={(on) => { if (on) delete d.fast_path; else d.fast_path = 'off' }} /></div>
+  <div class="card pad stack"><h2>{t.statistics.title}</h2>
+    <Field label={t.statistics.keep} hint={t.statistics.hint}>{#snippet children(a)}<select {...a} class="short" value={keeps(d)} onchange={(e) => { const n = Number(e.currentTarget.value); if (n === 30) delete d.statistics_days; else d.statistics_days = n }}>{#each lengths as n (n)}<option value={n}>{t.dashboard.days(n)}</option>{/each}</select>{/snippet}</Field>
+    <div class="row"><button type="button" class="button danger" onclick={() => { asks = true; cleared = false; problem = '' }}>{t.statistics.clear}</button>{#if cleared}<span role="status" class="soft">{t.statistics.cleared}</span>{/if}</div></div>
   {#if app.status?.system}<div class="card pad stack"><h2>{t.terminal.title}</h2>
     <Check toggle label={t.terminal.allow} hint={t.terminal.allowHint} checked={d.terminal === 'on'} onchange={(on) => { if (on) d.terminal = 'on'; else delete d.terminal }} /></div>{/if}
   <Settings />
+  {#if languages.length > 1}<div class="card pad"><div class="short"><Language waits={app.dirty} /></div></div>{/if}
   <div class="card pad stack"><h2>{t.system.source}</h2><p class="soft">{t.system.sourceHint}</p>
     <p><a href="https://download.thermopylae-os.eu/source/" target="_blank" rel="noopener noreferrer">{t.system.sourceLink}</a> · <a href="/licenses.txt" target="_blank" rel="noopener">{t.system.licences}</a></p></div>
 </Page>
+{#if asks}
+  <Dialog title={t.statistics.ask} onclose={() => (asks = false)}>
+    <p>{t.statistics.what}</p>
+    {#if problem}<p class="note warn" role="alert">{problem}</p>{/if}
+    {#snippet footer()}
+      <button class="button" type="button" onclick={() => (asks = false)}>{t.act.cancel}</button>
+      <button class="button danger" type="button" disabled={busy} onclick={clear}>{t.statistics.sure}</button>
+    {/snippet}
+  </Dialog>
+{/if}
 <style>.pad { padding: 18px; } .short { max-width: 320px; } legend { padding: 0; } fieldset { display: grid; gap: 6px; } .in { padding-left: 27px; max-width: 520px; }</style>

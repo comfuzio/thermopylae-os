@@ -42,14 +42,20 @@ type Settings struct {
 	Devices []string       `json:"devices"` // what it watches in IDS mode: the networks
 	Home    []netip.Prefix `json:"home"`    // your own networks
 	Ignore  []int          `json:"ignore"`  // rules that are turned off
+	// Kinds of traffic that are no attack: off, tell, stop. What is not there is off.
+	Kinds map[string]string `json:"kinds"`
+	// Except are the MAC addresses of devices that it leaves alone in IDS mode.
+	// In IPS mode, the firewall does not hand their traffic over.
+	Except []string `json:"except,omitempty"`
 }
 
 // RuleSet describes one set of rules on the router.
 type RuleSet struct {
-	Version string    `json:"version"` // of ET Open, or "file"
-	Date    time.Time `json:"date"`    // when the router got it
-	Rules   int       `json:"rules"`   // that Suricata loaded
-	Failed  int       `json:"failed"`  // that it could not read
+	Version string    `json:"version"`         // of ET Open, or "file"
+	Date    time.Time `json:"date"`            // when the router got it
+	Rules   int       `json:"rules"`           // that Suricata loaded
+	Failed  int       `json:"failed"`          // that it could not read
+	Kinds   bool      `json:"kinds,omitempty"` // it has the files for the kinds of traffic
 }
 
 // Update is how the last update of the rules went.
@@ -122,6 +128,12 @@ func Config(s Settings, rules, set, run string) string {
 			home = append(home, p.Masked().String())
 		}
 	}
+	// Only the networks of this router, not all private addresses: a provider or
+	// another router in front may use those, too.
+	own := []string{"fc00::/7", "fe80::/10"}
+	for _, p := range s.Home {
+		own = append(own, p.Masked().String())
+	}
 	servers := ""
 	for _, n := range []string{"HTTP", "SMTP", "SQL", "DNS", "TELNET", "DC", "DNP3_SERVER", "DNP3_CLIENT", "MODBUS_CLIENT", "MODBUS_SERVER", "ENIP_CLIENT", "ENIP_SERVER"} {
 		if !strings.Contains(n, "_") {
@@ -136,11 +148,15 @@ func Config(s Settings, rules, set, run string) string {
 		// packets through rather than dropping them.
 		fmt.Fprintf(&capture, "nfq:\n  mode: accept\n  fail-open: yes\n  bypass-mark: 0x%x\n  bypass-mask: 0x%x\n", Bypass, Bypass)
 	} else {
+		filter := "not multicast"
+		for _, m := range s.Except {
+			filter += " and not ether host " + m
+		}
 		capture.WriteString("af-packet:\n")
 		for i, d := range s.Devices {
 			// Multicast is TV, and nothing of interest. No promiscuous mode: only
 			// what goes through the router.
-			fmt.Fprintf(&capture, "  - interface: %s\n    threads: 1\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    use-mmap: yes\n    ring-size: 2048\n    disable-promisc: yes\n    checksum-checks: no\n    bpf-filter: \"not multicast\"\n", d, 90+i)
+			fmt.Fprintf(&capture, "  - interface: %s\n    threads: 1\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n    use-mmap: yes\n    ring-size: 2048\n    disable-promisc: yes\n    checksum-checks: no\n    bpf-filter: \"%s\"\n", d, 90+i, filter)
 		}
 	}
 	return fmt.Sprintf(`%%YAML 1.1
@@ -148,6 +164,7 @@ func Config(s Settings, rules, set, run string) string {
 vars:
   address-groups:
     HOME_NET: "[%[1]s]"
+    OWN_NET: "[%[7]s]"
     EXTERNAL_NET: "any"
     AIM_SERVERS: "$EXTERNAL_NET"
 %[2]s  port-groups:
@@ -210,7 +227,7 @@ app-layer:
 unix-command: { enabled: no }
 coredump: { max-dump: 0 }
 pcre: { match-limit: 3500, match-limit-recursion: 1500 }
-`, strings.Join(home, ","), servers, rules, set, run, capture.String())
+`, strings.Join(home, ","), servers, rules, set, run, capture.String(), strings.Join(own, ","))
 }
 
 // command is how Suricata is started, for a mode.
