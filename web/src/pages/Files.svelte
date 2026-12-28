@@ -110,9 +110,9 @@
   <section class="stack" aria-labelledby="asked"><div><h2 id="asked">{T.asked}</h2><p class="soft small">{T.askedHint}</p></div>
     <div class="card">{#if s?.requests.length}<table class="table"><thead><tr><th>{T.device}</th><th>{T.file}</th><th>{T.result}</th><th>{T.time}</th></tr></thead>
       <tbody>{#each s.requests.slice(0, 50) as r, i (i)}<tr><td>{device(r.address) || r.address}{#if device(r.address)}<span class="soft small block">{r.address}</span>{/if}</td><td data-label={T.file} class="mono">{r.file}</td>
-        <td data-label={T.result}><span class={r.result === 'sent' ? 'good' : r.result === 'sending' ? '' : 'bad'}>{r.result === 'sending' ? T.part(r.size ? Math.floor(((r.bytes ?? 0) * 100) / r.size) : 0) : T.results[r.result]}</span>
-          {#if r.other}<span class="soft small block">{T.other(r.other)}</span>{/if}</td>
-        <td data-label={T.time} title={exact(r.time)}>{ago(r.time)}{#if r.count > 1}<span class="soft small block">{T.times_(r.count)}</span>{/if}</td></tr>{/each}</tbody></table>
+        <td data-label={T.result}><div><span class={r.result === 'sent' ? 'good' : r.result === 'sending' ? '' : 'bad'}>{r.result === 'sending' ? T.part(r.size ? Math.floor(((r.bytes ?? 0) * 100) / r.size) : 0) : T.results[r.result]}</span>
+          {#if r.other}<span class="soft small block">{T.other(r.other)}</span>{/if}</div></td>
+        <td data-label={T.time} title={exact(r.time)}><div>{ago(r.time)}{#if r.count > 1}<span class="soft small block">{T.times_(r.count)}</span>{/if}</div></td></tr>{/each}</tbody></table>
       {:else}<p class="empty">{T.nobody}</p>{/if}</div>
   </section>
   <section class="card pad stack" aria-labelledby="know"><h2 id="know">{T.know}</h2><ul>{#each T.notes as n (n)}<li>{n}</li>{/each}</ul></section>
