@@ -136,7 +136,51 @@ try:
     step("removed: its unit stops, the others go on")
     apply(conf)
     lab.wait("hog gone", lambda: vm.run("systemctl is-active thermo-container@hog", check=False)[0] != 0, 60)
-    assert answers("pc")
+    if not answers("pc"):
+        # web did not answer from the LAN right after an unrelated container was removed.
+        # The cause is NOT known. Do not guess it here: gather the facts so the next
+        # failure in CI shows what actually happened, then fail without hiding it.
+        curl_rc = {0: "ok", 6: "dns-fail", 7: "connect: refused/unreachable",
+                   28: "timeout", 52: "empty-reply", 56: "recv-fail"}
+        # ask web from the LAN (pc) and from the router itself at the same instant.
+        probe_cmd = (
+            'p(){ [ "$1" = root ] && pre= || pre="ip netns exec $1"; '
+            'code=$($pre curl -sS -m 3 -o /dev/null -w "%{http_code}" http://' + WEB + '/ 2>/tmp/e.$1); '
+            'rc=$?; echo "$1 rc=$rc code=$code err=$(tr "\\n" " " </tmp/e.$1)"; }; '
+            'p pc >/tmp/r.pc & p root >/tmp/r.root & wait; cat /tmp/r.pc /tmp/r.root'
+        )
+        dump_cmd = (
+            "echo '== ip neigh =='; ip neigh || true; "
+            "echo '== ip -br link =='; ip -br link || true; "
+            "echo '== bridge link =='; bridge link || true; "
+            "echo '== nft list ruleset =='; nft list ruleset || true; "
+            "echo '== conntrack (web) =='; conntrack -L 2>/dev/null | grep '" + WEB + "' || true; "
+            "echo '== web unit =='; systemctl show -p MainPID,NRestarts,SubState,ActiveEnterTimestamp --value thermo-container@web.service || true; "
+            "echo '== oom-kills =='; journalctl -k -o cat | grep -i 'oom-kill:\\|Killed process' | tail -5 || true; "
+            "echo '== netd =='; journalctl -u thermo-netd -o cat --no-pager | tail -12 || true"
+        )
+
+        def grab(cmd):
+            # a failing command must not stop the rest, nor the raise that follows.
+            try:
+                r = vm.run(cmd, check=False)
+                return r[1] if isinstance(r, tuple) else r
+            except Exception as e:
+                return "<diagnostic failed: %r>" % (e,)
+
+        dumps = grab(dump_cmd)
+        trace = []
+        for w in (0, 0.2, 0.5, 1, 2, 5):
+            if w:
+                time.sleep(w)
+            trace.append("+%ss: %s" % (w, grab(probe_cmd).replace("\n", " | ")))
+        raise AssertionError(
+            "web did not answer from the LAN right after the hog was removed. "
+            "The cause is not known; the facts follow.\n"
+            "curl exit codes: " + repr(curl_rc) + "\n"
+            "pc and router asked together, over 8.7 s:\n  " + "\n  ".join(trace) + "\n\n"
+            + dumps
+        )
 
     step("a problem report has nothing that a container was told, or wrote")
     talks = copy.deepcopy(conf); talks["containers"].append({"name": "talker", "image": REF, "network": "apps", "address": "10.89.0.12",
