@@ -56,6 +56,7 @@ agent() {
 	! grep -q '^ERR' "$tmp/said"
 }
 why() { sed -n 's/^ERR [0-9]* //p' "$tmp/said" | tail -1; }
+tries() { agent "SCD GETATTR CHV-STATUS" && sed -n 's/^S CHV-STATUS //p' "$tmp/said" | tr '+' ' ' | awk '{print $5 " for the PIN, " $7 " for the admin PIN"}'; }
 hex() { od -An -v -tx1 "$1" | tr -d ' \n'; }
 
 plugged() { agent "SCD SERIALNO openpgp"; }
@@ -133,12 +134,27 @@ check() {
 	for p in updates secureboot packages; do
 		[ -z "$(place $p)" ] || echo "  has the key of $public for: $p"
 	done
-	agent "SCD GETATTR CHV-STATUS" && echo "  tries left for the PIN, and for the admin PIN: $(sed -n 's/^S CHV-STATUS //p' "$tmp/said" | tr '+' ' ' | awk '{print $5 ", " $7}')"
+	echo "  tries left: $(tries)"
 }
 
 # into PLACE GRIP MADE: move a key of the agent to the YubiKey. MADE is part of
 # its OpenPGP fingerprint.
-into() { agent "KEYTOCARD --force $2 $serial OPENPGP.$1 $3" || die "The YubiKey did not take the key for place $1: $(why)"; }
+into() { agent "KEYTOCARD --force $2 $serial OPENPGP.$1 $3" || failed "The YubiKey did not take the key for place $1"; }
+# "Bad PIN" also means "not allowed": the tries that are left show which it was.
+failed() { local w; w=$(why); die "$1: $w. Tries left: $(tries)"; }
+
+# kind PLACE NUMBER NAME: get a place ready for this kind of key. With such a
+# change a YubiKey forgets that the admin PIN was given, and GnuPG does not notice.
+# So this comes before the key, and GnuPG starts anew after it.
+kind() {
+	local now
+	agent "SCD GETATTR KEY-ATTR" || failed "The YubiKey does not say its kinds of keys"
+	now=$(sed -n "s/^S KEY-ATTR $1 //p" "$tmp/said" | tr '[:upper:]' '[:lower:]')
+	[[ "$now " != "$2 $3 "* ]] || return 0
+	agent "SCD SETATTR KEY-ATTR --force $1 $2 $3" || failed "Place $1 cannot hold the key"
+	gpgconf --homedir "$(path "$home")" --kill scdaemon
+	plugged || failed "The YubiKey does not answer any more"
+}
 
 fill() {
 	local keys which first label made grip k
@@ -179,9 +195,11 @@ fill() {
 		agent "SCD PASSWD 1" || die "The PIN was not changed: $(why)"
 	fi
 	serial=$(agent "SCD GETATTR SERIALNO"; sed -n 's/^S SERIALNO //p' "$tmp/said")
-	echo "Putting the keys in. It asks for the admin PIN."
+	echo "Putting the keys in. It asks for the admin PIN, up to four times: that is normal."
 	# The note first: if this stops half way, it may be done again.
-	[[ $label != TEST* ]] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || die "The YubiKey did not take the note: $(why)"
+	[[ $label != TEST* ]] || [ "$(note)" = "$label" ] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || failed "The YubiKey did not take the note"
+	if [ $first = updates ]; then kind 1 22 ed25519; else kind 1 1 rsa4096; fi
+	kind 3 1 rsa4096
 	mkdir -p "$home/private-keys-v1.d"
 	if [ $first = updates ]; then
 		k=$(fpr_of "$keys")
@@ -194,8 +212,8 @@ fill() {
 	fi
 	into 1 "$grip" "$(stamp "$made")"
 	into 3 "$(rsa_grip "$keys/secureboot.key")" "$(stamp 1766620800)"
-	agent "SCD SETATTR UIF-1 %01%20" "SCD SETATTR UIF-3 %01%20" || die "The YubiKey would not ask for a touch: $(why)"
-	agent "SCD SETATTR LOGIN-DATA ${label// /+}" || die "The YubiKey did not take the note: $(why)"
+	agent "SCD SETATTR UIF-1 %01%20" "SCD SETATTR UIF-3 %01%20" || failed "The YubiKey would not ask for a touch"
+	[ "$(note)" = "$label" ] || agent "SCD SETATTR LOGIN-DATA ${label// /+}" || failed "The YubiKey did not take the note"
 	rm -rf "$home/private-keys-v1.d"
 	echo; echo "Now one signature with each key, checked against its public half. It asks for the PIN."
 	printf 'thermopylae-os' > "$tmp/data"
