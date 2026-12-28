@@ -34,6 +34,19 @@ The pictures show the readings of a real router: a mini PC with an Intel N100, r
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
 | [Phase 2](docs/phase-2-architecture.md) | Architecture, including the interface (section 13) |
 
+## How it is made
+
+**Most of the code, the tests and the documents were written with an AI assistant** (Claude, by Anthropic). One person leads the project: they decide what is built, and try it on a real router. The commits say where the AI took part.
+
+What that means for you:
+
+- **Not every line has been read by a person**, and no independent security expert has reviewed it. We want such a review before version 1.0.
+- **Tests carry more weight.** Each change must pass them before it is merged, and [more than 50 of them](tests/vm) start the whole system in virtual machines, with failing lines, power cuts and attacks. They find many faults, and not all.
+- **You can check it.** The source, the tests and their results are public.
+- **The router needs no AI** and sends nothing to one. The [assistant](docs/assistant.md) is optional, and off until you turn it on.
+
+Found a security hole? [Tell us privately](SECURITY.md).
+
 ## What works
 
 Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
@@ -320,7 +333,7 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - PPPoE has only been tested with a simulated provider.
 - Tailscale and NetBird can be installed as packages. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
 - ZeroTier is a package built here from its source, without its network controller. It was tested in VMs, without a controller so far: ZeroTier's own service was not tried.
-- A VPN server for access from outside, dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
+- Dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
 - IPv6: the firewall refuses every new connection from the internet to your networks, and has no rules yet to allow one. A fixed IPv6 subnet was tested with a simulated provider and with the network tools of Proxmox VE, not at a real provider. There is no DHCPv6 server in your networks.
 - Containers: no IPv6 in their network yet, and images are not updated by themselves. The VM test makes its own image; pulling from a registry was not tried in a test.
 - The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
@@ -332,7 +345,7 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier, CrowdSec, Suricata and the Zabbix agent are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
-- Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
+- Throughput has been measured in virtual machines on a laptop, and on one mini PC (Intel N100): 2.2 to 2.35 Gbit/s with NAT each way over a 2.5 Gbit/s line, at under half of its processor. There, the device in the network was simulated on the router itself, and small packets were not measured. Flowtable offload and Suricata queues are not measured.
 
 ## No warranty
 
