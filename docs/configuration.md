@@ -53,6 +53,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `zerotier` | *Optional*, with the package `zerotier` only, see [ZeroTier](#zerotier). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
+| `zabbix` | *Optional*, with the package `zabbix` only, see [Zabbix agent](#zabbix-agent). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
@@ -508,7 +509,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -594,6 +595,22 @@ Only with the package `suricata`. Without this section, Suricata watches in IDS 
 Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. What is stopped is that one connection, never the device, its address or a VPN. The way to the router itself (its page, SSH, and its own VPN tunnels) never goes through Suricata, so it cannot lock you out, also long after the 60 seconds in which a change can be undone. VPN tunnels of devices are not looked at in IPS mode: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. What comes out of the router's own VPNs into your networks is looked at like other traffic. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
 
 The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
+
+## Zabbix agent
+
+Only with the package `zabbix`. Without this section, the agent does not run.
+
+| Field | What it is |
+|---|---|
+| `server` | The IPv4 address of your Zabbix server or proxy, version 7.0 or newer. With `send` alone, it may be a name. |
+| `from` | *Optional.* Names of networks and VPNs from which the server may ask the agent, on TCP port 10050. The port opens for the address of the server only. |
+| `send` | *Optional.* `true`: the agent connects to the server by itself, on TCP port 10051, for example across the internet or through a VPN. At least one of `from` and `send` is needed. |
+| `host` | *Optional.* The name of the router in Zabbix. Default: `hostname`. It is also the identity of the key. |
+| `key` | *Optional.* The key (PSK) that encrypts every connection, as 64 digits from 0 to f. Left out, the router makes one. It is shown as `hidden`; `thermo zabbix` shows it to root. |
+
+The web interface has the template to import into Zabbix. The router tells whether its internet connections and VPNs are up, their delay and loss over the last five minutes, its ports, services, temperature, memory, space, the time it runs, whether a change waits for confirmation, and an update that waits. These values are renewed every 30 seconds. The server cannot ask for anything else, and cannot change or run anything. No addresses and no names of devices are among the values, but the names of your ports, connections and VPNs are.
+
+A Zabbix server behind this router cannot tell you that the internet is down. For that, something outside must watch.
 
 ## Containers
 

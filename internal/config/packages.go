@@ -188,6 +188,7 @@ func (c *Config) validatePackages() (errs []error) {
 	}
 	errs = append(errs, c.validateNetBird(seen["netbird"])...)
 	errs = append(errs, c.validateZeroTier(seen["zerotier"])...)
+	errs = append(errs, c.validateZabbix(seen["zabbix"])...)
 	if x := c.CrowdSec; x != nil {
 		if !seen["crowdsec"] {
 			bad("crowdsec: the package is not installed")

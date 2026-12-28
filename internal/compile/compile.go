@@ -279,6 +279,9 @@ func Ruleset(c *config.Config) string {
 		}
 		p("    iifname { %s } udp dport 69 accept", quote(devs))
 	}
+	if devs := c.ZabbixDevs(); len(devs) > 0 {
+		p("    iifname { %s } ip saddr %s tcp dport %d accept", quote(devs), c.Zabbix.Server, config.ZabbixPort)
+	}
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}

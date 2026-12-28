@@ -540,6 +540,18 @@ export const t = {
     address: 'Address',
   },
 
+  zabbix: {
+    title: 'Zabbix agent', server: 'Your Zabbix server or proxy', serverHint: 'Its IPv4 address. A name works only if the router sends by itself.',
+    badServer: 'Enter an IPv4 address or a name.', needsAddress: 'For the server to ask, enter its address and not its name: only that address is let in.', needsWay: 'Choose from where the server asks, or let the router send.',
+    ask: 'The server asks the router, from', askHint: 'Port 10050 opens for this server only, in the networks and VPNs you choose. If it is somewhere else, let the router send instead.',
+    send: 'The router sends by itself', sendHint: 'It connects to port 10051 of the server. This also works across the internet and through any VPN.',
+    host: 'Name of the router in Zabbix', hostHint: 'Must be the same there. Empty: the name of the router.',
+    key: 'Key of the encryption', keyKept: 'The router keeps it and does not show it here. "thermo zabbix" in the terminal does.', keyNew: 'Make a new key', keyNow: 'Copy it now. After you apply the change, this page does not show it any more.',
+    how: 'In Zabbix', asks: 'Template: the server asks', sends: 'Template: the router sends',
+    steps: { template: 'Under Data collection, Templates, import:', host: (n: string, asks: boolean, sends: boolean) => `Create a host named "${n}", and give it the template ${asks ? '"thermopylae-os router"' : ''}${asks && sends ? ' or ' : ''}${sends ? '"thermopylae-os router, agent sends"' : ''}.`, address: 'Add an interface of the kind Agent, with the address of the router in that network and port 10050.', noAddress: 'It needs no interface.', key: (n: string) => `Under Encryption, choose PSK in both places, with "${n}" as the identity and the key from above.` },
+    sees: 'The server sees whether connections and VPNs are up, their delay and loss, the ports, temperature, memory, space, services, and updates that wait. It can ask for nothing else, change nothing and run nothing. No names of devices and no addresses are in it.',
+    outside: 'If the server is at home, behind this router, it can tell nobody that your internet is down.', off: 'Turn off',
+  },
   crowdsec: {
     title: 'CrowdSec', on: 'On guard', starting: 'Starting…', first: 'It starts when you apply the change.',
     noticed: 'Noticed by this router, blocked now', shared: 'Blocked by the shared list', refused: 'Refused packets', nobody: 'Nobody has tried many ports of this router lately.',
@@ -780,7 +792,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { files: 'files for devices',
+  fields: { asksFrom: 'may ask from', itself: 'sends by itself', zabbix: 'server', zabbixKey: 'key', files: 'files for devices',
     container: 'container', cacheFor: 'for networks', games: 'games', ahead: 'loaded ahead', port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', exceptDevices: 'devices left alone', exceptNetworks: 'networks left alone', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', shm: 'shared memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', newPlace: 'tells about new networks', wans: 'internet connections', mayReach: 'may reach', lists: 'lists', force: 'every device uses the router', bypass: 'blocks encrypted DNS', source: 'from', allowed: 'always allowed', blocked: 'always blocked', path: 'routing table', kind: 'kind', clientId: 'client ID', format: 'format', wgState: 'state', countries: 'reachable from', unreachable: 'cannot reach', subnets: 'extra addresses', outgoing: 'going out with an address of their own', never: 'never refused' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',

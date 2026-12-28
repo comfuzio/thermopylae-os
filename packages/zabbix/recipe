@@ -1,0 +1,58 @@
+# shellcheck shell=bash disable=SC2034
+# Zabbix's agent, built here from its source, with OpenSSL and PCRE2 inside, so
+# that it needs only glibc. 7.0 is the oldest version with long support: an
+# agent may be older than its server, but not newer. The compiler is the same
+# Zig as for ZeroTier. The build host must be x86-64.
+version=7.0.33
+url=https://cdn.zabbix.com/zabbix/sources/stable/7.0/zabbix-$version.tar.gz
+sha256_amd64=55b863e243f5ee73515b1616e6862b5a18b0b0420ab064715971bd425503d3d7
+sha256_arm64=$sha256_amd64
+openssl=3.5.10
+openssl_sha256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+pcre2=10.50
+pcre2_sha256=6b82c13aec938cc8187e31d067277160ebd2262524c3ecd2dbf392511d623e4d
+zig=0.17.1
+zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+
+source_of() { # URL SHA256 DIRECTORY
+  curl -fsSL --retry 3 -o "$work/part" "$1"
+  echo "$2  $work/part" | sha256sum --quiet --strict -c || { echo "$1 is not what we checked" >&2; return 1; }
+  mkdir -p "$3" && tar -xf "$work/part" -C "$3" --strip-components=1 --no-same-owner
+}
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  local src=$work/zabbix-sources b=$work/zabbix-$arch m
+  m=$([ "$arch" = amd64 ] && echo x86_64 || echo aarch64)
+  if [ ! -d "$src" ]; then
+    source_of "https://github.com/openssl/openssl/releases/download/openssl-$openssl/openssl-$openssl.tar.gz" $openssl_sha256 "$src/openssl"
+    source_of "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$pcre2/pcre2-$pcre2.tar.gz" $pcre2_sha256 "$src/pcre2"
+    source_of "https://ziglang.org/download/$zig/zig-x86_64-linux-$zig.tar.xz" $zig_sha256 "$work/zabbix-zig"
+    mkdir "$src/zabbix" && tar -xzf "$1" -C "$src/zabbix" --strip-components=1 --no-same-owner
+    # Without the time of the build, two builds give the same program.
+    sed -i 's/__DATE__/"thermopylae-os"/; s/__TIME__/"package"/' "$src/zabbix/src/libs/zbxcommon/misc.c"
+  fi
+  rm -rf "$b" && cp -a "$src" "$b"
+  (
+    export ZIG_GLOBAL_CACHE_DIR=$work/zig-cache ZIG_LOCAL_CACHE_DIR=$work/zig-cache
+    # No path of this folder, and no time, may end up in the program: it must
+    # come out the same everywhere.
+    export PATH=$work/zabbix-zig:$PATH SOURCE_DATE_EPOCH=0
+    export CC="zig cc -target $m-linux-gnu.2.34" AR="zig ar" RANLIB="zig ranlib"
+    export PKG_CONFIG_LIBDIR=$b/out/lib/pkgconfig; mkdir -p "$b/out/lib/pkgconfig" "$b/out/include"
+    cd "$b/pcre2" && ./configure --host="$m-linux-gnu" --prefix="$b/out" --disable-shared
+    make -s -j"$(nproc)" libpcre2-8.la
+    cp .libs/libpcre2-8.a "$b/out/lib/"; cp libpcre2-8.pc "$b/out/lib/pkgconfig/"; cp src/pcre2.h "$b/out/include/"
+    # Only TLS 1.2 and 1.3. It reads no settings and loads no modules.
+    cd "$b/openssl" && ./Configure "linux-$m" --prefix=/nonexistent --libdir=lib --openssldir=/nonexistent \
+      no-shared no-tests no-apps no-docs no-dso no-engine no-legacy no-module no-quic no-comp no-ssl3 no-tls1 no-tls1_1 no-dtls \
+      no-cms no-ts no-srp no-gost no-idea no-camellia no-seed no-rc2 no-rc4 no-md4 no-bf no-cast no-des no-whirlpool
+    make -s -j"$(nproc)" build_libs
+    cp libssl.a libcrypto.a "$b/out/lib/"; cp -r include/openssl "$b/out/include/"
+    cd "$b/zabbix" && ./configure --host="$m-linux-gnu" --enable-agent --with-openssl="$b/out" --with-libpcre2 LIBS="-lresolv" LDFLAGS=-s
+    make -s -j"$(nproc)"
+  ) > "$b.log" 2>&1 || { tail -30 "$b.log" >&2; return 1; }
+  ! strings "$b/zabbix/src/zabbix_agent/zabbix_agentd" | grep -F "$work" >&2 || { echo "zabbix: the path of the build got in" >&2; return 1; }
+  install -m 755 "$b/zabbix/src/zabbix_agent/zabbix_agentd" "$2/zabbix_agentd"
+  { printf 'OpenSSL %s\n\n' $openssl; cat "$src/openssl/LICENSE.txt"; printf '\n==== PCRE2 %s ====\n\n' $pcre2; cat "$src/pcre2/"LICENCE*; } > "$2/NOTICES"
+}

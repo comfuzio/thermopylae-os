@@ -1,7 +1,7 @@
 #!/bin/bash
 # Download the programs of our packages, check them, and lay them out as they
 # will be in the package. Needs the internet, and no key.
-#   packages/build OUT [NAME...]
+#   packages/build OUT [NAME...]      (ARCHS=amd64 or arm64: only for that one)
 # The result, OUT/NAME_VERSION_ARCH/ and OUT/CONTENT, then goes to packages/sign.
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
@@ -9,7 +9,7 @@ cd "$(dirname "$0")"; mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# -eq 0 ]; then set -- */recipe; set -- "${@%/recipe}"; fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 for name in "$@"; do
-  for arch in amd64 arm64; do
+  for arch in ${ARCHS:-amd64 arm64}; do
     version="" url=""; . "./$name/recipe"
     sum=sha256_$arch
     curl -fsSL --retry 3 -o "$work/download" "$url"

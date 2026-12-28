@@ -79,6 +79,7 @@ export function usesOfExit(c: Draft, name: string): string[] {
     ...c.rules.flatMap((r, i) => (r.via === name ? [t.uses.rule(i + 1)] : [])),
     ...c.forwards.flatMap((f) => (f.wan === name ? [t.uses.forward(f.port)] : [])),
     ...(c.wireguard ?? []).filter((w) => w.wans?.includes(name)).map((w) => t.wg.titled(w.name)),
+    ...(c.zabbix?.from?.includes(name) ? ['Zabbix'] : []),
   ]
 }
 export function usesOfNetwork(c: Draft, name: string): string[] {
@@ -97,6 +98,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
     ...(c.game_cache?.networks.includes(name) ? [t.uses.cache] : []),
     ...c.controllers.filter((k) => k.networks.includes(name)).map((k) => t.uses.controller(t.controllers.names[k.kind])),
     ...(c.tftp?.networks.includes(name) ? [t.files.title] : []),
+    ...(c.zabbix?.from?.includes(name) ? ['Zabbix'] : []),
     ...(c.suricata?.except?.networks?.includes(name) ? ['Suricata'] : []),
     ...(c.countries?.networks?.some((n) => n.network === name) ? [t.uses.countries] : []),
   ]
@@ -131,6 +133,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
   for (const n of c.countries?.networks ?? []) if (n.network === from) n.network = to
   if (c.suricata?.except?.networks) c.suricata.except.networks = c.suricata.except.networks.map((x) => (x === from ? to : x))
   for (const k of c.controllers) k.networks = k.networks.map((x) => (x === from ? to : x))
+  if (c.zabbix?.from) c.zabbix.from = c.zabbix.from.map((x) => (x === from ? to : x))
   if (c.tftp) c.tftp.networks = c.tftp.networks.map((x) => (x === from ? to : x))
   if (c.game_cache) c.game_cache.networks = c.game_cache.networks.map((x) => (x === from ? to : x))
   for (const r of c.firewall) {
@@ -154,6 +157,7 @@ export function renameExit(c: Draft, from: string, to: string) {
   for (const r of c.rules) if (r.via === from) r.via = to
   for (const f of c.forwards) if (f.wan === from) f.wan = to
   for (const w of c.wireguard ?? []) if (w.wans) w.wans = w.wans.map((x) => (x === from ? to : x))
+  if (c.zabbix?.from) c.zabbix.from = c.zabbix.from.map((x) => (x === from ? to : x))
 }
 export function renameList(c: Draft, from: string, to: string) {
   for (const l of c.lists) if (l.name === from) l.name = to
@@ -169,6 +173,7 @@ export function removePackage(c: Draft, name: string) {
   if (name === 'zerotier') delete c.zerotier
   if (name === 'crowdsec') delete c.crowdsec
   if (name === 'suricata') delete c.suricata
+  if (name === 'zabbix') delete c.zabbix
 }
 /** An address or a network, as far as it can be told here: the router checks it again. */
 export function address(s: string): boolean {

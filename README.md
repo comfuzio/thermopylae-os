@@ -329,7 +329,7 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner; cloud-init is tested with an imitation of its metadata service.
-- Suricata, Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier and CrowdSec are packages.
+- Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier, CrowdSec, Suricata and the Zabbix agent are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
