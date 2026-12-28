@@ -2,7 +2,7 @@
 """A Cloudflare tunnel: its container gets the token, reaches what it may and nothing else, and the router knows whether it is connected.
 Usage: test_tunnel.py <raw dev image>   Needs no internet: a small program stands in for cloudflared."""
 import base64, copy, functools, http.server, json, os, shutil, sys, threading
-from router_lab import CONF, Lab
+from router_lab import CONF, W1, Lab
 from ctrimage import build
 from vm import step
 
@@ -24,7 +24,10 @@ TOKEN = base64.b64encode(json.dumps({"a": "account", "t": "tunnel", "s": "secret
 conf = copy.deepcopy(CONF)
 conf["networks"] += [{"name": "apps", "kind": "containers", "address": "10.89.0.1/24"}, {"name": "tunnel", "kind": "containers", "address": "10.89.9.1/24"}]
 conf["containers"] = [{"name": "cloudflared", "image": TUNNEL, "network": "tunnel", "address": "10.89.9.2", "command": ["tunnel", "run"], "memory_mb": 64},
-                      {"name": "web", "image": REF, "network": "apps", "address": "10.89.0.2", "memory_mb": 64}]
+                      {"name": "web", "image": REF, "network": "apps", "address": "10.89.0.2", "memory_mb": 64},
+                      {"name": "secret", "image": REF, "network": "apps", "address": "10.89.0.5", "memory_mb": 64}]
+# Open to the internet, but not to the tunnel: by the router's public address it must not get there either.
+conf["forwards"] = [{"wan": "wan1", "protocol": "tcp", "port": 8080, "to": "10.89.0.5", "to_port": 80}]
 # A rule that opens everything: the tunnel must not profit from it.
 conf["firewall"] = [{"from": "any", "to": "any", "action": "accept"}] + conf.get("firewall", [])
 conf["tunnel"] = {"container": "cloudflared", "token": TOKEN, "to": [{"address": "10.89.0.2", "port": 80}]}
@@ -53,6 +56,12 @@ try:
     lab.wait("a server on the PC", lambda: vm.run(f"curl -fsS -m 2 -o /dev/null http://{pc}:8123/", check=False)[0] == 0, 20)
     got = dial("10.89.0.2:80", f"{pc}:8123", "10.89.9.1:443", "10.89.9.1:22", "10.0.10.1:443"); print(got)
     assert got.pop("10.89.0.2:80") == "open" and "open" not in got.values(), got
+
+    step("not by the public address and a port forward either, which others can use")
+    public = W1 + ":8080"
+    lab.wait("the forward, from the PC", lambda: vm.run(f"ip netns exec pc curl -fsS -m 2 -o /dev/null http://{public}/", check=False)[0] == 0, 60)
+    got = dial(public, "10.89.0.5:80", W1 + ":22", W1 + ":443"); print(got); assert "open" not in got.values(), got
+    print(vm.run("nft list chain inet thermo_filter forward 2>/dev/null | grep ct-tunnel || nft list ruleset | grep ct-tunnel"))
 
     step("a service more, and the way out to the internet")
     conf["tunnel"]["to"].append({"address": pc, "port": 8123}); apply(conf)

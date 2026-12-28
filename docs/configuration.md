@@ -491,7 +491,7 @@ A tunnel puts web pages of yours on the internet under your own domain, without 
 | `token` | The token of the tunnel, from Cloudflare. A secret, shown as `"hidden"`; `"hidden"` keeps it while the container's image stays the same, apart from its version. |
 | `to` | *Optional.* What the tunnel may reach in your networks: at most 50 times an `address` and a TCP `port`. |
 
-- **The tunnel reaches only what is in `to`,** and the internet. That comes before all rules of the firewall, so no rule opens more, and neither does a setting at Cloudflare. The router itself is refused: use a VPN for its page.
+- **The tunnel reaches only what is in `to`,** and the internet. That comes before all rules of the firewall, so no rule opens more, and neither does a port forward or a setting at Cloudflare. The network in front of the router, such as a modem's page, is refused, too. The router itself answers only questions for names (DNS): use a VPN for its page.
 - **A page in a tunnel is open to everybody** until an application in Cloudflare Access protects its name. Make that first, and the route after it.
 - **Cloudflare can read all that goes through the tunnel,** and it is a company in the USA. If only you need a service, use a VPN: then nothing is on the internet.
 - Your service sees the address of the container as its visitor. Suricata and [countries](#countries) see only Cloudflare.

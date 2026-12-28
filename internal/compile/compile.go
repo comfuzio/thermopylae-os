@@ -202,16 +202,20 @@ func Ruleset(c *config.Config) string {
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
 	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
-	p("    ct status dnat accept")
 	if t := c.Tunnel; t != nil {
-		// Before all rules, so that none of them opens more to visitors from the internet.
+		// Before all rules, so that none of them opens more to visitors from the internet. Before
+		// "dnat accept", too: a port forward by the public address must not lead around it.
 		dev := c.Network(c.Container(t.Container).Network).Dev()
 		p("    # The tunnel reaches its services and the internet, and nothing else here.")
 		for _, x := range t.To {
 			p("    iifname %q ip daddr %s tcp dport %d accept", dev, x.Address, x.Port)
 		}
 		p("    iifname %q oifname != @egress_ifs counter drop", dev)
+		private, _ := split(private4)
+		p("    # Nor the network in front of the router, such as the page of a modem. DNS servers may be there.")
+		p("    iifname %q ip daddr { %s } ct status & dnat == 0 counter drop", dev, strings.Join(private, ", "))
 	}
+	p("    ct status dnat accept")
 	if len(force) > 0 {
 		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
 		for _, from := range others(c) {
@@ -280,6 +284,11 @@ func Ruleset(c *config.Config) string {
 	p("    meta l4proto ipv6-icmp limit rate 200/second accept")
 	p("    iifname @egress_ifs udp sport 67 udp dport 68 accept")
 	p("    iifname @egress_ifs ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept")
+	if t := c.Tunnel; t != nil {
+		p("    # Of the router, the tunnel gets names and nothing else.")
+		dev := c.Network(c.Container(t.Container).Network).Dev()
+		p("    iifname %q meta l4proto { tcp, udp } th dport 53 accept\n    iifname %q counter drop", dev, dev)
+	}
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
 	if w := c.TVWAN(); w != nil {
 		p("    iifname { %q, %s } meta l4proto igmp accept", w.Dev(), quote(tvDevs(c, w)))
@@ -884,3 +893,6 @@ func containerPorts(ports []string) []config.ContainerPort {
 	}
 	return out
 }
+
+// private4 is what is not the internet.
+var private4 = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}

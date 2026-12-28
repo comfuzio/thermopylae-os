@@ -444,7 +444,7 @@ export const t = {
       { title: 'Lock the door first.', text: 'Without this step, everybody on the internet can open your service. In Cloudflare, go to Zero Trust > Access controls > Applications and create a new application of the kind "Self-hosted and private". Add the name you want to use, such as photos.example.eu, and a policy that allows only your email addresses. Leave this out only for a page that is meant for everybody.' },
       { title: 'Create the tunnel.', text: 'Go to Networking > Tunnels > Create a tunnel and give it a name. Cloudflare then shows a command. Do not run it: copy it, and paste all of it below under "Token".' },
       { title: 'Say what it may reach.', text: 'Add your service below with its address and port, and apply the change. Wait until the tunnel is connected.' },
-      { title: 'Give it its name.', text: 'In Cloudflare, open the tunnel, then Routes > Add route > Published application. Enter the same name as in step 2, and as service URL the one that the table below shows.' },
+      { title: 'Give it its name.', text: 'In Cloudflare, open the tunnel, then Routes > Add route > Published application. Enter exactly the same name as in step 2: the login protects only that name. As service URL, enter the one that the table below shows. If the service opens with https:// at home, the URL must start with that, too. Cloudflare renames its menus now and then, so look for similar words.' },
       { title: 'Test it from outside.', text: 'Turn off the Wi-Fi of your phone and open the name. The login of Cloudflare must come first. If your service shows at once, step 2 is missing.' },
     ],
     connection: 'Connection',

@@ -86,7 +86,12 @@ func TestTunnel(t *testing.T) {
 	to := c.Network("lan").Address.Addr().Next()
 	c.Tunnel = &config.Tunnel{Container: "cloudflared", To: []config.TunnelTarget{{Address: to, Port: 8123}}}
 	c.Firewall = []config.FirewallRule{{From: "any", To: "any", Action: "accept"}}
+	secret := to.Next()
+	c.Forwards = []config.Forward{{WAN: "wan1", Protocol: "tcp", Port: 8080, To: secret, ToPort: 80}, {WAN: "wan1", Protocol: "tcp", Port: 8081, To: to, ToPort: 8123}}
 	r := Ruleset(c)
+	if drop, dnat := strings.Index(r, `iifname "ct-tunnel" oifname != @egress_ifs counter drop`), strings.Index(r, "ct status dnat accept"); dnat < drop {
+		t.Error("a port forward leads around the tunnel's rules")
+	}
 	drop, rule := strings.Index(r, `iifname "ct-tunnel" oifname != @egress_ifs counter drop`), strings.Index(r, `comment "rule 1"`)
 	if drop < 0 || rule < drop || !strings.Contains(r[:drop], `iifname "ct-tunnel" ip daddr `+to.String()+` tcp dport 8123 accept`) {
 		t.Errorf("drop at %d, rule at %d", drop, rule)
@@ -100,5 +105,18 @@ func TestTunnel(t *testing.T) {
 	}
 	if out := netip.MustParseAddr("198.51.100.7"); !j.Allows(Conn{Protocol: "tcp", From: from, To: out, Target: out, Port: 7844}) {
 		t.Error("the way to Cloudflare")
+	}
+	if modem := netip.MustParseAddr("192.168.100.1"); j.Allows(Conn{Protocol: "tcp", From: from, To: modem, Target: modem, Port: 80}) {
+		t.Error("the network in front of the router")
+	}
+	public := netip.MustParseAddr("198.51.100.2")
+	if j.Allows(Conn{Protocol: "tcp", From: from, To: public, Target: secret, Port: 8080}) || !j.Allows(Conn{Protocol: "tcp", From: from, To: public, Target: to, Port: 8081}) {
+		t.Error("a port forward by the public address")
+	}
+	router := c.Network("tunnel").Address.Addr()
+	for port, want := range map[int]bool{53: true, 80: false} {
+		if j.Allows(Conn{Protocol: "tcp", From: from, To: router, Target: router, Port: port}) != want {
+			t.Errorf("the router's port %d", port)
+		}
 	}
 }

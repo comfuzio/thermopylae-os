@@ -97,6 +97,11 @@ func (j *Judge) Allows(x Conn) bool {
 	})
 }
 
+// tunnel tells whether this is the network of the Cloudflare tunnel.
+func (j *Judge) tunnel(n *config.Network) bool {
+	return n != nil && j.c.Tunnel != nil && j.c.Container(j.c.Tunnel.Container).Network == n.Name
+}
+
 func (j *Judge) allows(x Conn) bool {
 	from := j.network(x.From)
 	if x.Target != x.To {
@@ -106,13 +111,17 @@ func (j *Judge) allows(x Conn) bool {
 		return true // from outside only port forwards get in; VPN devices see cutOff
 	}
 	to := j.network(x.To)
+	if j.tunnel(from) {
+		if x.To == from.Address.Addr() {
+			return x.Port == 53
+		}
+		return x.Protocol == "tcp" && slices.Contains(j.c.Tunnel.To, config.TunnelTarget{Address: x.To, Port: x.Port}) ||
+			to == nil && !slices.ContainsFunc(private4, func(p netip.Prefix) bool { return p.Contains(x.To) })
+	}
 	// Devices of one network do not need the router to talk to each other, so
 	// what it knows of there is a connection to itself.
 	if to == from || slices.ContainsFunc(j.c.Networks, func(n config.Network) bool { return n.Address.Addr() == x.To }) {
 		return x.Protocol != "tcp" || x.Port != 22 && x.Port != 443 || from.Management
-	}
-	if t := j.c.Tunnel; t != nil && to != nil && j.c.Container(t.Container).Network == from.Name {
-		return x.Protocol == "tcp" && slices.Contains(t.To, config.TunnelTarget{Address: x.To, Port: x.Port})
 	}
 	if slices.Contains(j.forced, from.Dev()) && (x.Port == 53 || x.Port == 853) && !slices.Contains(j.c.DNS.Servers, x.From) {
 		return false
@@ -170,6 +179,9 @@ func (j *Judge) forwarded(x Conn, from *config.Network) bool {
 		if from == nil && slices.ContainsFunc(j.abroad, func(r CountryRule) bool {
 			return r.Kind == "forward" && r.forward.WAN == f.WAN && r.forward.Address == f.Address && r.forward.Protocol == f.Protocol && r.port == f.Port && j.refused(&r, x.From)
 		}) {
+			continue
+		}
+		if j.tunnel(from) && !slices.Contains(j.c.Tunnel.To, config.TunnelTarget{Address: f.To, Port: f.ToPort}) {
 			continue
 		}
 		if len(f.From) == 0 || from != nil && from.Management || j.anyList(f.From, x.From) {
