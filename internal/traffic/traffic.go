@@ -307,6 +307,38 @@ func (c *Counter) State(days int) State {
 	return out
 }
 
+// StepSeconds is how long one step of the last day is.
+const StepSeconds = int(step / time.Second)
+
+// Snapshot reads the last 24 hours without dropping or changing anything, for
+// the map. It returns the time of the newest step, then one entry per step from
+// oldest to newest (each a map of device to [down, up] bytes), and the address
+// each device used last. It never tells with whom.
+func (c *Counter) Snapshot() (to int64, steps []map[string][2]uint64, names map[string][]netip.Addr) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bucket()
+	to = c.began.Add(time.Duration(c.at) * step).Unix()
+	steps = make([]map[string][2]uint64, buckets)
+	for k := range buckets {
+		i := c.at - int64(buckets-1) + int64(k)
+		m := map[string][2]uint64{}
+		if i >= 0 {
+			if b := c.ring[i%buckets]; b != nil {
+				for who, s := range b {
+					m[who] = [2]uint64{s.down, s.up}
+				}
+			}
+		}
+		steps[k] = m
+	}
+	names = map[string][]netip.Addr{}
+	for who, l := range c.names {
+		names[who] = slices.Clone(l)
+	}
+	return to, steps, names
+}
+
 // Restore continues what was stored this long ago. Call it before counting.
 func (c *Counter) Restore(s State, ago time.Duration) {
 	c.mu.Lock()

@@ -194,6 +194,21 @@ export interface ServiceState { name: string; state: 'on' | 'starting' | 'failed
 export interface UsageDevice { mac?: string; addresses?: string[]; down: number; up: number }
 export interface Usage { /** false: nothing is counted now */ counting: boolean; since: string; devices: UsageDevice[]; others: UsageDevice }
 
+/** The traffic the map draws, in 5-minute steps over the last 24 hours. */
+export interface MapSeries { down: number[]; up: number[] }
+/** One device's traffic: its total over the 24 hours, and the newest step. */
+export interface MapDevice { down: number; up: number; down_now: number; up_now: number }
+export interface MapVPN { name: string; kind: 'client' | 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'; series: MapSeries }
+export interface MapTraffic {
+  step: number; to: number
+  networks: Record<string, MapSeries>
+  wans: Record<string, MapSeries>
+  vpns: MapVPN[]
+  internet: MapSeries
+  /** By hardware address, or by IP where there is none (a VPN). */
+  devices: Record<string, MapDevice>
+}
+
 export type VPNKind = 'wireguard' | 'tailscale' | 'netbird' | 'zerotier'
 /** A device in a VPN. What its VPN does not tell is left out. rx: bytes from the device, tx: to it. */
 export interface VPNDevice {

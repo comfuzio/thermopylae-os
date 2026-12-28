@@ -28,11 +28,19 @@ import (
 // dashboard says so and everything else goes on.
 func (d *Daemon) Measure() {
 	d.traffic = traffic.New()
+	d.iface = newIfRing()
 	d.readStatistics()
 	go d.load.Run(context.Background())
 	go func() {
 		for range time.Tick(saveEvery) {
 			d.saveStatistics()
+		}
+	}()
+	// The interface counters, for the per-WAN and per-VPN lines of the map.
+	go func() {
+		for {
+			d.sampleInterfaces()
+			time.Sleep(time.Minute)
 		}
 	}()
 	go func() {

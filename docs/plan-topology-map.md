@@ -21,21 +21,13 @@ The router **already** counts how much each device exchanges, in `internal/traff
 - **Internet, over 24 hours**: the sum of what all devices exchanged with the outside. This is the line between the router and the internet.
 - **Per WAN and per VPN, now**: read live from the interface counters, the same ones the dashboard and the status use.
 
-### One honest limit
+### How the two fit together
 
-The per-device counter does not record *which* WAN or *which* VPN carried the traffic (that would come close to recording with whom a device talks). So:
-
-- The **internet↔router** line has a full 24-hour history (the sum of devices); the **individual WAN** nodes show their traffic **now** only.
-- **VPN** lines show traffic **now**; their 24-hour history is not split out today.
-
-Two ways to get full per-WAN and per-VPN history, for the owner to choose (see [Questions](#questions)):
-
-- **(a) Keep it as above** — reuse only what is already collected. *Recommended.*
-- **(b) Add a small per-interface ring**: up to ~16 interfaces × 288 steps × (down, up) ≈ **74 KB of memory** and a few KB in `statistics.json.gz`. Still only how much, never with whom.
+The per-device counter does not record *which* WAN or *which* VPN carried the traffic (that would come close to recording with whom a device talks). So each WAN and each VPN gets its own 24 hours from the small per-interface ring (choice **b**), while networks and devices come from the per-device ring. One small thing follows from this: a **network's** figure is its devices' traffic with everything outside (the internet *and* the VPNs), while the **internet** line is the WANs only. So a network that uses a VPN a lot can read higher than the internet line — that is correct, not a mistake.
 
 ## What is stored
 
-**Nothing new**, for choice (a). The map reads the per-device ring that is already saved in `statistics.json.gz` every 15 minutes and kept for `statistics_days` (default 7). Choice (b) would add the small per-interface ring above.
+The map reads the per-device ring that is already saved in `statistics.json.gz` every 15 minutes and kept for `statistics_days` (default 30). On top of that, **choice (b) is built** (see [Decided](#decided)): a small per-interface ring, saved in the same file, so each WAN and VPN has 24 hours of its own. It adds about 74 KB of memory and a few KB in the file.
 
 ## How much memory
 
@@ -45,7 +37,7 @@ Two ways to get full per-WAN and per-VPN history, for the owner to choose (see [
 
 ## What it costs the processor
 
-- **No continuous cost**: the counting already happens for the Devices and Dashboard pages. The map starts nothing new in the background for choice (a).
+- **No continuous cost**: the counting already happens for the Devices and Dashboard pages. The map starts nothing new in the background because the per-device counting already runs; the interface sampler adds only one cheap read a minute.
 - **Per request**: rolling up the ring is a walk over at most ~144,000 small entries, a few milliseconds worst case, once when the page opens and when it refreshes (every few seconds, like the dashboard). Drawing is done in the browser.
 
 ## Privacy
@@ -56,7 +48,7 @@ The map shows **how much**, never **with whom**. It inherits the traffic counter
 
 A native range control at the bottom, 24 hours wide in 5-minute steps, keyboard-operable (arrow keys, Home/End). At the far right it is "now" and the map follows live; drag left to see any earlier 5 minutes.
 
-It animates every **line** of the map (internet↔router, router↔each network, router↔each VPN) and the **network** nodes, from the per-network 5-minute series. **Device** nodes are sized by their 24-hour total, so the heavy users stand out; the device that is busiest *now* is highlighted live. Devices do not each scrub with the slider — that keeps 200 of them smooth on a phone (see [Questions](#questions) for the heavier alternative).
+It animates every **line** of the map (internet↔router, router↔each network, router↔each VPN) and the **network** nodes, from the per-network 5-minute series. **Device** nodes are sized by their 24-hour total, so the heavy users stand out; the device that is busiest *now* is highlighted live. Devices do not each scrub with the slider — that keeps 200 of them smooth on a phone.
 
 ## On a phone, with a keyboard, with 200 devices
 
@@ -70,12 +62,16 @@ Every shape, icon, line and the layout are drawn in this project (SVG and CSS), 
 
 ## What it cannot do (for now)
 
-- Split 24-hour history per WAN or per VPN, unless choice (b) is taken.
-- Scrub each device individually along the 24 hours (choice in [Questions](#questions)).
+- Show which WAN or VPN carried a given network's traffic (the per-network figure combines the internet and the VPNs).
+- Scrub each device individually along the 24 hours (devices are sized by their 24-hour total instead).
 - Show *with whom* a device talks — on purpose; that is never stored.
 
-## Questions
+## Decided
 
-1. **Per-WAN and per-VPN 24-hour history**: keep to what is already collected (a, recommended), or add the small per-interface ring (b, ~74 KB memory)?
-2. **Per-device scrubbing**: size devices by their 24-hour total (light, recommended), or ship each device's 5-minute series so every device scrubs with the slider (~50 KB more over the LAN, heavier on a phone)?
-3. **Where in the menu**: its own top-level item ("Map"), or next to the Dashboard?
+The owner chose:
+
+1. **Per-WAN and per-VPN 24-hour history**: **(b)** — add the small per-interface ring, so each WAN and VPN has its own 24 hours.
+2. **Per-device scrubbing**: size each device by its **24-hour total** (the light option); the slider animates the lines and the network and VPN nodes.
+3. **Menu**: its **own top-level item, "Map"**.
+
+These are what the page is built with.
