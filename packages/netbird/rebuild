@@ -1,5 +1,5 @@
 #!/bin/sh
-# NetBird does not sign its releases. This rebuilds the client from its tag,
+# NetBird signs only its RPMs, another build. This rebuilds the client from its tag,
 # the way NetBird's CI does, and prints both checksums: they must be equal.
 # Run it in a container you throw away afterwards, as it writes to /opt and /home:
 #   docker run --rm -v "$PWD/packages/netbird:/p:ro" thermopylae-builder:f45 sh /p/rebuild
