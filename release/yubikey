@@ -37,6 +37,8 @@ MINGW* | MSYS*)
 		mkdir -p /run/pcscd; /usr/sbin/pcscd --disable-polkit
 	fi ;;
 esac
+# Without windows, GnuPG asks for the PIN in this terminal, and has to be told which.
+if [ -t 0 ]; then GPG_TTY=$(tty); export GPG_TTY; fi
 umask 077
 tmp=$(mktemp -d)
 # A home of its own: whoever uses GnuPG for other things keeps those settings.
