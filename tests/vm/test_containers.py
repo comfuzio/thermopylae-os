@@ -168,17 +168,17 @@ try:
             except Exception as e:
                 return "<diagnostic failed: %r>" % (e,)
 
+        # the first probe must be the moment of the failure, before the slow lists run.
+        trace = ["at failure: " + grab(probe_cmd).replace("\n", " | ")]
         dumps = grab(dump_cmd)
-        trace = []
-        for w in (0, 0.2, 0.5, 1, 2, 5):
-            if w:
-                time.sleep(w)
-            trace.append("+%ss: %s" % (w, grab(probe_cmd).replace("\n", " | ")))
+        for w in (0.2, 0.5, 1, 2, 5):
+            time.sleep(w)
+            trace.append("+%ss (after the lists): %s" % (w, grab(probe_cmd).replace("\n", " | ")))
         raise AssertionError(
             "web did not answer from the LAN right after the hog was removed. "
             "The cause is not known; the facts follow.\n"
             "curl exit codes: " + repr(curl_rc) + "\n"
-            "pc and router asked together, over 8.7 s:\n  " + "\n  ".join(trace) + "\n\n"
+            "pc and router asked together:\n  " + "\n  ".join(trace) + "\n\n"
             + dumps
         )
 
