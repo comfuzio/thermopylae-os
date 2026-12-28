@@ -1,6 +1,6 @@
 # Plan: a copy of the log in the cloud
 
-**Status: a plan, with [questions for the owner](#questions-for-the-owner). Nothing here is built, and the cloud isn't open yet.** It builds on the log in [the plan for users](plan-users.md#the-log), which comes first. What it says about today was read in the code on 28 December 2026.
+**Status: a plan, and the owner has [decided the open questions](#decisions). Nothing here is built, and the cloud isn't open yet.** It builds on the log in [the plan for users](plan-users.md#the-log), which comes first. What it says about today was read in the code on 28 December 2026.
 
 **What it is for:** a router was taken over, and somebody cleared its log. You still want to know who signed in, from where, and what was changed. So each entry also goes to a place that the router can add to, but never read or delete from.
 
@@ -98,10 +98,12 @@ There it said that nothing goes to our cloud. Now: nothing goes there unless an 
 
 The cloud needs accounts with a second factor before step 4.
 
-## Questions for the owner
+## Decisions
 
-1. **Only in the paid cloud?** Suggestion: yes. Your own log server stays free, so nobody has to pay to be safe.
-2. **How long?** Suggestion: one year, and 30 days to three years can be chosen.
-3. **Seven days before a deletion happens?** Suggestion: yes. Long enough to notice a stolen account after a weekend.
-4. **Should the entries be encrypted so that not even we can read them?** Suggestion: not at first. Then we could not send alerts about their contents or offer a search, and whoever loses the key loses the log. We say openly that we could read them. Later it can be a choice for companies.
-5. **Who gets the alert about a silent router?** Suggestion: the owner of the account by mail, and up to five more addresses.
+The owner decided these on 28 December 2026.
+
+1. **Only in the paid cloud.** The copy for your own log server stays free, so nobody has to pay to be safe.
+2. **One year**, and 30 days to three years can be chosen.
+3. **Seven days** before a deletion happens. Long enough to notice a stolen account after a weekend.
+4. **Not encrypted against us at first.** Otherwise we could not send alerts about the contents or offer a search, and whoever loses the key loses the log. We say openly that we could read them. Later it can be a choice for companies.
+5. **The owner of the account gets the alert about a silent router** by mail, and up to five more addresses.
