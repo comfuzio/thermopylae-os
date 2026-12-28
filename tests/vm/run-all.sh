@@ -44,6 +44,7 @@ vm packages "$o/thermopylae-os_0.1.0.raw"
 vm netbird "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.
 vm zerotier "$o/thermopylae-os_0.1.0.raw"
+vm zabbix "$o/thermopylae-os_0.1.0.raw"
 vm wireguard "$o/thermopylae-os_0.1.0.raw"
 vm crowdsec "$o/thermopylae-os_0.1.0.raw"
 vm suricata "$o/thermopylae-os_0.1.0.raw"

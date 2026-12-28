@@ -50,7 +50,7 @@ func TestTemplate(t *testing.T) {
 			}
 			ok := false
 			for _, a := range allowed {
-				ok = ok || a == m[1] || strings.HasSuffix(a, "[*]") && strings.HasPrefix(m[1], a[:len(a)-3])
+				ok = ok || a == m[1] || strings.HasSuffix(a, "[*]") && strings.HasPrefix(m[1], a[:len(a)-2]) // Zabbix does not take [*] for a key without brackets
 			}
 			if !ok {
 				t.Errorf("the agent refuses %s", m[1])

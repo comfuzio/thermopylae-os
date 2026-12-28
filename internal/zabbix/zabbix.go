@@ -25,7 +25,7 @@ const (
 // could otherwise read files, look into logs and open connections for it.
 var allowed = []string{
 	"agent.ping", "agent.version", "agent.hostname", "agent.variant",
-	"system.uptime", "system.localtime", "system.cpu.num", "system.cpu.load[*]", "system.cpu.util[*]",
+	"system.uptime", "system.localtime", "system.cpu.num", "system.cpu.load", "system.cpu.load[*]", "system.cpu.util", "system.cpu.util[*]",
 	"vm.memory.size[*]", "net.if.in[*]", "net.if.out[*]",
 	"vfs.file.contents[" + ReportFile + "]",
 }
