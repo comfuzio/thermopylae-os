@@ -2,15 +2,39 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?d85455db'
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?d85455db'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?b1a9906f'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?b1a9906f'
 
 /** The way out of the host. address is empty if DHCP gives it. */
+
+/** A route the file adds at each start: where it sends, on which bridge, and whether
+ * it points at a next hop (a gateway route, not a machine's own address). */
 
 /** Ports of its own address that the host keeps. */
 
 const starts = /^\s*(auto|allow-\S+|iface|mapping|source|source-directory|no-auto-down|no-scripts|rename)\b/
 const ours = /\bproto 84\b|\bto-router\b/
+
+// Only lines that run at start count: "down" lines take routes away again.
+const upLine = /^\s*(?:up|pre-up|post-up)\s+(.*\S)\s*$/
+const bitsOfMask = (m        ) => { const n = parseIP(m); if (n === null) return null; const inv = 2 ** 32 - n; return Number.isInteger(Math.log2(inv)) ? 32 - Math.log2(inv) : null }
+/** One "ip route add/replace …" or "route add …" line to a prefix, or null. The IPv6
+ * forms ("ip -6 route …") are left out: they are not handled here. */
+function parseRoute(cmd        )               {
+  const w = cmd.replace(/\s+#.*$/, '').split(/\s+/)
+  let dest = '', bits                = null, gateway = false, bridge = ''
+  if (w[0] === 'ip' && /^(route|ro|r)$/.test(w[1] ?? '') && /^(add|a|append|replace|change)$/.test(w[2] ?? '')) {
+    dest = w[3] ?? ''
+    for (let i = 4; i < w.length; i++) { if (w[i] === 'via') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else if (w[0] === 'route' && w[1] === 'add') {
+    let i = 2
+    if (w[i] === '-host') { bits = 32; i++ } else if (w[i] === '-net') i++
+    dest = w[i] ?? ''; i++
+    for (; i < w.length; i++) { if (w[i] === 'netmask') bits = bitsOfMask(w[i + 1] ?? ''); else if (w[i] === 'gw') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else return null
+  const p = parsePrefix(dest.includes('/') ? dest : `${dest}/${bits ?? 32}`)
+  return p ? { ...p, bridge, gateway } : null
+}
 
 function stanzas(lines          )           {
   const out           = []
@@ -73,7 +97,20 @@ export function readFile(text        )                 {
       uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
     }
   }
-  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+  const routes          = [], badDev                    = [], known = new Set(names)
+  for (const l of lines) {
+    if (ours.test(l)) continue
+    const m = upLine.exec(l)
+    if (!m) continue
+    const r = parseRoute(m[1] )
+    if (r) routes.push(r)
+    for (const d of [...m[1] .matchAll(/\bdev\s+(\S+)/g), ...m[1] .matchAll(/(?:^|\s)-o\s+(\S+)/g)]) {
+      const dev = d[1] , line = l.trim()
+      if (!known.has(dev) && !badDev.some((b) => b.line === line && b.dev === dev)) badDev.push({ line, dev })
+    }
+  }
+  const included = lines.some((l) => /^\s*source(-directory)?\s+\S/.test(l) && !l.trimStart().startsWith('#'))
+  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, routes, badDev, included, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
@@ -218,6 +255,23 @@ export const taken = (f         , extras          , six = '') => {
   const p = parsePrefix6(six), sixes = p ? f.ranges6.filter((r) => r.name !== f.six?.name && contains6(p, r.prefix.ip)).map((r) => formatIP6(r.prefix.ip)) : []
   const l = extras.map((x) => parsePrefix(x) )
   return [...sixes, ...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
+}
+/** Addresses a machine already reaches through a route in the file that fall in what
+ * you would send to the router. lose: our route takes the address over, so the machine
+ * there stops getting it. miss: a route in the file is more specific, so it stays with
+ * the machine there and never reaches the router. Gateway routes and the host's own
+ * address are left out. */
+export function routed(f         , extras          )                                                                                     {
+  const blocks = extras.map((x) => parsePrefix(x)).filter((x)              => x !== null)
+  const lose                                   = [], miss                                   = []
+  for (const r of f.routes) {
+    if (r.gateway) continue
+    const b = blocks.find((x) => x.first <= r.first && r.last <= x.last)
+    if (!b || formatIP(r.ip) === f.uplink?.address) continue
+    const ip = r.bits === 32 ? formatIP(r.ip) : `${formatIP(r.first)}/${r.bits}`
+    ;(r.bits > b.bits ? miss : lose).push({ ip, bridge: r.bridge })
+  }
+  return { lose, miss }
 }
 /** A plain file, for a server that is not there yet. */
 export const plainFile = (port        , address        , gateway        ) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`

@@ -6,6 +6,9 @@ import { formatIP, overlap, parseIP, parsePrefix, type Prefix } from './ip.ts'
 
 /** The way out of the host. address is empty if DHCP gives it. */
 export interface Uplink { name: string; address: string; bits: number; gateway: string; bridge: boolean }
+/** A route the file adds at each start: where it sends, on which bridge, and whether
+ * it points at a next hop (a gateway route, not a machine's own address). */
+export interface Route extends Prefix { bridge: string; gateway: boolean }
 export interface NetFile {
   /** As it was pasted, without a prompt of the terminal. */
   pasted: string
@@ -20,6 +23,15 @@ export interface NetFile {
   /** Bridges without a network card and an address. */
   lonely: string[]
   ranges: Prefix[]
+  /** Addresses the host already routes to a machine, with their bridge: up/post-up
+   * lines with "ip route add/replace", "ip r a" or "route add". Not the tool's own. */
+  routes: Route[]
+  /** up/post-up lines that send to a "dev X" or "-o X" that is no interface in the
+   * file, so they fail at each start. */
+  badDev: { line: string; dev: string }[]
+  /** The file pulls in others with "source" or "source-directory", so what they hold
+   * is not seen here. */
+  included: boolean
   /** What this tool added before: it can be pasted again to add an address. */
   before: { name: string; way: 'routed' | 'bridge'; extras: string[]; six: string; keep: string; share: boolean } | null
   /** Rules that send ports elsewhere already. */
@@ -33,6 +45,27 @@ export interface Keep { tcp: string[]; udp: string[] }
 const starts = /^\s*(auto|allow-\S+|iface|mapping|source|source-directory|no-auto-down|no-scripts|rename)\b/
 const ours = /\bproto 84\b|\bto-router\b/
 interface Stanza { head: string[]; at: number; end: number }
+
+// Only lines that run at start count: "down" lines take routes away again.
+const upLine = /^\s*(?:up|pre-up|post-up)\s+(.*\S)\s*$/
+const bitsOfMask = (m: string) => { const n = parseIP(m); if (n === null) return null; const inv = 2 ** 32 - n; return Number.isInteger(Math.log2(inv)) ? 32 - Math.log2(inv) : null }
+/** One "ip route add/replace …" or "route add …" line to a prefix, or null. The IPv6
+ * forms ("ip -6 route …") are left out: they are not handled here. */
+function parseRoute(cmd: string): Route | null {
+  const w = cmd.replace(/\s+#.*$/, '').split(/\s+/)
+  let dest = '', bits: number | null = null, gateway = false, bridge = ''
+  if (w[0] === 'ip' && /^(route|ro|r)$/.test(w[1] ?? '') && /^(add|a|append|replace|change)$/.test(w[2] ?? '')) {
+    dest = w[3] ?? ''
+    for (let i = 4; i < w.length; i++) { if (w[i] === 'via') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else if (w[0] === 'route' && w[1] === 'add') {
+    let i = 2
+    if (w[i] === '-host') { bits = 32; i++ } else if (w[i] === '-net') i++
+    dest = w[i] ?? ''; i++
+    for (; i < w.length; i++) { if (w[i] === 'netmask') bits = bitsOfMask(w[i + 1] ?? ''); else if (w[i] === 'gw') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else return null
+  const p = parsePrefix(dest.includes('/') ? dest : `${dest}/${bits ?? 32}`)
+  return p ? { ...p, bridge, gateway } : null
+}
 
 function stanzas(lines: string[]): Stanza[] {
   const out: Stanza[] = []
@@ -95,7 +128,20 @@ export function readFile(text: string): NetFile | null {
       uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
     }
   }
-  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+  const routes: Route[] = [], badDev: NetFile['badDev'] = [], known = new Set(names)
+  for (const l of lines) {
+    if (ours.test(l)) continue
+    const m = upLine.exec(l)
+    if (!m) continue
+    const r = parseRoute(m[1]!)
+    if (r) routes.push(r)
+    for (const d of [...m[1]!.matchAll(/\bdev\s+(\S+)/g), ...m[1]!.matchAll(/(?:^|\s)-o\s+(\S+)/g)]) {
+      const dev = d[1]!, line = l.trim()
+      if (!known.has(dev) && !badDev.some((b) => b.line === line && b.dev === dev)) badDev.push({ line, dev })
+    }
+  }
+  const included = lines.some((l) => /^\s*source(-directory)?\s+\S/.test(l) && !l.trimStart().startsWith('#'))
+  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, routes, badDev, included, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
@@ -240,6 +286,23 @@ export const taken = (f: NetFile, extras: string[], six = '') => {
   const p = parsePrefix6(six), sixes = p ? f.ranges6.filter((r) => r.name !== f.six?.name && contains6(p, r.prefix.ip)).map((r) => formatIP6(r.prefix.ip)) : []
   const l = extras.map((x) => parsePrefix(x)!)
   return [...sixes, ...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
+}
+/** Addresses a machine already reaches through a route in the file that fall in what
+ * you would send to the router. lose: our route takes the address over, so the machine
+ * there stops getting it. miss: a route in the file is more specific, so it stays with
+ * the machine there and never reaches the router. Gateway routes and the host's own
+ * address are left out. */
+export function routed(f: NetFile, extras: string[]): { lose: { ip: string; bridge: string }[]; miss: { ip: string; bridge: string }[] } {
+  const blocks = extras.map((x) => parsePrefix(x)).filter((x): x is Prefix => x !== null)
+  const lose: { ip: string; bridge: string }[] = [], miss: { ip: string; bridge: string }[] = []
+  for (const r of f.routes) {
+    if (r.gateway) continue
+    const b = blocks.find((x) => x.first <= r.first && r.last <= x.last)
+    if (!b || formatIP(r.ip) === f.uplink?.address) continue
+    const ip = r.bits === 32 ? formatIP(r.ip) : `${formatIP(r.first)}/${r.bits}`
+    ;(r.bits > b.bits ? miss : lose).push({ ip, bridge: r.bridge })
+  }
+  return { lose, miss }
 }
 /** A plain file, for a server that is not there yet. */
 export const plainFile = (port: string, address: string, gateway: string) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`
