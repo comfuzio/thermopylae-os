@@ -502,3 +502,41 @@ func TestControllers(t *testing.T) {
 		t.Error("the name unifi")
 	}
 }
+
+func TestTFTP(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), "dport 69") || strings.Contains(string(kea(c)), "tftp") {
+		t.Error("nobody asked for files")
+	}
+	c.TFTP = &config.TFTP{Networks: []string{"lan"}}
+	c.Network("lan").DHCP.TFTP = "router"
+	var k struct {
+		Dhcp4 struct {
+			Subnet4 []struct {
+				Interface  string
+				OptionData []struct {
+					Name, Data string
+					Code       int
+				} `json:"option-data"`
+			}
+		}
+	}
+	if err := json.Unmarshal(kea(c), &k); err != nil {
+		t.Fatal(err)
+	}
+	a := c.Network("lan").Address.Addr()
+	for _, n := range k.Dhcp4.Subnet4 {
+		found := 0
+		for _, o := range n.OptionData {
+			if o.Code == 150 && o.Data == fmt.Sprintf("%X", a.As4()) || o.Name == "tftp-server-name" && o.Data == a.String() {
+				found++
+			}
+		}
+		if (found == 2) != (n.Interface == c.Network("lan").Dev()) {
+			t.Errorf("%s: %+v", n.Interface, n.OptionData)
+		}
+	}
+	if want := fmt.Sprintf("iifname { %q } udp dport 69 accept", c.Network("lan").Dev()); strings.Count(Ruleset(c), "dport 69") != 1 || !strings.Contains(Ruleset(c), want) {
+		t.Error("the firewall has not only", want)
+	}
+}

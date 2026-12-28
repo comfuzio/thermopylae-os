@@ -50,6 +50,7 @@ type Config struct {
 	GameCache  *GameCache  `json:"game_cache,omitempty"`
 	// Controllers of access points and switches, see controllers.go.
 	Controllers []Controller `json:"controllers,omitempty"`
+	TFTP        *TFTP        `json:"tftp,omitempty"` // see tftp.go
 
 	Updates Updates `json:"updates,omitzero"`
 	// FastPath lets known connections skip the rules: on (default), off.
@@ -104,6 +105,8 @@ type DHCP struct {
 	Start        netip.Addr `json:"start"`
 	End          netip.Addr `json:"end"`
 	LeaseSeconds int        `json:"lease_seconds,omitempty"`
+	// TFTP is where devices find their files: "router", or the address of a server.
+	TFTP string `json:"tftp,omitempty"`
 }
 
 // WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
@@ -754,6 +757,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateDisks()...)
 	errs = append(errs, c.validateGameCache()...)
 	errs = append(errs, c.validateControllers()...)
+	errs = append(errs, c.validateTFTP()...)
 	return errors.Join(errs...)
 }
 

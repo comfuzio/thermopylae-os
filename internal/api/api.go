@@ -32,6 +32,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/rpc"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
+	"github.com/comfuzio/thermopylae-os/internal/tftp"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
 )
 
@@ -471,6 +472,7 @@ func (s *Server) Handler() http.Handler {
 	s.cloudRoutes(private)
 	s.assistantRoutes(private)
 	s.captureRoutes(private)
+	s.tftpRoutes(private)
 	s.toolRoutes(private)
 	private.HandleFunc("POST /api/terminal", s.openTerminal)
 	private.HandleFunc("GET /api/terminal/{id}", s.readTerminal)
@@ -519,6 +521,8 @@ func (s *Server) Handler() http.Handler {
 			http.NewResponseController(w).SetReadDeadline(time.Now().Add(time.Second))
 			fail(w, http.StatusUnauthorized, "please log in")
 			return
+		case isUpload(r):
+			limit = tftp.MostFile + 1<<10 // the store says it better
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		inner.ServeHTTP(w, r)

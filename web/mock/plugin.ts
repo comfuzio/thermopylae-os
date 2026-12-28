@@ -3,6 +3,7 @@
 // Tests steer it with POST /mock, see Control. SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import type { Files } from '../src/lib/files.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
 import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
 
@@ -429,6 +430,18 @@ class Router {
       ].sort((a, b) => b.time.localeCompare(a.time)),
     }
   }
+  /** Files for devices. */
+  tftp = { on: false, until: 0, files: [] as Files['files'] }
+  filesOf(): Files {
+    const networks = this.config.tftp?.networks ?? [], t = this.tftp, was = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+    if (t.until && t.until < Date.now()) t.on = false
+    const on = t.on && networks.length > 0, has = (n: string) => t.files.find((f) => f.name === n), at = this.clients().find((c) => networks.includes(c.network) && c.hostname)?.ip ?? '10.0.10.100'
+    const loads = has('term41.default.loads')
+    return { networks, on, running: on, ...(on && t.until ? { until: new Date(t.until).toISOString() } : {}), files: t.files, most_file: 500 * 2 ** 20, most_all: 2 ** 31,
+      requests: on ? [
+        ...(loads ? [{ time: was(4), address: at, file: loads.name, result: 'sent' as const, bytes: loads.size, size: loads.size, count: 1 }, { time: was(9), address: at, file: 'TERM41.default.loads', result: 'case' as const, other: loads.name, count: 1 }] : []),
+        { time: was(12), address: at, file: 'SEP001122334455.cnf.xml', result: 'missing' as const, count: 3 }] : [] }
+  }
   subnetsBegan = Date.now()
   subnets(): SubnetsStatus {
     const all = (this.config.wans ?? []).flatMap((w) => w.subnets ?? []).flatMap((s) => { const [a, bits] = s.split('/') as [string, string], p = a.split('.').map(Number); return Array.from({ length: Math.min(8, 2 ** (32 - Number(bits))) }, (_, i) => [...p.slice(0, 3), p[3]! + i].join('.')) })
@@ -680,7 +693,8 @@ export function mock(): Plugin {
     if (path !== '/mock' && !path.startsWith('/api/')) return next()
     let text = ''
     for await (const part of q) text += part
-    const body = text ? JSON.parse(text) : {}
+    const isFile = path.startsWith('/api/tftp/files')
+    const body = text && !isFile ? JSON.parse(text) : {}
     const send = (status: number, v?: unknown) => {
       if (r.cut) return void a.destroy()
       a.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(r.pending ? { Connection: 'close' } : {}) })
@@ -759,7 +773,21 @@ export function mock(): Plugin {
       a.writeHead(200, { 'Content-Type': 'application/vnd.tcpdump.pcap', 'Content-Disposition': `attachment; filename="capture-${recording[2]}.pcap"` }).end('pretend packets')
       return
     }
+    if (isFile) {
+      const name = decodeURIComponent(path.slice('/api/tftp/files/'.length)), others = r.tftp.files.filter((f) => f.name !== name)
+      if (name.startsWith('.')) return fail(422, `the name "${name}" cannot be used`)
+      r.tftp.files = !name ? [] : q.method === 'PUT' ? [...others, { name, size: text.length, time: new Date().toISOString() }] : others
+      return send(204)
+    }
     switch (key) {
+      case 'GET /api/tftp': return send(200, r.filesOf())
+      case 'POST /api/tftp':
+        if (!r.config.tftp) return fail(409, 'no network may fetch files yet')
+        r.tftp.on = body.on; r.tftp.until = body.minutes ? Date.now() + body.minutes * 60_000 : 0
+        return send(204)
+      case 'POST /api/tftp/unzip':
+        r.tftp.files = [...r.tftp.files.filter((f) => f.name !== body.name), ...['term41.default.loads', 'jar41sip.sbn'].map((name, i) => ({ name, size: 700 + i * 2_400_000, time: new Date().toISOString() }))]
+        return send(200, { files: 2 })
       case 'GET /api/status': return send(200, r.status())
       case 'GET /api/config': return send(200, { gen: r.gen, config: r.config })
       case 'GET /api/history': return send(200, r.history)

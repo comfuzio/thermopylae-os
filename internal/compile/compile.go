@@ -272,6 +272,13 @@ func Ruleset(c *config.Config) string {
 	if w := c.TVWAN(); w != nil {
 		p("    iifname { %q, %s } meta l4proto igmp accept", w.Dev(), quote(tvDevs(c, w)))
 	}
+	if c.TFTP != nil {
+		var devs []string
+		for _, n := range c.TFTP.Networks {
+			devs = append(devs, c.Network(n).Dev())
+		}
+		p("    iifname { %s } udp dport 69 accept", quote(devs))
+	}
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
@@ -658,6 +665,12 @@ func kea(c *config.Config) []byte {
 					options = append(options, m{"name": "capwap-ac-v4", "data": x.Address.String()})
 				}
 			}
+		}
+		// IP phones and others ask for these, to find their files. Cisco made 150,
+		// addresses, and 66 is the name of a server, or its address.
+		if a := n.TFTPServer(); a.IsValid() {
+			options = append(options, m{"code": 150, "csv-format": false, "data": fmt.Sprintf("%X", a.As4())},
+				m{"name": "tftp-server-name", "data": a.String()})
 		}
 		devs = append(devs, n.Dev())
 		subnets = append(subnets, m{

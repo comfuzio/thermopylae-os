@@ -31,6 +31,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/terminal"
+	"github.com/comfuzio/thermopylae-os/internal/tftp"
 	"github.com/comfuzio/thermopylae-os/internal/tools"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
 )
@@ -103,6 +104,9 @@ const usage = `thermo: manage this router
                                 look for new data now, or take it from a file:
                                 dbip-country-lite of DB-IP
   thermo tv                     which TV channels your networks watch
+  thermo tftp                   files for IP phones and other devices, and who asked
+  thermo tftp on [MINUTES]|off  give them out for an hour, some minutes, or with 0
+                                until you turn it off
   thermo container              the containers on this router, and how they are
   thermo container restart|update|logs NAME
   thermo container unifi NAME   the newest UniFi Network in UniFi OS Server
@@ -152,7 +156,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"netd": runNetd, "guard": runGuard, "alertd": runAlerts, "alerts": showAlerts, "dhcp-event": dhcpEvent, "dhcp6-event": dhcp6Event, "ppp-event": pppEvent, "health": health,
-		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "countries": countriesCommand, "countries-update": countriesUpdate, "vpn": vpn, "etc": etc, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
+		"lists-update": listsUpdate, "lists": showLists, "dns": dnsCommand, "dns-ended": func([]string) error { return netd.DNSEnded(os.Getenv("SERVICE_RESULT")) }, "blocklists-update": blocklistsUpdate, "countries": countriesCommand, "countries-update": countriesUpdate, "vpn": vpn, "etc": etc, "tftp": tftpCommand, "tftp-run": func([]string) error { return tftp.Run() }, "tv": showTV, "tv-run": runTV, "capture-run": func([]string) error { return capture.Run() },
 		"tools-run": func([]string) error { return tools.Run() },
 		"package":   pkg, "package-unit": packageUnit, "tailscale": tailscale, "netbird": netbird, "crowdsec": crowdsecCommand,
 		"crowdsec-run": func([]string) error { return crowdsec.Run() },
@@ -330,6 +334,14 @@ func runNetd([]string) error {
 			return d.Country(address)
 		case "countries-update":
 			return nil, d.UpdateCountries()
+		case "tftp":
+			return d.TFTP(), nil
+		case "tftp-set":
+			var w netd.TFTPWish
+			if err := decode(&w); err != nil {
+				return nil, err
+			}
+			return nil, d.SetTFTP(w)
 		case "ppp":
 			var e pppReport
 			if err := decode(&e); err != nil {
@@ -358,7 +370,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set":
 			return serve(op, decode)
 		case "config":
 			var gen int

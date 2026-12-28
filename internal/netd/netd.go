@@ -1132,6 +1132,9 @@ func (d *Daemon) services(c *config.Config, files map[string][]byte) error {
 	if err := tvService(c, dir); err != nil {
 		return err
 	}
+	if err := tftpService(c, d.tftpState(), time.Now()); err != nil {
+		log.Printf("files for devices: %v", err) // no reason to undo a change
+	}
 	if changed, err = writeFile(dir+"kea.json", files["kea.json"]); err != nil {
 		return err
 	}
