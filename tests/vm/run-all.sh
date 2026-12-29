@@ -63,6 +63,7 @@ vm attack "$o/thermopylae-os_0.1.0.raw"
 vm failure "$o/thermopylae-os_0.1.0.raw"
 vm iso "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
 vm update /work/out
+vm update_faults /work/out 4
 vm keys /work/out
 vm cloud /work/out
 vm signing

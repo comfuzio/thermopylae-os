@@ -113,7 +113,12 @@ func packageUnit(args []string) error {
 		return err
 	case "install":
 		if name == packages.System {
-			return packages.InstallSystem()
+			return packages.InstallSystem(version)
+		}
+	case "tidy":
+		if name == packages.System {
+			packages.TidySystem(version)
+			return nil
 		}
 	case "done":
 		packages.Done(name, os.Getenv("SERVICE_RESULT") == "success")
