@@ -1,5 +1,5 @@
-// The colours of every page: as on the device, light or dark. SPDX-License-Identifier: AGPL-3.0-or-later
-// It runs before the page is drawn, so that a dark page never flashes white.
+// The colours of every page: dark, light or as on the device. SPDX-License-Identifier: AGPL-3.0-or-later
+// Dark if nobody chose. It runs before the page is drawn, so that nothing flashes.
 'use strict'
 {
   const icons = {
@@ -11,8 +11,8 @@
   // A browser may refuse to keep anything. Then the choice is only for this page.
   const stored = () => { try { return localStorage.getItem('theme') } catch { return null } }
   const show = (choice) => {
-    if (choice !== 'light' && choice !== 'dark') choice = 'auto'
-    document.documentElement.style.colorScheme = choice === 'auto' ? '' : choice
+    if (choice !== 'light' && choice !== 'auto') choice = 'dark'
+    document.documentElement.style.colorScheme = choice === 'auto' ? 'light dark' : choice
     for (const [name, b] of buttons) b.setAttribute('aria-pressed', String(name === choice))
   }
   const choose = (choice) => { show(choice); try { localStorage.setItem('theme', choice) } catch { /* see above */ } }

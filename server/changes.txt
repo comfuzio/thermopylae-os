@@ -1,5 +1,5 @@
 == 2026-12-29 ==
-- Every page has buttons for its colours: as on your device, light or dark.
+- The pages are dark now. Buttons on every page change that to light, or to the colours of your device.
 == 2026-12-28 ==
 - This changelog, for the versions and for the website.
 == 2026-12-27 ==
