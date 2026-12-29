@@ -7,7 +7,7 @@ export interface Network { name: string; vlan: number; address: string; dhcp?: D
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
   name: string; image: string; network: string; address: string; ports?: string[]; from?: string[]
-  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean; systemd?: boolean
+  command?: string[]; env?: Record<string, string>; volumes?: string[]; memory_mb?: number; shm_mb?: number; cpus?: number; stopped?: boolean; systemd?: boolean; no_new_privs?: boolean
 }
 /** A disk for the data of containers, and one that is in the router now, used or not. */
 export interface Disk { name: string; uuid: string }

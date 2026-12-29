@@ -58,7 +58,7 @@ const everything: Config = {
   updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
-    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true, systemd: true,
+    command: ['nginx', '-g', 'daemon off;'], env: { TZ: 'Europe/Athens', DB_PASS: 'secret' }, volumes: ['data:/data'], memory_mb: 128, shm_mb: 96, cpus: 0.5, stopped: true, systemd: true, no_new_privs: true,
   }],
   disks: [{ name: 'games', uuid: '0f0e0d0c-0b0a-4908-8706-050403020100' }],
   game_cache: { container: 'web', networks: ['lan'], services: ['steam'], preload: { from: ['steam'], at: '04:00' } },

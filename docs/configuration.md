@@ -708,6 +708,7 @@ Small services, such as a DNS filter or a home automation server, run on the rou
 | `cpus` | *Optional*, default 1. How many processor cores it may use, such as `0.5`. |
 | `stopped` | *Optional*, default `false`. The container is kept, but does not run. |
 | `systemd` | *Optional*, default `false`. For an image that starts systemd, like a whole small computer; others don't need it. It gets no more rights: only 65,536 users of its own and its own part of the control groups. Choose it before the first start: volumes made without it have other owners. |
+| `no_new_privs` | *Optional*, default `false`. Extra safety: stops a program in the container from gaining more rights through a setuid program in its image (`no-new-privileges`). The container already runs with its own, unprivileged users; this is one more wall for an image you do not fully trust. Off by default, because some images need setuid to work. |
 
 How the router keeps routing:
 - All containers together get at most half of the memory, and never swap. When they need more, the kernel stops one of them, never a part of the router.

@@ -384,6 +384,7 @@ export const t = {
     memoryLimit: 'Most memory, in MB', shm: 'Shared memory, in MB', shmHint: 'It counts towards the memory above. Video recorders need more than the usual 64 MB.', cpus: 'Processor cores', command: 'Command', commandHint: 'Instead of the image\'s own. Words separated by spaces.',
     env: 'Variables', envHint: 'One per line, as NAME=value. Everyone who may manage the router can read them.', volumes: 'Volumes', volumesHint: 'Data that is kept, one per line, as name:/path or name:/path:ro. With name@disk:/path it is on one of your disks.',
     stopped: 'Turned off', stoppedHint: 'Keep it, but do not run it.', systemd: 'The image starts systemd', systemdHint: 'For the few images that are like a whole small computer. Choose it before the first start.',
+    noNewPrivs: 'Extra safety', noNewPrivsHint: 'Stop programs in the container from gaining more rights through the image. Leave it off unless you do not fully trust the image, as a few images need this to work.',
     states: { running: 'Running', starting: 'Starting', stopping: 'Stopping', stopped: 'Stopped', failed: 'Failed, starts again', off: 'Turned off', planned: 'Not applied yet' } as Record<string, string>,
     used: (now: number, max: number) => `${now} of ${max} MB`, restarts: (n: number) => s(n, 'restart', 'restarts'),
     restart: 'Restart', update: 'Look for a newer image', updating: 'Looking…', logs: 'What it wrote', noLogs: 'Nothing yet.',

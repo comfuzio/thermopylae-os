@@ -39,6 +39,15 @@ func TestContainers(t *testing.T) {
 	}) {
 		t.Errorf("never a port of the router, never privileged: %q", args)
 	}
+	// no-new-privileges is off by default, and on only when the container asks for it.
+	if slices.Contains(args, "--security-opt=no-new-privileges") {
+		t.Error("no-new-privileges must be off unless the container asks for it")
+	}
+	c.Containers[0].NoNewPrivs = true
+	if !slices.Contains(c.PodmanArgs(&c.Containers[0], "/run/x.cid"), "--security-opt=no-new-privileges") {
+		t.Error("no-new-privileges was not set when the container asked for it")
+	}
+	c.Containers[0].NoNewPrivs = false
 	b := c.PodmanArgs(&c.Containers[1], "/run/y.cid")
 	if !slices.Equal(b[len(b)-5:], []string{"--", "ghcr.io/example/backup:2", "run", "--every", "1h"}) {
 		t.Errorf("image and command at the end: %q", b)

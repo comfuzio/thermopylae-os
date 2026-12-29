@@ -22,6 +22,7 @@
   "containers[].memory_mb",
   "containers[].name",
   "containers[].network",
+  "containers[].no_new_privs",
   "containers[].ports[]",
   "containers[].shm_mb",
   "containers[].stopped",
