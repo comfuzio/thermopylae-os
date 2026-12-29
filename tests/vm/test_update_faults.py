@@ -128,9 +128,12 @@ try:
     flip(); assert served() != good; fails("one byte is wrong"); flip(); assert served() == good
 
     step("no space left for data")
-    vm.run("fallocate -l $(df --output=avail -B1 /var | tail -1) /var/fill; dd if=/dev/zero of=/var/fill2 bs=1M; df -h /var | tail -1; true", timeout=200)
+    # Reserved, not written: a slow computer needs minutes to write it all. Only the last few MB are written.
+    print(vm.run("mkdir /var/fill; for m in 4096 512 64 8 1; do while fallocate -l ${m}M /var/fill/$((i=i+1)) 2>/dev/null; do :; done; done; "
+                 "timeout 60 dd if=/dev/zero of=/var/fill/last bs=1M 2>/dev/null; sync; df -BM /var | tail -1", timeout=200))
+    assert int(vm.run("df --output=avail -BM /var | tail -1").strip(" M")) < 50, "the disk is not full"
     rc, txt = vm.run("thermo update install", timeout=420, check=False); print("full disk:", rc, " ".join(txt.split())[-400:])
-    vm.run("rm -f /var/fill /var/fill2; sync; systemctl reset-failed thermo-system-install"); assert sane(vm, "after the full disk") == "0.1.0"
+    vm.run("rm -rf /var/fill; sync; systemctl reset-failed thermo-system-install"); assert sane(vm, "after the full disk") == "0.1.0"
     finish(vm, "after all of it"); drop(vm)
     print("UPDATE FAULTS TEST PASSED")
 finally:
