@@ -2603,6 +2603,35 @@ test('files for phones', async ({ page: p }) => {
   await expect(p.getByRole('cell', { name: 'jar41sip.sbn' })).toHaveCount(0)
 })
 
+test('the map: nodes, a device list, the time slider, and a crowd', async ({ page: p }) => {
+  await open(p, '/map')
+  await expect(p.getByRole('group', { name: 'Map' })).toBeVisible()
+  // The router with its load, an internet connection, and a network.
+  await expect(p.getByText('CPU', { exact: false })).toBeVisible()
+  await expect(p.getByRole('button', { name: /^Internet wan1,/ })).toBeVisible()
+  // Open a network to see its devices.
+  await p.getByRole('button', { name: /^home,/ }).click()
+  const panel = p.getByRole('region', { name: 'home' })
+  await expect(panel).toBeVisible()
+  await expect(panel.getByText('in these 5 minutes')).toBeVisible()
+  // The slider back in time: it stops following "now".
+  await p.getByLabel('Time, over the last 24 hours').evaluate((el: HTMLInputElement) => { el.value = '96'; el.dispatchEvent(new Event('input', { bubbles: true })) })
+  await expect(button(p, 'Back to now')).toBeVisible()
+  await button(p, 'Back to now').click()
+  await expect(button(p, 'Back to now')).toBeHidden()
+  // Two hundred devices: a few are shown, the rest behind "show more".
+  await steer(p, { crowd: true })
+  await p.reload()
+  await p.getByRole('button', { name: /^home,.*198 devices/ }).click()
+  await button(p, /Show \d+ more/).click()
+  await expect(button(p, /Show \d+ more/)).toBeHidden()
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/map.png`, fullPage: true })
+  // On a phone it still fits, with no sideways scrolling.
+  await p.setViewportSize({ width: 360, height: 700 })
+  await expect(p.getByRole('group', { name: 'Map' })).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
+})
+
 test('a Zabbix server watches the router', async ({ page: p }) => {
   await open(p, '/settings/packages')
   await p.getByRole('region', { name: 'Zabbix agent', exact: true }).getByRole('button', { name: 'Install' }).click()

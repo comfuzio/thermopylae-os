@@ -18,8 +18,8 @@ func TestStatistics(t *testing.T) {
 		d.traffic = traffic.New()
 		return d
 	}
-	stored := &statistics{time.Now().Add(-10 * time.Minute), load.State{Minutes: [][3]*float64{{&v, &v, nil}}},
-		traffic.State{Seconds: 3600, Days: map[int64]map[string][2]uint64{0: {"02:00:00:00:00:05": {9, 1}}}}}
+	stored := &statistics{Saved: time.Now().Add(-10 * time.Minute), Load: load.State{Minutes: [][3]*float64{{&v, &v, nil}}},
+		Traffic: traffic.State{Seconds: 3600, Days: map[int64]map[string][2]uint64{0: {"02:00:00:00:00:05": {9, 1}}}}}
 	d := begin()
 	if err := storeStatistics(d.statisticsFile(), stored); err != nil {
 		t.Fatal(err)

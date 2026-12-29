@@ -404,6 +404,8 @@ func runNetd([]string) error {
 			return d.Usage(hours)
 		case "vpn-devices":
 			return d.VPNDevices(), nil
+		case "map":
+			return d.MapTraffic(), nil
 		case "export", "open":
 			var q netd.SettingsRequest
 			if err := decode(&q); err != nil {

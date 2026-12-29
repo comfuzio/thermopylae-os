@@ -63,6 +63,7 @@ type Daemon struct {
 
 	load    load.Recorder
 	traffic *traffic.Counter // nil: not counted
+	iface   *ifRing          // the byte counters of the WAN and VPN interfaces, for the map
 	// The counter of traffic is at work.
 	watching atomic.Bool
 	stats    sync.Mutex // held while the statistics are written or cleared

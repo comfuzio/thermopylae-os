@@ -28,9 +28,10 @@ const saveEvery = 15 * time.Minute
 const largest = 256 << 20
 
 type statistics struct {
-	Saved   time.Time     `json:"saved"`
-	Load    load.State    `json:"load"`
-	Traffic traffic.State `json:"traffic"`
+	Saved      time.Time     `json:"saved"`
+	Load       load.State    `json:"load"`
+	Traffic    traffic.State `json:"traffic"`
+	Interfaces ifState       `json:"interfaces"`
 }
 
 func (d *Daemon) statisticsFile() string { return filepath.Join(d.Store.Dir, "statistics.json.gz") }
@@ -59,6 +60,9 @@ func (d *Daemon) readStatistics() {
 		ago := max(0, time.Since(s.Saved))
 		d.load.Restore(s.Load, ago)
 		d.traffic.Restore(s.Traffic, ago)
+		if d.iface != nil {
+			d.iface.Restore(s.Interfaces)
+		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("statistics begin again: %v", err)
 	}
@@ -101,7 +105,11 @@ func (d *Daemon) writeStatistics() error {
 		return nil // or a stop during the start would store nothing over everything
 	}
 	days := d.statisticsDays()
-	return storeStatistics(d.statisticsFile(), &statistics{time.Now().Round(0), d.load.State(days), d.traffic.State(days)})
+	var ifs ifState
+	if d.iface != nil {
+		ifs = d.iface.State()
+	}
+	return storeStatistics(d.statisticsFile(), &statistics{time.Now().Round(0), d.load.State(days), d.traffic.State(days), ifs})
 }
 
 func storeStatistics(file string, s *statistics) error {
@@ -126,6 +134,9 @@ func (d *Daemon) ClearStatistics() error {
 	defer d.stats.Unlock()
 	d.load.Clear()
 	d.traffic.Clear()
+	if d.iface != nil {
+		d.iface.Clear()
+	}
 	d.counts.clear()
 	log.Print("the statistics were cleared, asked by hand")
 	return errors.Join(d.Pings.Clear(), d.writeStatistics())

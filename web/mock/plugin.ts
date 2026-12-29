@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 import type { Files } from '../src/lib/files.ts'
 import type { SpeedTest } from '../src/lib/speed.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { DynDNSState, SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard } from '../src/lib/types.ts'
+import type { DynDNSState, SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard, MapTraffic, MapSeries, MapVPN, MapDevice } from '../src/lib/types.ts'
 
 export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; tunnelDown?: boolean; unifi?: string;
   reset?: boolean
@@ -50,6 +50,8 @@ export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boo
   endTerminal?: string
   /** The kernel does not count traffic, as in a container without the setting. */
   uncounted?: boolean
+  /** About 200 devices, to try the map with a crowd. */
+  crowd?: boolean
 }
 
 const mac = (n: number) => `02:00:00:00:00:0${n}`
@@ -495,9 +497,16 @@ class Router {
       ['home', 'laptop', 100, 'lan1', 0], ['home', 'server', 5, 'lan1', 2], ['home', 'phone', 101, 'trunk1', 8], ['home', '', 102, 'trunk1', 400], ['home', 'printer', 103, '', 9000],
       ['iot', 'thermostat', 100, 'trunk1', 20], ['iot', 'camera-door', 101, 'trunk1', 1], ['guest', 'tablet', 100, 'trunk1', 60],
     ]
-    return list.filter(([n]) => this.config.networks.some((x) => x.name === n)).map(([network, hostname, ip, port, s], i) => ({
+    const base = list.filter(([n]) => this.config.networks.some((x) => x.name === n)).map(([network, hostname, ip, port, s], i) => ({
       mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: at(network, ip), ...(i < 3 ? { ipv6: [`2001:db8:a00::${(i + 16).toString(16)}`] } : {}), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
     }))
+    if (!this.control.crowd || !this.config.networks.some((x) => x.name === 'home')) return base
+    // A crowd, to try the map with 200 devices.
+    const more: Client[] = Array.from({ length: 193 }, (_, i) => ({
+      mac: `02:cc:${((i >> 8) & 255).toString(16).padStart(2, '0')}:${(i & 255).toString(16).padStart(2, '0')}:00:01`,
+      ip: at('home', 40 + i), hostname: i % 4 === 0 ? `pc-${i}` : '', network: 'home', port: i % 7 === 0 ? '' : 'trunk1', last_seen: new Date(Date.now() - (i % 50) * 1000).toISOString(),
+    }))
+    return [...base, ...more]
   }
 
   /** A day of measurements, with a busy hour and a gap. */
@@ -523,6 +532,39 @@ class Router {
     return { counting: true, since: new Date(Date.now() - hours * 3600_000).toISOString(), devices: [d('laptop', 21.4, 2.3), d('tablet', 9.8, 0.4), d('server', 1.9, 7.1), d('camera-door', 0.2, 3.6), d('phone', 2.4, 0.5),
       ...(this.config.wireguard ? [{ addresses: ['10.100.0.2', 'fd3c:9e4b:1a07::2'], down: 0.7 * GB * part, up: 0.1 * GB * part }] : []), d('thermostat', 0.01, 0.02)], others: { down: 0.05 * GB * part, up: 0.01 * GB * part } }
   }
+  /** Made-up traffic for the map: a day of waves, per network, WAN and VPN. */
+  map(): MapTraffic {
+    const c = this.config, STEP = 300, N = 288, to = Math.floor(Date.now() / STEP) * STEP, l = this.clients()
+    const wave = (peak: number, ph: number): MapSeries => {
+      const down: number[] = [], up: number[] = []
+      for (let k = 0; k < N; k++) {
+        const f = (Math.sin(k / 22 + ph) * 0.5 + 0.5) * (0.45 + 0.55 * Math.abs(Math.sin(k / 6 + ph)))
+        const d = Math.round(f * peak * STEP)
+        down.push(d); up.push(Math.round(d * 0.25))
+      }
+      return { down, up }
+    }
+    const networks: Record<string, MapSeries> = {}
+    const peak: Record<string, number> = { home: 7e6, iot: 3e5, guest: 1.2e6 }
+    c.networks.forEach((n, i) => (networks[n.name] = wave(peak[n.name] ?? 8e5, i)))
+    const wans: Record<string, MapSeries> = {}
+    c.wans.forEach((w, i) => (wans[w.name ?? w.port] = wave(i === 0 ? 6e6 : 2e6, i + 0.5)))
+    const internet: MapSeries = { down: Array(N).fill(0), up: Array(N).fill(0) }
+    for (const s of Object.values(wans)) for (let k = 0; k < N; k++) { internet.down[k] = internet.down[k]! + s.down[k]!; internet.up[k] = internet.up[k]! + s.up[k]! }
+    const vpns: MapVPN[] = []
+    ;(c.vpns ?? []).forEach((v, i) => vpns.push({ name: v.name, kind: 'client', series: wave(8e5, i) }))
+    ;(c.wireguard ?? []).forEach((w, i) => vpns.push({ name: w.name, kind: 'wireguard', series: wave(5e5, i + 1) }))
+    ;(c.zerotier ?? []).forEach((z, i) => vpns.push({ name: z.name, kind: 'zerotier', series: wave(3e5, i + 2) }))
+    if (c.tailscale) vpns.push({ name: 'tailscale', kind: 'tailscale', series: wave(4e5, 3) })
+    if (c.netbird) vpns.push({ name: 'netbird', kind: 'netbird', series: wave(4e5, 4) })
+    const devices: Record<string, MapDevice> = {}
+    l.forEach((cl, i) => {
+      const dn = (((i % 23) + 1) * 180e6) >>> 0
+      devices[cl.mac] = { down: dn, up: Math.round(dn * 0.2), down_now: Math.round((dn / N) * (1.2 + Math.sin(i))), up_now: Math.round(dn / N / 4) }
+    })
+    return { step: STEP, to, networks, wans, vpns, internet, devices }
+  }
+
   everyVPN() {
     const c = this.config, key = 'Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4='
     c.wireguard = [{ name: 'home', port: 51820, range: '10.100.0.0/24', range6: 'fd3c:9e4b:1a07::/64', private_key: 'hidden', peers: (['phone', 'laptop', 'old-tablet'] as const).map((name, i) => ({
@@ -854,6 +896,7 @@ export function mock(): Plugin {
         return send(204)
       case 'GET /api/usage': return send(200, r.usage(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))
       case 'GET /api/vpn-devices': return send(200, r.vpnDevices())
+      case 'GET /api/map': return send(200, r.map())
       case 'GET /api/alerts': return send(200, { alerts: r.alerts.slice(0, 500), channels: r.channels() })
       case 'POST /api/alerts/test': {
         const c = r.config.alerts?.channels?.find((x) => x.name === body.channel)
