@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A free, open-source router and firewall system for Proxmox VE and bare metal. It undoes changes nobody confirms, takes internet, telephone and TV over one fibre port, shares several internet connections, and keeps VPN traffic from leaking. Early development.">
 <link rel="icon" href="/icon.svg">
+<script src="/theme.js"></script>
 <style>
 :root { color-scheme: light dark;
   --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
@@ -36,12 +37,13 @@ a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radi
 .lines { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 26px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 40px 64px; } ul { padding-left: 1.1em; margin-top: 18px; } li { margin-top: 8px; }
 footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); } footer p + p { margin-top: 8px; }
+header nav { margin-left: auto; } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { header nav { order: 1; width: 100%; } }
 </style>
 </head>
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav>
+  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav><span id="theme"></span>
 </header>
 <main>
 <section class="band hero"><div>
@@ -143,6 +145,6 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
   <div><h2>What you need to try it</h2><ul><li>Proxmox VE, or a PC that starts by UEFI</li><li>At least two network ports, virtual or real</li><li>A 64-bit processor: x86-64-v3 (most PCs since about 2015)</li><li>A disk of 16 GB or more</li></ul><p style="margin-top:14px">There is a version for ARM computers too. It has only run in an emulator so far.</p><p style="margin-top:14px"><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Which file to download</a></p></div>
 </div></section>
 </main>
-<footer class="band"><div><p>thermopylae-os is a free project in development, not a finished product. It comes as it is, <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#no-warranty">without any warranty</a>, and you use it at your own risk.</p><p>This site sets no cookies, has no trackers, and its server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>
+<footer class="band"><div><p>thermopylae-os is a free project in development, not a finished product. It comes as it is, <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#no-warranty">without any warranty</a>, and you use it at your own risk.</p><p>This site sets no cookies and has no trackers. If you choose other colours, only your browser keeps that. The server keeps no visitor logs. It is hosted in Finland and delivered through Cloudflare.</p><p>Thermopylae, the “hot gates”, is a narrow pass in Greece where a few could hold back many.</p></div></footer>
 </body>
 </html>
