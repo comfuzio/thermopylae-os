@@ -113,6 +113,8 @@ type DHCP struct {
 	LeaseSeconds int        `json:"lease_seconds,omitempty"`
 	// TFTP is where devices find their files: "router", or the address of a server.
 	TFTP string `json:"tftp,omitempty"`
+	// Fixed are devices that always get the same address: see dhcp.go.
+	Fixed []Fixed `json:"fixed,omitempty"`
 }
 
 // WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
@@ -766,6 +768,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateGameCache()...)
 	errs = append(errs, c.validateControllers()...)
 	errs = append(errs, c.validateTFTP()...)
+	errs = append(errs, c.validateFixed()...)
 	return errors.Join(errs...)
 }
 

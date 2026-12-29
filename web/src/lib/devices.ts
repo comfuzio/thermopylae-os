@@ -1,6 +1,6 @@
 // The devices of the Devices page, by network and by VPN.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Client, Container, VPNDevice, VPNDevices, VPNKind } from './types.ts'
+import type { Client, Container, Fixed, VPNDevice, VPNDevices, VPNKind } from './types.ts'
 
 /** What the search looks at: every word of it must be somewhere in the device. */
 export function matches(search: string, ...parts: (string | undefined)[]): boolean {
@@ -8,11 +8,11 @@ export function matches(search: string, ...parts: (string | undefined)[]): boole
   return search.toLowerCase().split(/\s+/).every((w) => all.includes(w))
 }
 
-/** A device's name: its own, or that of the container with its address. */
-export const nameOf = (c: Client, containers: Container[] = []) => c.hostname || containers.find((x) => x.address === c.ip)?.name || ''
+/** A device's name: the one you gave it, its own, or that of the container with its address. */
+export const nameOf = (c: Client, containers: Container[] = [], fixed: Fixed[] = []) => fixed.find((f) => f.mac === c.mac)?.name || c.hostname || containers.find((x) => x.address === c.ip)?.name || ''
 
-export const inNetwork = (list: Client[], network: string, search: string, containers: Container[] = []) =>
-  list.filter((c) => c.network === network && matches(search, nameOf(c, containers), c.ip, ...(c.ipv6 ?? []), c.mac, c.network, c.port))
+export const inNetwork = (list: Client[], network: string, search: string, containers: Container[] = [], fixed: Fixed[] = []) =>
+  list.filter((c) => c.network === network && matches(search, nameOf(c, containers, fixed), c.hostname, c.ip, ...(c.ipv6 ?? []), c.mac, c.network, c.port))
 
 /** Every device of a VPN with a key of its own. Some have no address, and some share a name: those are numbered. */
 export function keyed(devices: VPNDevice[]): (VPNDevice & { key: string })[] {

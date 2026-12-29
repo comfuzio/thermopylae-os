@@ -93,12 +93,35 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `name` | See the name rules above. Unique. |
 | `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
-| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). Without `dhcp`, devices need fixed addresses. |
+| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). `fixed` is *optional*, see [Fixed addresses](#fixed-addresses). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
+
+### Fixed addresses
+
+A device can always get the same address from the router. On the page **Devices**, open a device and choose *Always give it the same address*, or add one that is not there yet.
+
+```json
+"dhcp": {"start": "10.0.10.100", "end": "10.0.10.200", "fixed": [
+  {"mac": "0a:1b:2c:3d:4e:5f", "address": "10.0.10.20", "name": "Printer", "port": "lan2"}]}
+```
+
+| Field | What it is |
+|---|---|
+| `mac` | The device's hardware address, in lower case with colons. Once per network. |
+| `address` | Inside the range or outside of it, but in the network, and not the router's. Nobody else gets it. |
+| `name` | *Optional.* Shown instead of the name that the device gives itself. |
+| `port` | *Optional.* The only port of the router where this device may be. At any other, the router drops everything it sends, to other devices too. Devices behind one switch can all have the same port. This keeps things where they belong, but it is no lock: a hardware address can be copied. |
+
+**When a device moves.** No router can take an address back: a device keeps it until it asks again. So *Clear addresses* on the page **Devices** does three things:
+- It forgets the devices that are not here now. Their addresses are free again.
+- It turns the ports of the network off for 3 seconds, if you leave that on. A device on a cable then asks at once, and gets the address you chose.
+- When a device asks for an address that no longer fits, the router says no and gives it the right one. This also works after you moved the range.
+
+A device behind a switch or an access point does not notice that the port was off. It asks by itself within 15 minutes, or at once if you turn its Wi-Fi off and on. One that got its address before version 0.2.1 can take half of its lease time, 6 hours if you did not change that.
 
 ## WANs
 

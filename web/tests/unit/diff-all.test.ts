@@ -17,7 +17,7 @@ const everything: Config = {
     { name: 'lan1', mac: '02:00:00:00:00:03', role: 'trunk', network: 'lan', tagged: ['iot'] },
   ],
   networks: [
-    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600, tftp: 'router' }, ipv6: { subnet: 1 } },
+    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600, tftp: 'router', fixed: [{ mac: '02:00:00:00:00:0a', address: '10.0.10.7', name: 'Printer', port: 'lan1' }] }, ipv6: { subnet: 1 } },
     { name: 'iot', vlan: 20, address: '10.0.20.1/24' },
     { name: 'apps', vlan: 30, address: '10.89.0.1/24', kind: 'containers' },
   ],

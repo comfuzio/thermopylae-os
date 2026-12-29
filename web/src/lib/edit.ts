@@ -145,6 +145,7 @@ export function renameNetwork(c: Draft, from: string, to: string) {
 /** Renames a WAN port, a VPN or a group everywhere. */
 export function renameExit(c: Draft, from: string, to: string) {
   for (const p of c.ports) if (p.name === from) p.name = to
+  for (const f of c.networks.flatMap((n) => n.dhcp?.fixed ?? [])) if (f.port === from) f.port = to
   for (const w of c.wans) if (w.name === from) w.name = to
   for (const x of [...c.wans, ...c.through]) if (x.port === from) x.port = to
   for (const v of c.vpns) {
