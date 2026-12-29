@@ -114,6 +114,7 @@ func (d *Daemon) WatchControllers() {
 	if c == nil {
 		return
 	}
+	d.checkTunnel(c)
 	var out []ControllerStatus
 	for _, k := range c.Controllers {
 		s, x := ControllerStatus{Kind: k.Kind}, c.Container(k.Container)

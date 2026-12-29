@@ -55,6 +55,7 @@ func (c *Config) WithoutSecrets() *Config {
 	}
 	out.hideAlertSecrets()
 	out.hideDynDNSSecrets()
+	out.hideTunnelToken()
 	if c.Zabbix != nil {
 		z := *c.Zabbix
 		z.Key = Hidden
@@ -73,6 +74,7 @@ func (c *Config) WithoutSecrets() *Config {
 func (c *Config) takeSecrets(old []*Config) {
 	c.takeAlertSecrets(old)
 	c.takeDynDNSSecrets(old)
+	c.takeTunnelToken(old)
 	c.Zabbix.takeKey(old)
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)

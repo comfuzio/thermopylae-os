@@ -72,6 +72,7 @@
     else {
       const was = d.containers[x.at]!.name
       if (d.game_cache?.container === was) d.game_cache.container = name
+      if (d.tunnel?.container === was) d.tunnel.container = name
       for (const k of d.controllers) if (k.container === was) k.container = name
       d.containers[x.at] = next
     }

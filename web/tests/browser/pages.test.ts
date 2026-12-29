@@ -2514,6 +2514,48 @@ test('controllers of access points', async ({ page: p }) => {
   await expect(button(p, 'Set up Omada')).toBeVisible()
 })
 
+test('a Cloudflare tunnel, with its guide', async ({ page: p }) => {
+  await open(p, '/settings/tunnel')
+  await expect(p.getByText('Lock the door first.')).toBeVisible()
+  await p.getByLabel('Token', { exact: true }).fill('sudo cloudflared service install abc')
+  await button(p, 'Set up the tunnel').click()
+  await expect(p.getByText('There is no token of a tunnel in this.')).toBeVisible()
+  await p.getByLabel('Token', { exact: true }).fill(`docker run cloudflare/cloudflared:latest tunnel --no-autoupdate run --token ${btoa(JSON.stringify({ a: 'account', t: 'tunnel', s: 'secret' }))}`)
+  await button(p, 'Set up the tunnel').click()
+  await expect(p.getByText('Not applied yet', { exact: true })).toBeVisible()
+  await button(p, 'Add a service').click()
+  const e = p.getByRole('dialog')
+  const router = (await (await p.request.get('/api/config')).json() as { config: { networks: { address: string }[] } }).config.networks[0]!.address.split('/')[0]!
+  await e.getByLabel('Address').fill(router); await e.getByLabel('Port').fill('8123')
+  await e.getByRole('button', { name: 'Done' }).click()
+  await expect(e.getByText('This is the router itself.')).toBeVisible()
+  await e.getByLabel('Address').fill(router.replace(/\d+$/, '20'))
+  await e.getByRole('button', { name: 'Done' }).click()
+  await expect(p.getByText(`http://${router.replace(/\d+$/, '20')}:8123`)).toBeVisible()
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText(/^Cloudflare tunnel: new/)).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await expect(p.getByText('Connected to Cloudflare')).toBeVisible()
+  if (process.env.SHOTS) {
+    await p.screenshot({ path: `${process.env.SHOTS}/tunnel.png`, fullPage: true })
+    await p.evaluate(() => { for (const x of document.querySelectorAll('details')) x.open = true })
+    await p.screenshot({ path: `${process.env.SHOTS}/tunnel-guide.png`, fullPage: true })
+  }
+  await steer(p, { tunnelDown: true })
+  await expect(p.getByText('Not connected. It keeps trying.')).toBeVisible()
+  // Its container cannot go away before it does.
+  await p.goto('/settings/containers')
+  await button(p, 'cloudflared').click()
+  await expect(p.getByText('In use by the Cloudflare tunnel.')).toBeVisible()
+  await button(p, 'Cancel').click()
+  await p.goto('/settings/tunnel')
+  await button(p, 'Remove the tunnel').click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Remove the tunnel' }).click()
+  await expect(button(p, 'Set up the tunnel')).toBeVisible()
+})
+
 test('files for phones', async ({ page: p }) => {
   await open(p, '/files')
   await expect(p.getByText('Choose "This router" for a network above first')).toBeVisible()

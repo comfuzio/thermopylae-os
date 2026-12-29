@@ -43,6 +43,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `countries` | *Optional.* Countries that your networks cannot reach, see [Countries](#countries). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
 | `dyndns` | *Optional.* Names on the internet that follow the router's address, see [Dynamic DNS](#dynamic-dns). |
+| `tunnel` | *Optional.* Services on the internet without an open port, see [Cloudflare tunnel](#cloudflare-tunnel). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies at once, with or without it: see [Firewall](#firewall). |
@@ -473,6 +474,30 @@ Most homes get a new internet address now and then. `dyndns` is a list of names,
 - **If your provider shares the address among customers** (100.64.0.0/10, also called CGNAT), nobody can reach you over IPv4, with or without a name. The router says so and sends nothing. IPv6 still works, or a VPN such as NetBird or Tailscale.
 - A WireGuard server without a `host` uses the first name that leads to it.
 - Everybody can look up a name, and with it where you are connected.
+
+## Cloudflare tunnel
+
+A tunnel puts web pages of yours on the internet under your own domain, without an open port, and also behind an address that your provider shares among customers. The program `cloudflared` connects from the router to Cloudflare, and visitors come through that connection. The page **Settings > Cloudflare tunnel** sets it up and has a guide with the steps at Cloudflare.
+
+```json
+"networks": [{ "name": "tunnel", "kind": "containers", "address": "10.89.255.1/24" }],
+"containers": [{ "name": "cloudflared", "image": "docker.io/cloudflare/cloudflared:latest", "network": "tunnel", "address": "10.89.255.2", "command": ["tunnel", "run"] }],
+"tunnel": { "container": "cloudflared", "token": "eyJ…", "to": [{ "address": "10.0.10.20", "port": 8123 }] }
+```
+
+| Field | What it is |
+|---|---|
+| `container` | The [container](#containers) that runs `cloudflared`. It is alone in its network, because containers of one network reach each other without the firewall, and it has no `from`. |
+| `token` | The token of the tunnel, from Cloudflare. A secret, shown as `"hidden"`; `"hidden"` keeps it while the container's image stays the same, apart from its version. |
+| `to` | *Optional.* What the tunnel may reach in your networks: at most 50 times an `address` and a TCP `port`. |
+
+- **The tunnel reaches only what is in `to`,** and the internet. That comes before all rules of the firewall, so no rule opens more, and neither does a port forward or a setting at Cloudflare. The network in front of the router, such as a modem's page, is refused, too. The router itself answers only questions for names (DNS): use a VPN for its page.
+- **A page in a tunnel is open to everybody** until an application in Cloudflare Access protects its name. Make that first, and the route after it.
+- **Cloudflare can read all that goes through the tunnel,** and it is a company in the USA. If only you need a service, use a VPN: then nothing is on the internet.
+- Your service sees the address of the container as its visitor. Suricata and [countries](#countries) see only Cloudflare.
+- The router asks `cloudflared` every 10 seconds how many connections it has to Cloudflare, usually four. It needs port 7844 outwards, over UDP or TCP.
+- On its free plan, Cloudflare takes at most 100 MB per upload, and it does not allow serving video or many large files this way.
+- The router does not update the program by itself: use the page Containers.
 
 ## Alerts
 

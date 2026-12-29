@@ -129,6 +129,7 @@ type Daemon struct {
 	counts             counter // DNS questions and blocked answers
 	cache              cacheState
 	controllers        []ControllerStatus
+	tunnel             *TunnelStatus
 	preload            preloadState
 	preloading         sync.Mutex // one run is started at a time
 	preparing          sync.Mutex // one disk is erased at a time

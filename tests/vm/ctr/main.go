@@ -4,7 +4,7 @@
 // which addresses answer, "fill" writes until the disk says no, "subvolume" makes a
 // btrfs subvolume, "cache" is a small LanCache, and "prefill"
 // and "select-apps" are what the programs that fill it do. "unifi" and "omada"
-// answer the router as those controllers do. SPDX-License-Identifier: AGPL-3.0-or-later
+// answer the router as those controllers do, and "tunnel" as cloudflared does. SPDX-License-Identifier: AGPL-3.0-or-later
 package main
 
 import (
@@ -114,6 +114,21 @@ func main() {
 			w.Write(b)
 		})
 		fmt.Println(http.ListenAndServe(":80", nil))
+		os.Exit(1)
+	case "tunnel": // what the router needs of cloudflared: connected after 15 seconds
+		start := time.Now()
+		t := os.Getenv("TUNNEL_TOKEN")
+		fmt.Println("user", os.Getuid(), "token", len(t), "args", os.Args[1:])
+		http.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+			n := 0
+			if time.Since(start) > 15*time.Second && t != "" {
+				n = 4
+			} else {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			fmt.Fprintf(w, `{"status":0,"readyConnections":%d,"connectorId":"x"}`, n)
+		})
+		fmt.Println(http.ListenAndServe(os.Getenv("TUNNEL_METRICS"), nil))
 		os.Exit(1)
 	case "select-apps": // as after a login
 		fmt.Println(os.WriteFile("/Config/account.config", []byte("token"), 0o644), os.WriteFile("/Config/selectedAppsToPrefill.json", []byte("[440,730]"), 0o644))

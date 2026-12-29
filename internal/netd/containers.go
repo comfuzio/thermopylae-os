@@ -128,6 +128,7 @@ func containers(c *config.Config) {
 			continue
 		}
 		running[x.Name] = true
+		x = c.WithTunnel(x)
 		file, own := x.Variables()
 		spec, _ := json.Marshal(ContainerSpec{Image: x.Image, Args: c.PodmanArgs(x, ContainerRun+"/"+x.Name+".cid"), File: file, Own: own, Data: unifiData(c, x)})
 		// Its variables may hold passwords.

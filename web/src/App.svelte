@@ -28,6 +28,7 @@
   import GameCache from './pages/GameCache.svelte'
   import Assistant from './pages/Assistant.svelte'
   import System from './pages/System.svelte'
+  import TunnelPage from './pages/TunnelPage.svelte'
   import Tools from './pages/Tools.svelte'
   import Alerts from './pages/Alerts.svelte'
   import AlertChannels from './pages/AlertChannels.svelte'
@@ -39,7 +40,7 @@
   const main: [string, string, IconName][] = [['/', t.nav.dashboard, 'dashboard'], ['/ports', t.nav.ports, 'ports'], ['/devices', t.nav.devices, 'devices'], ['/vpn', t.nav.vpn, 'vpn'], ['/terminal', t.nav.terminal, 'terminal'], ['/alerts', t.nav.alerts, 'alerts'], ['/security', t.nav.security, 'shield'], ['/dns', t.nav.blocking, 'dns'], ['/cache', t.nav.cache, 'cache'], ['/controllers', t.nav.controllers, 'controllers'], ['/files', t.nav.files, 'files'], ['/settings', t.nav.settings, 'settings'], ['/history', t.nav.history, 'history']]
   const settings = [
     ['/settings/networks', t.nav.networks, Networks], ['/settings/internet', t.nav.internet, Internet], ['/settings/routing', t.nav.routing, Routing],
-    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/lists', t.nav.lists, Lists], ['/settings/countries', t.nav.countries, Countries], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
+    ['/settings/firewall', t.nav.firewall, Firewall], ['/settings/forwards', t.nav.forwards, Forwards], ['/settings/tunnel', t.nav.tunnel, TunnelPage], ['/settings/lists', t.nav.lists, Lists], ['/settings/countries', t.nav.countries, Countries], ['/settings/channels', t.nav.channels, AlertChannels], ['/settings/packages', t.nav.packages, Packages], ['/settings/containers', t.nav.containers, Containers], ['/settings/updates', t.nav.updates, Updates], ['/settings/cloud', t.nav.cloud, Cloud], ['/settings/assistant', t.nav.assistant, Assistant], ['/settings/tools', t.nav.tools, Tools], ['/settings/system', t.nav.system, System],
   ] as const
   const pages: Record<string, typeof Dashboard> = { '/ports': Ports, '/devices': Devices, '/vpn': Vpn, '/alerts': Alerts, '/security': Security, '/dns': Blocking, '/cache': GameCache, '/controllers': Controllers, '/files': Files, '/history': History, '/latency': Latency, '/terminal': Terminal }
   /** A phone has room for the first four. The others open above the bar. */

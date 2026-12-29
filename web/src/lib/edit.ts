@@ -107,7 +107,7 @@ export function usesOfNetwork(c: Draft, name: string): string[] {
 /** The disk that a volume is on, if it is not the router's own. */
 export const diskOf = (volume: string) => /^[^:@]+@([^:]+):/.exec(volume)?.[1]
 export const usesOfDisk = (c: Draft, name: string) => c.containers.filter((x) => x.volumes?.some((v) => diskOf(v) === name)).map((x) => t.uses.container(x.name))
-export const usesOfContainer = (c: Draft, name: string) => [...(c.game_cache?.container === name ? [t.uses.cache] : []), ...c.controllers.filter((k) => k.container === name).map((k) => t.uses.controller(t.controllers.names[k.kind]))]
+export const usesOfContainer = (c: Draft, name: string) => [...(c.game_cache?.container === name ? [t.uses.cache] : []), ...(c.tunnel?.container === name ? [t.uses.tunnel] : []), ...c.controllers.filter((k) => k.container === name).map((k) => t.uses.controller(t.controllers.names[k.kind]))]
 export const usesOfList = (c: Draft, name: string) => [
   ...c.forwards.filter((f) => f.from?.includes(name)).map((f) => t.uses.forward(f.port)),
   ...c.firewall.flatMap((r, i) => (r.to_lists?.includes(name) ? [t.uses.firewall(i + 1)] : [])),
