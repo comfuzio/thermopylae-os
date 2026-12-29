@@ -38,7 +38,7 @@
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if on && place}
     <div class="spread">
-      <p role="status">{#if s!.running}<strong>{T.on}</strong> <span class="soft numbers">{T.left(clock(Math.max(0, (Date.parse(s!.until!) - now) / 1000)))}</span>{:else}<strong class="bad">{T.stuck}</strong>{/if}<br /><span class="soft">{T.reach(open.map(label).join(', '))}</span></p>
+      <p role="status">{#if s!.running}<strong>{T.on}</strong> <span class="soft numbers" aria-hidden="true">{T.left(clock(Math.max(0, (Date.parse(s!.until!) - now) / 1000)))}</span>{:else}<strong class="bad">{T.stuck}</strong>{/if}<br /><span class="soft">{T.reach(open.map(label).join(', '))}</span></p>
       <button class="button" disabled={busy} onclick={() => turn([])}>{T.stop}</button>
     </div>
     <div class="grid">

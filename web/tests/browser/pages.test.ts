@@ -2678,3 +2678,44 @@ test('dynamic DNS: a name at a service, refused and then right', async ({ page: 
   await row.getByRole('button', { name: 'Update now' }).click()
   expect((await asked).postDataJSON()).toEqual({ host: 'home.example.eu' })
 })
+
+test('the file upload button shows the keyboard where the focus is', async ({ page: p }) => {
+  // The file input is visually hidden inside a styled label; without a focus
+  // ring on the label, a keyboard user cannot see where they are.
+  await open(p, '/files')
+  const input = p.locator('.drop input[type="file"]')
+  await input.focus()
+  // Make the last focus come from the keyboard, so :focus-visible applies.
+  await p.keyboard.press('Shift+Tab')
+  await p.keyboard.press('Tab')
+  await expect(input).toBeFocused()
+  const outline = await p.locator('.drop label.button').evaluate((el) => getComputedStyle(el).outlineStyle)
+  expect(outline).not.toBe('none')
+})
+
+test('the speed test server does not read its ticking countdown aloud', async ({ page: p }) => {
+  await open(p, '/settings/tools')
+  const speed = p.getByRole('region', { name: 'Speed test server' })
+  await speed.getByRole('button', { name: 'Turn on' }).click()
+  const status = speed.getByRole('status')
+  await expect(status).toContainText('The server is on')
+  await expect(status).toContainText('Reachable from')
+  // The time left changes every second, so it is kept out of the live region.
+  const countdown = speed.locator('.numbers[aria-hidden="true"]')
+  await expect(countdown).toHaveText(/\d+:\d\d left/)
+})
+
+test('the Suricata kinds of traffic are described for a screen reader', async ({ page: p }) => {
+  await open(p, '/settings/packages')
+  await p.getByRole('region', { name: 'Suricata', exact: true }).getByRole('button', { name: 'Install' }).click()
+  await button(p, 'Review and apply').click()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  await p.goto('/security')
+  // Each select carries the kind's explanation as its accessible description.
+  await expect(p.getByRole('combobox', { name: 'Torrents and file sharing' })).toHaveAccessibleDescription(/BitTorrent/)
+  await expect(p.getByRole('combobox', { name: 'Tor', exact: true })).toHaveAccessibleDescription(/Tor servers/)
+  // The device picker has a name of its own, not just the options inside it.
+  await expect(p.getByRole('combobox', { name: 'Add a device', exact: true })).toBeVisible()
+})
