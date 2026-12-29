@@ -90,10 +90,19 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | The graphics chip for a container, such as a video server: off by default, and only after a trial on a real mini PC | [the plan](docs/plan-graphics.md) |
 
-Planned next:
+Planned for v0.2.2:
 
+- people with their own rights, a second step at the login, and a log of who did what ([the plan](docs/plan-users.md));
+- updates without a restart of the machine, unless the kernel is new, and a choice of two kernels ([the plan](docs/plan-kernel.md));
+- a live demo on the website: the real pages, with made-up data;
+- pausing a device: one click, and it is offline;
+- approving new devices: an unknown one gets no network until you agree. It keeps order, and is no strong protection: a hardware address can be copied, and phones change theirs;
+- hiding addresses and names on every page, for a picture that you want to show;
+- a map of the network, and a down detector: is it your line, or the service?
 - NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
-- Zabbix and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
+- a Zabbix proxy or server, and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
+
+What is not ready goes into a later version. v0.3 is thermopylae-os on Fedora 46 ([the plan](docs/plan-fedora.md)).
 
 ## Download
 
