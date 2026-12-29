@@ -73,8 +73,8 @@
       <h2>{t.security.kindsTitle}</h2>
       <p class="soft small">{t.security.kindsAbout} {t.security.kindsMalware}</p>
       {#each kinds as k (k)}
-        <label class="spread kind"><span><strong>{t.security.kinds[k][0]}</strong><span class="soft small more">{t.security.kinds[k][1]}</span></span>
-          <select value={watch(d.suricata, k)} aria-label={t.security.kinds[k][0]} onchange={(e) => set({ kinds: { ...d.suricata?.kinds, [k]: e.currentTarget.value as Watch } })}>
+        <label class="spread kind"><span><strong>{t.security.kinds[k][0]}</strong><span id="kind-{k}" class="soft small more">{t.security.kinds[k][1]}</span></span>
+          <select value={watch(d.suricata, k)} aria-label={t.security.kinds[k][0]} aria-describedby="kind-{k}" onchange={(e) => set({ kinds: { ...d.suricata?.kinds, [k]: e.currentTarget.value as Watch } })}>
             {#each ['off', 'tell', 'stop'] as const as w (w)}<option value={w} disabled={w === 'stop' && mode !== 'ips'}>{t.security.watch[w]}</option>{/each}</select></label>
       {/each}
       {#if mode !== 'ips'}<p class="soft small">{t.security.needsIps}</p>{/if}
@@ -88,7 +88,7 @@
       {#if devices.length}<ul class="plain">{#each devices as m (m)}<li class="spread"><span>{device(m)} {#if device(m) !== m}<span class="mono small soft">{m}</span>{/if}</span>
         <button class="button" aria-label={t.security.exceptRemove(device(m))} onclick={() => except({ devices: devices.filter((x) => x !== m) })}>{t.security.remove}</button></li>{/each}</ul>{/if}
       {#if more.length}<label class="row"><span>{t.security.exceptDevice}</span>
-        <select bind:value={adding} onchange={() => { if (adding) except({ devices: [...devices, adding] }); adding = '' }}><option value="">{t.security.choose}</option>{#each more as c (c.mac)}<option value={c.mac}>{device(c.mac)} ({c.ip})</option>{/each}</select></label>{/if}
+        <select bind:value={adding} aria-label={t.security.exceptDevice} onchange={() => { if (adding) except({ devices: [...devices, adding] }); adding = '' }}><option value="">{t.security.choose}</option>{#each more as c (c.mac)}<option value={c.mac}>{device(c.mac)} ({c.ip})</option>{/each}</select></label>{/if}
       <p class="soft small">{t.security.exceptMac}</p>
       <h3>{t.security.exceptNetworks}</h3>
       <div role="group" aria-label={t.security.exceptNetworks}>{#each d.networks as n (n.name)}<Check label={n.name} checked={alone.includes(n.name)} onchange={(on) => except({ networks: on ? [...alone, n.name] : alone.filter((x) => x !== n.name) })} />{/each}</div>
