@@ -69,7 +69,7 @@
       if (p && (a === null || b === null || a > b || a < p.first || b > p.last || (p.ip >= a && p.ip <= b))) e.range = t.errors.range
       const lease = Number(x.lease), place = self && placeOf(d, self.name) // set on the page Files
       if (!(lease >= 0.1 && lease <= 8760)) e.lease = t.errors.number(1, 8760)
-      n.dhcp = { start: x.start.trim(), end: x.end.trim(), lease_seconds: Math.round(lease * 3600), ...(place ? { tftp: place } : {}) }
+      n.dhcp = { start: x.start.trim(), end: x.end.trim(), lease_seconds: Math.round(lease * 3600), ...(place ? { tftp: place } : {}), ...(self?.dhcp?.fixed ? { fixed: clone(self.dhcp.fixed) } : {}) }
     }
     errors = e
     if (Object.values(e).some(Boolean)) return false
@@ -99,6 +99,7 @@
     <Field label={t.networks.name} hint={t.networks.nameHint} error={errors.name}>{#snippet children(a)}<input {...a} bind:value={f!.name} spellcheck="false" autocapitalize="none" />{/snippet}</Field>
     <Field label={t.networks.address} hint={t.networks.addressHint} error={errors.address}>{#snippet children(a)}<input {...a} bind:value={f!.address} onchange={moved} spellcheck="false" />{/snippet}</Field>
     <Check toggle label={t.networks.dhcp} bind:checked={f.dhcp} />
+    {#if !f.dhcp && d.networks.find((n) => n.name === f!.was)?.dhcp?.fixed}<p class="note warn small">{t.fixed.dhcpOff}</p>{/if}
     {#if f.dhcp}
       <div class="pair">
         <Field label={t.networks.start} error={errors.range}>{#snippet children(a)}<input {...a} bind:value={f!.start} />{/snippet}</Field>

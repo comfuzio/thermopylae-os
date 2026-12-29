@@ -676,6 +676,29 @@ export const t = {
     added: 'Added', expires: 'Must log in again', behind: 'Networks behind it', mayReach: 'May reach', addresses: 'Addresses', address: 'Address',
   },
 
+  fixed: {
+    add: 'Add a fixed address', edit: 'Fixed address', titled: (n: string) => `Fixed address of ${n}`, titleShort: 'Fixed address', tag: 'Fixed', no: 'No', always: 'Always give it the same address', change: 'Change the fixed address',
+    intro: (n: string) => `The router always gives this device the same address in ${n}. The device itself stays on automatic (DHCP).`,
+    macHint: 'It is in the network settings of the device, or on a label. Phones and new PCs may use a random one: turn that off for this network, or the address changes with it.',
+    addressHint: (a: string, b: string) => `Inside the range (${a} to ${b}) or outside of it. Nobody else gets it.`, useFree: (a: string) => `Use ${a}, which is free outside the range`,
+    nameHint: 'Optional. It is shown instead of the name that the device gives itself.',
+    port: 'Only at port', anyPort: 'Any port', portHint: 'Optional. At any other port of the router, this device gets no connection at all. If a switch is on the port, you can choose the same port for all devices behind it.',
+    otherPort: (now: string, then: string) => `It is at ${now} now. There it loses its connection until you plug it in at ${then}.`,
+    inUse: (n: string) => `${n} has this address now. It gets another one first, so this can take until it asks again.`,
+    badMAC: 'Enter the hardware address of a device, such as 0a:1b:2c:3d:4e:5f.', twice: 'This device has a fixed address already.', badAddress: (n: string) => `Enter an address for a device in ${n}.`, router: 'This is the address of the router.', taken: (n: string) => `${n} has this fixed address already.`, longName: 'At most 64 characters.', badPort: (p: string) => `Port ${p} does not carry this network.`,
+    soon: (a: string) => `Will be ${a}`, onlyAt: (p: string) => `only at ${p}`, dhcpOff: 'The fixed addresses of this network are deleted, too.',
+    waits: (a: string) => `This device keeps its old address until it asks again. Then it gets ${a}.`, ask: (p: string) => `Reconnect ${p} now`, asking: 'Reconnecting…',
+    others: (p: string, n: number) => `The router can turn port ${p} off for 3 seconds, so that the device asks at once.${n ? ` ${n} other ${n === 1 ? 'device' : 'devices'} there will be cut off for a moment, too. Behind a switch or access point, this does not reach the device: turn its Wi-Fi off and on, or unplug its cable for a moment.` : ''}`,
+  },
+  clearing: {
+    button: 'Clear addresses', title: (n: string) => `Clear the addresses of ${n}`, go: 'Clear',
+    what: 'Devices that are not here now are forgotten, and their addresses are free again. Devices that are here are asked to fetch their address anew: those with a fixed address get it, and the others keep theirs if it still fits.',
+    applyFirst: 'You changed addresses of this network, but did not apply that yet. Apply it first: until then, devices get the old ones.',
+    reconnect: (p: string) => `Turn the ports off for 3 seconds: ${p}`, reconnectHint: 'A device on a cable then asks at once. Everything on these ports is cut off for a moment, perhaps this page, too.',
+    wifi: 'Devices behind a switch or an access point do not notice that. They ask by themselves within 15 minutes, or at once if you turn their Wi-Fi off and on. Those that got their address before version 0.2.1 can take half of the lease time.',
+    done: (n: number) => (n ? `${n} ${n === 1 ? 'device was' : 'devices were'} forgotten.` : 'There was no device to forget.'), reconnecting: (p: string) => `Reconnecting ${p}.`,
+  },
+
   dyndns: {
     title: 'Dynamic DNS', intro: 'A name that always leads to this router, also when your provider gives you another address. You need an account at one of the services.',
     add: 'Add a name', empty: 'No names yet.', host: 'Name', hostHint: 'The complete name, as you made it at the service.', service: 'Service', state: 'Status',
@@ -879,7 +902,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { dynSecret: 'password or token', dynAddress: 'address of the service', follows: 'follows', asksFrom: 'may ask from', itself: 'sends by itself', zabbix: 'server', zabbixKey: 'key', files: 'files for devices',
+  fields: { mac: 'hardware address', onlyAt: 'only at port', dynSecret: 'password or token', dynAddress: 'address of the service', follows: 'follows', asksFrom: 'may ask from', itself: 'sends by itself', zabbix: 'server', zabbixKey: 'key', files: 'files for devices',
     container: 'container', reachable: 'may reach', cacheFor: 'for networks', games: 'games', ahead: 'loaded ahead', port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', exceptDevices: 'devices left alone', exceptNetworks: 'networks left alone', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', shm: 'shared memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', newPlace: 'tells about new networks', wans: 'internet connections', mayReach: 'may reach', lists: 'lists', force: 'every device uses the router', bypass: 'blocks encrypted DNS', source: 'from', allowed: 'always allowed', blocked: 'always blocked', path: 'routing table', kind: 'kind', clientId: 'client ID', format: 'format', wgState: 'state', countries: 'reachable from', unreachable: 'cannot reach', subnets: 'extra addresses', outgoing: 'going out with an address of their own', never: 'never refused' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',

@@ -2,7 +2,9 @@
 export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number; speed?: number }
-export interface DHCP { start: string; end: string; lease_seconds?: number; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
+/** A device that always gets the same address, and perhaps may be at one port only. */
+export interface Fixed { mac: string; address: string; name?: string; port?: string }
+export interface DHCP { start: string; end: string; lease_seconds?: number; fixed?: Fixed[]; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
