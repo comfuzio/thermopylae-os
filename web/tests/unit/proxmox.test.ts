@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { formatIP } from '../../src/lib/ip.ts'
-import { bridgeFor, changes, inner, lanFor, linkFor, onCable, parseKeep, plainFile, readFile, routed, subnet6, taken, toGuests, toRouter, trouble6 } from '../../src/lib/proxmox.ts'
+import { alongside, bridgeFor, changes, inner, lanFor, linkFor, onCable, parseKeep, plainFile, readFile, routed, subnet6, taken, toGuests, toRouter, trouble6 } from '../../src/lib/proxmox.ts'
 
 const pve = `auto lo
 iface lo inet loopback
@@ -283,5 +283,36 @@ describe('routes the host already adds to a machine', () => {
       lose: [{ ip: '203.0.113.79', bridge: 'vmbr0' }],
       miss: [{ ip: '203.0.113.72/30, 203.0.113.76/31, 203.0.113.78', bridge: 'vmbr0' }],
     })
+  })
+})
+
+describe('files that the network file names with "source"', () => {
+  const main = readFile('auto eno1\niface eno1 inet static\n\taddress 198.51.100.10/32\n\tgateway 198.51.100.1\n\nauto vmbr0\niface vmbr0 inet manual\n\tbridge-ports none\n\tup iptables -t nat -A PREROUTING -j DNAT --to 10.0.0.2\n\nsource /etc/network/interfaces.d/*\n')!
+  const other = 'iface vmbr0 inet static\n\taddress 198.51.100.10/32\n\tup ip route add 203.0.113.72/29 dev vmbr0\n\tup iptables -t nat -A PREROUTING -j DNAT --to 10.0.0.2\n\nauto vmbr1\niface vmbr1 inet static\n\taddress 172.31.255.1/30\n\tbridge-ports none\n'
+  const none = { tcp: [], udp: [] }
+
+  it('count for the check and for what is free', () => {
+    const f = alongside(main, other)
+    expect(routed(main, ['203.0.113.79/32']).lose).toEqual([])
+    expect(routed(f, ['203.0.113.79/32']).lose).toEqual([{ ip: '203.0.113.79', bridge: 'vmbr0' }])
+    // vmbr1 and the first private range are taken over there.
+    expect([bridgeFor(main), bridgeFor(f)]).toEqual(['vmbr1', 'vmbr2'])
+    expect([linkFor(main).net, linkFor(f).net]).toEqual(['172.31.255.0/30', '172.30.255.0/30'])
+    // vmbr0 has an address there, so it is no bridge for the networks of a router.
+    expect([inner(main), inner(f)]).toEqual(['vmbr0', ''])
+    expect(f.forwards).toHaveLength(1)
+    expect(f.included).toBe(false)
+  })
+  it('never go into the new file', () => {
+    const f = alongside(main, other), out = toRouter(f, ['203.0.113.79/32'], true, none)
+    expect(f.pasted).toBe(main.pasted)
+    expect(out).not.toMatch(/ip route add|172\.31\.255\.1/)
+    expect(changes(f.pasted, out).filter((l) => l.mark === '-')).toEqual([])
+    // Pasted again with them, nothing changes.
+    expect(toRouter(alongside(readFile(out)!, other), ['203.0.113.79/32'], true, none)).toBe(out)
+  })
+  it('that are empty or something else change nothing', () => {
+    expect(alongside(main, '')).toBe(main)
+    expect(alongside(main, 'hello')).toBe(main)
   })
 })

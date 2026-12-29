@@ -2543,12 +2543,18 @@ test('warns about addresses a machine already routes, before the file is copied'
   await card.getByLabel('Extra addresses').fill('203.0.113.32/29\n192.0.2.7')
   // The host has .33 on a bridge itself; the single .7 is routed and would be taken over.
   await expect(card.getByText('The host has these itself: 203.0.113.33', { exact: false })).toBeVisible()
-  await expect(card.getByText('that machine loses them: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
+  await expect(card.getByText('The host already sends these to a machine: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
   // A more specific route inside the block stays with the old machine.
-  await expect(card.getByText('this change never reaches them: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
-  await expect(card.getByText('Routes in them are not shown here', { exact: false })).toBeVisible()
+  await expect(card.getByText('stay with the machine that has them now: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
   // None of the pasted lines is removed from the new file.
   await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).toContainText('ip route add 192.0.2.7/32 dev vmbr9')
+  // The files it names with "source" count for the check, and stay out of the new file.
+  await card.getByLabel('Other network files of the host').fill('auto vmbr9\niface vmbr9 inet manual\n\tbridge-ports none\n\tup ip route add 203.0.113.35/32 dev vmbr9\n')
+  await expect(card.getByText(/vmbr9, which is not in what you pasted/)).toBeHidden()
+  await expect(card.getByText('stay with the machine that has them now: 203.0.113.34 on vmbr1, 203.0.113.35 on vmbr9', { exact: false })).toBeVisible()
+  await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).not.toContainText('203.0.113.35')
+  await card.getByLabel('Other network files of the host').fill('something else')
+  await expect(card.getByText('This is not a network file', { exact: false })).toBeVisible()
 })
 
 test('controllers of access points', async ({ page: p }) => {

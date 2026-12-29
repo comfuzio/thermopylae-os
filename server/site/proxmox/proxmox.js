@@ -2,8 +2,8 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?494e10fe'
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?494e10fe'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?31cb5910'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?31cb5910'
 
 /** The way out of the host. address is empty if DHCP gives it. */
 
@@ -142,6 +142,18 @@ export function readFile(text        )                 {
   }
   const included = lines.some((l) => /^\s*source(-directory)?\s+\S/.test(l) && !l.trimStart().startsWith('#'))
   return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, routes, badDev, included, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+}
+
+/** With the files that this one names with "source", pasted next to it. What they
+ * have counts for every check and for free names, but it never goes into the new
+ * file: there it would be twice, and the second copy fails at each start. */
+export function alongside(f         , text        )          {
+  const other = readFile(text), all = other && readFile([...f.lines, ...other.lines].join('\n'))
+  if (!other || !all) return f
+  const { names, ranges, ranges6, routes, badDev } = all, forwards = [...new Set(all.forwards)]
+  // A bridge that is in both can have its address or its cable over there.
+  const lonely = [...f.lonely.filter((x) => !other.names.includes(x)), ...other.lonely.filter((x) => !f.names.includes(x))]
+  return { ...f, names, ranges, ranges6, routes, badDev, forwards, lonely, included: false }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
