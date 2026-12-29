@@ -304,31 +304,31 @@ func (s *Server) answer(here netip.Addr, to netip.AddrPort, q question) {
 	}
 	defer c.Close()
 	name := clean(q.name)
-	no := func(code uint16, result, text string) *Request {
+	no := func(code uint16, result, text, other string) {
+		r := s.add(to.Addr(), name, result) // before the answer, so that whoever has that finds it in the list
+		s.change(r, func(r *Request) { r.Other = other })
 		c.Write(packet(opError, code, text+"\x00"))
-		return s.add(to.Addr(), name, result)
 	}
 	if q.write {
-		no(2, "write", "this server only gives out files")
+		no(2, "write", "this server only gives out files", "")
 		return
 	}
 	if CheckName(name) != nil {
-		no(2, "refused", "not a name of a file here")
+		no(2, "refused", "not a name of a file here", "")
 		return
 	}
 	f, size, err := s.open(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		if other := s.similar(name); other != "" {
-			r := no(1, "case", "file not found")
-			s.change(r, func(r *Request) { r.Other = other })
+			no(1, "case", "file not found", other)
 		} else {
-			no(1, "missing", "file not found")
+			no(1, "missing", "file not found", "")
 		}
 		return
 	}
 	if err != nil {
 		log.Printf("%s: %v", shown(name), err)
-		no(0, "failed", "the file cannot be read")
+		no(0, "failed", "the file cannot be read", "")
 		return
 	}
 	defer f.Close()
