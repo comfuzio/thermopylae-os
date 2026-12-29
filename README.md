@@ -96,8 +96,10 @@ Planned for v0.2.2:
 - updates without a restart of the machine, unless the kernel is new, and a choice of two kernels ([the plan](docs/plan-kernel.md));
 - a live demo on the website: the real pages, with made-up data;
 - pausing a device: one click, and it is offline;
-- approving new devices: an unknown one gets no network until you agree. It keeps order, and is no strong protection: a hardware address can be copied, and phones change theirs;
+- approving new devices: an unknown one gets no network until you agree. It keeps order, and is no strong protection: a hardware address can be copied. Phones that change theirs are recognised as such, and the page says how to keep one address for your network;
 - hiding addresses and names on every page, for a picture that you want to show;
+- another hardware address (MAC) for an internet port, for providers that only accept the router they know;
+- "Game", "Normal" or "Background" for each device: who goes first when the line is full;
 - a map of the network, and a down detector: is it your line, or the service?
 - NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
 - a Zabbix proxy or server, and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
