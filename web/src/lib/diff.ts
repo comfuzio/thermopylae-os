@@ -9,7 +9,7 @@ import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
 import { kinds, watch } from './suricata.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, Tunnel, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
+import type { Beszel, Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, Tunnel, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -173,6 +173,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'Zabbix', () => 'x', () => 'x', [
       [f.zabbix, (x: Zabbix) => x.server], [f.asksFrom, (x) => list(x.from)], [f.itself, (x) => onOff(x.send)], [f.name, (x) => x.host || t.automatic], [f.zabbixKey, (x) => secret(x.key)],
     ], b.zabbix ? [b.zabbix] : [], a.zabbix ? [a.zabbix] : []),
+    ...named(() => 'Beszel', () => 'x', () => 'x', [
+      [f.hub, (x: Beszel) => x.hub], [f.hubKey, (x) => x.key], [f.token, (x) => secret(x.token)],
+    ], b.beszel ? [b.beszel] : [], a.beszel ? [a.beszel] : []),
     ...named(t.diff.blocking, (n: BlockingNetwork) => n.network, (n) => n.network, [
       [f.lists, (n) => list(n.lists)], [f.force, (n) => onOff(n.force)], [f.bypass, (n) => onOff(n.block_bypass)],
     ], b.dns.blocking?.networks ?? [], a.dns.blocking?.networks ?? []),

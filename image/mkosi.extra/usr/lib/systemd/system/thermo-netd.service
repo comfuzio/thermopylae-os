@@ -35,6 +35,8 @@ SupplementaryGroups=thermo-capture
 SupplementaryGroups=thermo-tools
 # To hand the agent of Zabbix its settings and its key.
 SupplementaryGroups=thermo-zabbix
+# To hand the agent of Beszel its settings and its token.
+SupplementaryGroups=thermo-beszel
 # To hide the names of devices in a problem report: they are in the leases.
 SupplementaryGroups=kea
 RuntimeDirectoryPreserve=yes
