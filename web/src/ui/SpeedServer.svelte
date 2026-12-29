@@ -38,7 +38,10 @@
   {#if problem}<p class="note bad" role="alert">{problem}</p>{/if}
   {#if on && place}
     <div class="spread">
-      <p role="status">{#if s!.running}<strong>{T.on}</strong> <span class="soft numbers" aria-hidden="true">{T.left(clock(Math.max(0, (Date.parse(s!.until!) - now) / 1000)))}</span>{:else}<strong class="bad">{T.stuck}</strong>{/if}<br /><span class="soft">{T.reach(open.map(label).join(', '))}</span></p>
+      <div class="state">
+        <p role="status">{#if s!.running}<strong>{T.on}</strong>{:else}<strong class="bad">{T.stuck}</strong>{/if}<br /><span class="soft">{T.reach(open.map(label).join(', '))}</span></p>
+        {#if s!.running}<p class="soft numbers left">{T.left(clock(Math.max(0, (Date.parse(s!.until!) - now) / 1000)))}</p>{/if}
+      </div>
       <button class="button" disabled={busy} onclick={() => turn([])}>{T.stop}</button>
     </div>
     <div class="grid">
@@ -61,6 +64,7 @@
 </section>
 <style>
   .pad { padding: 18px; } .text { max-width: 75ch; margin: 0; }
+  .state { display: grid; gap: 2px; } .state p { margin: 0; } .left { font-size: 0.9em; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 320px)); gap: 14px 18px; align-items: start; }
   .places { display: flex; flex-wrap: wrap; gap: 6px 22px; border: 0; margin: 0; padding: 0; } legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
   ol { margin: 0; padding-left: 1.3em; } li::marker { font-weight: 600; }

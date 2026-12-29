@@ -2700,9 +2700,13 @@ test('the speed test server does not read its ticking countdown aloud', async ({
   const status = speed.getByRole('status')
   await expect(status).toContainText('The server is on')
   await expect(status).toContainText('Reachable from')
-  // The time left changes every second, so it is kept out of the live region.
-  const countdown = speed.locator('.numbers[aria-hidden="true"]')
+  // The time left changes every second. A blind user can still read it on
+  // demand, so it is not hidden — but it is kept out of the live region, so it
+  // is not announced out loud on every tick.
+  const countdown = speed.locator('.numbers')
   await expect(countdown).toHaveText(/\d+:\d\d left/)
+  await expect(countdown).not.toHaveAttribute('aria-hidden', 'true')
+  await expect(status.locator('.numbers')).toHaveCount(0)
 })
 
 test('the Suricata kinds of traffic are described for a screen reader', async ({ page: p }) => {
