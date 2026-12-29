@@ -176,6 +176,18 @@ export function readFile(text: string): NetFile | null {
   return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, routes, badDev, included, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
+/** With the files that this one names with "source", pasted next to it. What they
+ * have counts for every check and for free names, but it never goes into the new
+ * file: there it would be twice, and the second copy fails at each start. */
+export function alongside(f: NetFile, text: string): NetFile {
+  const other = readFile(text), all = other && readFile([...f.lines, ...other.lines].join('\n'))
+  if (!other || !all) return f
+  const { names, ranges, ranges6, routes, badDev } = all, forwards = [...new Set(all.forwards)]
+  // A bridge that is in both can have its address or its cable over there.
+  const lonely = [...f.lonely.filter((x) => !other.names.includes(x)), ...other.lonely.filter((x) => !f.names.includes(x))]
+  return { ...f, names, ranges, ranges6, routes, badDev, forwards, lonely, included: false }
+}
+
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
 export function parseKeep(text: string): { keep: Keep; wrong: string[] } {
   const keep: Keep = { tcp: [], udp: [] }, wrong: string[] = []

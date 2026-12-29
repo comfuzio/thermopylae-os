@@ -69,7 +69,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 </ul>
 <h3>Fixed</h3>
 <ul>
-<li><b>Addresses from your provider:</b> the tool now also reads the routes a Proxmox host already adds to a machine with &quot;ip route add&quot; or &quot;route add&quot;, not only its address lines. Before you copy anything, it warns which of your addresses a machine already uses and on which bridge, which of a subnet would stay with the old machine, and which &quot;up&quot; lines point at an interface that is not in the file. It still changes none of your lines.</li>
+<li><b>Addresses from your provider:</b> the tool now also reads the routes a Proxmox host already adds to a machine with &quot;ip route add&quot; or &quot;route add&quot;, not only its address lines. Before you copy anything, it warns which of your addresses a machine already uses and on which bridge, which of a subnet would stay with the old machine, and which &quot;up&quot; lines point at an interface that is not in the file. If your file names others with &quot;source&quot;, paste them in a second field: they are only read for this check. It still changes none of your lines.</li>
 <li>Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.</li>
 <li>Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.</li>
 </ul>
