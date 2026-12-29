@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The router under duress: a clock that is years wrong, a WAN that flaps, a
-full disk, no memory left, and a full connection table. After each, routing
-must continue and the 60-second undo must still work. Power loss during a
+full disk, no memory left, a full connection table, and settings of a newer
+version after going back to an older one. After each, routing must continue and the 60-second undo must still work. Power loss during a
 configuration change is covered by test_router.py. Only the lab's own VM.
 Usage: test_failure.py <raw dev image>"""
-import copy, json, sys, time
+import copy, hashlib, json, sys, time
 from router_lab import CONF, Lab, W1, W2
 from vm import step
 
@@ -111,6 +111,27 @@ try:
     transmitted, received = (int(x) for x in talked.split("\n")[-1].split()[:4:3])
     print(talked.replace("\n", " | "))
     assert got > 100 and received > transmitted * 0.5, "the ongoing stream was cut off"
+
+    step("back from a newer version: five changes with a setting that this one does not know, and the network still works")
+    good = st()["gen"]
+    for i in range(5):
+        vm.run(f"thermo apply {change(f'newer{i}')} && thermo confirm", timeout=90)
+    newest = st()["gen"]; gens = [g for g in range(good + 1, newest + 1) if vm.run(f"test -d /var/lib/thermopylae/gen/{g}", check=False)[0] == 0]
+    assert len(gens) >= 5, gens
+    for g in gens:
+        d = f"/var/lib/thermopylae/gen/{g}"
+        c, sums = (json.loads(vm.run(f"cat {d}/{f}.json")) for f in ("config", "manifest"))
+        c["from_a_newer_version"] = True; text = json.dumps(c, indent=1); sums["config.json"] = hashlib.sha256((text + "\n").encode()).hexdigest()
+        vm.run(f"cp -a {d} /root/kept-{g}"); lab.put(f"{d}/config.json", text); lab.put(f"{d}/manifest.json", json.dumps(sums, indent=1))
+
+    def restarted(mode, gen):
+        vm.run("systemctl restart thermo-netd"); end = time.time() + 60
+        while time.time() < end and not (st()["mode"] == mode and sources() == {W1, W2}): time.sleep(2)
+        assert (st()["mode"], st()["gen"], sources()) == (mode, gen, {W1, W2}), vm.run("thermo status; journalctl -u thermo-netd -n 20 --no-pager -o cat")
+    restarted("recovery", good)
+    assert st()["confirmed"] == newest, "the newer settings are no longer the ones to come back to"
+    for g in gens: vm.run(f"cp -a /root/kept-{g}/. /var/lib/thermopylae/gen/{g}/")
+    restarted("normal", newest)
 
     print("FAILURE TEST PASSED")
 finally:

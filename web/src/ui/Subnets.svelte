@@ -6,7 +6,7 @@
   import { extras, isService, nameOf, usedExtras, usesOfAddress } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
   import { host as bare, parseIP } from '../lib/ip.ts'
-  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, routed, subnet6, taken, trouble6 } from '../lib/proxmox.ts'
+  import { alongside, bridgeFor, changes, commands, parseKeep, plainFile, readFile, routed, subnet6, taken, trouble6 } from '../lib/proxmox.ts'
   import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6, watched, type Plan, type Way } from '../lib/subnet.ts'
   import type { SubnetsStatus } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -20,13 +20,13 @@
   // What the router watches already is where this begins.
   const known = app.base?.wans.find((w) => w.subnets?.length)
   let text = $state(app.base?.wans.flatMap((w) => w.subnets ?? []).join('\n') ?? '')
-  let way = $state<string>('routed'), old = $state(''), host = $state(''), gateway = $state(''), port = $state(''), share = $state(true), keep = $state('22, 8006')
+  let way = $state<string>('routed'), old = $state(''), others = $state(''), host = $state(''), gateway = $state(''), port = $state(''), share = $state(true), keep = $state('22, 8006')
   let line = $state(known ? nameOf(known) : ''), some = $state(false)
 
   const parsed = $derived(parseBlocks(text))
   const ok = (x: string) => parseIP(x.trim()) !== null
   const plain = $derived(ok(host) && ok(gateway) ? plainFile(/^[\w.-]{1,15}$/.test(port.trim()) ? port.trim() : 'eno1', host.trim(), gateway.trim()) : '')
-  const file = $derived(readFile(old.trim() ? old : plain)), ports = $derived(parseKeep(keep))
+  const main = $derived(readFile(old.trim() ? old : plain)), file = $derived(main?.included ? alongside(main, others) : main), ports = $derived(parseKeep(keep))
   const plan = $derived<Plan>({ way: way as Way, blocks: parsed.blocks, file, share, keep: ports.keep, six: parsed.six })
   const list = $derived(rows(plan)), usable = $derived(list.filter((r) => r.role === 'free' || r.role === 'router').length)
   const odd = $derived([...new Set(parsed.blocks.map((b) => notPublic(b.first)).filter((x) => x !== ''))])
@@ -95,6 +95,7 @@
     {#if file.strange.length}<p class="note warn small">{T.strange(file.strange[0]!)}</p>{/if}
     {#each file.badDev as b (b.line + b.dev)}<p class="note warn small">{b.kind === 'rule' ? T.badRule(b.dev, b.line) : file.included ? T.badRouteSource(b.dev, b.line) : T.badRoute(b.dev, b.line)}</p>{/each}
     {#if file.forwards.length && way === 'routed'}<div class="note warn small"><p>{T.forwards}</p><ul>{#each file.forwards as f (f)}<li class="mono">{f}</li>{/each}</ul></div>{/if}
+    {#if main?.included}<Field label={T.others} hint={T.othersHint} error={others.trim() && !readFile(others) ? T.notFile : ''}>{#snippet children(a)}<textarea {...a} bind:value={others} rows="3" spellcheck="false" autocapitalize="none" class="mono"></textarea>{/snippet}</Field>{/if}
   {:else if !old.trim()}
     <details><summary>{T.noFile}</summary><div class="three">
       <Field label={T.host} hint={T.hostHint} error={host.trim() && !ok(host) ? t.errors.ip : ''}>{#snippet children(a)}<input {...a} bind:value={host} spellcheck="false" autocomplete="off" />{/snippet}</Field>
@@ -107,7 +108,6 @@
   {#if clash.length}<p class="note warn small">{T.taken(clash.join(', '))}</p>{/if}
   {#if route.lose.length}<p class="note warn small">{T.inUseRouted(onBridge(route.lose))}</p>{/if}
   {#if route.miss.length}<p class="note warn small">{T.routedMiss(onBridge(route.miss))}</p>{/if}
-  {#if file?.included && parsed.blocks.length}<p class="small soft">{T.included}</p>{/if}
   {#if parsed.moved.length}<p class="small soft">{T.moved(parsed.moved.join(', '))}</p>{/if}
   {#if parsed.badSix.length}<p class="small bad" role="alert">{T.badSix(parsed.badSix.join(', '))}</p>{/if}
   {#if bad6}<p class="note warn small">{T.trouble6[bad6]}</p>{/if}

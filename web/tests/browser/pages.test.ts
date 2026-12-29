@@ -1294,7 +1294,7 @@ test('TV for your own devices, without the provider\'s box', async ({ page: p })
   await box.getByRole('group', { name: 'TV for these networks' }).getByLabel('home', { exact: true }).check()
   await button(p, 'Done').click()
   await expect(row('tv')).toContainText('TV for home')
-  await expect(row('tv')).toContainText('wan2, VLAN 836')
+  await expect(row('tv')).toContainText('wan2, VLAN 836, priority 4')
   await button(p, 'Review and apply').click()
   await expect(box).toContainText('TV for home')
   await button(p, 'Cancel').click()
@@ -1322,17 +1322,23 @@ test('a draft for a provider, with priority, names and DHCP options', async ({ p
   await expect(box.getByLabel('VLAN', { exact: true })).toHaveValue('836')
   await button(p, 'Done').click()
 
-  // Both telephone numbers that users report, and each can be changed.
+  // Home lines and One Net differ in more than the number, and each value can be changed.
   await button(p, 'Add a VLAN').click()
   await box.getByRole('radio', { name: 'Telephone, for your own phone' }).check()
   await expect(box.getByText('not tried on a real line', { exact: false })).toBeVisible()
   await box.getByLabel('Internet port').selectOption('wan2')
-  await box.getByLabel('Start with a draft').selectOption('Vodafone Greece, VLAN 837')
-  await expect(box.getByLabel('VLAN', { exact: true })).toHaveValue('837')
-  await box.getByLabel('Start with a draft').selectOption('Vodafone Greece, VLAN 838')
+  await box.getByLabel('Start with a draft').selectOption('Vodafone Greece, One Net, VLAN 838')
   await expect(box.getByLabel('VLAN', { exact: true })).toHaveValue('838')
-  await expect(box.getByLabel('Name', { exact: true })).toHaveValue('voice')
+  await expect(box.getByRole('radio', { name: 'PPPoE' })).toBeChecked()
   await expect(box.getByLabel('Names of the telephone service')).toHaveValue('ims.vodafone.gr')
+  await expect(box.getByLabel('Addresses of the telephone service')).toHaveValue(/^62\.38\.86\.32\/28, /)
+  // The other draft takes the networks of this one away again.
+  await box.getByLabel('Start with a draft').selectOption('Vodafone Greece, home, VLAN 837')
+  await expect(box.getByLabel('VLAN', { exact: true })).toHaveValue('837')
+  await expect(box.getByLabel('Addresses of the telephone service')).toHaveValue('')
+  await expect(box.getByLabel('Take the addresses from the provider')).toBeChecked()
+  await expect(box.getByLabel('Name', { exact: true })).toHaveValue('voice')
+  await expect(box.getByLabel('Names of the telephone service')).toHaveValue('ngn.hol.net')
   await box.getByText('Advanced').click()
   await expect(box.getByLabel('Priority (PBIT)')).toHaveValue('5')
   await box.getByLabel('Priority (PBIT)').fill('8')
@@ -1342,8 +1348,8 @@ test('a draft for a provider, with priority, names and DHCP options', async ({ p
   await expect(box.getByText('Enter a number from 0 to 7.')).toBeVisible()
   await box.getByLabel('Priority (PBIT)').fill('6')
   await button(p, 'Done').click()
-  await expect(row('voice')).toContainText('wan2, VLAN 838, priority 6')
-  await expect(row('voice')).toContainText('ims.vodafone.gr')
+  await expect(row('voice')).toContainText('wan2, VLAN 837, priority 6')
+  await expect(row('voice')).toContainText('ngn.hol.net')
   await button(p, 'Review and apply').click()
   await expect(box).toContainText('priority (PBIT) 6')
   await expect(box).not.toContainText('secret-login')
@@ -2543,12 +2549,18 @@ test('warns about addresses a machine already routes, before the file is copied'
   await card.getByLabel('Extra addresses').fill('203.0.113.32/29\n192.0.2.7')
   // The host has .33 on a bridge itself; the single .7 is routed and would be taken over.
   await expect(card.getByText('The host has these itself: 203.0.113.33', { exact: false })).toBeVisible()
-  await expect(card.getByText('that machine loses them: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
+  await expect(card.getByText('The host already sends these to a machine: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
   // A more specific route inside the block stays with the old machine.
-  await expect(card.getByText('this change never reaches them: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
-  await expect(card.getByText('Routes in them are not shown here', { exact: false })).toBeVisible()
+  await expect(card.getByText('stay with the machine that has them now: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
   // None of the pasted lines is removed from the new file.
   await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).toContainText('ip route add 192.0.2.7/32 dev vmbr9')
+  // The files it names with "source" count for the check, and stay out of the new file.
+  await card.getByLabel('Other network files of the host').fill('auto vmbr9\niface vmbr9 inet manual\n\tbridge-ports none\n\tup ip route add 203.0.113.35/32 dev vmbr9\n')
+  await expect(card.getByText(/vmbr9, which is not in what you pasted/)).toBeHidden()
+  await expect(card.getByText('stay with the machine that has them now: 203.0.113.34 on vmbr1, 203.0.113.35 on vmbr9', { exact: false })).toBeVisible()
+  await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).not.toContainText('203.0.113.35')
+  await card.getByLabel('Other network files of the host').fill('something else')
+  await expect(card.getByText('This is not a network file', { exact: false })).toBeVisible()
 })
 
 test('controllers of access points', async ({ page: p }) => {
@@ -2750,4 +2762,49 @@ test('dynamic DNS: a name at a service, refused and then right', async ({ page: 
   const asked = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/dyndns/update'))
   await row.getByRole('button', { name: 'Update now' }).click()
   expect((await asked).postDataJSON()).toEqual({ host: 'home.example.eu' })
+})
+
+test('the file upload button shows the keyboard where the focus is', async ({ page: p }) => {
+  // The file input is visually hidden inside a styled label; without a focus
+  // ring on the label, a keyboard user cannot see where they are.
+  await open(p, '/files')
+  const input = p.locator('.drop input[type="file"]')
+  await input.focus()
+  // Make the last focus come from the keyboard, so :focus-visible applies.
+  await p.keyboard.press('Shift+Tab')
+  await p.keyboard.press('Tab')
+  await expect(input).toBeFocused()
+  const outline = await p.locator('.drop label.button').evaluate((el) => getComputedStyle(el).outlineStyle)
+  expect(outline).not.toBe('none')
+})
+
+test('the speed test server does not read its ticking countdown aloud', async ({ page: p }) => {
+  await open(p, '/settings/tools')
+  const speed = p.getByRole('region', { name: 'Speed test server' })
+  await speed.getByRole('button', { name: 'Turn on' }).click()
+  const status = speed.getByRole('status')
+  await expect(status).toContainText('The server is on')
+  await expect(status).toContainText('Reachable from')
+  // The time left changes every second. A blind user can still read it on
+  // demand, so it is not hidden — but it is kept out of the live region, so it
+  // is not announced out loud on every tick.
+  const countdown = speed.locator('.numbers')
+  await expect(countdown).toHaveText(/\d+:\d\d left/)
+  await expect(countdown).not.toHaveAttribute('aria-hidden', 'true')
+  await expect(status.locator('.numbers')).toHaveCount(0)
+})
+
+test('the Suricata kinds of traffic are described for a screen reader', async ({ page: p }) => {
+  await open(p, '/settings/packages')
+  await p.getByRole('region', { name: 'Suricata', exact: true }).getByRole('button', { name: 'Install' }).click()
+  await button(p, 'Review and apply').click()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await button(p, 'Close').last().click()
+  await p.goto('/security')
+  // Each select carries the kind's explanation as its accessible description.
+  await expect(p.getByRole('combobox', { name: 'Torrents and file sharing' })).toHaveAccessibleDescription(/BitTorrent/)
+  await expect(p.getByRole('combobox', { name: 'Tor', exact: true })).toHaveAccessibleDescription(/Tor servers/)
+  // The device picker has a name of its own, not just the options inside it.
+  await expect(p.getByRole('combobox', { name: 'Add a device', exact: true })).toBeVisible()
 })

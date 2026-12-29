@@ -51,11 +51,13 @@
     Object.assign(f!, { kind: 'box', was: x.name, name: x.name, as: x.as ? String(x.as) : '', out: d.ports.find((p) => p.role === 'lan' && p.network === x.name)?.name ?? '' })
   }
 
-  /** Fill in what others reported. Everything can still be changed. */
+  /** Fill in what the provider publishes. Everything can still be changed. */
   function start(label: string) {
     const x = drafts.find((o) => o.label === label && o.kind === f!.kind)
     if (!x) return
-    Object.assign(f!, { vlan: String(x.vlan), pbit: String(x.pbit), domains: x.domains ?? '', ...(x.addressing ? { addressing: x.addressing } : {}), ...(plain || f!.name ? {} : { name: x.name }), learn: (x.kind === 'voice' || x.kind === 'tv') && !f!.only })
+    // Networks typed by hand stay, those of another draft go.
+    const only = x.only ?? (drafts.some((o) => o.only === f!.only) ? '' : f!.only)
+    Object.assign(f!, { only, vlan: String(x.vlan), pbit: String(x.pbit), domains: x.domains ?? '', ...(x.addressing ? { addressing: x.addressing } : {}), ...(plain || f!.name ? {} : { name: x.name }), learn: (x.kind === 'voice' || x.kind === 'tv') && !only })
   }
   const isPbit = (s: string) => /^[0-7]$/.test(s.trim() || '0')
   const since = (name: string) => app.status?.lines.find((l) => l.name === name)?.up_since
