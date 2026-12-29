@@ -68,7 +68,8 @@ try:
     wait("pc2 is in the range", lambda: len(a := addresses("pc2")) == 1 and 100 <= int(a[0].split(".")[-1]) <= 200)
     dhcp.update(start="10.0.10.210", end="10.0.10.220"); apply("moved", conf)
     renew("pc2"); wait("pc2 is in the new range", lambda: len(a := addresses("pc2")) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220)
-    clear(reconnect=True); wait("pc is, too", lambda: len(a := addresses("pc")) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220)
+    # This turns off the port of pc2 for a moment as well, so wait for both.
+    clear(reconnect=True); wait("pc is, too, and pc2 is back", lambda: all(len(a := addresses(ns)) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220 for ns in ("pc", "pc2")))
     assert addresses("pc3") == ["10.0.10.30"]
 
     step("a device that is gone is forgotten, and its address is free")
