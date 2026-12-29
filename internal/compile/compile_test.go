@@ -97,6 +97,36 @@ func TestGroups(t *testing.T) {
 	}
 }
 
+func TestFixedAddresses(t *testing.T) {
+	c := load(t)
+	if strings.Contains(Ruleset(c), "table bridge") {
+		t.Error("a table for ports that nobody asked for")
+	}
+	a := netip.MustParseAddr("10.0.10.7")
+	c.Network("lan").DHCP.Fixed = []config.Fixed{{MAC: "02:00:00:00:00:0a", Address: a, Name: "Printer"}, {MAC: "02:00:00:00:00:0b", Address: a.Next(), Port: "lan1"}}
+	r := Ruleset(c)
+	if !strings.Contains(r, `ether saddr 02:00:00:00:00:0b iifname != { "lan1" } counter drop`) || strings.Contains(r, "02:00:00:00:00:0a") {
+		t.Error(r)
+	}
+	var k struct {
+		Dhcp4 struct {
+			Subnet4 []struct {
+				ID           int                 `json:"id"`
+				Renew        int                 `json:"renew-timer"`
+				Reservations []map[string]string `json:"reservations"`
+			} `json:"subnet4"`
+		}
+	}
+	if err := json.Unmarshal(kea(c), &k); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range k.Dhcp4.Subnet4 {
+		if s.Renew < 60 || s.Renew > 900 || (s.ID == c.Network("lan").VLAN) != (len(s.Reservations) == 2) {
+			t.Errorf("%+v", s)
+		}
+	}
+}
+
 func TestKea(t *testing.T) {
 	if !json.Valid(kea(load(t))) {
 		t.Error("not JSON")
