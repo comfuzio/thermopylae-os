@@ -2495,7 +2495,7 @@ test('warns about addresses a machine already routes, before the file is copied'
   await expect(card.getByText('The host has these itself: 203.0.113.33', { exact: false })).toBeVisible()
   await expect(card.getByText('that machine loses them: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
   // A more specific route inside the block stays with the old machine.
-  await expect(card.getByText('do not reach the router: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
+  await expect(card.getByText('this change never reaches them: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
   await expect(card.getByText('Routes in them are not shown here', { exact: false })).toBeVisible()
   // None of the pasted lines is removed from the new file.
   await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).toContainText('ip route add 192.0.2.7/32 dev vmbr9')

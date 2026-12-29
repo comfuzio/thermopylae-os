@@ -93,7 +93,7 @@
   {#if old.trim() && file}
     {#if file.uplink}<p class="small" role="status">{T.found(file.uplink.name, file.uplink.address, file.uplink.gateway)}{#if file.before} {T.foundBefore(file.before.name)}{/if}</p>{:else}<p class="note warn small">{T.noUplink}</p>{/if}
     {#if file.strange.length}<p class="note warn small">{T.strange(file.strange[0]!)}</p>{/if}
-    {#each file.badDev as b (b.line + b.dev)}<p class="note warn small">{file.included ? T.badRouteSource(b.dev, b.line) : T.badRoute(b.dev, b.line)}</p>{/each}
+    {#each file.badDev as b (b.line + b.dev)}<p class="note warn small">{b.kind === 'rule' ? T.badRule(b.dev, b.line) : file.included ? T.badRouteSource(b.dev, b.line) : T.badRoute(b.dev, b.line)}</p>{/each}
     {#if file.forwards.length && way === 'routed'}<div class="note warn small"><p>{T.forwards}</p><ul>{#each file.forwards as f (f)}<li class="mono">{f}</li>{/each}</ul></div>{/if}
   {:else if !old.trim()}
     <details><summary>{T.noFile}</summary><div class="three">

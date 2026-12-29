@@ -1,9 +1,9 @@
 // The page for new Proxmox servers. Everything happens here, in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatIP, parseIP } from './ip.js?b1a9906f'
-import { bridgeFor, changes, commands, inner, lanFor, parseKeep, plainFile, readFile, routed, subnet6, taken, trouble6 } from './proxmox.js?b1a9906f'
-import { checks, routers } from './routers.js?b1a9906f'
-import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?b1a9906f'
+import { formatIP, parseIP } from './ip.js?494e10fe'
+import { bridgeFor, changes, commands, inner, lanFor, parseKeep, plainFile, readFile, routed, subnet6, taken, trouble6 } from './proxmox.js?494e10fe'
+import { checks, routers } from './routers.js?494e10fe'
+import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6 } from './subnet.js?494e10fe'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, text, name) => { const e = document.createElement(tag); if (text) e.textContent = text; if (name) e.className = name; return e }
@@ -60,16 +60,18 @@ function draw() {
   say('strange', old && file?.strange.length ? `The start seems to be missing. Before the first “auto” or “iface” there is: ${file.strange[0]}` : '')
   show('forwards', !!old && way === 'routed' && !!file?.forwards.length); $('forwardlist').replaceChildren(...(file?.forwards ?? []).map((x) => el('li', x)))
   const bad = old && file?.badDev.length ? file.badDev : []
-  $('baddev').replaceChildren(...bad.map((b) => el('p', file.included
-    ? `This line sends to ${b.dev}, which is not in what you pasted. If an included file defines it, paste that too; otherwise this line fails each time the network starts: ${b.line}`
-    : `This line sends to ${b.dev}, which is no interface in the file, so it fails each time the network starts: ${b.line}`, 'note small')))
+  $('baddev').replaceChildren(...bad.map((b) => el('p', b.kind === 'rule'
+    ? `This firewall line uses ${b.dev}, which is no interface in the file. It matches nothing until ${b.dev} appears: ${b.line}`
+    : file.included
+      ? `This line sends to ${b.dev}, which is not in what you pasted. If an included file defines it, paste that too; otherwise this line fails each time the network starts: ${b.line}`
+      : `This line sends to ${b.dev}, which is no interface in the file, so it fails each time the network starts: ${b.line}`, 'note small')))
   const covered = (x) => { const l = parseBlocks(x).blocks[0]; return !l || found.blocks.some((y) => y.first <= l.first && l.last <= y.last) }
   const lost = (file?.before?.extras ?? []).filter((x) => !covered(x)), clash = file ? taken(file, extra(plan), found.six) : []
   const route = file ? routed(file, extra(plan)) : { lose: [], miss: [] }, onBridge = (l) => l.map((x) => x.bridge ? `${x.ip} on ${x.bridge}` : x.ip).join(', ')
   say('lost', lost.length ? `The host passes these on now, but they are not in your list: ${lost.join(', ')}. The new file takes them away. Do that only when your provider no longer sends them to this server: some block a server that sends such packets back.` : '')
   say('taken', clash.length ? `The host has these itself: ${clash.join(', ')}. Take them out of the file, or they do not reach the router.` : '')
-  say('inuse', route.lose.length ? `A machine already reaches these through a route in the file. The router takes them over, and that machine loses them: ${onBridge(route.lose)}. Move the machine behind the router, or give it another address.` : '')
-  say('miss', route.miss.length ? `These already have a more specific route in the file, so they stay with the machine there and do not reach the router: ${onBridge(route.miss)}. Take that route out when the machine no longer needs the address.` : '')
+  say('inuse', route.lose.length ? `A machine already reaches these through a route in the file. This change takes them over, and that machine loses them: ${onBridge(route.lose)}. Give it another address, or connect it to the new bridge.` : '')
+  say('miss', route.miss.length ? `These already have a more specific route in the file, so they stay with the machine there, and this change never reaches them: ${onBridge(route.miss)}. Take that route out when the machine no longer needs the address.` : '')
   say('included', old && file?.included && found.blocks.length ? 'This file pulls in others with “source”. Routes in them are not shown here. If a machine already uses one of your addresses, paste those files too.' : '')
   show('sharing', way === 'routed'); show('keeping', share); say('badkeep', ports.wrong.length ? `Not a port: ${ports.wrong.join(', ')}` : ''); show('nokeep', !ports.keep.tcp.length)
   say('wrong', found.wrong.length ? `Not an IPv4 address or a subnet of /20 to /32: ${found.wrong.join(', ')}` : '')

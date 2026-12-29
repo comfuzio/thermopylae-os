@@ -212,12 +212,33 @@ describe('routes the host already adds to a machine', () => {
   it('notes an "up" line whose dev is no interface in the file', () => {
     const f = readFile(base)!
     expect(f.badDev).toEqual([
-      { line: 'up route add -host 203.0.113.42 dev vmbr5', dev: 'vmbr5' },
-      { line: 'post-up ip route add 192.168.0.0/16 via 192.168.1.1 dev vmbr4000', dev: 'vmbr4000' },
+      { line: 'up route add -host 203.0.113.42 dev vmbr5', dev: 'vmbr5', kind: 'route' },
+      { line: 'post-up ip route add 192.168.0.0/16 via 192.168.1.1 dev vmbr4000', dev: 'vmbr4000', kind: 'route' },
     ])
     // enp0s31f6 and vmbr0/vmbr1 are in the file, so -o enp0s31f6 and their routes are fine.
     expect(readFile(pve)!.badDev).toEqual([])
     expect(readFile(card)!.badDev).toEqual([])
+  })
+  it('reads more route forms: ip -4, a full path, and after && or ;', () => {
+    const one = (cmd: string) => readFile(
+      'auto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n\t' + cmd + '\n')!
+    for (const cmd of [
+      'up ip -4 route add 203.0.113.60/32 dev vmbr0',
+      'up /sbin/ip route add 203.0.113.60/32 dev vmbr0',
+      'up /usr/sbin/route add -host 203.0.113.60 dev vmbr0',
+      'up sysctl -w net.ipv4.ip_forward=1 && ip route add 203.0.113.60/32 dev vmbr0',
+      'post-up ip link add dummy0 type dummy ; ip route add 203.0.113.60/32 dev vmbr0',
+    ]) expect(routed(one(cmd), ['203.0.113.60/32'])).toEqual({ lose: [{ ip: '203.0.113.60', bridge: 'vmbr0' }], miss: [] })
+    // "ip -6" is left out.
+    expect(one('up ip -6 route add 2001:db8::/64 dev vmbr0').routes).toEqual([])
+  })
+  it('a device the file makes itself is no fault; a firewall -o is softer than a route dev', () => {
+    const made = readFile('auto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n' +
+      '\tpost-up ip link add dummy0 type dummy; ip addr add 10.9.0.1/24 dev dummy0\n' +
+      '\tpost-up iptables -t nat -A POSTROUTING -o wt0 -j MASQUERADE\n' +
+      '\tpost-up iptables -t nat -A POSTROUTING -o fwbr+ -j MASQUERADE\n')!
+    // dummy0 is created here, fwbr+ is a wildcard: neither is flagged. wt0 is, as a rule (not "fails").
+    expect(made.badDev).toEqual([{ line: 'post-up iptables -t nat -A POSTROUTING -o wt0 -j MASQUERADE', dev: 'wt0', kind: 'rule' }])
   })
   it('sees files pulled in with "source"', () => {
     expect(readFile(base)!.included).toBe(true)
@@ -237,5 +258,30 @@ describe('routes the host already adds to a machine', () => {
     expect(routed(f, ['192.168.0.0/16'])).toEqual({ lose: [], miss: [] })
     // The host's own subnet route in the standard file is a gateway route, so nothing is flagged.
     expect(routed(readFile(card)!, ['198.51.100.0/26'])).toEqual({ lose: [], miss: [] })
+  })
+  const withRoutes = (...cmds: string[]) => readFile(
+    'auto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n' +
+    cmds.map((c) => '\t' + c + '\n').join(''))!
+  it('warns for one address out of a broader routed block', () => {
+    const f = withRoutes('up ip route add 203.0.113.72/29 dev vmbr0')
+    expect(routed(f, ['203.0.113.79/32'])).toEqual({ lose: [{ ip: '203.0.113.79', bridge: 'vmbr0' }], miss: [] })
+    // Listed once, even when the file has both the /29 and the exact /32.
+    const g = withRoutes('up ip route add 203.0.113.72/29 dev vmbr0', 'up ip route add 203.0.113.79/32 dev vmbr0')
+    expect(routed(g, ['203.0.113.79/32'])).toEqual({ lose: [{ ip: '203.0.113.79', bridge: 'vmbr0' }], miss: [] })
+  })
+  it('a broad route to the uplink card (no bridge) is not a machine', () => {
+    const f = readFile('auto eno1\niface eno1 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n' +
+      '\tup ip route add 203.0.113.72/29 dev eno1\n')!
+    expect(f.uplink).toMatchObject({ name: 'eno1', bridge: false })
+    expect(routed(f, ['203.0.113.79/32'])).toEqual({ lose: [], miss: [] })
+  })
+  it('does not put a missed address into lose as well, and joins what remains', () => {
+    const f = withRoutes('up ip route add 203.0.113.72/29 dev vmbr0',
+      ...[0, 1, 2, 3, 4, 5, 6].map((n) => `up ip route add 203.0.113.${72 + n}/32 dev vmbr0`))
+    // .72–.78 keep their own /32 route (miss); only .79 is left to the /29, and is taken over (lose).
+    expect(routed(f, ['203.0.113.72/29'])).toEqual({
+      lose: [{ ip: '203.0.113.79', bridge: 'vmbr0' }],
+      miss: [{ ip: '203.0.113.72/30, 203.0.113.76/31, 203.0.113.78', bridge: 'vmbr0' }],
+    })
   })
 })

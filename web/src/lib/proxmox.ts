@@ -26,9 +26,10 @@ export interface NetFile {
   /** Addresses the host already routes to a machine, with their bridge: up/post-up
    * lines with "ip route add/replace", "ip r a" or "route add". Not the tool's own. */
   routes: Route[]
-  /** up/post-up lines that send to a "dev X" or "-o X" that is no interface in the
-   * file, so they fail at each start. */
-  badDev: { line: string; dev: string }[]
+  /** up/post-up lines that name an interface the file does not have: a route to a
+   * "dev X" (kind "route", fails at each start) or a firewall rule with "-o X" (kind
+   * "rule", matches nothing until X appears). Not a device the file makes itself. */
+  badDev: { line: string; dev: string; kind: 'route' | 'rule' }[]
   /** The file pulls in others with "source" or "source-directory", so what they hold
    * is not seen here. */
   included: boolean
@@ -49,22 +50,49 @@ interface Stanza { head: string[]; at: number; end: number }
 // Only lines that run at start count: "down" lines take routes away again.
 const upLine = /^\s*(?:up|pre-up|post-up)\s+(.*\S)\s*$/
 const bitsOfMask = (m: string) => { const n = parseIP(m); if (n === null) return null; const inv = 2 ** 32 - n; return Number.isInteger(Math.log2(inv)) ? 32 - Math.log2(inv) : null }
-/** One "ip route add/replace …" or "route add …" line to a prefix, or null. The IPv6
- * forms ("ip -6 route …") are left out: they are not handled here. */
+// "a && b", "a || b" and "a ; b" are two commands, not one.
+const subCommands = (cmd: string) => cmd.split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)
+const prog = (cmd: string) => (cmd.split(/\s+/)[0] ?? '').replace(/^.*\//, '')
+/** One "ip route add/replace …" or "route add …" command to a prefix, or null. A full
+ * path ("/sbin/ip"), the "-4" family and "ip r a" are taken; the IPv6 forms ("ip -6
+ * route …") are left out, as they are not handled here. */
 function parseRoute(cmd: string): Route | null {
   const w = cmd.replace(/\s+#.*$/, '').split(/\s+/)
-  let dest = '', bits: number | null = null, gateway = false, bridge = ''
-  if (w[0] === 'ip' && /^(route|ro|r)$/.test(w[1] ?? '') && /^(add|a|append|replace|change)$/.test(w[2] ?? '')) {
-    dest = w[3] ?? ''
-    for (let i = 4; i < w.length; i++) { if (w[i] === 'via') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
-  } else if (w[0] === 'route' && w[1] === 'add') {
-    let i = 2
+  let dest = '', bits: number | null = null, gateway = false, bridge = '', i: number
+  if (prog(cmd) === 'ip') {
+    let j = 1
+    if (w[1] === '-6') return null
+    if (w[1] === '-4') j = 2
+    if (!/^(route|ro|r)$/.test(w[j] ?? '') || !/^(add|a|append|replace|change)$/.test(w[j + 1] ?? '')) return null
+    dest = w[j + 2] ?? ''
+    for (i = j + 3; i < w.length; i++) { if (w[i] === 'via') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else if (prog(cmd) === 'route' && w[1] === 'add') {
+    i = 2
     if (w[i] === '-host') { bits = 32; i++ } else if (w[i] === '-net') i++
     dest = w[i] ?? ''; i++
     for (; i < w.length; i++) { if (w[i] === 'netmask') bits = bitsOfMask(w[i + 1] ?? ''); else if (w[i] === 'gw') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
   } else return null
   const p = parsePrefix(dest.includes('/') ? dest : `${dest}/${bits ?? 32}`)
   return p ? { ...p, bridge, gateway } : null
+}
+/** A set of addresses as the fewest subnets, each the start and a length: a single
+ * address as itself, a whole block as "203.0.113.72/30". */
+function asBlocks(ns: number[]): string[] {
+  const s = [...new Set(ns)].sort((a, b) => a - b), out: string[] = []
+  let i = 0
+  while (i < s.length) {
+    const first = s[i]!
+    let last = first
+    while (i + 1 < s.length && s[i + 1] === last + 1) { i++; last = s[i]! }
+    for (let a = first; a <= last;) {
+      let size = 1
+      while (a % (size * 2) === 0 && a + size * 2 - 1 <= last) size *= 2
+      out.push(size === 1 ? formatIP(a) : `${formatIP(a)}/${32 - Math.log2(size)}`)
+      a += size
+    }
+    i++
+  }
+  return out
 }
 
 function stanzas(lines: string[]): Stanza[] {
@@ -129,15 +157,19 @@ export function readFile(text: string): NetFile | null {
     }
   }
   const routes: Route[] = [], badDev: NetFile['badDev'] = [], known = new Set(names)
+  // Devices the file makes itself (e.g. "ip link add dummy0 type dummy") are no fault.
+  for (const l of lines) { const m = upLine.exec(l); if (m) for (const a of m[1]!.matchAll(/\bip\s+(?:-\S+\s+)?link\s+add\s+(?:link\s+\S+\s+)?(?:name\s+)?(\S+)/g)) known.add(a[1]!) }
+  const note = (line: string, dev: string, kind: 'route' | 'rule') => { if (!known.has(dev) && !badDev.some((b) => b.line === line && b.dev === dev)) badDev.push({ line, dev, kind }) }
   for (const l of lines) {
     if (ours.test(l)) continue
     const m = upLine.exec(l)
     if (!m) continue
-    const r = parseRoute(m[1]!)
-    if (r) routes.push(r)
-    for (const d of [...m[1]!.matchAll(/\bdev\s+(\S+)/g), ...m[1]!.matchAll(/(?:^|\s)-o\s+(\S+)/g)]) {
-      const dev = d[1]!, line = l.trim()
-      if (!known.has(dev) && !badDev.some((b) => b.line === line && b.dev === dev)) badDev.push({ line, dev })
+    const line = l.trim()
+    for (const sub of subCommands(m[1]!.replace(/\s+#.*$/, ''))) {
+      const r = parseRoute(sub)
+      if (r) { routes.push(r); if (r.bridge) note(line, r.bridge, 'route'); continue }
+      // iptables accepts an "-o" interface that is not there yet; the wildcard "fwbr+" always does.
+      if (/^(ip6?tables|nft)$/.test(prog(sub))) for (const d of sub.matchAll(/(?:^|\s)-o\s+(\S+)/g)) if (!d[1]!.endsWith('+')) note(line, d[1]!, 'rule')
     }
   }
   const included = lines.some((l) => /^\s*source(-directory)?\s+\S/.test(l) && !l.trimStart().startsWith('#'))
@@ -288,21 +320,31 @@ export const taken = (f: NetFile, extras: string[], six = '') => {
   return [...sixes, ...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
 }
 /** Addresses a machine already reaches through a route in the file that fall in what
- * you would send to the router. lose: our route takes the address over, so the machine
- * there stops getting it. miss: a route in the file is more specific, so it stays with
- * the machine there and never reaches the router. Gateway routes and the host's own
- * address are left out. */
+ * you would send to the router. Each address is weighed on its own against the most
+ * specific route the file has for it. lose: our route is as specific or more, so it
+ * takes the address over and the machine there stops getting it. miss: the file has a
+ * more specific route, so the address stays with the machine there and the new setup
+ * never gets it. Gateway routes (a via/gw next hop), a broad route to the uplink card
+ * when that is not a bridge, and the host's own address are not machines, and are left
+ * out. The addresses are joined into the fewest subnets. */
 export function routed(f: NetFile, extras: string[]): { lose: { ip: string; bridge: string }[]; miss: { ip: string; bridge: string }[] } {
   const blocks = extras.map((x) => parsePrefix(x)).filter((x): x is Prefix => x !== null)
-  const lose: { ip: string; bridge: string }[] = [], miss: { ip: string; bridge: string }[] = []
-  for (const r of f.routes) {
-    if (r.gateway) continue
-    const b = blocks.find((x) => x.first <= r.first && r.last <= x.last)
-    if (!b || formatIP(r.ip) === f.uplink?.address) continue
-    const ip = r.bits === 32 ? formatIP(r.ip) : `${formatIP(r.first)}/${r.bits}`
-    ;(r.bits > b.bits ? miss : lose).push({ ip, bridge: r.bridge })
+  // A route that points at a machine, not at a gateway or at the uplink network card.
+  const real = f.routes.filter((r) => !r.gateway && !(r.bridge === f.uplink?.name && !f.uplink?.bridge))
+  const loseBy = new Map<string, number[]>(), missBy = new Map<string, number[]>()
+  for (const b of blocks) {
+    if (!real.some((r) => r.first <= b.last && b.first <= r.last)) continue
+    for (let a = b.first; a <= b.last; a++) {
+      if (formatIP(a) === f.uplink?.address) continue
+      let best: Route | null = null
+      for (const r of real) if (a >= r.first && a <= r.last && (!best || r.bits > best.bits)) best = r
+      if (!best) continue
+      const map = best.bits > b.bits ? missBy : loseBy
+      map.set(best.bridge, [...(map.get(best.bridge) ?? []), a])
+    }
   }
-  return { lose, miss }
+  const out = (m: Map<string, number[]>) => [...m].map(([bridge, ns]) => ({ ip: asBlocks(ns).join(', '), bridge }))
+  return { lose: out(loseBy), miss: out(missBy) }
 }
 /** A plain file, for a server that is not there yet. */
 export const plainFile = (port: string, address: string, gateway: string) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`
