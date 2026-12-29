@@ -188,7 +188,7 @@ def test_broken():
             print(finished(vm)); print("failed units:", vm.run("systemctl --failed --plain --no-legend; true"))
             assert vm.run(PEOPLE) == "", "an account came out of broken data"
             network_untouched(vm); assert "thermopylae" in vm.run("hostname; true") or vm.run("hostname").isalnum(), vm.run("hostname")
-            assert vm.run("systemctl is-active thermo-netd thermo-api postgresql").split() == ["active"] * 3
+            assert vm.run("systemctl is-active thermo-netd thermo-api").split() == ["active"] * 2
             assert vm.run("cat /etc/sudoers.d/* 2>/dev/null; true") == "" and vm.run("cat ~root/.ssh/authorized_keys 2>/dev/null; true") == ""
             off(vm); vm = start("broken", extra, fresh=False); assert vm.wait_booted() == "running", vm.run("systemctl --failed")
         finally: vm.kill()

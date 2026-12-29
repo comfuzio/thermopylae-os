@@ -116,6 +116,8 @@ Shaping is off by default above 2.5 Gbit/s. The 40G and 100G ports are supported
 
 ## 4. PostgreSQL profile
 
+**Removed on 2026-12-29:** the configuration lives in files, and nothing ever used the database. What this document says about PostgreSQL is history.
+
 **PostgreSQL 18** (18.7). PostgreSQL 19 was released on 2026-11-19, which is too recent for an appliance. Both majors will ship side by side when we migrate.
 
 ```ini

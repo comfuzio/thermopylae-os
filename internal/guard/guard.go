@@ -1,5 +1,5 @@
 // Package guard is the dead-man's switch: a configuration that nobody confirms
-// in time is undone. It depends on neither the database nor the web interface.
+// in time is undone. It does not depend on the web interface.
 // See Phase 2, section 7. SPDX-License-Identifier: AGPL-3.0-or-later
 package guard
 

@@ -288,7 +288,6 @@ To try it without building an image, run it in Docker: see [docker/README.md](do
 ```
 bash build/in-container.sh bash tests/lint.sh
 bash build/in-container.sh go test ./...
-bash build/in-container.sh bash tests/db/run.sh
 bash build/in-container.sh bash tests/vm/run-all.sh
 ```
 
@@ -316,8 +315,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `docker/` | The router as a container |
 | `server/updates/` | The update server, and how releases are published |
 | `server/host/`, `server/site/` | The project's own server, and the website |
-| `db/` | Database schema |
-| `tests/` | Database, network and VM tests |
+| `tests/` | Network and VM tests |
 
 ## Signing keys
 
@@ -336,7 +334,6 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - Dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
 - IPv6: the firewall refuses every new connection from the internet to your networks, and has no rules yet to allow one. A fixed IPv6 subnet was tested with a simulated provider and with the network tools of Proxmox VE, not at a real provider. There is no DHCPv6 server in your networks.
 - Containers: no IPv6 in their network yet, and images are not updated by themselves. The VM test makes its own image; pulling from a registry was not tried in a test.
-- The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
 - `thermo etc reset` does not exist yet.
 - arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).

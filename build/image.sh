@@ -28,8 +28,8 @@ source=$(mktemp)
 tar --sort=name --owner=0 --group=0 --numeric-owner --transform "s|^\.|thermopylae-os-$version|" --exclude=./.git --exclude=./image/staged \
   --exclude=./web/node_modules --exclude=./web/dist --exclude=./out --exclude=./rpms --exclude=./dist --exclude=./unsigned --exclude=./sources -czf "$source" .
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
-rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
-cp "$public/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+rm -rf image/staged; mkdir -p image/staged/{verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
+cp "$public/import-pubring.pgp" image/staged/
 bash build/package-certs "$public/generation.json" "$chain" image/staged/verity.d
 cp "$public/generation.json" image/staged/keys/; jq -s '.[0] // {statements: []}' "$chain" > image/staged/keys/chain.json
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo

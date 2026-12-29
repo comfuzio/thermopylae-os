@@ -38,7 +38,6 @@ services:
       # container-start adds bridge-nf-call-*=0 where the host has br_netfilter.
     volumes:
       - state:/var/lib/thermopylae
-      - pgsql:/var/lib/pgsql
       # Used once, while the router has no configuration. Leave it out to
       # answer the setup questions instead: docker exec -it <container> thermo setup
       - ./router.json:/etc/thermopylae/router.json:ro
@@ -81,4 +80,3 @@ networks:
 
 volumes:
   state:
-  pgsql:

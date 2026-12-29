@@ -72,6 +72,10 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <li>Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.</li>
 <li>Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.</li>
 </ul>
+<h3>Removed</h3>
+<ul>
+<li>The database PostgreSQL. Nothing used it: your settings always lived in files. The router needs about 30 MB less memory and starts one service less, and an update can no longer fail because of it. Its old, empty data of about 50 MB stays on the disk, so that going back to 0.2.0 works.</li>
+</ul>
 </div>
 </section>
 <section id="v0.2.0">

@@ -112,7 +112,7 @@ try:
         print("back on", version(), ukis())
         assert version() == "0.1.1" and f"thermopylae-os_{bad}+0-3.efi" in ukis()
         assert vm.run("cat /etc/keep") == "keep"; packaged()
-        vm.run("systemctl is-active thermo-health postgresql")
+        vm.run("systemctl is-active thermo-health")
         wait_system("failed", bad); wait_wan(vm)
         txt = vm.run("thermo update"); print(txt)
         assert f"Version {bad} did not start" in txt and "nothing newer" in txt, "a version that failed here must not be offered again"

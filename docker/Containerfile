@@ -22,12 +22,12 @@ COPY web ./
 RUN npm run build
 
 FROM registry.fedoraproject.org/fedora:45
-# The network and database part of image/mkosi.conf. No kernel, boot loader,
+# The network part of image/mkosi.conf. No kernel, boot loader,
 # updater, cloud-init or Docker: the host provides those.
 RUN dnf -y install --setopt=install_weak_deps=False \
       systemd dbus-broker sudo less vim-minimal jq curl shadow-utils procps-ng radvd \
       iproute iproute-tc nftables conntrack-tools iputils ethtool tcpdump wireguard-tools \
-      unbound kea dhcpcd postgresql-server postgresql-contrib \
+      unbound kea dhcpcd \
  && dnf clean all && rm -rf /var/cache/dnf /var/log/*
 
 # Files from the OS image, unchanged, so both editions run the same thing.
@@ -44,7 +44,6 @@ COPY image/mkosi.extra/usr/lib/sysusers.d/thermopylae.conf /usr/lib/sysusers.d/
 COPY image/mkosi.extra/usr/lib/systemd/system/thermo-*.service \
      image/mkosi.extra/usr/lib/systemd/system/thermo-*.timer \
      image/mkosi.extra/usr/lib/systemd/system/thermo-*.socket /usr/lib/systemd/system/
-COPY db/migrations/ /usr/share/thermopylae/migrations/
 COPY --from=build /thermo /usr/bin/thermo
 COPY --from=web /src/dist/ /usr/share/thermopylae/web/
 
@@ -78,8 +77,8 @@ RUN chmod 755 /usr/libexec/thermopylae/* /usr/bin/thermo \
  && sed -i 's/^NAME=.*/NAME="thermopylae-os (container)"/; s/^PRETTY_NAME=.*/PRETTY_NAME="thermopylae-os (container)"/' /usr/lib/os-release
 
 ENV container=docker
-# Configuration, generations and the database. Keep it in a volume.
-VOLUME ["/var/lib/thermopylae", "/var/lib/pgsql"]
+# Configuration and generations. Keep them in a volume.
+VOLUME ["/var/lib/thermopylae"]
 STOPSIGNAL SIGRTMIN+3
 HEALTHCHECK --interval=15s --timeout=40s --start-period=90s CMD ["/usr/bin/thermo", "health"]
 ENTRYPOINT ["/usr/libexec/thermopylae/container-start"]
