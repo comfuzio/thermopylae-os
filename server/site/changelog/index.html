@@ -80,6 +80,7 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <li>Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.</li>
 <li>Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.</li>
 <li><b>Going back from a later version to this one:</b> the router now looks through all stored configurations, up to 50, for one that it understands. Before, it stopped after four, and then no network worked.</li>
+<li>A lease file damaged by a power cut no longer keeps the DHCP server from starting. The router puts it aside and keeps every address that can still be read.</li>
 </ul>
 <h3>Removed</h3>
 <ul>

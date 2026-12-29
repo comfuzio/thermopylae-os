@@ -95,6 +95,9 @@ try:
     step("it survives a broken lease file and a restart")
     vm.run("systemctl stop thermo-dhcp; printf '10.0.10.2' >> /var/lib/kea/kea-leases4.csv; systemctl start thermo-dhcp")
     assert vm.run("systemctl is-active thermo-dhcp").strip().endswith("active")
+    L = "/var/lib/kea/kea-leases4.csv"
+    vm.run(f"systemctl stop thermo-dhcp; (head -c 4096 /dev/zero; echo; tail -n +2 {L}) > /root/l; cat /root/l > {L}; head -c 4096 /dev/zero > {L}.2; chown kea: {L}.2; systemctl start thermo-dhcp", timeout=60)
+    print(vm.run("journalctl -u thermo-dhcp --no-pager -o cat | grep damaged; ls -l /var/lib/kea")); assert vm.run(f"head -c 15 {L}") == "address,hwaddr," and vm.run(f"grep -c ^10.0.10 {L}").strip() != "0"
     clear(mac=MAC["pc"], reconnect=True); time.sleep(6); has("pc", gone)
     log = vm.run("journalctl -u thermo-dhcp -u thermo-netd --no-pager -o cat | grep -v '^{' | tail -60"); print(log); assert "panic" not in log
     print("DHCP TEST PASSED")

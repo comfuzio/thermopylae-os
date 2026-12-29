@@ -24,5 +24,6 @@ Fixed:
 - Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.
 - Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.
 - Going back from a later version to this one: the router now looks through all stored configurations, up to 50, for one that it understands. Before, it stopped after four, and then no network worked.
+- A lease file damaged by a power cut no longer keeps the DHCP server from starting. The router puts it aside and keeps every address that can still be read.
 Removed:
 - The database PostgreSQL. Nothing used it: your settings always lived in files. The router needs about 30 MB less memory and starts one service less, and an update can no longer fail because of it. Its old, empty data of about 50 MB stays on the disk, so that going back to 0.2.0 works.
