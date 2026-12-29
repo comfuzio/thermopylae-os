@@ -102,16 +102,16 @@ func Files() ([]string, error) {
 }
 
 // forget returns the leases that stay, and the records that end the others, as
-// the server itself writes them: with a lifetime of 0.
+// the server itself writes them: with a lifetime of 0, so they end when they began.
 func forget(leases []Lease, columns []string, w Wish) (stay []Lease, records string) {
-	i := slices.Index(columns, "valid_lifetime")
+	i, e := slices.Index(columns, "valid_lifetime"), slices.Index(columns, "expire")
 	for _, l := range leases {
-		if i < 0 || !slices.Contains(w.Addresses, l.Address) || l.Start.After(w.At) || len(l.fields) != len(columns) {
+		if i < 0 || e < 0 || !slices.Contains(w.Addresses, l.Address) || l.Start.After(w.At) || len(l.fields) != len(columns) {
 			stay = append(stay, l)
 			continue
 		}
 		f := slices.Clone(l.fields)
-		f[i] = "0"
+		f[i], f[e] = "0", strconv.FormatInt(l.Start.Unix(), 10)
 		records += strings.Join(f, ",") + "\n"
 	}
 	return stay, records

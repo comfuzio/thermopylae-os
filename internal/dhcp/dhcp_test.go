@@ -87,6 +87,9 @@ func TestForget(t *testing.T) {
 	if len(stay) != 2 || strings.Count(records, "\n") != 1 || !strings.HasPrefix(records, "10.0.10.100,") {
 		t.Fatal(stay, records)
 	}
+	if want := fmt.Sprint(leases[0].Start.Unix()); !strings.Contains(records, ",0,"+want+",") {
+		t.Errorf("%s ends later than it began, %s", records, want) // the list of devices goes by the end
+	}
 	if again := Current(now, text+records); len(again) != 2 || again[0].MAC != "02:00:00:00:00:0b" {
 		t.Error(again)
 	}

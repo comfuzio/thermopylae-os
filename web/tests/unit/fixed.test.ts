@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { complete, renameExit, type Draft } from '../../src/lib/edit.ts'
-import { alsoAt, awayFrom, freeOutside, holder, parseMAC, problems, removeFixed, setFixed, willBe } from '../../src/lib/fixed.ts'
+import { alsoAt, awayFrom, freeOutside, holder, named, parseMAC, problems, removeFixed, setFixed, willBe } from '../../src/lib/fixed.ts'
 import type { Client, Config } from '../../src/lib/types.ts'
 
 const A = '02:00:00:00:00:0a', B = '02:00:00:00:00:0b'
@@ -46,6 +46,8 @@ describe('fixed addresses', () => {
     expect(willBe(n, b, [a, b])).toBe('')
     expect(willBe(n, a, [a, client(A, '10.0.10.2')])).toBe('')
     expect(awayFrom(n, [b])).toHaveLength(1)
+    n.dhcp!.fixed![0]!.name = 'Printer'
+    expect(named([a, b], d.networks).map((c) => c.hostname)).toEqual(['Printer', ''])
     expect(awayFrom(n, [a])).toHaveLength(0)
     expect(alsoAt([a, b, client(B, '10.0.10.9'), client('02:00:00:00:00:0c', '10.0.10.8', 'lan2')], 'lan1', A)).toBe(1)
   })

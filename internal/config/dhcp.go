@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"unicode/utf8"
 )
 
 // Fixed is a device that always gets the same address.
@@ -67,7 +68,7 @@ func (c *Config) validateFixed() (errs []error) {
 				bad("network %s: two devices have the fixed address %s", n.Name, f.Address)
 			}
 			used[f.Address] = true
-			if len(f.Name) > 64 || slices.ContainsFunc([]rune(f.Name), func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			if utf8.RuneCountInString(f.Name) > 64 || slices.ContainsFunc([]rune(f.Name), func(r rune) bool { return r < ' ' || r == 0x7f }) {
 				bad("network %s: the name of %s is not valid, or longer than 64 characters", n.Name, f.MAC)
 			}
 			if f.Port != "" && !slices.ContainsFunc(c.Ports, func(p Port) bool { return p.Name == f.Port && p.Carries(n.Name) }) {

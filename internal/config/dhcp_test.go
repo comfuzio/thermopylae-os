@@ -20,7 +20,7 @@ func TestFixed(t *testing.T) {
 			port = p.Name
 		}
 	}
-	set(c, Fixed{a, free, "Printer", port}, Fixed{b, n.DHCP.Start, "", port})
+	set(c, Fixed{a, free, strings.Repeat("ε", 64), port}, Fixed{b, n.DHCP.Start, "", port})
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}

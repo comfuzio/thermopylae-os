@@ -5,6 +5,7 @@ package netd
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/netip"
 	"os/exec"
@@ -33,8 +34,10 @@ type DHCPDone struct {
 	Ports     []string `json:"ports"` // being reconnected
 }
 
-// portOff is long enough for a device to notice.
-const portOff = 3 * time.Second
+const (
+	portOff = 3 * time.Second  // long enough for a device to notice
+	settled = 10 * time.Second // until most have an address again
+)
 
 func (d *Daemon) ClearDHCP(w DHCPWish) (*DHCPDone, error) {
 	d.mu.Lock()
@@ -72,12 +75,21 @@ func (d *Daemon) ClearDHCP(w DHCPWish) (*DHCPDone, error) {
 				return nil, err
 			}
 		}
+		forgetNeighbours(n.Dev())
 		d.news.add("info", "Addresses of %s: %d device(s) that are not here now were forgotten", n.Name, len(gone))
 	}
 	if len(done.Ports) > 0 {
-		go d.reconnect(done.Ports)
+		go d.askAgain(n.Name, done.Ports)
 	}
 	return done, nil
+}
+
+// forgetNeighbours: else a device that moved shows up with both addresses for a
+// while. The router finds those that are here again when it needs them.
+func forgetNeighbours(dev string) {
+	if _, err := run("", "ip", "-4", "neigh", "flush", "dev", dev); err != nil {
+		log.Print(err)
+	}
 }
 
 // absent are the leases of a network whose device the router does not see at a port.
@@ -121,15 +133,68 @@ func devicePorts() (map[string][]string, error) {
 	return out, nil
 }
 
-// reconnect lets the answer to whoever asked for it go out first. Nothing else
-// changes the ports meanwhile.
-func (d *Daemon) reconnect(ports []string) {
+// askAgain lets the answer to whoever asked for it go out first. If two devices
+// change places, one of them asks while the other still has its address, and gets
+// another one: so it asks once more when the address is free.
+func (d *Daemon) askAgain(network string, ports []string) {
 	time.Sleep(time.Second)
+	for range 3 {
+		start := time.Now().Truncate(time.Second)
+		d.reconnect(network, ports)
+		time.Sleep(settled)
+		texts, err := dhcp.Files()
+		at, err1 := devicePorts()
+		if err := errors.Join(err, err1); err != nil {
+			log.Print(err)
+			return
+		}
+		d.mu.Lock()
+		var n *config.Network
+		ports = nil
+		if d.cfg != nil {
+			n = d.cfg.Network(network)
+		}
+		if n != nil && n.DHCP != nil {
+			for _, mac := range tooEarly(n, dhcp.Current(time.Now(), texts...), start) {
+				for _, p := range portsToReconnect(d.cfg, n, mac, at) {
+					if !slices.Contains(ports, p) {
+						ports = append(ports, p)
+					}
+				}
+			}
+		}
+		d.mu.Unlock()
+		if len(ports) == 0 {
+			return
+		}
+	}
+}
+
+// tooEarly are the devices that asked since then, but whose fixed address was
+// not free yet, and is now. Those that did not ask do not notice their port.
+func tooEarly(n *config.Network, leases []dhcp.Lease, since time.Time) (out []string) {
+	for _, f := range n.DHCP.Fixed {
+		taken := slices.ContainsFunc(leases, func(l dhcp.Lease) bool { return l.Address == f.Address })
+		asked := slices.ContainsFunc(leases, func(l dhcp.Lease) bool {
+			return l.MAC == f.MAC && n.Address.Masked().Contains(l.Address) && !l.Start.Before(since)
+		})
+		if asked && !taken {
+			out = append(out, f.MAC)
+		}
+	}
+	return out
+}
+
+// reconnect: nothing else changes the ports meanwhile.
+func (d *Daemon) reconnect(network string, ports []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.cfg == nil || d.cfg.Network(network) == nil {
+		return // it was changed just now
+	}
 	still := []string{}
 	for _, p := range ports {
-		if d.cfg != nil && slices.ContainsFunc(d.cfg.Ports, func(x config.Port) bool { return x.Name == p && (x.Role == "lan" || x.Role == "trunk") }) {
+		if slices.ContainsFunc(d.cfg.Ports, func(x config.Port) bool { return x.Name == p && (x.Role == "lan" || x.Role == "trunk") }) {
 			still = append(still, p)
 		}
 	}
@@ -141,6 +206,7 @@ func (d *Daemon) reconnect(ports []string) {
 		}
 		if state == "down" {
 			time.Sleep(portOff)
+			forgetNeighbours(d.cfg.Network(network).Dev())
 			for _, p := range still { // this is no loose cable
 				if x := d.cables[p]; x != nil {
 					x.downs = sysInt(p, "carrier_down_count")

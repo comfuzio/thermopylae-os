@@ -388,7 +388,7 @@ func runNetd([]string) error {
 	})
 	rpc.ServeAPI(rpc.NetdAPI, func(op string, decode func(any) error) (any, error) {
 		switch op {
-		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set", "speed-server", "speed-server-set":
+		case "status", "check", "prepare", "peer-file", "services", "service", "statistics-clear", "emergency", "dns", "dns-pause", "dns-update", "countries", "country", "countries-update", "subnets", "tftp", "tftp-set", "speed-server", "speed-server-set", "dhcp-clear":
 			return serve(op, decode)
 		case "config":
 			var gen int

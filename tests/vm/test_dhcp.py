@@ -61,6 +61,7 @@ try:
     dhcp["fixed"] = fixed(pc="10.0.10.150", pc2="10.0.10.20", pc3="10.0.10.30"); apply("places", conf)
     clear(clear=True, reconnect=True)
     has("pc", "10.0.10.150", 60); has("pc2", "10.0.10.20", 60)
+    assert addresses("pc3") == ["10.0.10.30"]
 
     step("no longer fixed: back to the range; and the range moves away from everybody")
     dhcp["fixed"] = fixed(pc3="10.0.10.30"); apply("free", conf); clear(clear=True, reconnect=True)
@@ -72,7 +73,11 @@ try:
 
     step("a device that is gone is forgotten, and its address is free")
     gone = addresses("pc2")[0]; vm.run("systemctl stop dh-pc2; ip -n pc2 link set eth0 down; sleep 1")
+    lab.wait("its port is seen as empty", lambda: MAC["pc2"] not in vm.run("bridge fdb show br br0"), 10)
     assert clear(clear=True)["forgotten"] >= 1 and clear(clear=True)["forgotten"] == 0
+    assert MAC["pc2"] not in vm.run("ip -4 neigh show dev br0.10")
+    now = int(vm.run("date +%s").split()[-1]); last = [l.split(",") for l in leases().splitlines() if l.startswith(gone + ",")][-1]
+    assert int(last[4]) <= now, "the list of devices must not show it any more"
     dhcp["fixed"] = fixed(pc=gone, pc3="10.0.10.30"); apply("reuse", conf); clear(mac=MAC["pc"], reconnect=True); has("pc", gone)
     vm.run("ip -n pc2 link set eth0 up; ip -n pc2 addr flush dev eth0"); client("pc2")
     wait("pc2 has another one", lambda: len(a := addresses("pc2")) == 1 and a[0] != gone and a[0].startswith("10.0.10.2"))

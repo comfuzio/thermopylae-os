@@ -15,6 +15,8 @@ export function parseMAC(s: string): string | null {
 }
 
 export const fixedFor = (n: Network | undefined, mac: string): Fixed | undefined => n?.dhcp?.fixed?.find((f) => f.mac === mac)
+/** Devices with the names you gave them, instead of those they gave themselves. */
+export const named = (clients: Client[], networks: Network[]) => clients.map((c) => { const name = fixedFor(networks.find((n) => n.name === c.network), c.mac)?.name; return name ? { ...c, hostname: name } : c })
 /** Ports whose devices can be in a network. */
 export const portsWith = (c: Draft, network: string) => c.ports.filter((p) => (p.role === 'lan' || p.role === 'trunk') && (p.network === network || p.tagged?.includes(network))).map((p) => p.name)
 
