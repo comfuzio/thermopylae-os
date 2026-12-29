@@ -2478,6 +2478,29 @@ test('addresses from a provider: a subnet, what to configure, and what arrives',
   await expect(p.getByRole('dialog')).toContainText('TCP 8443 on wan1 (45.0.0.43) to 10.0.10.6:8443')
 })
 
+test('warns about addresses a machine already routes, before the file is copied', async ({ page: p }) => {
+  await open(p, '/settings/tools')
+  const card = p.getByRole('region', { name: 'Addresses from your provider' })
+  // A host that already routes two addresses to machines, one of them on a bridge that is not in the file.
+  await card.getByLabel('Network file of the Proxmox host').fill(
+    'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\n' +
+    'auto vmbr0\niface vmbr0 inet static\n\taddress 198.51.100.10/26\n\tgateway 198.51.100.1\n\tbridge-ports eno1\n\n' +
+    'auto vmbr1\niface vmbr1 inet static\n\taddress 203.0.113.33/32\n' +
+    '\tpost-up ip route add 203.0.113.34/32 dev vmbr1\n' +
+    '\tpost-up ip route add 192.0.2.7/32 dev vmbr9\n\nsource /etc/network/interfaces.d/*\n')
+  // A line whose bridge is nowhere in the file is named: it would fail at each start.
+  await expect(card.getByText(/vmbr9, which is not in what you pasted/)).toBeVisible()
+  await card.getByLabel('Extra addresses').fill('203.0.113.32/29\n192.0.2.7')
+  // The host has .33 on a bridge itself; the single .7 is routed and would be taken over.
+  await expect(card.getByText('The host has these itself: 203.0.113.33', { exact: false })).toBeVisible()
+  await expect(card.getByText('that machine loses them: 192.0.2.7 on vmbr9', { exact: false })).toBeVisible()
+  // A more specific route inside the block stays with the old machine.
+  await expect(card.getByText('this change never reaches them: 203.0.113.34 on vmbr1', { exact: false })).toBeVisible()
+  await expect(card.getByText('Routes in them are not shown here', { exact: false })).toBeVisible()
+  // None of the pasted lines is removed from the new file.
+  await expect(card.getByRole('button', { name: /^\/etc\/network\/interfaces/ })).toContainText('ip route add 192.0.2.7/32 dev vmbr9')
+})
+
 test('controllers of access points', async ({ page: p }) => {
   await open(p, '/controllers')
   const unifi = p.getByRole('form', { name: 'UniFi' })

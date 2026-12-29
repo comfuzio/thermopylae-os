@@ -6,7 +6,7 @@
   import { extras, isService, nameOf, usedExtras, usesOfAddress } from '../lib/edit.ts'
   import { ago, bytes, exact } from '../lib/format.ts'
   import { host as bare, parseIP } from '../lib/ip.ts'
-  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, subnet6, taken, trouble6 } from '../lib/proxmox.ts'
+  import { bridgeFor, changes, commands, parseKeep, plainFile, readFile, routed, subnet6, taken, trouble6 } from '../lib/proxmox.ts'
   import { extra, interfaces, missing, notPublic, parseBlocks, rows, six, wan, wan6, watched, type Plan, type Way } from '../lib/subnet.ts'
   import type { SubnetsStatus } from '../lib/types.ts'
   import { t } from '../texts.ts'
@@ -34,6 +34,8 @@
   const next = $derived(ready ? interfaces(plan) : ''), marked = $derived(ready ? changes(old.trim() ? file!.pasted : '', next) : [])
   const gone = $derived(file?.before ? file.before.extras.filter((x) => { const l = parseBlocks(x).blocks[0]; return l && !parsed.blocks.some((y) => y.first <= l.first && l.last <= y.last) }) : [])
   const clash = $derived(file ? taken(file, extra(plan), parsed.six) : [])
+  const route = $derived(file ? routed(file, extra(plan)) : { lose: [], miss: [] })
+  const onBridge = (l: { ip: string; bridge: string }[]) => l.map((x) => T.onBridge(x.ip, x.bridge)).join(', ')
   // A file from here: what it has already is where it goes on.
   let seen = ''
   function pasted() {
@@ -91,6 +93,7 @@
   {#if old.trim() && file}
     {#if file.uplink}<p class="small" role="status">{T.found(file.uplink.name, file.uplink.address, file.uplink.gateway)}{#if file.before} {T.foundBefore(file.before.name)}{/if}</p>{:else}<p class="note warn small">{T.noUplink}</p>{/if}
     {#if file.strange.length}<p class="note warn small">{T.strange(file.strange[0]!)}</p>{/if}
+    {#each file.badDev as b (b.line + b.dev)}<p class="note warn small">{b.kind === 'rule' ? T.badRule(b.dev, b.line) : file.included ? T.badRouteSource(b.dev, b.line) : T.badRoute(b.dev, b.line)}</p>{/each}
     {#if file.forwards.length && way === 'routed'}<div class="note warn small"><p>{T.forwards}</p><ul>{#each file.forwards as f (f)}<li class="mono">{f}</li>{/each}</ul></div>{/if}
   {:else if !old.trim()}
     <details><summary>{T.noFile}</summary><div class="three">
@@ -102,6 +105,9 @@
   <Field label={T.yours} hint={T.yoursHint} error={parsed.wrong.length ? T.wrong(parsed.wrong.join(', ')) : ''}>{#snippet children(a)}<textarea {...a} bind:value={text} rows="3" spellcheck="false" placeholder={'203.0.113.40/29\n192.0.2.7'}></textarea>{/snippet}</Field>
   {#if gone.length}<p class="note warn small">{T.lost(gone.join(', '))}</p>{/if}
   {#if clash.length}<p class="note warn small">{T.taken(clash.join(', '))}</p>{/if}
+  {#if route.lose.length}<p class="note warn small">{T.inUseRouted(onBridge(route.lose))}</p>{/if}
+  {#if route.miss.length}<p class="note warn small">{T.routedMiss(onBridge(route.miss))}</p>{/if}
+  {#if file?.included && parsed.blocks.length}<p class="small soft">{T.included}</p>{/if}
   {#if parsed.moved.length}<p class="small soft">{T.moved(parsed.moved.join(', '))}</p>{/if}
   {#if parsed.badSix.length}<p class="small bad" role="alert">{T.badSix(parsed.badSix.join(', '))}</p>{/if}
   {#if bad6}<p class="note warn small">{T.trouble6[bad6]}</p>{/if}

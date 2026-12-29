@@ -2,15 +2,66 @@
 // The network file of a Proxmox VE host, /etc/network/interfaces: reads the one
 // that somebody has, and gives it back with what the router needs. Every other
 // line stays as it was. SPDX-License-Identifier: AGPL-3.0-or-later
-import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?d85455db'
-import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?d85455db'
+import { contains6, formatIP6, parseIP6, parsePrefix6,              } from './ip6.js?494e10fe'
+import { formatIP, overlap, parseIP, parsePrefix,             } from './ip.js?494e10fe'
 
 /** The way out of the host. address is empty if DHCP gives it. */
+
+/** A route the file adds at each start: where it sends, on which bridge, and whether
+ * it points at a next hop (a gateway route, not a machine's own address). */
 
 /** Ports of its own address that the host keeps. */
 
 const starts = /^\s*(auto|allow-\S+|iface|mapping|source|source-directory|no-auto-down|no-scripts|rename)\b/
 const ours = /\bproto 84\b|\bto-router\b/
+
+// Only lines that run at start count: "down" lines take routes away again.
+const upLine = /^\s*(?:up|pre-up|post-up)\s+(.*\S)\s*$/
+const bitsOfMask = (m        ) => { const n = parseIP(m); if (n === null) return null; const inv = 2 ** 32 - n; return Number.isInteger(Math.log2(inv)) ? 32 - Math.log2(inv) : null }
+// "a && b", "a || b" and "a ; b" are two commands, not one.
+const subCommands = (cmd        ) => cmd.split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)
+const prog = (cmd        ) => (cmd.split(/\s+/)[0] ?? '').replace(/^.*\//, '')
+/** One "ip route add/replace …" or "route add …" command to a prefix, or null. A full
+ * path ("/sbin/ip"), the "-4" family and "ip r a" are taken; the IPv6 forms ("ip -6
+ * route …") are left out, as they are not handled here. */
+function parseRoute(cmd        )               {
+  const w = cmd.replace(/\s+#.*$/, '').split(/\s+/)
+  let dest = '', bits                = null, gateway = false, bridge = '', i
+  if (prog(cmd) === 'ip') {
+    let j = 1
+    if (w[1] === '-6') return null
+    if (w[1] === '-4') j = 2
+    if (!/^(route|ro|r)$/.test(w[j] ?? '') || !/^(add|a|append|replace|change)$/.test(w[j + 1] ?? '')) return null
+    dest = w[j + 2] ?? ''
+    for (i = j + 3; i < w.length; i++) { if (w[i] === 'via') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else if (prog(cmd) === 'route' && w[1] === 'add') {
+    i = 2
+    if (w[i] === '-host') { bits = 32; i++ } else if (w[i] === '-net') i++
+    dest = w[i] ?? ''; i++
+    for (; i < w.length; i++) { if (w[i] === 'netmask') bits = bitsOfMask(w[i + 1] ?? ''); else if (w[i] === 'gw') gateway = true; else if (w[i] === 'dev') bridge = w[i + 1] ?? '' }
+  } else return null
+  const p = parsePrefix(dest.includes('/') ? dest : `${dest}/${bits ?? 32}`)
+  return p ? { ...p, bridge, gateway } : null
+}
+/** A set of addresses as the fewest subnets, each the start and a length: a single
+ * address as itself, a whole block as "203.0.113.72/30". */
+function asBlocks(ns          )           {
+  const s = [...new Set(ns)].sort((a, b) => a - b), out           = []
+  let i = 0
+  while (i < s.length) {
+    const first = s[i]
+    let last = first
+    while (i + 1 < s.length && s[i + 1] === last + 1) { i++; last = s[i]  }
+    for (let a = first; a <= last;) {
+      let size = 1
+      while (a % (size * 2) === 0 && a + size * 2 - 1 <= last) size *= 2
+      out.push(size === 1 ? formatIP(a) : `${formatIP(a)}/${32 - Math.log2(size)}`)
+      a += size
+    }
+    i++
+  }
+  return out
+}
 
 function stanzas(lines          )           {
   const out           = []
@@ -73,7 +124,24 @@ export function readFile(text        )                 {
       uplink = { name, address: own[0] ? formatIP(own[0].ip) : '', bits: own[0]?.bits ?? 32, gateway, bridge: ports !== '' && ports !== 'none' }
     }
   }
-  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
+  const routes          = [], badDev                    = [], known = new Set(names)
+  // Devices the file makes itself (e.g. "ip link add dummy0 type dummy") are no fault.
+  for (const l of lines) { const m = upLine.exec(l); if (m) for (const a of m[1] .matchAll(/\bip\s+(?:-\S+\s+)?link\s+add\s+(?:link\s+\S+\s+)?(?:name\s+)?(\S+)/g)) known.add(a[1] ) }
+  const note = (line        , dev        , kind                  ) => { if (!known.has(dev) && !badDev.some((b) => b.line === line && b.dev === dev)) badDev.push({ line, dev, kind }) }
+  for (const l of lines) {
+    if (ours.test(l)) continue
+    const m = upLine.exec(l)
+    if (!m) continue
+    const line = l.trim()
+    for (const sub of subCommands(m[1] .replace(/\s+#.*$/, ''))) {
+      const r = parseRoute(sub)
+      if (r) { routes.push(r); if (r.bridge) note(line, r.bridge, 'route'); continue }
+      // iptables accepts an "-o" interface that is not there yet; the wildcard "fwbr+" always does.
+      if (/^(ip6?tables|nft)$/.test(prog(sub))) for (const d of sub.matchAll(/(?:^|\s)-o\s+(\S+)/g)) if (!d[1] .endsWith('+')) note(line, d[1] , 'rule')
+    }
+  }
+  const included = lines.some((l) => /^\s*source(-directory)?\s+\S/.test(l) && !l.trimStart().startsWith('#'))
+  return { pasted, lines, uplink, six, ranges6, names, lonely, ranges, routes, badDev, included, before, strange, forwards: lines.filter((l) => !l.trim().startsWith('#') && /\bDNAT\b|\bREDIRECT\b/.test(l) && !/^\s*(post-)?down\b/.test(l)).map((l) => l.trim()) }
 }
 
 /** Ports as somebody writes them: "22, 8006, 51820/udp". */
@@ -218,6 +286,33 @@ export const taken = (f         , extras          , six = '') => {
   const p = parsePrefix6(six), sixes = p ? f.ranges6.filter((r) => r.name !== f.six?.name && contains6(p, r.prefix.ip)).map((r) => formatIP6(r.prefix.ip)) : []
   const l = extras.map((x) => parsePrefix(x) )
   return [...sixes, ...new Set(f.ranges.filter((r) => formatIP(r.ip) !== f.uplink?.address && l.some((x) => r.ip >= x.first && r.ip <= x.last)).map((r) => formatIP(r.ip)))]
+}
+/** Addresses a machine already reaches through a route in the file that fall in what
+ * you would send to the router. Each address is weighed on its own against the most
+ * specific route the file has for it. lose: our route is as specific or more, so it
+ * takes the address over and the machine there stops getting it. miss: the file has a
+ * more specific route, so the address stays with the machine there and the new setup
+ * never gets it. Gateway routes (a via/gw next hop), a broad route to the uplink card
+ * when that is not a bridge, and the host's own address are not machines, and are left
+ * out. The addresses are joined into the fewest subnets. */
+export function routed(f         , extras          )                                                                                     {
+  const blocks = extras.map((x) => parsePrefix(x)).filter((x)              => x !== null)
+  // A route that points at a machine, not at a gateway or at the uplink network card.
+  const real = f.routes.filter((r) => !r.gateway && !(r.bridge === f.uplink?.name && !f.uplink?.bridge))
+  const loseBy = new Map                  (), missBy = new Map                  ()
+  for (const b of blocks) {
+    if (!real.some((r) => r.first <= b.last && b.first <= r.last)) continue
+    for (let a = b.first; a <= b.last; a++) {
+      if (formatIP(a) === f.uplink?.address) continue
+      let best               = null
+      for (const r of real) if (a >= r.first && a <= r.last && (!best || r.bits > best.bits)) best = r
+      if (!best) continue
+      const map = best.bits > b.bits ? missBy : loseBy
+      map.set(best.bridge, [...(map.get(best.bridge) ?? []), a])
+    }
+  }
+  const out = (m                       ) => [...m].map(([bridge, ns]) => ({ ip: asBlocks(ns).join(', '), bridge }))
+  return { lose: out(loseBy), miss: out(missBy) }
 }
 /** A plain file, for a server that is not there yet. */
 export const plainFile = (port        , address        , gateway        ) => `auto lo\niface lo inet loopback\n\nauto ${port}\niface ${port} inet static\n\taddress ${address}/32\n\tgateway ${gateway}\n`
