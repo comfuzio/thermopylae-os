@@ -23,5 +23,6 @@ Fixed:
 - Addresses from your provider: the tool now also reads the routes a Proxmox host already adds to a machine with "ip route add" or "route add", not only its address lines. Before you copy anything, it warns which of your addresses a machine already uses and on which bridge, which of a subnet would stay with the old machine, and which "up" lines point at an interface that is not in the file. If your file names others with "source", paste them in a second field: they are only read for this check. It still changes none of your lines.
 - Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.
 - Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.
+- Going back from a later version to this one: the router now looks through all stored configurations, up to 50, for one that it understands. Before, it stopped after four, and then no network worked.
 Removed:
 - The database PostgreSQL. Nothing used it: your settings always lived in files. The router needs about 30 MB less memory and starts one service less, and an update can no longer fail because of it. Its old, empty data of about 50 MB stays on the disk, so that going back to 0.2.0 works.
