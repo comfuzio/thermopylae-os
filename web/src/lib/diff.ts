@@ -4,11 +4,12 @@ import { t } from '../texts.ts'
 import { sayCodes, sayWho } from './country.ts'
 import { keeps } from './dashboard.ts'
 import { clone, complete, nameOf, renameExit, serverIn, type Draft } from './edit.ts'
+import { nameOfService } from './dyndns.ts'
 import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
 import { kinds, watch } from './suricata.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
+import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -125,6 +126,9 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.login, (c) => c.user || t.diff.none], [f.mailPassword, (c) => secret(c.password)], [f.from, (c) => c.from || t.diff.none], [f.to, (c) => list(c.to)],
       [f.sends, (c) => c.events.map((k) => t.alerts.short[k] ?? k).join(', ')], [f.details, (c) => onOff(c.details)],
     ], b.alerts?.channels ?? [], a.alerts?.channels ?? []),
+    ...named((n) => n, (n: DynDNS) => n.host, (n) => n.host, [
+      [f.service, (n) => nameOfService(n.provider, t.dyndns.custom)], [f.login, (n) => n.user || t.diff.none], [f.dynSecret, (n) => secret(n.password)], [f.dynAddress, (n) => secret(n.url)], [f.follows, (n) => n.wan || t.automatic], ['IPv6', (n) => onOff(n.ipv6)],
+    ], b.dyndns ?? [], a.dyndns ?? []),
     ...named(t.diff.container, (x) => x.name, (x) => x.name, [
       [f.image, (x) => x.image], [f.address, (x) => `${x.network}, ${x.address}`], [f.ports, (x) => list(x.ports)], [f.reach, (x) => list(x.from)],
       [f.memory, (x) => `${x.memory_mb ?? 256} MB`], [f.shm, (x) => `${x.shm_mb ?? 64} MB`], [f.cpus, (x) => String(x.cpus ?? 1)], [f.command, (x) => (x.command?.length ? x.command.join(' ') : t.automatic)],

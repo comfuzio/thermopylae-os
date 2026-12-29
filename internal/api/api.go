@@ -25,6 +25,7 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/alerts"
 	"github.com/comfuzio/thermopylae-os/internal/compose"
 	"github.com/comfuzio/thermopylae-os/internal/config"
+	"github.com/comfuzio/thermopylae-os/internal/dyndns"
 	"github.com/comfuzio/thermopylae-os/internal/guard"
 	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/netd"
@@ -308,6 +309,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		if read(w, r, &q) {
 			answer(w, nil, s.Call(rpc.AlertsAPI, "unsubscribe", q, nil, quick))
+		}
+	})
+	private.HandleFunc("GET /api/dyndns", func(w http.ResponseWriter, r *http.Request) {
+		l := []dyndns.State{}
+		err := s.Call(rpc.AlertsAPI, "dyndns", nil, &l, quick)
+		answer(w, l, err)
+	})
+	private.HandleFunc("POST /api/dyndns/update", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Host string `json:"host"`
+		}
+		if read(w, r, &q) {
+			answer(w, nil, s.Call(rpc.AlertsAPI, "dyndns-update", q.Host, nil, quick))
 		}
 	})
 	private.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {

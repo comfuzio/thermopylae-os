@@ -82,6 +82,17 @@ func runAlerts([]string) error {
 			}
 			push.browsers.Remove(q.Channel, q.Endpoint)
 			return nil, nil
+		case "dyndns":
+			return names.list(), nil
+		case "dyndns-update":
+			var host string
+			if err := decode(&host); err != nil {
+				return nil, err
+			}
+			if !names.again(host) {
+				return nil, &rpc.Error{Text: "the running configuration does not have the name " + host, Code: 422}
+			}
+			return nil, nil
 		case "test":
 			var name string
 			if err := decode(&name); err != nil {
@@ -96,10 +107,15 @@ func runAlerts([]string) error {
 		}
 		return nil, fmt.Errorf("unknown operation %q", op)
 	})
+	stuck := make(chan alerts.Alert, 10)
+	go keepNames(dir, stuck)
 	ready()
 	gen := -1
 	for {
 		gen = alertsRound(s, gen)
+		for len(stuck) > 0 {
+			s.Add(<-stuck, time.Now())
+		}
 		time.Sleep(5 * time.Second)
 	}
 }

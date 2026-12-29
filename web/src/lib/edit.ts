@@ -80,6 +80,7 @@ export function usesOfExit(c: Draft, name: string): string[] {
     ...c.forwards.flatMap((f) => (f.wan === name ? [t.uses.forward(f.port)] : [])),
     ...(c.wireguard ?? []).filter((w) => w.wans?.includes(name)).map((w) => t.wg.titled(w.name)),
     ...(c.zabbix?.from?.includes(name) ? ['Zabbix'] : []),
+    ...(c.dyndns ?? []).filter((n) => n.wan === name).map((n) => n.host),
   ]
 }
 export function usesOfNetwork(c: Draft, name: string): string[] {
@@ -158,6 +159,7 @@ export function renameExit(c: Draft, from: string, to: string) {
   for (const f of c.forwards) if (f.wan === from) f.wan = to
   for (const w of c.wireguard ?? []) if (w.wans) w.wans = w.wans.map((x) => (x === from ? to : x))
   if (c.zabbix?.from) c.zabbix.from = c.zabbix.from.map((x) => (x === from ? to : x))
+  for (const n of c.dyndns ?? []) if (n.wan === from) n.wan = to
 }
 export function renameList(c: Draft, from: string, to: string) {
   for (const l of c.lists) if (l.name === from) l.name = to
