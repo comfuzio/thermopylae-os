@@ -222,6 +222,8 @@ thermo restart           # start it, when it suits you
 
 Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
 
+An older version does not know the settings that a newer one added. If you go back yourself after you used one, first restore a configuration from before it, under History or with `thermo restore`. Otherwise the older version runs the last configuration it understands (recovery mode). It tries the current one and the three before it: if it understands none of them, no network works until you start the newer version again.
+
 ### Several VLANs from one provider
 
 Under Settings, Internet:
