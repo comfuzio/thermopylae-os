@@ -1,5 +1,5 @@
 // Package netd applies compiled generations to the kernel and keeps the paths
-// to the internet healthy. Routing never depends on the database.
+// to the internet healthy.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package netd
 
@@ -28,10 +28,12 @@ import (
 	"github.com/comfuzio/thermopylae-os/internal/load"
 	"github.com/comfuzio/thermopylae-os/internal/loop"
 	"github.com/comfuzio/thermopylae-os/internal/ping"
+	"github.com/comfuzio/thermopylae-os/internal/speed"
 	"github.com/comfuzio/thermopylae-os/internal/store"
 	"github.com/comfuzio/thermopylae-os/internal/suricata"
 	"github.com/comfuzio/thermopylae-os/internal/traffic"
 	"github.com/comfuzio/thermopylae-os/internal/tv"
+	"github.com/comfuzio/thermopylae-os/internal/zabbix"
 )
 
 const runDir = "/run/thermopylae"
@@ -128,6 +130,7 @@ type Daemon struct {
 	counts             counter // DNS questions and blocked answers
 	cache              cacheState
 	controllers        []ControllerStatus
+	tunnel             *TunnelStatus
 	preload            preloadState
 	preloading         sync.Mutex // one run is started at a time
 	preparing          sync.Mutex // one disk is erased at a time
@@ -518,7 +521,7 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	was, cut := d.cfg, cutOff(d.cfg, c) // WireGuard devices that may reach less now
 	d.cfg = c
 	d.live = d.healthy()
-	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c)); err != nil {
+	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c) + speedPort(c, speed.Read(speed.WishFile), time.Now())); err != nil {
 		return err
 	}
 	d.fast = ""
@@ -548,7 +551,13 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.ips(c)
 	again := d.crowdsecSettings(c)
 	look := d.suricataSettings(c)
+	anew := d.zabbixSettings(c)
 	d.packages(c)
+	if verb := map[bool]string{true: "stop", false: "restart"}[c.Zabbix == nil]; (anew || c.Zabbix == nil) && d.missing["zabbix"] == "" {
+		if err := service(verb, zabbix.Unit); err != nil {
+			log.Print(err)
+		}
+	}
 	if again && d.missing["crowdsec"] == "" {
 		d.guards = nil // "starting", until it answers again
 		if err := service("restart", crowdsecUnit); err != nil {

@@ -1,6 +1,6 @@
 # thermopylae-os in a container
 
-The same router as the OS image, in a container: `thermo-netd`, `thermo-guard`, DHCP, DNS, the database and the timed commits, run by systemd from the image's own unit files. Use it to try thermopylae-os on any Linux host with Docker, to develop without building an image, or to run a router next to other containers.
+The same router as the OS image, in a container: `thermo-netd`, `thermo-guard`, DHCP, DNS and the timed commits, run by systemd from the image's own unit files. Use it to try thermopylae-os on any Linux host with Docker, to develop without building an image, or to run a router next to other containers.
 
 **Status:** for testing. [`tests/docker/run.sh`](../tests/docker/run.sh) passes on Docker 29. Real network cards and anything beyond that test are untested.
 
@@ -21,7 +21,7 @@ The lab has two Docker networks in place of cables:
 | `wan` 192.168.250.0/24 | `wan1`, 192.168.250.2 | The Docker host as "provider" (192.168.250.1), and `outside`, a container on the internet side |
 | `lan` 10.0.10.0/24 | `lan1`, gateway 10.0.10.1 | `client`, which gets its address from the router by DHCP |
 
-On first start, the router applies [`router.json`](router.json) and confirms it once it runs. After that it is configured like any thermopylae-os router: `thermo show`, `thermo apply`, `thermo confirm`. Configuration and database live in the volumes `state` and `pgsql`, so they survive restarts and image updates.
+On first start, the router applies [`router.json`](router.json) and confirms it once it runs. After that it is configured like any thermopylae-os router: `thermo show`, `thermo apply`, `thermo confirm`. The configuration lives in the volume `state`, so it survives restarts and image updates.
 
 To answer the setup questions instead, leave the `router.json` line out of `compose.yaml` and run:
 

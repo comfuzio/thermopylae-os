@@ -234,6 +234,7 @@ func (c *Config) makeKeys() {
 	for i := range c.WireGuard {
 		c.WireGuard[i].makeKeys()
 	}
+	c.Zabbix.makeKey()
 }
 
 func (w *WireGuard) makeKeys() {

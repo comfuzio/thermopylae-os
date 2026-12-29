@@ -100,6 +100,9 @@ func TestEcho(t *testing.T) {
 		if _, _, ok := echoed(pack(ask...), v4, 7); ok {
 			t.Error("a question is no answer")
 		}
+		if _, _, ok := echoed(pack(append([]byte{reply}, make([]byte, 39)...)...), v4, 0); ok {
+			t.Error("an answer to another program with the same id")
+		}
 		for i := range whole {
 			echoed(whole[:i], v4, 7)
 			for _, x := range []byte{0, 0x0f, 0xff} {

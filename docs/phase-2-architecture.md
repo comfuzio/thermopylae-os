@@ -2,7 +2,9 @@
 
 Status: approved 2026-12-15. The tech stack is in [phase-1-tech-stack.md](phase-1-tech-stack.md).
 
-The schema, the nftables example and the multi-WAN rules are tested: see `tests/db` and `tests/net`. The Hetzner, commit and cloud sections are design only.
+**Changed on 2026-12-29:** there is no database. Revisions are files, and PostgreSQL and its schema were removed because nothing used them. What this document says about them is history.
+
+The nftables example and the multi-WAN rules are tested: see `tests/net`. The Hetzner, commit and cloud sections are design only.
 
 ## 1. Core model
 

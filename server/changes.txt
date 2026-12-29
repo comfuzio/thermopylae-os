@@ -1,0 +1,16 @@
+== 2026-12-28 ==
+- This changelog, for the versions and for the website.
+== 2026-12-27 ==
+- Proxmox network tool: paste the network file of a Proxmox VE server, and get it back so that a router in a virtual machine receives every port of one public address. Extra addresses, subnets and IPv6 can be used too.
+- The tool has steps for OPNsense, pfSense, OpenWrt, MikroTik, VyOS and thermopylae-os, and its own place on the main page.
+== 2026-12-25 ==
+- Version 0.2.0 can be downloaded.
+- Pictures in the dark theme, with the pages for devices, latency and ports, and one from a phone.
+== 2026-12-24 ==
+- Pictures of a real router instead of an example.
+- WireGuard servers, alerts and ZeroTier moved to "Working today".
+== 2026-12-21 ==
+- Internet, telephone and TV on one port, with a drawing.
+- The page says clearly that there is no warranty, and what was only tested in a lab.
+== 2026-12-18 ==
+- The first draft of this website.

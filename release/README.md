@@ -145,7 +145,7 @@ Removed:
 - What is gone, and what to use instead.
 ```
 
-`build/changelog <version>` puts the notes of all versions together, at most 64 KiB. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it.
+`build/changelog <version>` puts the notes of all versions together, at most 64 KiB. It is signed with the rest. Without it, CI refuses to build the release. In the same commit, set the last day this version is supported in `release/support-end`, six months ahead. Routers say it from 30 days before, and keep working after it. Also write the day of the release into `release/notes/dates`, and run `node web/build-site.ts`: it makes the changelog of the website from the same notes. Put the website on the server only after the release is public.
 
 **1. CI builds it**, for a tag `v<version>`. The workflow runs `SIGN=no build/image.sh` and `packaging/package.sh installer` with `PUBLIC_KEYS=release/keys`. It stops at once if the tag and `VERSION` differ, or if `release/keys/` holds no release keys. It uploads the result as `thermopylae-os-v<version>-<arch>-unsigned`, and prints the SHA-256 of its `BUNDLE.SHA256SUMS`, along with the commit.
 

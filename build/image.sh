@@ -19,13 +19,17 @@ for f in import-pubring.pgp generation.json; do [ -s "$public/$f" ] || { echo "m
 [ "$(gpg --show-keys --with-colons "$public/import-pubring.pgp" 2>/dev/null | awk -F: '$1 == "pub" {p=1} $1 == "fpr" && p {print $10; p=0}' | sort)" = \
   "$(jq -r '.updates[].fingerprint' "$public/generation.json" | sort)" ] || { echo "$public/import-pubring.pgp holds other keys than $public/generation.json" >&2; exit 1; }
 chain=$public/chain.json; [ -s "$chain" ] || chain=/dev/null
+# The image gets these files with the rights that they have here, and a copy of
+# the source may have lost them: without x, not even the login on the console starts.
+chmod -R u=rwX,go=rX image
+{ grep -rlIZ '^#!' image || true; } | xargs -0r chmod 755
 # Exactly the source this is built from, for release/sources.
 source=$(mktemp)
 tar --sort=name --owner=0 --group=0 --numeric-owner --transform "s|^\.|thermopylae-os-$version|" --exclude=./.git --exclude=./image/staged \
   --exclude=./web/node_modules --exclude=./web/dist --exclude=./out --exclude=./rpms --exclude=./dist --exclude=./unsigned --exclude=./sources -czf "$source" .
 # mkosi only sees the image directory, so copy in what comes from elsewhere.
-rm -rf image/staged; mkdir -p image/staged/{migrations,verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
-cp "$public/import-pubring.pgp" image/staged/; cp db/migrations/*.sql image/staged/migrations/
+rm -rf image/staged; mkdir -p image/staged/{verity.d,keys} /work/cache /work/mkosi-cache "$rpms"
+cp "$public/import-pubring.pgp" image/staged/
 bash build/package-certs "$public/generation.json" "$chain" image/staged/verity.d
 cp "$public/generation.json" image/staged/keys/; jq -s '.[0] // {statements: []}' "$chain" > image/staged/keys/chain.json
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o image/staged/thermo ./cmd/thermo

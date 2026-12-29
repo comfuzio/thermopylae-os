@@ -11,6 +11,7 @@ import (
 
 	"github.com/comfuzio/thermopylae-os/internal/config"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
+	"github.com/comfuzio/thermopylae-os/internal/speed"
 )
 
 // Files returns the content of a generation directory, by file name.
@@ -70,6 +71,8 @@ func Ruleset(c *config.Config) string {
 		p("  # Servers for encrypted DNS. thermo-netd fills these sets from the list.")
 		p("  set bypass4 { type ipv4_addr; flags interval; auto-merge; }\n  set bypass6 { type ipv6_addr; flags interval; auto-merge; }")
 	}
+	p("  # Where the speed test server can be reached. thermo-netd fills this, for a while.")
+	p("  set speed_ifs { type ifname; flags timeout; }")
 	p("  # IPv6 prefixes come from the providers. thermo-netd fills these sets as they arrive.")
 	p("  set lan_nets6 { type ipv6_addr; flags interval; }")
 	p("  set lan_src6 { type ipv6_addr . ifname; flags interval; }")
@@ -199,6 +202,19 @@ func Ruleset(c *config.Config) string {
 	p("    tcp flags syn / syn,rst tcp option maxseg size set rt mtu")
 	p("    ct state established ct status & (dnat | assured) == assured meta l4proto { tcp, udp } jump fast_path")
 	p("    ct state established,related accept")
+	if t := c.Tunnel; t != nil {
+		// Before all rules, so that none of them opens more to visitors from the internet. Before
+		// "dnat accept", too: a port forward by the public address must not lead around it.
+		dev := c.Network(c.Container(t.Container).Network).Dev()
+		p("    # The tunnel reaches its services and the internet, and nothing else here.")
+		for _, x := range t.To {
+			p("    iifname %q ip daddr %s tcp dport %d accept", dev, x.Address, x.Port)
+		}
+		p("    iifname %q oifname != @egress_ifs counter drop", dev)
+		private, _ := split(private4)
+		p("    # Nor the network in front of the router, such as the page of a modem. DNS servers may be there.")
+		p("    iifname %q ip daddr { %s } ct status & dnat == 0 counter drop", dev, strings.Join(private, ", "))
+	}
 	p("    ct status dnat accept")
 	if len(force) > 0 {
 		p("    # DNS goes to the router only: no DNS over TLS or QUIC, and no IPv6, which the router's DNS does not serve.")
@@ -268,6 +284,11 @@ func Ruleset(c *config.Config) string {
 	p("    meta l4proto ipv6-icmp limit rate 200/second accept")
 	p("    iifname @egress_ifs udp sport 67 udp dport 68 accept")
 	p("    iifname @egress_ifs ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept")
+	if t := c.Tunnel; t != nil {
+		p("    # Of the router, the tunnel gets names and nothing else.")
+		dev := c.Network(c.Container(t.Container).Network).Dev()
+		p("    iifname %q meta l4proto { tcp, udp } th dport 53 accept\n    iifname %q counter drop", dev, dev)
+	}
 	p("    iifname @lan_ifs udp dport { 53, 67 } accept\n    iifname @lan_ifs tcp dport 53 accept")
 	if w := c.TVWAN(); w != nil {
 		p("    iifname { %q, %s } meta l4proto igmp accept", w.Dev(), quote(tvDevs(c, w)))
@@ -279,6 +300,10 @@ func Ruleset(c *config.Config) string {
 		}
 		p("    iifname { %s } udp dport 69 accept", quote(devs))
 	}
+	if devs := c.ZabbixDevs(); len(devs) > 0 {
+		p("    iifname { %s } ip saddr %s tcp dport %d accept", quote(devs), c.Zabbix.Server, config.ZabbixPort)
+	}
+	p("    iifname @speed_ifs meta l4proto { tcp, udp } th dport %d accept", speed.Port)
 	if len(mgmt) > 0 {
 		p("    iifname { %s } tcp dport { 22, 443 } accept", quote(mgmt))
 	}
@@ -868,3 +893,6 @@ func containerPorts(ports []string) []config.ContainerPort {
 	}
 	return out
 }
+
+// private4 is what is not the internet.
+var private4 = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}

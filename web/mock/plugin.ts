@@ -4,10 +4,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import type { Files } from '../src/lib/files.ts'
+import type { SpeedTest } from '../src/lib/speed.ts'
 import { conflicts, freeRange, message, uses } from '../src/lib/ranges.ts'
-import type { SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard, MapTraffic, MapSeries, MapVPN, MapDevice } from '../src/lib/types.ts'
+import type { DynDNSState, SubnetsStatus, CountriesStatus, CountryRule, DiskInfo, Game, Preload, Alert, AlertKind, Capture, Change, ToolResult, Client, Config, DNSStatus, Event, Package, Packages, Progress, QueueTest, Status, Traffic, Update, Release, VPNDevices, Load, ServiceState, Usage, WireGuard, MapTraffic, MapSeries, MapVPN, MapDevice } from '../src/lib/types.ts'
 
-export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; unifi?: string;
+export interface Control { arch?: string; noCountries?: boolean; cacheDown?: boolean; controllersDown?: boolean; tunnelDown?: boolean; unifi?: string;
   reset?: boolean
   /** Changes cut the connection until they are undone. */
   cutOnApply?: boolean
@@ -180,6 +181,7 @@ class Router {
     zerotier: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    zabbix: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
@@ -317,6 +319,7 @@ class Router {
       arch: this.control.arch ?? 'amd64',
       ...(c.disks?.length ? { disks: c.disks.map((k) => ({ name: k.name, state: 'ready' as const, size: 2_000_398_934_016, free: 1_400_000_000_000 })) } : {}),
       ...(c.game_cache ? { game_cache: this.control.cacheDown ? { working: false, problem: 'container' as const, traffic: {} } : { working: true, since: new Date(Date.now() - 9 * 86400_000).toISOString(), traffic: { steam: { hit: 412 * 2 ** 30, miss: 96 * 2 ** 30 }, wsus: { hit: 9.5 * 2 ** 30, miss: 4.2 * 2 ** 30 } } } } : {}),
+      ...(c.tunnel ? { tunnel: { connections: this.control.tunnelDown ? 0 : 4 } } : {}),
       ...(c.controllers?.length ? { controllers: c.controllers.map((k) => ({ kind: k.kind, working: !this.control.controllersDown, version: k.kind === 'omada' ? '6.4.0.53' : (this.control.unifi ?? '10.6.109'), ...(this.control.unifi ? { installed: { time: new Date().toISOString(), result: 'updated' as const, text: this.control.unifi } } : {}) })) } : {}),
       system: this.system(),
       pending: this.pending && { from: this.pending.from, to: this.pending.to }, left: this.pending ? Math.max(0, (this.pending.until - Date.now()) / 1000) : 0,
@@ -365,6 +368,7 @@ class Router {
       { name: 'zerotier', title: 'ZeroTier', about: 'Put this router in ZeroTier networks, to reach it and your networks from anywhere, without opening a port.', service: 'ZeroTier Inc., USA, or your own ZeroTier controller', license: 'MPL-2.0', memory_mb: 30, latest: '1.16.2', size: 2_441_216 },
       { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
+      { name: 'zabbix', title: 'Zabbix agent', about: 'Tells your Zabbix server how the router is: its internet connections, VPNs, temperature, space, and updates that wait.', service: 'Nobody but your own Zabbix server', license: 'AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause', memory_mb: 15, latest: '7.0.33', size: 2_097_152 },
     ]
     const packages = about.map((a): Package => {
       const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
@@ -431,6 +435,24 @@ class Router {
         ...(rules.some((r) => r.kind === 'network') ? [{ time: was(41), address: '203.0.113.12', country: 'CN', device: this.clients().find((x) => x.hostname === 'camera-door')!.ip, protocol: 'tcp', port: 8883 }] : []),
       ].sort((a, b) => b.time.localeCompare(a.time)),
     }
+  }
+  /** The speed test server. */
+  speed = { on: [] as string[], until: 0 }
+  named = new Map<string, string>()
+  /** Dynamic DNS. The password "wrong" is refused. */
+  names(): DynDNSState[] {
+    return (this.config.dyndns ?? []).map((n) => {
+      if (this.wrong.has(n.host)) return { host: n.host, state: 'refused', wan: 'wan1', error: 'the service does not accept the login' }
+      if (!this.named.has(n.host)) this.named.set(n.host, new Date(Date.now() - 86_400_000).toISOString())
+      return { host: n.host, state: 'ok', wan: n.wan ?? 'wan1', ipv4: '203.0.113.7', ...(n.ipv6 ? { ipv6: '2001:db8::7' } : {}), updated: this.named.get(n.host)! }
+    })
+  }
+  wrong = new Set<string>()
+  speedTest(): SpeedTest {
+    const places = [...this.config.networks.filter((n) => n.kind !== 'containers').map((n) => ({ id: `network:${n.name}`, name: n.name, address: n.address.split('/')[0]! })),
+      ...(this.config.wireguard ?? []).filter((w) => !w.off).map((w) => ({ id: `wireguard:${w.name}`, name: w.name, address: w.range!.replace(/\d+\/\d+$/, '1') }))]
+    const on = this.speed.until > Date.now() ? this.speed.on : []
+    return { places, on, port: 5201, running: on.length > 0, ...(on.length ? { until: new Date(this.speed.until).toISOString() } : {}) }
   }
   /** Files for devices. */
   tftp = { on: false, until: 0, files: [] as Files['files'] }
@@ -624,6 +646,7 @@ class Router {
       for (const v of x.volumes ?? []) { const k = /^[^:@]+@([^:]+):/.exec(v)?.[1]; if (k && !c.disks?.some((y) => y.name === k)) out.push(`container ${x.name}: there is no disk "${k}"`) }
     }
     for (const k of c.controllers ?? []) if (!c.containers?.some((x) => x.name === k.container)) out.push(`controller ${k.kind}: there is no container "${k.container}"`)
+    if (c.tunnel && !c.containers?.some((x) => x.name === c.tunnel!.container)) out.push(`tunnel: there is no container "${c.tunnel.container}"`)
     if (c.game_cache && !c.containers?.some((x) => x.name === c.game_cache!.container)) out.push(`game cache: there is no container "${c.game_cache.container}"`)
     return out
   }
@@ -651,7 +674,15 @@ class Router {
       if (c.type === 'email') s.target = mailTarget(c)
       this.secrets.set(c.name, s)
     }
+    for (const n of hidden.dyndns ?? []) {
+      if (n.password === 'wrong') this.wrong.add(n.host)
+      else if (n.password && n.password !== 'hidden') this.wrong.delete(n.host)
+      if (n.password) n.password = 'hidden'
+      if (n.url) n.url = 'hidden'
+    }
     if (hidden.wireguard) this.wireguard(hidden)
+    if (hidden.zabbix) hidden.zabbix.key = 'hidden'
+    if (hidden.tunnel) hidden.tunnel.token = 'hidden'
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
       this.set(w.name ?? w.port, !refused)
@@ -822,6 +853,16 @@ export function mock(): Plugin {
       return send(204)
     }
     switch (key) {
+      case 'GET /api/dyndns': return send(200, r.names())
+      case 'POST /api/dyndns/update':
+        if (!r.config.dyndns?.some((n) => n.host === body.host)) return fail(422, `the running configuration does not have the name ${body.host}`)
+        r.named.set(body.host, new Date().toISOString())
+        return send(204)
+      case 'GET /api/speed-server': return send(200, r.speedTest())
+      case 'POST /api/speed-server':
+        if (body.on.length && !(body.minutes >= 1 && body.minutes <= 240)) return fail(422, 'minutes must be 1 to 240')
+        r.speed = { on: body.on, until: Date.now() + body.minutes * 60_000 }
+        return send(204)
       case 'GET /api/tftp': return send(200, r.filesOf())
       case 'POST /api/tftp':
         if (!r.config.tftp) return fail(409, 'no network may fetch files yet')

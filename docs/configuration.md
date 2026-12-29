@@ -42,6 +42,8 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `firewall` | *Optional.* Rules between networks, see [Firewall](#firewall). |
 | `countries` | *Optional.* Countries that your networks cannot reach, see [Countries](#countries). |
 | `dns` | *Optional.* How the router looks up names, see [DNS](#dns). |
+| `dyndns` | *Optional.* Names on the internet that follow the router's address, see [Dynamic DNS](#dynamic-dns). |
+| `tunnel` | *Optional.* Services on the internet without an open port, see [Cloudflare tunnel](#cloudflare-tunnel). |
 | `alerts` | *Optional.* Where the router sends word when something happens, see [Alerts](#alerts). |
 | `updates` | *Optional.* Whether to look for new versions of the system, see [Updates](#updates). |
 | `fast_path` | *Optional.* `on` (the default) or `off`. Connections that your devices started and that got an answer skip the firewall rules, which saves processor time. Their first packets are checked as always. Not used for VPNs, port forwards, and WANs with `down_kbit` and `up_kbit`. A changed rule applies at once, with or without it: see [Firewall](#firewall). |
@@ -53,6 +55,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `zerotier` | *Optional*, with the package `zerotier` only, see [ZeroTier](#zerotier). |
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
+| `zabbix` | *Optional*, with the package `zabbix` only, see [Zabbix agent](#zabbix-agent). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
@@ -416,6 +419,8 @@ sudo thermo emergency on -console           # nobody does
 sudo thermo emergency off
 ```
 
+On the monitor and the serial port of the router, and in the console window of Proxmox VE, nobody has to log in for it: press F9, then Y. Only the console is left then. Ending it needs a login. Whoever can reach that keyboard can do this, as they can also pull the plug, so give the console of the virtual machine only to people you trust.
+
 - **Who stays connected:** the device that asked, and only with the router itself: its web interface, SSH and DNS. It may be in one of your networks, or come through a VPN. Every other login to the web interface ends. A device in your network is recognised by its hardware address (MAC), so stay on the same connection: over Wi-Fi instead of the cable, it is a stranger.
 - **Everybody else is offline,** the internet for your own devices included. The router keeps its own connections, for its health checks, alerts, updates, and the VPN that you come through.
 - **It lasts until you end it,** also through a restart.
@@ -429,6 +434,70 @@ sudo thermo emergency off
 | `servers` | *Optional.* Up to 4 DNS servers of your own, such as a Pi-hole: `["192.168.50.2"]`. IPv4 addresses, asked unencrypted, and nobody else is asked. Not together with `tls_upstreams`. The router trusts them: it does not check DNSSEC signatures itself, because a blocked name has none. Names that end in `.lan`, `.home`, `.internal`, `.localdomain` or `.home.arpa` may point into your networks. The server must not ask this router in turn. |
 
 Every network asks the router, which validates answers with DNSSEC (unless you use `servers`), and refuses public names that point into your own networks. Networks that use a VPN ask through the VPN instead.
+
+## Dynamic DNS
+
+Most homes get a new internet address now and then. `dyndns` is a list of names, at most 20, that the router keeps pointing at itself, at a service where you have an account.
+
+| Field | What it is |
+|---|---|
+| `host` | The complete name, in lower case: `home.example.eu`. Each once. |
+| `provider` | The service, see below. |
+| `user` | What the service asks for besides the password, see below. |
+| `password` | The password, token or key. A secret, shown as `"hidden"`; `"hidden"` keeps it while `provider` and `user` stay the same. |
+| `url` | `custom` only: an `https://` address with `{ip}` or `{ip6}` where the router's address goes, and `{host}` for the name. A secret, too, because many services put their key into it. |
+| `wan` | *Optional.* The internet connection whose address the name gets. Left out: the one in use, so the name moves when another connection takes over. |
+| `ipv6` | *Optional*, default `false`. `true` also keeps the IPv6 address (AAAA record): the router's own, not that of a device behind it. Otherwise that record is left alone. |
+
+| `provider` | `user` | `password` |
+|---|---|---|
+| `cloudflare` | | An API token with the permissions Zone Read and DNS Write for the domain. The proxy setting of the record stays as it is |
+| `desec` | | A token |
+| `duckdns` | | The token |
+| `dyn` | The user | The updater client key |
+| `dynu` | The user | The password for IP updates |
+| `dynv6` | | An HTTP token |
+| `gandi` | | A personal access token |
+| `he` (Hurricane Electric) | | The key of the record |
+| `hetzner` | | An API token (Read & Write) of the project with the domain |
+| `infomaniak`, `inwx`, `ovh` | The user of the dynamic DNS access | Its password. `inwx` takes IPv4 only |
+| `ipv64` | | The update token of the domain |
+| `namecheap` | The domain, `example.com` | The Dynamic DNS password. IPv4 only |
+| `noip` | The user | The password |
+| `porkbun` | The API key | The secret API key |
+| `strato` | The domain | The DynDNS password |
+| `custom` | *Optional* | *Optional* |
+
+- The router writes to a service only when the address changes, and once in 28 days so that the name is not forgotten. If the service refuses, the router stops, because services block clients that go on. It tries again when the settings change, or when you ask for it on the page Internet.
+- A name with several A or AAAA records is not touched at `cloudflare`, `gandi`, `hetzner` and `porkbun`.
+- **Behind another router,** this router does not know its internet address. It then asks `checkipv4.dedyn.io`, which belongs to deSEC, a non-profit in Berlin, every 5 minutes. The other router must still forward the ports.
+- **If your provider shares the address among customers** (100.64.0.0/10, also called CGNAT), nobody can reach you over IPv4, with or without a name. The router says so and sends nothing. IPv6 still works, or a VPN such as NetBird or Tailscale.
+- A WireGuard server without a `host` uses the first name that leads to it.
+- Everybody can look up a name, and with it where you are connected.
+
+## Cloudflare tunnel
+
+A tunnel puts web pages of yours on the internet under your own domain, without an open port, and also behind an address that your provider shares among customers. The program `cloudflared` connects from the router to Cloudflare, and visitors come through that connection. The page **Settings > Cloudflare tunnel** sets it up and has a guide with the steps at Cloudflare.
+
+```json
+"networks": [{ "name": "tunnel", "kind": "containers", "address": "10.89.255.1/24" }],
+"containers": [{ "name": "cloudflared", "image": "docker.io/cloudflare/cloudflared:latest", "network": "tunnel", "address": "10.89.255.2", "command": ["tunnel", "run"] }],
+"tunnel": { "container": "cloudflared", "token": "eyJ…", "to": [{ "address": "10.0.10.20", "port": 8123 }] }
+```
+
+| Field | What it is |
+|---|---|
+| `container` | The [container](#containers) that runs `cloudflared`. It is alone in its network, because containers of one network reach each other without the firewall, and it has no `from`. |
+| `token` | The token of the tunnel, from Cloudflare. A secret, shown as `"hidden"`; `"hidden"` keeps it while the container's image stays the same, apart from its version. |
+| `to` | *Optional.* What the tunnel may reach in your networks: at most 50 times an `address` and a TCP `port`. |
+
+- **The tunnel reaches only what is in `to`,** and the internet. That comes before all rules of the firewall, so no rule opens more, and neither does a port forward or a setting at Cloudflare. The network in front of the router, such as a modem's page, is refused, too. The router itself answers only questions for names (DNS): use a VPN for its page.
+- **A page in a tunnel is open to everybody** until an application in Cloudflare Access protects its name. Make that first, and the route after it.
+- **Cloudflare can read all that goes through the tunnel,** and it is a company in the USA. If only you need a service, use a VPN: then nothing is on the internet.
+- Your service sees the address of the container as its visitor. Suricata and [countries](#countries) see only Cloudflare.
+- The router asks `cloudflared` every 10 seconds how many connections it has to Cloudflare, usually four. It needs port 7844 outwards, over UDP or TCP.
+- On its free plan, Cloudflare takes at most 100 MB per upload, and it does not allow serving video or many large files this way.
+- The router does not update the program by itself: use the page Containers.
 
 ## Alerts
 
@@ -447,7 +516,7 @@ The router always keeps its own list of alerts, for the web interface and `therm
 | `user`, `password` | `email` only. *Optional*: the login at the mail server, both or neither. The password is shown as `"hidden"`; `"hidden"` keeps it only while `server`, `port`, `security` and `user` stay the same, so it never goes to another server. |
 | `from` | `email` only. The sender, such as `"Router <router@example.com>"`. Many servers accept only their own addresses. |
 | `to` | `email` only. One to 10 addresses. |
-| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface), `emergency` (someone cut every connection, or ended that). |
+| `events` | What to send, at least one: `wan.down`, `wan.up` (internet connections and provider services), `vpn.down`, `vpn.up`, `port.unstable` (the link of a port was lost 5 times within 10 minutes), `wireguard.flood` and `wireguard.place` (see [WireGuard servers](#wireguard-servers)), `config.failed` (the configuration did not start, so another one runs), `change.undone` (nobody confirmed a change), `terminal.opened` (someone opened the terminal in the web interface), `emergency` (someone cut every connection, or ended that), `dyndns.stuck` (a name no longer follows the address, see [Dynamic DNS](#dynamic-dns)). |
 | `details` | *Optional*, default `false`. `true` allows addresses and device names in the messages. |
 
 A `push` channel needs nothing more here. Browsers sign up for it in the web interface, under Settings, Alerts: the browser asks whether to allow notifications, and then gets them even with the tab closed. That needs a browser that trusts the router's certificate. The router makes its own key for this (VAPID) and keeps it; the push service of the browser's maker carries the messages, encrypted so that it cannot read them. A settings file (`thermo export`) holds the secrets of every channel, but not the browsers: after an import onto another router, turn notifications on again in each browser.
@@ -508,7 +577,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
+| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -594,6 +663,22 @@ Only with the package `suricata`. Without this section, Suricata watches in IDS 
 Suricata watches the networks: the traffic between them, and between them and the internet, the VPNs and the tailnets, but not TV. In IPS mode, only rules on malware, stolen logins and attacks stop a connection; the others only tell. What is stopped is that one connection, never the device, its address or a VPN. The way to the router itself (its page, SSH, and its own VPN tunnels) never goes through Suricata, so it cannot lock you out, also long after the 60 seconds in which a change can be undone. VPN tunnels of devices are not looked at in IPS mode: WireGuard, Tailscale and NetBird on any port, IPsec, and OpenVPN and ZeroTier on their usual ports. What comes out of the router's own VPNs into your networks is looked at like other traffic. If Suricata stops or crashes, traffic flows on without it. If it hangs in IPS mode, traffic waits for about ten seconds, until the router starts it again.
 
 The rules are [ET Open](https://rules.emergingthreats.net/), the free rules of Emerging Threats. The router fetches them once a day, checks that Suricata reads them, and only then uses them; otherwise it goes on with the last good ones. What stops a connection is up to the router alone: a rule file can only add rules that tell, and rules that would hide traffic from the others are left out. A router without the internet takes them from a file: `thermo suricata-rules FILE`, with the file `emerging.rules.tar.gz` for Suricata 8.
+
+## Zabbix agent
+
+Only with the package `zabbix`. Without this section, the agent does not run.
+
+| Field | What it is |
+|---|---|
+| `server` | The IPv4 address of your Zabbix server or proxy, version 7.0 or newer. With `send` alone, it may be a name. |
+| `from` | *Optional.* Names of networks and VPNs from which the server may ask the agent, on TCP port 10050. The port opens for the address of the server only. |
+| `send` | *Optional.* `true`: the agent connects to the server by itself, on TCP port 10051, for example across the internet or through a VPN. At least one of `from` and `send` is needed. |
+| `host` | *Optional.* The name of the router in Zabbix. Default: `hostname`. It is also the identity of the key. |
+| `key` | *Optional.* The key (PSK) that encrypts every connection, as 64 digits from 0 to f. Left out, the router makes one. It is shown as `hidden`; `thermo zabbix` shows it to root. |
+
+The web interface has the template to import into Zabbix. The router tells whether its internet connections and VPNs are up, their delay and loss over the last five minutes, its ports, services, temperature, memory, space, the time it runs, whether a change waits for confirmation, and an update that waits. These values are renewed every 30 seconds. The server cannot ask for anything else, and cannot change or run anything. No addresses and no names of devices are among the values, but the names of your ports, connections and VPNs are.
+
+A Zabbix server behind this router cannot tell you that the internet is down. For that, something outside must watch.
 
 ## Containers
 

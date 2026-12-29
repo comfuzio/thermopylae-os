@@ -7,7 +7,9 @@ Pick something from the [open tasks](https://github.com/comfuzio/thermopylae-os/
 3. **Stay in your area.** Each task names the files it should touch. If you need to change others, say so in the issue first.
 4. **Test it**, see below, and add a test that fails without your change.
 
-People using AI assistants are welcome, under the same rules: you have read and understood what you send.
+People using AI assistants are welcome, under the same rules: you have read and understood what you send. Say in the commit which assistant it was, for example with a `Co-Authored-By` line. [Most of the project was made with one, too](README.md#how-it-is-made).
+
+**A security hole** doesn't belong in an issue: see [SECURITY.md](SECURITY.md).
 
 ## Where things are
 
@@ -46,7 +48,7 @@ bash build/in-container.sh bash -c 'VERSION=0.1.0 PROFILE=dev bash build/image.s
 
 - Nothing is applied before the undo timer is armed. No feature may go around it.
 - Traffic meant for one path never leaves through another. If a path is down, it stops.
-- Routing must not depend on the database, the web interface or the internet.
+- Routing must not depend on the web interface or the internet.
 - Every byte of RAM counts: the target is a router with 1 CPU and 2 GB. Say what a new service costs.
 - No programs, fonts or scripts loaded from third parties at run time.
 - Ubiquiti's names, logos, icons, images, texts and code are never used, even though the interface follows a similar layout.

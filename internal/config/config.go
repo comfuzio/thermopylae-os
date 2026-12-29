@@ -1,5 +1,5 @@
 // Package config defines the router configuration document and its rules.
-// It mirrors the cfg schema in db/migrations. SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package config
 
 import (
@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/comfuzio/thermopylae-os/internal/dyndns"
 	"github.com/comfuzio/thermopylae-os/internal/lists"
 )
 
@@ -37,6 +38,10 @@ type Config struct {
 	Countries *Countries     `json:"countries,omitempty"` // see countries.go
 	DNS       DNS            `json:"dns,omitzero"`
 	Alerts    Alerts         `json:"alerts,omitzero"`
+	// DynDNS are names that follow the router's internet address, see dyndns.go.
+	DynDNS []dyndns.Name `json:"dyndns,omitempty"`
+	// Tunnel puts services on the internet through Cloudflare, see tunnel.go.
+	Tunnel *Tunnel `json:"tunnel,omitempty"`
 
 	Packages  []Package     `json:"packages,omitempty"` // see packages.go
 	Tailscale *Tailscale    `json:"tailscale,omitempty"`
@@ -44,6 +49,7 @@ type Config struct {
 	ZeroTier  []ZeroTierNet `json:"zerotier,omitempty"` // see zerotier.go
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 	Suricata  *Suricata     `json:"suricata,omitempty"`
+	Zabbix    *Zabbix       `json:"zabbix,omitempty"` // see zabbix.go
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go
@@ -752,6 +758,8 @@ func (c *Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.validateAlerts()...)
+	errs = append(errs, c.validateDynDNS()...)
+	errs = append(errs, c.validateTunnel()...)
 	errs = append(errs, c.validateBlocking(nets)...)
 	errs = append(errs, c.validateCountries(nets)...)
 	errs = append(errs, c.validateDisks()...)

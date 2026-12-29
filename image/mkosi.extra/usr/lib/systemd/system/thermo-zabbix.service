@@ -1,0 +1,56 @@
+# Runs the optional package "zabbix": an agent that answers a Zabbix server.
+# thermo-netd starts it once there is a server, and writes its settings. The
+# program comes from a signed image that only this service sees; systemd checks
+# the signature at every start.
+[Unit]
+Description=Zabbix agent
+After=network.target
+StartLimitIntervalSec=0
+ConditionPathExists=/run/thermopylae/zabbix/agent.conf
+
+[Service]
+Type=exec
+ExtensionImages=/run/thermopylae/packages/zabbix/zabbix.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+ExecStart=/usr/lib/thermopylae-packages/zabbix/zabbix_agentd -f -c /run/thermopylae/zabbix/agent.conf
+Restart=always
+RestartSec=5
+# It only reads: which values, its settings say.
+User=thermo-zabbix
+Group=thermo-zabbix
+CapabilityBoundingSet=
+StateDirectory=zabbix
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird -/var/lib/crowdsec -/var/lib/containers
+PrivateMounts=yes
+PrivateTmp=yes
+# systemd itself opens the image under the same rules, so they name what it needs for that.
+PrivateDevices=yes
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# If memory runs out, this goes first and routing stays.
+MemoryMax=96M
+TasksMax=32
+OOMScoreAdjust=500

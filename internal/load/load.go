@@ -75,8 +75,8 @@ func (r *Recorder) read(name string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// busy reads the first line of /proc/stat: time spent working, and all time.
-func busy(stat string) (work, all uint64) {
+// Busy reads the first line of /proc/stat: time spent working, and all time.
+func Busy(stat string) (work, all uint64) {
 	line, _, _ := strings.Cut(stat, "\n")
 	f := strings.Fields(line)
 	if len(f) < 5 || f[0] != "cpu" {
@@ -92,8 +92,8 @@ func busy(stat string) (work, all uint64) {
 	return
 }
 
-// memory reads /proc/meminfo. What the kernel would give back at once is free.
-func memory(info string) (used, total int64) {
+// Memory reads /proc/meminfo. What the kernel would give back at once is free.
+func Memory(info string) (used, total int64) {
 	var free int64
 	for l := range strings.Lines(info) {
 		f := strings.Fields(l)
@@ -109,6 +109,14 @@ func memory(info string) (used, total int64) {
 		}
 	}
 	return total - free, total
+}
+
+// Temperature is the hottest sensor of the processor now, or nil.
+func (r *Recorder) Temperature() *float64 {
+	if t := r.temperature(); t != nil {
+		return round(*t)
+	}
+	return nil
 }
 
 // temperature returns the hottest sensor of the processor. Others, such as the
@@ -149,8 +157,8 @@ func (r *Recorder) temperature() *float64 {
 func round(x float64) *float64 { x = math.Round(x*10) / 10; return &x }
 
 func (r *Recorder) sample() {
-	work, all := busy(r.read("/proc/stat"))
-	used, total := memory(r.read("/proc/meminfo"))
+	work, all := Busy(r.read("/proc/stat"))
+	used, total := Memory(r.read("/proc/meminfo"))
 	temp := r.temperature()
 	up, _ := strconv.ParseFloat(strings.SplitN(r.read("/proc/uptime"), " ", 2)[0], 64)
 	r.mu.Lock()

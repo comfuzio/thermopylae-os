@@ -78,6 +78,7 @@ JSON over HTTPS, same origin, session cookie. 401 means: show the login. 429 at 
 | `POST /api/crowdsec/block` | `{address, hours}`: an address or a network (at most a /16, or a /32 for IPv6), for 1 to 8760 hours | 204. Blocked at once by hand, and never reported. 422 for your own networks, your providers' gateways, VPN servers and your exceptions |
 | `POST /api/crowdsec/unblock` | `{address}` | 204. Every block of it ends at once, also from shared lists. Whoever tries again is blocked again |
 | `POST /api/crowdsec/enroll` | `{key}`, from the CrowdSec console, used once and never stored or logged | 204 once the router joined the console; CrowdSec restarts for it. On a paid plan, the console can then also block and unblock addresses here. 409 while the shared list is off, or if the console refuses the key |
+| `GET /api/zabbix/template` | `?active=1`: for an agent that sends by itself | The template to import into Zabbix, as a JSON file |
 | `POST /api/suricata/rules` | | 204: Suricata looks for new rules now |
 | `POST /api/vpn/parse` | `{name, text}`, the provider's file | `{vpn, notes}`: the entry for `vpns` without `path`, and what was left out, for the user |
 | `POST /api/containers/compose` | `{text, network, config}`: a compose file, the network for containers to use (empty: the first one), and the configuration it is for, such as the draft being edited | `{containers, notes}`: entries for `containers` with free addresses, and what was left out. 422 for what is refused, such as `privileged` or the Docker socket |
@@ -296,6 +297,15 @@ One tool at a time. `via` is the way out, `wan:NAME` or `vpn:NAME`; without it, 
 `blocked` marks new connections as they arrive, at most ten packets a second, and nftables tells which rules they meet. So it says what happened, not what the configuration should do. Each finding is `{protocol, from, to, port, result, why, rule, group, text, out, now, answered, count}`. `result` is `passed` (`out` is where to, `answered` whether the other side sent anything back), `router` (the router itself took it), `nowhere` (no way there) or `dropped`. `why` is then `rule` (`rule` is its number, from 1), `policy` (no rule allows it), `router` (not offered to this network), `path` (nothing in `group` works, and it blocks then), `guard` (it would have left by a wrong way), `source`, `invalid`, `crowdsec` or `other` (with the rule as `text`). `now` is the address behind a port forward. The connection between the browser and the router is left out.
 
 The tools run as a user of their own, whose only right is to send and receive raw packets. Only `blocked` runs in the network daemon, because only that may see the firewall.
+
+### `/api/speed-server`
+
+The other end of a speed test: iperf3 on the router, TCP and UDP port 5201, one test at a time.
+
+- `GET` gives `{places, on, until, port, running}`. `places` is where it can be reached: `[{id, name, address}]`, with `id` `network:NAME` or `wireguard:NAME`, and the router's address there. `on` lists the chosen ones, and is empty while it is off.
+- `POST` takes `{on, minutes}`, 1 to 240 minutes. An empty `on` turns it off.
+
+It never opens a port to the internet, and is not part of the configuration: it takes effect at once, is off after a restart, and other changes leave it alone. The firewall closes the port when the time is over, also if the server should still run. It runs as a user of its own without any capability.
 
 ### `/api/report`
 

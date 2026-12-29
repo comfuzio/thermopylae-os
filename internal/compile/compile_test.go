@@ -224,6 +224,25 @@ func TestNetBirdRules(t *testing.T) {
 	}
 }
 
+// The agent's port opens for the Zabbix server only, and only where it asks.
+func TestZabbixRules(t *testing.T) {
+	c := load(t)
+	lan := c.Networks[0]
+	c.Packages = []config.Package{{Name: "zabbix", Version: "1"}}
+	if strings.Contains(Ruleset(c), "10050") {
+		t.Error("nobody was named")
+	}
+	c.Zabbix = &config.Zabbix{Server: "10.0.10.5", Send: true, Key: strings.Repeat("5a", 32)}
+	if strings.Contains(Ruleset(c), "10050") {
+		t.Error("an agent that only sends needs no open port")
+	}
+	c.Zabbix.From = []string{lan.Name}
+	want := fmt.Sprintf("iifname { %q } ip saddr 10.0.10.5 tcp dport 10050 accept", lan.Dev())
+	if r := Ruleset(c); strings.Count(r, "10050") != 1 || !strings.Contains(r, want) {
+		t.Error("the firewall has not only", want)
+	}
+}
+
 func TestZeroTierRules(t *testing.T) {
 	c := load(t)
 	lan := c.Networks[0]

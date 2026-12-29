@@ -61,6 +61,9 @@ func (d *Daemon) monitor() {
 		}
 		go d.zerotier(ctx, d.cfg)
 	}
+	if d.cfg.Zabbix != nil && d.missing["zabbix"] == "" {
+		go d.reportZabbix(ctx)
+	}
 	if d.cfg.Package("crowdsec") == "" || d.missing["crowdsec"] != "" {
 		d.guards = nil
 	} else {
@@ -245,6 +248,7 @@ type Status struct {
 	GameCache  *GameCacheStatus  `json:"game_cache,omitempty"`
 	// Controllers of access points and switches, in the order of the configuration.
 	Controllers []ControllerStatus `json:"controllers,omitempty"`
+	Tunnel      *TunnelStatus      `json:"tunnel,omitempty"`
 	Emergency   *Emergency         `json:"emergency,omitempty"`
 }
 
@@ -298,7 +302,7 @@ func (d *Daemon) Status() (*Status, error) {
 		s.Containers = containerStatus(d.cfg)
 	}
 	if d.cfg != nil {
-		s.Disks, s.GameCache, s.Controllers = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus()
+		s.Disks, s.GameCache, s.Controllers, s.Tunnel = diskStatus(d.cfg), d.gameCacheStatus(), d.controllerStatus(), d.tunnelStatus()
 		for _, w := range d.cfg.WANs {
 			a := w.Address
 			if w.Addressing != "static" {

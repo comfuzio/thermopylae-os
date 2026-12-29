@@ -9,6 +9,4 @@ check "firewall ruleset is loaded" nft list chain inet thermopylae forward
 check "configuration is running"  thermo health
 check "two network interfaces"     two_nics
 check "/etc is writable"           test -w /etc
-check "database is ready"          setpriv --reuid postgres --regid postgres --clear-groups \
-  psql -qXAt -v ON_ERROR_STOP=1 -d thermopylae -c 'SELECT count(*) FROM cfg.revision'
 exit $fail

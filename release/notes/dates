@@ -1,0 +1,4 @@
+# The day each version was published, for the changelog on the website. A version
+# that is not here is shown as "not released yet". Then: node web/build-site.ts
+0.2.0 2026-12-25
+0.1.0 never published

@@ -54,6 +54,13 @@ func (c *Config) WithoutSecrets() *Config {
 		}
 	}
 	out.hideAlertSecrets()
+	out.hideDynDNSSecrets()
+	out.hideTunnelToken()
+	if c.Zabbix != nil {
+		z := *c.Zabbix
+		z.Key = Hidden
+		out.Zabbix = &z
+	}
 	out.WireGuard = nil
 	for i := range c.WireGuard {
 		out.WireGuard = append(out.WireGuard, c.WireGuard[i].withoutSecrets())
@@ -66,6 +73,9 @@ func (c *Config) WithoutSecrets() *Config {
 // earlier server needs the key that belonged to it.
 func (c *Config) takeSecrets(old []*Config) {
 	c.takeAlertSecrets(old)
+	c.takeDynDNSSecrets(old)
+	c.takeTunnelToken(old)
+	c.Zabbix.takeKey(old)
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)
 	}

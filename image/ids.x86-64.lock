@@ -26,7 +26,6 @@ g:lp:7
 g:mail:12
 g:man:15
 g:mem:8
-g:postgres:26
 g:radvd:75
 g:rdma:999
 g:render:105
@@ -62,7 +61,6 @@ u:kea:994
 u:lp:4
 u:mail:8
 u:operator:11
-u:postgres:26
 u:radvd:75
 u:shutdown:6
 u:sshd:74

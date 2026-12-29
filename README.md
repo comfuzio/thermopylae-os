@@ -34,13 +34,26 @@ The pictures show the readings of a real router: a mini PC with an Intel N100, r
 | [Phase 1](docs/phase-1-tech-stack.md) | Stack and RAM budget |
 | [Phase 2](docs/phase-2-architecture.md) | Architecture, including the interface (section 13) |
 
+## How it is made
+
+**Most of the code, the tests and the documents were written with an AI assistant** (Claude, by Anthropic). One person leads the project: they decide what is built, and try it on a real router. The commits say where the AI took part.
+
+What that means for you:
+
+- **Not every line has been read by a person**, and no independent security expert has reviewed it. We want such a review before version 1.0.
+- **Tests carry more weight.** Each change must pass them before it is merged, and [more than 50 of them](tests/vm) start the whole system in virtual machines, with failing lines, power cuts and attacks. They find many faults, and not all.
+- **You can check it.** The source, the tests and their results are public.
+- **The router needs no AI** and sends nothing to one. The [assistant](docs/assistant.md) is optional, and off until you turn it on.
+
+Found a security hole? [Tell us privately](SECURITY.md).
+
 ## What works
 
 Everything here passes automated tests in virtual machines, with simulated providers. It has also run on one real Proxmox server: Proxmox VE 9.3, restored from the backup file, with Secure Boot on, online by DHCP behind another router, and serving a Linux VM. On real hardware it has run on one mini PC (Intel N100), online by DHCP, for a short time. Nothing has run with a real PPPoE provider yet.
 
 | Area | What it does |
 |---|---|
-| Setup | Questions on the console at first boot, then the web interface. The console shows the version, the addresses and the web address before login |
+| Setup | Questions on the console at first boot, then the web interface. Before login, the monitor and the serial port show live figures (processor, memory, storage, disk, traffic), the addresses and the web address. F9 there cuts every connection, after asking |
 | **Several VLANs on one WAN port** | Internet, telephone and TV from one line, each in its own VLAN, with its own priority (802.1p), DHCP options (60, 61, 121 and 249) and DNS servers. Your own phone can use the telephone service through the firewall, your own TVs can watch the provider's TV, or a VLAN passes through to a port for the provider's box, past the firewall and apart from your networks. A change of one leaves the others running. LAN ports carry several VLANs, too |
 | Internet | DHCP, static and PPPoE, with or without a VLAN. Several connections, shared or as backup, with a health check that notices a silent fault |
 | Routing | IPv4, and IPv6 with a prefix from the provider, or with a fixed subnet as rented servers have. Each network can be sent through a chosen connection or VPN |
@@ -53,7 +66,7 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | Firewall | Rules between networks and to the internet. Port forwards, which can accept only addresses on a list, such as Cloudflare's, and work from inside by the public address too. Address lists in rules. A new rule also cuts the open connections it refuses |
 | Status | What works and what doesn't, in the web interface and with `thermo status`, for example why a network has no IPv6. Members of a group can look without changing anything |
 | Packet capture | Record the traffic of a network, connection, VPN or port as a file for Wireshark, and watch a part of it live. It ends by itself, records only the start of each packet unless you want everything, and deletes the files after a day |
-| Fault finding | Ping, route trace, DNS and port checks over any connection or VPN; a list of the devices in a network that also finds addresses used twice; speed to a device; the switches plugged in. "Why is this blocked?" follows real packets through the firewall and names the rule that stops them |
+| Fault finding | Ping, route trace, DNS and port checks over any connection or VPN; a list of the devices in a network that also finds addresses used twice; speed to a device; a speed test server (iperf3) that turns itself off, with the commands for Windows, Mac and Linux; the switches plugged in. "Why is this blocked?" follows real packets through the firewall and names the rule that stops them |
 | Problem report | One button collects version, hardware, status, settings and logs, without passwords, keys and tokens, and on request without names and addresses. You read it before you save it, and nothing is sent |
 | Safety | A change that nobody confirms is undone after 60 seconds. It survives crashes, power loss and a damaged configuration. Under attack, one button cuts every connection except the administrator's |
 | Settings file | The whole configuration, with its passwords and keys, in a file encrypted with your own password, for a reinstall or a new router |
@@ -275,7 +288,6 @@ To try it without building an image, run it in Docker: see [docker/README.md](do
 ```
 bash build/in-container.sh bash tests/lint.sh
 bash build/in-container.sh go test ./...
-bash build/in-container.sh bash tests/db/run.sh
 bash build/in-container.sh bash tests/vm/run-all.sh
 ```
 
@@ -303,8 +315,7 @@ The VM tests need `/dev/kvm`. On Windows, if it is missing, start any WSL distri
 | `docker/` | The router as a container |
 | `server/updates/` | The update server, and how releases are published |
 | `server/host/`, `server/site/` | The project's own server, and the website |
-| `db/` | Database schema |
-| `tests/` | Database, network and VM tests |
+| `tests/` | Network and VM tests |
 
 ## Signing keys
 
@@ -320,19 +331,18 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - PPPoE has only been tested with a simulated provider.
 - Tailscale and NetBird can be installed as packages. They were tested in VMs, with a Headscale server and a self-hosted NetBird server; NetBird's own service and its login link were not tried. Devices in your networks cannot open connections to them, and the router is no exit node. With Tailscale over IPv6, only Tailscale's own addresses (fd7a:115c:a1e0::/48) are let in, so a Headscale server with other IPv6 addresses works over IPv4 only.
 - ZeroTier is a package built here from its source, without its network controller. It was tested in VMs, without a controller so far: ZeroTier's own service was not tried.
-- A VPN server for access from outside, dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
+- Dynamic routing (FRR), VRRP and inbound IPv4 blocks are designed but not built.
 - IPv6: the firewall refuses every new connection from the internet to your networks, and has no rules yet to allow one. A fixed IPv6 subnet was tested with a simulated provider and with the network tools of Proxmox VE, not at a real provider. There is no DHCPv6 server in your networks.
 - Containers: no IPv6 in their network yet, and images are not updated by themselves. The VM test makes its own image; pulling from a registry was not tried in a test.
-- The database is created but not used yet: the configuration lives in files under `/var/lib/thermopylae`.
 - The cloud is not online yet, so a router cannot be linked. Our cloud server exists and was tested with routers in VMs.
 - `thermo etc reset` does not exist yet.
 - arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner; cloud-init is tested with an imitation of its metadata service.
-- Suricata, Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier and CrowdSec are packages.
+- Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier, CrowdSec, Suricata and the Zabbix agent are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
-- Throughput has been measured on one laptop only, not on real router hardware. Flowtable offload and Suricata queues are not measured.
+- Throughput has been measured in virtual machines on a laptop, and on one mini PC (Intel N100): 2.2 to 2.35 Gbit/s with NAT each way over a 2.5 Gbit/s line, at under half of its processor. There, the device in the network was simulated on the router itself, and small packets were not measured. Flowtable offload and Suricata queues are not measured.
 
 ## No warranty
 

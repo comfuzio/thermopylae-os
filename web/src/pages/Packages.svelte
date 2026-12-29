@@ -7,6 +7,7 @@
   import { t } from '../texts.ts'
   import Page from '../ui/Page.svelte'
   import CrowdSecCard from '../ui/CrowdSec.svelte'
+  import ZabbixCard from '../ui/Zabbix.svelte'
   const d = $derived(app.draft!)
   let all = $state<Packages | null>(null), problem = $state('')
   // What to put into the draft once it has arrived.
@@ -84,11 +85,11 @@
           {:else if p.latest && older(plan, p.latest)}<button class="button primary" disabled={loading} onclick={() => install(p)}>{t.packages.update(p.latest)}</button>{/if}
           {#if plan}{#each p.versions.filter((v) => older(v, plan) && !p.unsafe.includes(v)) as v (v)}<button class="button" onclick={() => setPackage(d, p.name, v)}>{t.packages.back(v)}</button>{/each}
             <button class="button danger" onclick={() => removePackage(d, p.name)}>{t.packages.remove}</button>
-            {#if p.name === 'suricata'}<a class="button" href="/security">{t.packages.settings}</a>{:else if p.name !== 'crowdsec'}<a class="button" href="/vpn">{t.packages.settings}</a>{/if}{/if}
+            {#if p.name === 'suricata'}<a class="button" href="/security">{t.packages.settings}</a>{:else if p.name !== 'crowdsec' && p.name !== 'zabbix'}<a class="button" href="/vpn">{t.packages.settings}</a>{/if}{/if}
         </div>
         {#if !p.version && !plan && p.data}<div class="note spread"><span>{t.packages.data}</span><button class="button danger" onclick={() => wipe(p)}>{t.packages.wipe}</button></div>{/if}
       </section>
-      {#if p.name === 'crowdsec' && plan}<CrowdSecCard />{/if}
+      {#if p.name === 'crowdsec' && plan}<CrowdSecCard />{:else if p.name === 'zabbix' && plan}<ZabbixCard />{/if}
     {/each}
     <p class="soft small">{all.checked ? t.packages.checked(all.checked) : t.packages.never}</p>
   {/if}

@@ -1,6 +1,6 @@
 # Plan: blocking by country, more choices for Suricata, Zabbix, and files for phones
 
-**Status: a plan for v0.2.1 and v0.2.2, with its [questions decided](#decided).** Of all this, [Countries](configuration.md#countries) and Suricata's [kinds of traffic and exceptions](configuration.md#suricata) are built, not the key for ET Pro; showing the country with the alerts of CrowdSec and Suricata is still to come. What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
+**Status: a plan for v0.2.1 and v0.2.2, with its [questions decided](#decided).** Of all this, [Countries](configuration.md#countries), Suricata's [kinds of traffic and exceptions](configuration.md#suricata), the files for devices and the [Zabbix agent](configuration.md#zabbix-agent) are built, not the key for ET Pro; showing the country with the alerts of CrowdSec and Suricata is still to come. What is marked as measured was measured on 24 December 2026 on the Intel N100 router with 8 GB. Facts about other projects come from their own pages on that day, unless marked otherwise.
 
 | Part | What you get | Version |
 |---|---|---|

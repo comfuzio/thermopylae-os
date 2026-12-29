@@ -74,8 +74,15 @@ export interface Outgoing { address: string; from: string[] }
 export interface Forward { /** One of the subnets of the WAN; left out: its own. */ address?: string; countries?: CountryRule; wan: string; protocol: 'tcp' | 'udp'; port: number; to: string; to_port: number; from?: string[] }
 export interface FirewallRule { from: string; to: string; protocol?: string; ports?: string[]; action: 'accept' | 'drop'; to_lists?: string[] }
 
-export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency'
-export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'config.failed', 'change.undone', 'terminal.opened', 'emergency']
+/** A name that follows the router's internet address. password and url are "hidden" when they come from the router. */
+export interface TunnelTarget { address: string; port: number }
+/** The token is a secret. */
+export interface Tunnel { container: string; token: string; to?: TunnelTarget[] }
+export interface DynDNS { host: string; provider: string; user?: string; password?: string; url?: string; wan?: string; ipv6?: boolean }
+/** shared: the provider shares the address among customers. outside: the router is behind another one. */
+export interface DynDNSState { host: string; state: 'ok' | 'waiting' | 'retrying' | 'refused' | 'offline' | 'shared'; error?: string; wan?: string; ipv4?: string; ipv6?: string; updated?: string; next?: string; outside?: boolean }
+export type AlertKind = 'wan.down' | 'wan.up' | 'vpn.down' | 'vpn.up' | 'port.unstable' | 'wireguard.flood' | 'wireguard.place' | 'config.failed' | 'change.undone' | 'terminal.opened' | 'emergency' | 'dyndns.stuck'
+export const alertKinds: AlertKind[] = ['wan.down', 'wan.up', 'vpn.down', 'vpn.up', 'port.unstable', 'wireguard.flood', 'wireguard.place', 'dyndns.stuck', 'config.failed', 'change.undone', 'terminal.opened', 'emergency']
 export type ChannelType = 'discord' | 'telegram' | 'email' | 'push'
 export const channelTypes: ChannelType[] = ['discord', 'telegram', 'email', 'push']
 /**
@@ -123,6 +130,8 @@ export interface Config {
   vpns?: VPN[]; wireguard?: WireGuard[]; groups?: Group[]; rules?: Rule[]; lists?: List[]; forwards?: Forward[]; firewall?: FirewallRule[]
   dns?: { tls_upstreams?: string[]; servers?: string[]; blocking?: Blocking }
   alerts?: { channels?: AlertChannel[] }
+  dyndns?: DynDNS[]
+  tunnel?: Tunnel
   packages?: { name: string; version: string }[]; tailscale?: Tailscale; netbird?: NetBird; zerotier?: ZeroTierNet[]; crowdsec?: CrowdSec; suricata?: Suricata
   updates?: { check?: 'daily' | 'never' }
   statistics_days?: number
@@ -130,6 +139,7 @@ export interface Config {
   disks?: Disk[]
   game_cache?: GameCache
   controllers?: Controller[]
+  zabbix?: Zabbix
   /** Networks that may fetch files from the router. */
   tftp?: { networks: string[] }
   countries?: Countries
@@ -159,6 +169,7 @@ export interface Status {
   /** traffic: bytes from the cache and from the internet, by service. */
   game_cache?: { working: boolean; problem?: 'container' | 'disk' | 'names'; traffic: Record<string, { hit: number; miss: number }>; since?: string }
   /** installed: how the last installation of a newer UniFi Network ended. */
+  tunnel?: { connections: number }
   controllers?: { kind: Controller['kind']; working: boolean; version?: string; installing?: boolean; installed?: { time: string; result: 'updated' | 'newest' | 'failed'; text?: string } }[]
   system?: System
   /** Every connection is cut, except that of one device. Without keeps, only the console is left. */
@@ -182,6 +193,8 @@ export interface Package {
 }
 export interface Packages { supported: boolean; development?: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
+/** The agent for a Zabbix server. */
+export interface Zabbix { server: string; from?: string[]; send?: boolean; host?: string; key?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }
 /** Processor, memory and temperature: now, and one value a minute, the newest last (null: not measured). */
 export interface Load {
