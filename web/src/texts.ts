@@ -175,7 +175,7 @@ export const t = {
     } as Record<'box' | 'voice' | 'tv' | 'internet', [string, string]>,
     on: 'Internet port', vlanAsk: 'The number your provider uses for it. If you don\'t know it, look at your provider\'s router or ask there.', name: 'Name', nameHint: 'For example tv or voice.', needsVlan: 'Another connection already uses this port without a VLAN.',
     out: 'Comes out at port', outHint: 'Plug the box in there. For a switch, choose it as a tagged network under Ports instead.', outNone: 'Choose later, under Ports', instead: (n: string) => `now ${n}`,
-    start: 'Start with a draft', none: 'No draft', unknown: (n: string) => `${n}: no numbers known yet`, startHint: 'From users\' reports, not from the provider, and not tried on a real line with this router yet. Check every value.',
+    start: 'Start with a draft', none: 'No draft', unknown: (n: string) => `${n}: no numbers known yet`, startHint: 'From what the provider publishes, but not tried on a real line with this router yet. Check every value.',
     pbit: 'Priority (PBIT)', pbitHint: '0 to 7. What your provider expects in this VLAN, often 5 for telephone. 0 if you don\'t know.', pbitOf: (n: number) => `priority ${n}`,
     bypass: 'The firewall of the router does not see this VLAN. What you plug in there is open to the provider\'s network. Plug in only the provider\'s box.',
     domains: 'Names of the telephone service', domainsHint: 'For example ims.example.gr. Only the provider\'s DNS server in this VLAN is asked for them. Your phone has to use the router as its DNS server.', badDomain: 'Enter names such as ims.example.gr.',
