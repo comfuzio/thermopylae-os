@@ -523,6 +523,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c) + speedPort(c, speed.Read(speed.WishFile), time.Now())); err != nil {
 		return err
 	}
+	if len(c.PortLocks()) == 0 {
+		// The table is there only if the configuration before this one had it.
+		run("", "nft", "destroy", "table", "bridge", "thermopylae")
+	}
 	d.fast = ""
 	d.fastPath(c)
 

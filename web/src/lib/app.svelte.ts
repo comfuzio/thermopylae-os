@@ -1,5 +1,6 @@
 // The state of the whole page: the session, what the router reports, and the
 // draft. SPDX-License-Identifier: AGPL-3.0-or-later
+import { named } from './fixed.ts'
 import { get, message, post, request, Refused, whenLoggedOut } from './api.ts'
 import { Commit, idle, newNonce, type Saved, type State } from './commit.ts'
 import { diff } from './diff.ts'
@@ -23,7 +24,7 @@ class App {
   status = $state.raw<Status | null>(null)
   live = $state(true) // the event stream works
   events = $state.raw<Event[]>([])
-  clients = $state.raw<Client[]>([])
+  #found = $state.raw<Client[]>([])
   presets = $state.raw<Preset[]>([])
   now = $state.raw<Traffic>({})
   alerts = $state.raw<Alerts>({ alerts: [], channels: [] })
@@ -34,6 +35,8 @@ class App {
 
   gen = $state(0)
   base = $state.raw<Draft | null>(null)
+  /** The devices, by the names you gave them, on every page. */
+  clients = $derived(named(this.#found, this.base?.networks ?? []))
   draft = $state<Draft | null>(null)
   problem = $state('') // why there is no configuration
   lines = $derived(this.base && this.draft ? diff(this.base, this.draft) : [])
@@ -113,7 +116,7 @@ class App {
   }
   async refresh() {
     try {
-      this.clients = await get<Client[]>('/api/clients', 15)
+      this.#found = await get<Client[]>('/api/clients', 15)
     } catch { /* asked again soon */ }
     await this.refreshAlerts()
   }

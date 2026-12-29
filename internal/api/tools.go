@@ -40,6 +40,14 @@ func (s *Server) toolRoutes(private *http.ServeMux) {
 			answer(w, nil, s.Call(rpc.NetdAPI, "speed-server-set", q, nil, time.Minute))
 		}
 	})
+	private.HandleFunc("POST /api/dhcp/clear", func(w http.ResponseWriter, r *http.Request) {
+		var q netd.DHCPWish
+		if read(w, r, &q) {
+			var v netd.DHCPDone
+			err := s.Call(rpc.NetdAPI, "dhcp-clear", q, &v, time.Minute)
+			answer(w, &v, err)
+		}
+	})
 	private.HandleFunc("POST /api/report", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Hide *bool `json:"hide"`
