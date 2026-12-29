@@ -16,6 +16,8 @@ New:
 - Cloudflare tunnel, in Settings, with a guide: a web page of yours gets a name on the internet without an open port, also if your provider shares your address with other customers. The tunnel reaches only the devices and ports that you choose, whatever is set at Cloudflare, and never the router itself.
 - Speed test server, in Settings > Tools: the router runs iperf3 for a while, and the page has the commands for Windows, Mac and Linux. It shows how fast your cable or Wi-Fi to the router is. You choose the networks that reach it, never the internet.
 - The monitor of the router, and the console of its virtual machine, show live figures while nobody is logged in: processor, temperature, memory, storage, reads and writes of the disk, and the traffic of each port, with the login below. F9 there is for an attack: after a question it cuts every connection, also yours. Ending that needs a login. Anybody who can reach the console can press it, as they can pull the plug.
+Changed:
+- Going back to 0.2.0: 0.2.0 does not know the new settings of this version. If you used one, first open History and restore a configuration from before it, then go back. Otherwise 0.2.0 starts in recovery mode, with the last configuration it understands, or after four or more changes with no network at all. Nothing is lost: start this version again and all is as it was. If this version does not start and the router goes back by itself, your settings are still the old ones, and there is nothing to do.
 Fixed:
 - Suricata in IPS mode stopped some connections without saying so: 215 rules that only make a note for other rules were taken for rules that stop.
 - Devices no longer keep an old IPv6 address for hours after a change gave their network another subnet.
