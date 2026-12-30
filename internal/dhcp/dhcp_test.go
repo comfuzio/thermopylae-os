@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -105,4 +107,45 @@ func FuzzLeases(f *testing.F) {
 		forget(l, strings.Split(strings.TrimSpace(head), ","), Wish{At: now})
 		prepare(base("10.0.10.200 - 10.0.10.210"), l)
 	})
+}
+
+func TestRepair(t *testing.T) {
+	good, zeros := row("10.0.10.100", "0a", 900), strings.Repeat("\x00", 4096)
+	old := strings.Join(columns[:9], ",") + "\n"
+	for _, x := range []struct{ name, text, want string }{
+		{"empty", "", ""},
+		{"good", head + good, head + good},
+		{"an older version of Kea", old, old},
+		{"a newer one", strings.TrimSpace(head) + ",more\n", strings.TrimSpace(head) + ",more\n"},
+		{"an empty line first", "\n" + head + good, "\n" + head + good},
+		{"damaged records are for Kea", head + zeros + "\n" + good + "10.0", head + zeros + "\n" + good + "10.0"},
+		{"zeros", zeros, head},
+		{"zeros, then records", zeros + "\n" + head + good, head + good},
+		{"a cut first line", head[:40], head},
+		{"a first line cut in a later column", head[:85], head},
+		{"no first line", good + "junk\n10.0.10.7,02\n", head + good},
+		{"other columns", "address,foo,bar\n", head},
+	} {
+		got, damaged := repair(x.text)
+		if got != x.want || damaged != (x.text != x.want) {
+			t.Errorf("%s: %v %.200q", x.name, damaged, got)
+		}
+	}
+	f := filepath.Join(t.TempDir(), "leases")
+	for _, end := range []string{"", ".2"} {
+		if err := os.WriteFile(f+end, []byte(zeros), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repairFiles(f); err != nil {
+		t.Fatal(err)
+	}
+	for end, want := range map[string]string{"": head, ".2": head, ".bad": zeros, ".2.bad": zeros} {
+		if b, err := os.ReadFile(f + end); string(b) != want {
+			t.Errorf("%s: %v %.100q", end, err, b)
+		}
+	}
+	if _, err := os.Stat(f + ".1"); err == nil {
+		t.Error("a file that was not there")
+	}
 }

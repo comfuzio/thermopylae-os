@@ -68,7 +68,8 @@ try:
     wait("pc2 is in the range", lambda: len(a := addresses("pc2")) == 1 and 100 <= int(a[0].split(".")[-1]) <= 200)
     dhcp.update(start="10.0.10.210", end="10.0.10.220"); apply("moved", conf)
     renew("pc2"); wait("pc2 is in the new range", lambda: len(a := addresses("pc2")) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220)
-    clear(reconnect=True); wait("pc is, too", lambda: len(a := addresses("pc")) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220)
+    # This turns off the port of pc2 for a moment as well, so wait for both.
+    clear(reconnect=True); wait("pc is, too, and pc2 is back", lambda: all(len(a := addresses(ns)) == 1 and 210 <= int(a[0].split(".")[-1]) <= 220 for ns in ("pc", "pc2")))
     assert addresses("pc3") == ["10.0.10.30"]
 
     step("a device that is gone is forgotten, and its address is free")
@@ -95,6 +96,9 @@ try:
     step("it survives a broken lease file and a restart")
     vm.run("systemctl stop thermo-dhcp; printf '10.0.10.2' >> /var/lib/kea/kea-leases4.csv; systemctl start thermo-dhcp")
     assert vm.run("systemctl is-active thermo-dhcp").strip().endswith("active")
+    L = "/var/lib/kea/kea-leases4.csv"
+    vm.run(f"systemctl stop thermo-dhcp; (head -c 4096 /dev/zero; echo; tail -n +2 {L}) > /root/l; cat /root/l > {L}; head -c 4096 /dev/zero > {L}.2; chown kea: {L}.2; systemctl start thermo-dhcp", timeout=60)
+    print(vm.run("journalctl -u thermo-dhcp --no-pager -o cat | grep damaged; ls -l /var/lib/kea")); assert vm.run(f"head -c 15 {L}") == "address,hwaddr," and vm.run(f"grep -c ^10.0.10 {L}").strip() != "0"
     clear(mac=MAC["pc"], reconnect=True); time.sleep(6); has("pc", gone)
     log = vm.run("journalctl -u thermo-dhcp -u thermo-netd --no-pager -o cat | grep -v '^{' | tail -60"); print(log); assert "panic" not in log
     print("DHCP TEST PASSED")

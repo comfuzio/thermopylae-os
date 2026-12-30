@@ -3,10 +3,12 @@ package packages
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/pe"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -15,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/comfuzio/thermopylae-os/internal/keys"
@@ -174,7 +177,7 @@ func acceptSystem(cache, dir string, refresh func(chain []byte) (*keys.Trust, er
 
 // InstallSystem runs systemd-sysupdate, which checks the signature and every
 // file again, and passes its progress on.
-func InstallSystem() (err error) {
+func InstallSystem(running string) (err error) {
 	defer func() {
 		if err != nil {
 			Report(SystemInstall, Progress{Busy: true, Error: err.Error()})
@@ -208,6 +211,7 @@ func InstallSystem() (err error) {
 			}
 		}
 	}()
+	TidySystem(running)
 	c := exec.Command("/usr/lib/systemd/systemd-sysupdate", "update", a.Version)
 	// Its own gpg2 first: the one that does not mind a router's clock that is behind.
 	c.Env = append(os.Environ(), "NOTIFY_SOCKET="+socket, "PATH="+sysupdateBin+":/usr/bin:/usr/sbin")
@@ -217,6 +221,76 @@ func InstallSystem() (err error) {
 	}
 	if ready, _ := SystemSlots(""); Compare(ready, a.Version) != 0 {
 		return fmt.Errorf("version %s was not installed. Details: journalctl -u thermo-system-install", a.Version)
+	}
+	// Otherwise the last file would only be on the disk half a minute later, and
+	// somebody who is told "installed" may pull the plug right away.
+	syscall.Sync()
+	return nil
+}
+
+// TidySystem clears away what an installation left behind that a power cut
+// interrupted: systemd-sysupdate would install nothing while it is there.
+func TidySystem(running string) {
+	dropCut(bootFiles, running)
+	c := exec.Command("/usr/lib/systemd/systemd-sysupdate", "vacuum")
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
+		log.Printf("clearing away unfinished updates: %v", err)
+	}
+}
+
+// dropCut removes the boot files of newer versions that were not written to
+// their end. The boot loader leaves them out, so the version would be ready
+// for ever and never start.
+func dropCut(dir, running string) {
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		m := bootEntry.FindStringSubmatch(e.Name())
+		if m == nil || Compare(m[1], running) <= 0 {
+			continue
+		}
+		f := filepath.Join(dir, e.Name())
+		if err := whole(f); err != nil {
+			log.Printf("version %s was not written completely, it is removed: %v", m[1], err)
+			if err := os.Remove(f); err != nil {
+				log.Print(err)
+			}
+		}
+	}
+}
+
+// whole tells whether an EFI program has everything its header promises. An
+// error of the disk is not one of the file, so that is not told.
+func whole(file string) error {
+	r, err := os.Open(file)
+	if err != nil {
+		return nil
+	}
+	defer r.Close()
+	i, err := r.Stat()
+	if err != nil {
+		return nil
+	}
+	p, err := pe.NewFile(r)
+	if _, broken := errors.AsType[*os.PathError](err); broken {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	end := int64(0)
+	for _, s := range p.Sections {
+		end = max(end, int64(s.Offset)+int64(s.Size))
+	}
+	h, ok := p.OptionalHeader.(*pe.OptionalHeader64)
+	if !ok || len(p.Sections) == 0 {
+		return errors.New("it is no EFI program")
+	}
+	// The signature stands behind the sections, and its address is one in the file.
+	c := h.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY]
+	end = max(end, int64(c.VirtualAddress)+int64(c.Size))
+	if i.Size() < end {
+		return fmt.Errorf("%d of %d bytes", i.Size(), end)
 	}
 	return nil
 }

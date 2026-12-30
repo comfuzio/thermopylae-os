@@ -175,7 +175,7 @@ func servicesOf(c *config.Config, ipv6 bool) (out []wanted) {
 	}
 	out = append(out, wanted{"undo", "thermo-guard.service"}, wanted{"alerts", "thermo-alerts.service"})
 	for _, p := range c.Packages {
-		if p.Name == "zabbix" && c.Zabbix == nil {
+		if p.Name == "zabbix" && c.Zabbix == nil || p.Name == "beszel" && c.Beszel == nil {
 			continue // it has nothing to do yet
 		}
 		out = append(out, wanted{p.Name, "thermo-" + p.Name + ".service"})

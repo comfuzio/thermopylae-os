@@ -180,6 +180,7 @@ class Router {
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     zabbix: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    beszel: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
@@ -367,6 +368,7 @@ class Router {
       { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
       { name: 'zabbix', title: 'Zabbix agent', about: 'Tells your Zabbix server how the router is: its internet connections, VPNs, temperature, space, and updates that wait.', service: 'Nobody but your own Zabbix server', license: 'AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause', memory_mb: 15, latest: '7.0.33', size: 2_097_152 },
+      { name: 'beszel', title: 'Beszel agent', about: 'Shows this router in your Beszel hub: processor, memory, space, temperature, and the traffic of each port.', service: 'Nobody but your own Beszel hub', license: 'MIT', memory_mb: 20, latest: '0.22.0', size: 6_349_312 },
     ]
     const packages = about.map((a): Package => {
       const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
@@ -642,6 +644,7 @@ class Router {
     }
     if (hidden.wireguard) this.wireguard(hidden)
     if (hidden.zabbix) hidden.zabbix.key = 'hidden'
+    if (hidden.beszel) hidden.beszel.token = 'hidden'
     if (hidden.tunnel) hidden.tunnel.token = 'hidden'
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'

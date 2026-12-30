@@ -142,6 +142,7 @@ export interface Config {
   game_cache?: GameCache
   controllers?: Controller[]
   zabbix?: Zabbix
+  beszel?: Beszel
   /** Networks that may fetch files from the router. */
   tftp?: { networks: string[] }
   countries?: Countries
@@ -195,6 +196,8 @@ export interface Package {
 }
 export interface Packages { supported: boolean; development?: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
+/** The agent for a Beszel hub. */
+export interface Beszel { hub: string; key: string; token: string }
 /** The agent for a Zabbix server. */
 export interface Zabbix { server: string; from?: string[]; send?: boolean; host?: string; key?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }

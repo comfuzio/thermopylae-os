@@ -50,6 +50,7 @@ type Config struct {
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 	Suricata  *Suricata     `json:"suricata,omitempty"`
 	Zabbix    *Zabbix       `json:"zabbix,omitempty"` // see zabbix.go
+	Beszel    *Beszel       `json:"beszel,omitempty"` // see beszel.go
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go

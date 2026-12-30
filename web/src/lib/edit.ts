@@ -177,6 +177,7 @@ export function removePackage(c: Draft, name: string) {
   if (name === 'crowdsec') delete c.crowdsec
   if (name === 'suricata') delete c.suricata
   if (name === 'zabbix') delete c.zabbix
+  if (name === 'beszel') delete c.beszel
 }
 /** An address or a network, as far as it can be told here: the router checks it again. */
 export function address(s: string): boolean {

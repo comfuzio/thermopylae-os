@@ -86,6 +86,12 @@ var Known = []Info{{
 	Service:  "Nobody but your own Zabbix server",
 	License:  "AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause",
 	MemoryMB: 15, Unit: "thermo-zabbix.service", State: "/var/lib/zabbix",
+}, {
+	Name: "beszel", Title: "Beszel agent",
+	About:    "Shows this router in your Beszel hub: processor, memory, space, temperature, and the traffic of each port.",
+	Service:  "Nobody but your own Beszel hub",
+	License:  "MIT",
+	MemoryMB: 20, Unit: "thermo-beszel.service", State: "/var/lib/beszel",
 }}
 
 func Find(name string) *Info {
