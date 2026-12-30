@@ -101,6 +101,7 @@ Planned for v0.2.2:
 - another hardware address (MAC) for an internet port, for providers that only accept the router they know;
 - "Game", "Normal" or "Background" for each device: who goes first when the line is full;
 - a network for IP phones: enter the address of your telephone system once, and a new or wiped phone finds its settings by itself ([the plan](docs/plan-voip.md));
+- ready-made networks for guests, a smart home or cameras: you say what a network is for, and see the rules before they apply ([the plan](docs/plan-voip.md#networks-by-purpose));
 - a page for gaming: choose a device, a game and a VPN, see whether it is faster, and press Boost. With an account for gamers that sees only that page and the devices you allow ([the plan](docs/plan-gaming.md));
 - what each device is, with a picture: ours, your own, or drawn by an AI ([the plan](docs/plan-gaming.md#what-is-this-device));
 - an API with access keys, so that another program can make and delete WireGuard devices ([the plan](docs/plan-gaming.md#wireguard-for-programs));
