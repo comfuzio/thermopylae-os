@@ -1,3 +1,5 @@
+== 2026-12-30 ==
+- Version 0.2.1 can be downloaded.
 == 2026-12-29 ==
 - The pages are dark now. Buttons on every page change that to light, or to the colours of your device.
 == 2026-12-28 ==
