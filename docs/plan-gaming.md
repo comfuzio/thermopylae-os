@@ -1,6 +1,6 @@
 # Plan: gaming, pictures of devices, and an API for WireGuard
 
-**Status: a plan for v0.2.2, asked for by the owner on 30 December 2026. Nothing here is built, and the [questions](#questions) are open.** What it says about today was read in the code and the documents of v0.2.1.
+**Status: a plan for v0.2.2, asked for by the owner on 30 December 2026. The owner has [decided the open questions](#decisions). Nothing here is built.** What it says about today was read in the code and the documents of v0.2.1.
 
 | Part | What you get |
 |---|---|
@@ -152,15 +152,15 @@ Each is a pull request of its own, with tests. The order follows what needs what
 
 **What the tests cannot show:** a simulated provider with a detour proves that the router chooses the right way. Whether a real service makes a real game faster, only people with that game can say. Until then the page and the notes say "not tried with a real service".
 
-## Questions
+## Decisions
 
-Each has the answer that we suggest.
+The owner decided these on 30 December 2026.
 
-1. **Which services first?** Any with a WireGuard file, and a trial of Mudfish later. The others only if their makers work with us.
-2. **If the service fails:** back to your own line (suggested), or stop?
-3. **May a gamer add a service of their own?** No. Whoever adds one can send a device's whole traffic to a stranger.
-4. **Does a boost end by itself?** After 12 hours, and a gamer can start it again.
-5. **Is "Never" also for administrators?** Yes. They have to take the device off the list first.
-6. **Pictures by an AI:** administrators only, because each one costs money on their key.
-7. **WireGuard for programs:** reachable from your own networks and VPNs only, unless you name an address on the internet.
-8. **All of it in v0.2.2?** Yes, but in this order. If something is not ready, 4 to 6 can follow as one piece without holding back the rest.
+1. **Services:** any that gives a WireGuard file comes first, and a trial of Mudfish later. The others only if their makers work with us.
+2. **If the service fails,** the game goes back to your own line.
+3. **A gamer cannot add a service.** Whoever adds one can send a device's whole traffic to a stranger.
+4. **A boost ends after 12 hours,** and a gamer can start it again.
+5. **"Never" is also for administrators.** They have to take the device off the list first.
+6. **Pictures by an AI** are for administrators only, because each one costs money on their key.
+7. **WireGuard for programs** can be reached from your own networks and VPNs only, unless you name an address on the internet.
+8. **All of it is for v0.2.2, in the order of the [steps](#steps).** If something is not ready, 4 to 6 can follow as one piece without holding back the rest.
