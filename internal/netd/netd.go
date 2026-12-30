@@ -181,23 +181,11 @@ func (d *Daemon) Boot() {
 		}
 		return
 	}
-	try := append([]int{first}, d.Store.Older(first)...)
-	var last *config.Config
-	for i, gen := range try[:min(len(try), 4)] {
-		c, files, err := d.Store.Load(gen)
-		if err == nil {
-			if last == nil {
-				last = c
-			}
-			mode := "normal"
-			if i > 0 {
-				mode = "recovery"
-			}
-			if err = d.activate(gen, mode, c, files, false); err == nil {
-				return
-			}
-		}
-		log.Printf("generation %d: %v", gen, err)
+	last, ok := d.start(first, func(gen int, mode string, c *config.Config, files map[string][]byte) error {
+		return d.activate(gen, mode, c, files, false)
+	})
+	if ok {
+		return
 	}
 	if last == nil {
 		log.Print("no configuration is readable, staying closed")
@@ -207,6 +195,39 @@ func (d *Daemon) Boot() {
 	if err := d.activate(0, "rescue", r, compile.Files(r), false); err != nil {
 		log.Printf("rescue configuration: %v", err)
 	}
+}
+
+// start runs the first stored generation that works, the confirmed one before
+// the others, newest first. All of them are read: after the owner went back to an
+// older version of the system, it may not know a setting that the newer ones have.
+// But only four are tried, since one that fails can take a while. If none works, it
+// returns the newest one it understood, or nil.
+func (d *Daemon) start(first int, activate func(int, string, *config.Config, map[string][]byte) error) (last *config.Config, ok bool) {
+	stored, tried := d.Store.Generations(), 0
+	for _, gen := range append([]int{first}, d.Store.Older(first)...) {
+		if gen != first && !slices.Contains(stored, gen) {
+			continue // the history is longer than what is kept
+		}
+		c, files, err := d.Store.Load(gen)
+		if err == nil {
+			if last == nil {
+				last = c
+			}
+			mode := "normal"
+			if gen != first {
+				mode = "recovery"
+			}
+			if err = activate(gen, mode, c, files); err == nil {
+				return last, true
+			}
+			tried++
+		}
+		log.Printf("generation %d: %v", gen, err)
+		if tried == 4 {
+			break
+		}
+	}
+	return last, false
 }
 
 // Rescue keeps the LAN side of a configuration and nothing else.
@@ -523,6 +544,10 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	if err := nft(string(files["ruleset.nft"]) + compile.GroupUpdate(c, d.live, d.carries6()) + compile.ListUpdate(c, current) + compile.BypassUpdate(c, bypassAddresses()) + d.addresses(c) + d.learned(c) + speedPort(c, speed.Read(speed.WishFile), time.Now())); err != nil {
 		return err
 	}
+	if len(c.PortLocks()) == 0 {
+		// The table is there only if the configuration before this one had it.
+		run("", "nft", "destroy", "table", "bridge", "thermopylae")
+	}
 	d.fast = ""
 	d.fastPath(c)
 
@@ -550,11 +575,16 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.ips(c)
 	again := d.crowdsecSettings(c)
 	look := d.suricataSettings(c)
-	anew := d.zabbixSettings(c)
+	anew, hub := d.zabbixSettings(c), d.beszelSettings(c)
 	d.packages(c)
-	if verb := map[bool]string{true: "stop", false: "restart"}[c.Zabbix == nil]; (anew || c.Zabbix == nil) && d.missing["zabbix"] == "" {
-		if err := service(verb, zabbix.Unit); err != nil {
-			log.Print(err)
+	for _, a := range []struct {
+		name, unit string
+		off, anew  bool
+	}{{"zabbix", zabbix.Unit, c.Zabbix == nil, anew}, {"beszel", beszelUnit, c.Beszel == nil, hub}} {
+		if verb := map[bool]string{true: "stop", false: "restart"}[a.off]; (a.anew || a.off) && d.missing[a.name] == "" {
+			if err := service(verb, a.unit); err != nil {
+				log.Print(err)
+			}
 		}
 	}
 	if again && d.missing["crowdsec"] == "" {

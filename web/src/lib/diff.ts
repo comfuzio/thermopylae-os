@@ -9,7 +9,7 @@ import { link } from './format.ts'
 import { title } from './games.ts'
 import { host } from './ip.ts'
 import { kinds, watch } from './suricata.ts'
-import type { Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, Tunnel, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
+import type { Beszel, Blocking, BlockList, BlockingNetwork, Client, Container, Controller, CrowdSec, DynDNS, FirewallRule, Forward, GameCache, NetBird, Peer, Rule, Suricata, Tailscale, Tunnel, WireGuard, Zabbix, ZeroTierNet } from './types.ts'
 
 export interface Line { kind: 'add' | 'remove' | 'change'; text: string }
 
@@ -64,6 +64,7 @@ const peersOf = (c: { wireguard?: WireGuard[] }) => (c.wireguard ?? []).flatMap(
 export const sayReach = (p: Peer) => (p.reach === 'networks' ? t.wg.reachNets(list(p.networks)) : t.wg.reachShort[p.reach])
 export const sayForward = (f: Forward) => t.diff.forward(f.address ? `${f.wan} (${f.address})` : f.wan, `${f.protocol.toUpperCase()} ${f.port}`, `${f.to}:${f.to_port}`, [f.from?.length ? f.from.join(', ') : f.countries ? '' : t.rules.everyone, f.countries ? sayWho(f.countries) : ''].filter(Boolean).join('; '))
 
+const fixedOf = (c: Draft) => c.networks.flatMap((n) => (n.dhcp?.fixed ?? []).map((x) => ({ ...x, network: n.name })))
 const resolver = (c: { dns: { tls_upstreams?: string[]; servers?: string[] } }) => [...(c.dns.servers ?? []), ...(c.dns.tls_upstreams ?? [])].join(', ') || t.system.direct
 
 export function diff(before: Draft, after: Draft): Line[] {
@@ -86,6 +87,7 @@ export function diff(before: Draft, after: Draft): Line[] {
       [f.lease, (n) => lease(n.dhcp?.lease_seconds)], [f.files, (n) => (n.dhcp?.tftp === 'router' ? t.files.places.router : n.dhcp?.tftp ?? t.diff.none)], [f.management, (n) => onOff(n.management)],
       [f.subnet, (n) => (n.ipv6 ? String(n.ipv6.subnet) : t.off)], [f.kind, (n) => n.kind ?? t.diff.none],
     ], b.networks, a.networks),
+    ...named(t.fixed.titled, (x) => `${x.network} ${x.mac}`, (x) => x.name || x.mac, [[f.network, (x) => x.network], [f.name, (x) => x.name || t.diff.none], [f.mac, (x) => x.mac], [f.address, (x) => x.address], [f.onlyAt, (x) => x.port || t.diff.none]], fixedOf(b), fixedOf(a)),
     ...named(t.diff.wan, nameOf, nameOf, [
       [f.port, (w) => w.port], [f.only, (w) => list(w.only)], [f.pbit, (w) => String(w.pbit ?? 0)], [f.domains, (w) => list(w.domains)], [f.dns, (w) => list(w.dns)], [f.tv, (w) => list(w.tv)], [f.subnets, (w) => list(w.subnets)], [f.outgoing, (w) => (w.outgoing?.length ? w.outgoing.map((o) => t.subnets.goesOut(o.from.join(', '), o.address)).join('; ') : t.diff.none)],
       [f.dhcpOptions, (w) => list([w.dhcp?.vendor_class, w.dhcp?.routes && t.diff.learned].filter((x) => !!x) as string[])], [f.clientId, (w) => secret(w.dhcp?.client_id)],
@@ -171,6 +173,9 @@ export function diff(before: Draft, after: Draft): Line[] {
     ...named(() => 'Zabbix', () => 'x', () => 'x', [
       [f.zabbix, (x: Zabbix) => x.server], [f.asksFrom, (x) => list(x.from)], [f.itself, (x) => onOff(x.send)], [f.name, (x) => x.host || t.automatic], [f.zabbixKey, (x) => secret(x.key)],
     ], b.zabbix ? [b.zabbix] : [], a.zabbix ? [a.zabbix] : []),
+    ...named(() => 'Beszel', () => 'x', () => 'x', [
+      [f.hub, (x: Beszel) => x.hub], [f.hubKey, (x) => x.key], [f.token, (x) => secret(x.token)],
+    ], b.beszel ? [b.beszel] : [], a.beszel ? [a.beszel] : []),
     ...named(t.diff.blocking, (n: BlockingNetwork) => n.network, (n) => n.network, [
       [f.lists, (n) => list(n.lists)], [f.force, (n) => onOff(n.force)], [f.bypass, (n) => onOff(n.block_bypass)],
     ], b.dns.blocking?.networks ?? [], a.dns.blocking?.networks ?? []),

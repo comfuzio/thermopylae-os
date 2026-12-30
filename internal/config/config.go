@@ -50,6 +50,7 @@ type Config struct {
 	CrowdSec  *CrowdSec     `json:"crowdsec,omitempty"`
 	Suricata  *Suricata     `json:"suricata,omitempty"`
 	Zabbix    *Zabbix       `json:"zabbix,omitempty"` // see zabbix.go
+	Beszel    *Beszel       `json:"beszel,omitempty"` // see beszel.go
 
 	Containers []Container `json:"containers,omitempty"` // see containers.go
 	Disks      []Disk      `json:"disks,omitempty"`      // see disks.go
@@ -113,6 +114,8 @@ type DHCP struct {
 	LeaseSeconds int        `json:"lease_seconds,omitempty"`
 	// TFTP is where devices find their files: "router", or the address of a server.
 	TFTP string `json:"tftp,omitempty"`
+	// Fixed are devices that always get the same address: see dhcp.go.
+	Fixed []Fixed `json:"fixed,omitempty"`
 }
 
 // WAN is a path to the internet. Path is its mark and (plus 1000) its routing table.
@@ -766,6 +769,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateGameCache()...)
 	errs = append(errs, c.validateControllers()...)
 	errs = append(errs, c.validateTFTP()...)
+	errs = append(errs, c.validateFixed()...)
 	return errors.Join(errs...)
 }
 

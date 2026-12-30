@@ -1,0 +1,64 @@
+# Runs the optional package "beszel": an agent that reports to a Beszel hub.
+# thermo-netd starts it once there is a hub, and writes its settings. The
+# program comes from a signed image that only this service sees; systemd checks
+# the signature at every start.
+[Unit]
+Description=Beszel agent
+After=network.target
+StartLimitIntervalSec=0
+ConditionPathExists=/run/thermopylae/beszel/agent.env
+
+[Service]
+Type=exec
+ExtensionImages=/run/thermopylae/packages/beszel/beszel.raw
+ExtensionImagePolicy=root=signed+absent:usr=signed+absent:=ignore
+EnvironmentFile=/run/thermopylae/beszel/agent.env
+Environment=BESZEL_AGENT_TOKEN_FILE=/run/thermopylae/beszel/token BESZEL_AGENT_DATA_DIR=/var/lib/beszel
+# It connects to the hub by itself, and nobody connects to it.
+Environment=BESZEL_AGENT_DISABLE_SSH=true
+# "/" of this system is read-only and always full. What fills up is /var.
+Environment=BESZEL_AGENT_FILESYSTEM=/var
+# No containers, services or graphics chips: it would need more rights for them.
+Environment=BESZEL_AGENT_DOCKER_HOST= BESZEL_AGENT_SKIP_SYSTEMD=true BESZEL_AGENT_SKIP_GPU=true BESZEL_AGENT_SKIP_WIFI=true BESZEL_AGENT_LOG_LEVEL=warn
+ExecStart=/usr/lib/thermopylae-packages/beszel/beszel-agent
+Restart=always
+RestartSec=5
+# It only reads. What a hub may ask is cut down in the program itself, see its recipe.
+User=thermo-beszel
+Group=thermo-beszel
+CapabilityBoundingSet=
+StateDirectory=beszel
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/boot -/efi -/var/lib/thermopylae -/etc/thermopylae -/var/lib/tailscale -/var/lib/netbird -/var/lib/crowdsec -/var/lib/containers
+PrivateMounts=yes
+PrivateTmp=yes
+# systemd itself opens the image under the same rules, so they name what it needs for that.
+PrivateDevices=yes
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rwm
+DeviceAllow=block-blkext rwm
+DeviceAllow=/dev/mapper/control rw
+DeviceAllow=block-device-mapper rwm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# If memory runs out, this goes first and routing stays.
+MemoryMax=96M
+TasksMax=32
+OOMScoreAdjust=500

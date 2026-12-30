@@ -306,6 +306,10 @@ The other end of a speed test: iperf3 on the router, TCP and UDP port 5201, one 
 
 It never opens a port to the internet, and is not part of the configuration: it takes effect at once, is off after a restart, and other changes leave it alone. The firewall closes the port when the time is over, also if the server should still run. It runs as a user of its own without any capability.
 
+### `POST /api/dhcp/clear`
+
+Lets devices ask for their address again. Takes `{network, mac, clear, reconnect}`. `clear` forgets the devices of the network that are not at any port now. `reconnect` turns its ports off for 3 seconds, or with `mac` only the port where that device is. The answer comes first: `{forgotten, ports}`, a number and the ports that will be off in a second. See [Fixed addresses](configuration.md#fixed-addresses).
+
 ### `/api/report`
 
 What helps others to find a fault, as `sections`: `[{name, text}]`, with `name` one of `system`, `status`, `config`, `history`, `network`, `firewall`, `services`, `warnings`, `log`, `kernel` and `before` (the last warnings before the last restart). The router sends it to nobody, and keeps no copy. `thermo report` makes the same on the console, also while the network daemon does not run.

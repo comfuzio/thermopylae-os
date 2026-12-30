@@ -35,7 +35,7 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; font-si
 summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
 </style>
-<script type="module" src="/proxmox/page.js?d85455db"></script>
+<script type="module" src="/proxmox/page.js?31cb5910"></script>
 </head>
 <body>
 <header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
@@ -48,8 +48,12 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
   <div class="field"><label for="file">Network file of the Proxmox host</label><textarea id="file" rows="9" spellcheck="false" autocapitalize="none" aria-describedby="filehint badfile" placeholder="auto lo&#10;iface lo inet loopback&#10;&#10;auto vmbr0&#10;iface vmbr0 inet static&#10;        address …"></textarea>
     <p class="soft small" id="filehint">All of it. This command on the host shows it: <code>cat /etc/network/interfaces</code></p>
     <p class="bad" id="badfile" role="alert" hidden></p><p id="found" class="small" role="status" hidden></p><p class="note small" id="nouplink" hidden>No gateway in it, so the way to the internet is not known. If your file only names others with “source”, paste the one with the gateway.</p><p class="note small" id="strange" hidden></p>
+    <div id="baddev"></div>
     <div class="note small" id="forwards" hidden><p>The file has port forwards of its own already. They come before the router’s, so these ports do not reach it:</p><ul class="mono" id="forwardlist"></ul></div>
     <div><button type="button" id="example" disabled>Show an example</button></div></div>
+  <div class="field" id="otherbox" hidden><label for="others">Other network files of the host</label><textarea id="others" rows="3" spellcheck="false" autocapitalize="none" aria-describedby="othershint badothers"></textarea>
+    <p class="soft small" id="othershint">Your file names more files with “source”. This command usually shows them: <code>cat /etc/network/interfaces.d/*</code> Paste them here if there are any. They are only read for the check: leave them on the host as they are.</p>
+    <p class="bad" id="badothers" role="alert" hidden></p></div>
   <details id="nofile"><summary>No server yet? Fill this in instead</summary><div class="three">
     <div class="field"><label for="host">Address of the Proxmox host</label><input id="host" autocomplete="off" spellcheck="false" aria-describedby="hosthint badhost"><p class="soft small" id="hosthint">The server’s main address.</p><p class="bad" id="badhost" hidden></p></div>
     <div class="field"><label for="gateway">Its gateway</label><input id="gateway" autocomplete="off" spellcheck="false" aria-describedby="gatewayhint badgateway"><p class="soft small" id="gatewayhint">From your provider.</p><p class="bad" id="badgateway" hidden></p></div>
@@ -58,7 +62,7 @@ footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-s
 
   <div class="field"><label for="yours">Extra addresses</label><textarea id="yours" rows="3" spellcheck="false" aria-describedby="yourshint wrong" placeholder="203.0.113.40/29&#10;2001:db8:1:2::/64"></textarea>
     <p class="soft small" id="yourshint">Subnets or single addresses, one per line. IPv6 too, if your provider sends the subnet to the server, as Hetzner does. Leave it empty if the server has only its own address.</p>
-    <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="bad" id="badsix" role="alert" hidden></p><p class="note small" id="six" hidden></p><p class="small" id="offer" hidden>The host has the IPv6 subnet <span class="mono" id="offered"></span>. It can be passed on, too. <button type="button" id="addsix">Pass it on</button></p><p class="note small" id="odd" hidden></p><p class="note small" id="lost" hidden></p><p class="note small" id="taken" hidden></p></div>
+    <p class="bad" id="wrong" role="alert" hidden></p><p class="soft small" id="moved" hidden></p><p class="bad" id="badsix" role="alert" hidden></p><p class="note small" id="six" hidden></p><p class="small" id="offer" hidden>The host has the IPv6 subnet <span class="mono" id="offered"></span>. It can be passed on, too. <button type="button" id="addsix">Pass it on</button></p><p class="note small" id="odd" hidden></p><p class="note small" id="lost" hidden></p><p class="note small" id="taken" hidden></p><p class="note small" id="inuse" hidden></p><p class="note small" id="miss" hidden></p></div>
 
   <fieldset><legend>How the addresses reach your machines</legend>
     <label class="way"><input type="radio" name="way" value="routed" checked><b>Through a router in a virtual machine</b><span class="soft small">The Proxmox host passes every address on to it. None is lost. Right for one address, for Hetzner’s dedicated servers, and for every provider that routes the addresses to your server.</span></label>

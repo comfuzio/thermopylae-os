@@ -233,6 +233,8 @@ thermo restart           # start it, when it suits you
 
 Nothing is installed, and the router never restarts, unless you say so, here or in the cloud if you linked the router to it. Only versions with our signature are accepted. Your settings stay. If the new version doesn't start properly three times, the old one comes back by itself and says which version failed. You can turn off the daily question on the same page. The Docker edition is updated with Docker instead.
 
+An older version does not know the settings that a newer one added. If you go back yourself after you used one, first restore a configuration from before it, under History or with `thermo restore`. Otherwise the older version runs the last configuration it understands (recovery mode). It looks through all that are stored, up to 50; 0.2.0 and older only look at the current one and the three before it. If it understands none, no network works until you start the newer version again.
+
 ### Several VLANs from one provider
 
 Under Settings, Internet:
@@ -242,7 +244,7 @@ Under Settings, Internet:
 3. For a telephone of your own instead, choose "Telephone, for your own phone" and enter the addresses of the provider's telephone servers, or let the provider send them over DHCP. If the servers have names, such as ims.example.gr, enter those too: the router then asks only the provider's DNS server in that VLAN for them.
 4. For TV on your own devices instead of the provider's box, choose "TV, for your own devices" and the networks that get it. A TV there asks for a channel, the router asks the provider, and only the networks that watch get the stream (an IGMP proxy). `thermo tv` shows who watches what. Not every provider's TV works without its box: some need a login of their own, or their own app.
 
-Your provider knows the numbers, and its router usually shows them. They differ between providers, and even between lines of the same one. For Vodafone in Greece there are drafts to start from, collected from users' reports, not from the provider: 835 for the internet, 837 or 838 for telephone, 836 for TV. Check every value. For Nova in Greece we know no numbers yet. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
+Your provider knows the numbers, and its router usually shows them. They differ between providers, and even between lines of the same one. For Vodafone in Greece there are drafts to start from, taken from the settings it publishes for [home lines](https://assets.ctfassets.net/b79acpktwvj7/6TagyAA4h803w6pWHH2oQK/095e1ba4c86e5a8a804ef8c46ab89cfb/vasikes-rithmiseis-eksoplismou.pdf) and for [One Net](https://assets.ctfassets.net/b79acpktwvj7/6Hy0R00kTHKKmohvDqpqXk/dad6602637ec9e3a170ae3d19322f853/vasikes-rythmiseis-exoplismou.pdf), its service for businesses: 835 for the internet, 836 for TV, and for telephone 837 at home or 838 with One Net, which has a user name and password of its own (PPPoE). Check every value. For Nova in Greece we know no numbers yet. A telephone of your own also needs the login the provider set up for it, which not every provider gives out.
 
 **The firewall does not see a VLAN that is passed through.** What you plug in there is open to the provider's network, so plug in only the provider's box.
 
@@ -350,7 +352,7 @@ In VMs with blank firmware variables, our Secure Boot certificates are enrolled 
 - arm64 is only installed and booted emulated, as a Cortex-A72. It has not run on a real machine, and the router tests run on amd64 only. For a Raspberry Pi 5 there is [a page for the brave](docs/raspberry-pi-5.md).
 - Proxmox: tested on one server only (Proxmox VE 9.3), with DHCP for the internet.
 - Real hardware: installed and used on one mini PC only (Intel N100 with four Intel i226-V ports), with DHCP for the internet. No test on Hetzner; cloud-init is tested with an imitation of its metadata service.
-- Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier, CrowdSec, Suricata and the Zabbix agent are packages.
+- Caddy and Homebrew are not in the image. Tailscale, NetBird, ZeroTier, CrowdSec, Suricata and the agents of Zabbix and Beszel are packages.
 - CrowdSec notices scans of many TCP ports only, not slow scans, attempts to guess passwords, or attacks on what you forward to. Its shared list and the console were tested with a copy of its server's interface; CrowdSec's own service was not tried.
 - SELinux is off, because no policy is installed.
 - Throughput has been measured in virtual machines on a laptop, and on one mini PC (Intel N100): 2.2 to 2.35 Gbit/s with NAT each way over a 2.5 Gbit/s line, at under half of its processor. There, the device in the network was simulated on the router itself, and small packets were not measured. Flowtable offload and Suricata queues are not measured.

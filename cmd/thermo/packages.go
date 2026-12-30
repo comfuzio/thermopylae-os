@@ -113,7 +113,12 @@ func packageUnit(args []string) error {
 		return err
 	case "install":
 		if name == packages.System {
-			return packages.InstallSystem()
+			return packages.InstallSystem(version)
+		}
+	case "tidy":
+		if name == packages.System {
+			packages.TidySystem(version)
+			return nil
 		}
 	case "done":
 		packages.Done(name, os.Getenv("SERVICE_RESULT") == "success")
@@ -305,6 +310,8 @@ func packageInstall(args []string) error {
 		fmt.Println("Then add your ZeroTier networks under VPN in the web interface, or to \"zerotier\" in the configuration")
 	case "zabbix":
 		fmt.Println("Then name your Zabbix server under Settings, Packages in the web interface, or in \"zabbix\" in the configuration")
+	case "beszel":
+		fmt.Println("Then name your Beszel hub under Settings, Packages in the web interface, or in \"beszel\" in the configuration")
 	}
 	return nil
 }
@@ -340,6 +347,8 @@ func packageRemove(args []string) error {
 		c.Suricata = nil
 	case "zabbix":
 		c.Zabbix = nil
+	case "beszel":
+		c.Beszel = nil
 	}
 	var gen int
 	if err := rpc.Call(rpc.Netd, "prepare", c, &gen, slow); err != nil {

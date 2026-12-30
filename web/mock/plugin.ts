@@ -180,6 +180,7 @@ class Router {
     crowdsec: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     suricata: { versions: [], fetched: 0, state: 'login', link: false, data: false },
     zabbix: { versions: [], fetched: 0, state: 'login', link: false, data: false },
+    beszel: { versions: [], fetched: 0, state: 'login', link: false, data: false },
   }
   rulesAt = new Date(Date.now() - 5 * 3600_000).toISOString()
   // The system: what runs, what waits for a restart, and how the installation goes.
@@ -367,6 +368,7 @@ class Router {
       { name: 'suricata', title: 'Suricata', about: 'Looks into the traffic of your networks for known attacks and malware, and tells you. If you like, it also stops them.', service: 'Nobody but the free rules of Emerging Threats (ET Open, Proofpoint Inc., USA), fetched once a day', license: 'GPL-2.0-only; rules BSD and GPL-2.0', memory_mb: 500, latest: '8.0.9', size: 13_107_200 },
       { name: 'crowdsec', title: 'CrowdSec', about: 'Notices who looks for a way into this router from the internet, and keeps them out. If you like, also whom others noticed.', service: 'Nobody at first. If you turn on the shared list: CrowdSec SAS, France (where it hosts is not confirmed)', license: 'MIT', memory_mb: 150, latest: '1.8.3', size: 43_762_176 },
       { name: 'zabbix', title: 'Zabbix agent', about: 'Tells your Zabbix server how the router is: its internet connections, VPNs, temperature, space, and updates that wait.', service: 'Nobody but your own Zabbix server', license: 'AGPL-3.0-only; OpenSSL Apache-2.0; PCRE2 BSD-3-Clause', memory_mb: 15, latest: '7.0.33', size: 2_097_152 },
+      { name: 'beszel', title: 'Beszel agent', about: 'Shows this router in your Beszel hub: processor, memory, space, temperature, and the traffic of each port.', service: 'Nobody but your own Beszel hub', license: 'MIT', memory_mb: 20, latest: '0.22.0', size: 6_349_312 },
     ]
     const packages = about.map((a): Package => {
       const k = this.pk[a.name]!, fetch = this.fetching(a.name, a.latest)
@@ -489,6 +491,8 @@ class Router {
     for (const v of this.config.vpns ?? []) line(v.name, 8e6 * wave(13, 1), 6e5)
     return out
   }
+  /** Networks whose devices asked for their address again. */
+  asked4 = new Set<string>()
   clients(): Client[] {
     const at = (network: string, n: number) => `${this.config.networks.find((x) => x.name === network)?.address.split('.').slice(0, 3).join('.')}.${n}`
     const list: [string, string, number, string, number][] = [
@@ -496,7 +500,7 @@ class Router {
       ['iot', 'thermostat', 100, 'trunk1', 20], ['iot', 'camera-door', 101, 'trunk1', 1], ['guest', 'tablet', 100, 'trunk1', 60],
     ]
     return list.filter(([n]) => this.config.networks.some((x) => x.name === n)).map(([network, hostname, ip, port, s], i) => ({
-      mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: at(network, ip), ...(i < 3 ? { ipv6: [`2001:db8:a00::${(i + 16).toString(16)}`] } : {}), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
+      mac: `02:11:22:33:44:${(i + 16).toString(16)}`, ip: (this.asked4.has(network) && this.config.networks.find((x) => x.name === network)?.dhcp?.fixed?.find((f) => f.mac === `02:11:22:33:44:${(i + 16).toString(16)}`)?.address) || at(network, ip), ...(i < 3 ? { ipv6: [`2001:db8:a00::${(i + 16).toString(16)}`] } : {}), hostname, network, port, last_seen: new Date(Date.now() - s * 1000).toISOString(), ...(i === 0 ? { you: true } : {}),
     }))
   }
 
@@ -640,6 +644,7 @@ class Router {
     }
     if (hidden.wireguard) this.wireguard(hidden)
     if (hidden.zabbix) hidden.zabbix.key = 'hidden'
+    if (hidden.beszel) hidden.beszel.token = 'hidden'
     if (hidden.tunnel) hidden.tunnel.token = 'hidden'
     for (const w of hidden.wans) {
       const refused = w.password === 'wrong'
@@ -840,6 +845,13 @@ export function mock(): Plugin {
         const rows = h.series.flatMap((s) => s.points.map((p) => [new Date(p.t * 1000).toISOString().replace('.000', ''), s.path, s.kind, s.target, p.sent, p.lost, Math.round((p.lost * 100000) / p.sent) / 1000, p.ms ?? '', p.jitter ?? '', p.max ?? ''].join(',')))
         a.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ping-${range}.csv"` })
         return void a.end(['time,path,kind,target,sent,lost,loss_percent,latency_ms,jitter_ms,max_ms', ...rows].join('\n') + '\n')
+      }
+      case 'POST /api/dhcp/clear': {
+        const n = r.config.networks.find((x) => x.name === body.network)
+        if (!n?.dhcp) return fail(422, 'this network does not exist, or gives no addresses')
+        const at = r.clients().find((c) => c.mac === body.mac)?.port
+        if (body.reconnect) r.asked4.add(n.name)
+        return send(200, { forgotten: body.clear ? r.clients().filter((c) => c.network === n.name && !c.port).length : 0, ports: !body.reconnect ? [] : body.mac ? (at ? [at] : []) : r.config.ports.filter((p) => p.network === n.name || p.tagged?.includes(n.name)).map((p) => p.name) })
       }
       case 'GET /api/clients': return send(200, r.clients())
       case 'GET /api/load': return send(200, r.load(Number(new URL(q.url!, 'http://x').searchParams.get('hours') ?? 24)))

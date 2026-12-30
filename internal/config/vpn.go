@@ -61,6 +61,11 @@ func (c *Config) WithoutSecrets() *Config {
 		z.Key = Hidden
 		out.Zabbix = &z
 	}
+	if c.Beszel != nil {
+		b := *c.Beszel
+		b.Token = Hidden
+		out.Beszel = &b
+	}
 	out.WireGuard = nil
 	for i := range c.WireGuard {
 		out.WireGuard = append(out.WireGuard, c.WireGuard[i].withoutSecrets())
@@ -76,6 +81,7 @@ func (c *Config) takeSecrets(old []*Config) {
 	c.takeDynDNSSecrets(old)
 	c.takeTunnelToken(old)
 	c.Zabbix.takeKey(old)
+	c.Beszel.takeToken(old)
 	for i := range c.WANs {
 		c.WANs[i].takePassword(old)
 	}

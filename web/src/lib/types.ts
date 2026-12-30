@@ -2,7 +2,9 @@
 export type Role = 'wan' | 'lan' | 'trunk' | 'disabled'
 
 export interface Port { name: string; mac: string; role: Role; network?: string; tagged?: string[]; mtu?: number; speed?: number }
-export interface DHCP { start: string; end: string; lease_seconds?: number; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
+/** A device that always gets the same address, and perhaps may be at one port only. */
+export interface Fixed { mac: string; address: string; name?: string; port?: string }
+export interface DHCP { start: string; end: string; lease_seconds?: number; fixed?: Fixed[]; /** Where devices find their files: router, or the address of a server. */ tftp?: string }
 export interface Network { name: string; vlan: number; address: string; dhcp?: DHCP; management?: boolean; ipv6?: { subnet: number }; kind?: 'containers' }
 /** A service that runs on the router itself, see docs/configuration.md#containers. */
 export interface Container {
@@ -140,6 +142,7 @@ export interface Config {
   game_cache?: GameCache
   controllers?: Controller[]
   zabbix?: Zabbix
+  beszel?: Beszel
   /** Networks that may fetch files from the router. */
   tftp?: { networks: string[] }
   countries?: Countries
@@ -193,6 +196,8 @@ export interface Package {
 }
 export interface Packages { supported: boolean; development?: boolean; packages: Package[]; checked: string; refresh: Progress; free_mb: number }
 export interface Change { time: string; from: number; to: number; result: 'confirmed' | 'reverted' | 'failed'; reason?: string }
+/** The agent for a Beszel hub. */
+export interface Beszel { hub: string; key: string; token: string }
 /** The agent for a Zabbix server. */
 export interface Zabbix { server: string; from?: string[]; send?: boolean; host?: string; key?: string }
 export interface Client { mac: string; ip: string; ipv6?: string[]; hostname: string; network: string; port: string; last_seen: string; you?: boolean }

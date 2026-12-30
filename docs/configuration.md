@@ -56,6 +56,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
 | `zabbix` | *Optional*, with the package `zabbix` only, see [Zabbix agent](#zabbix-agent). |
+| `beszel` | *Optional*, with the package `beszel` only, see [Beszel agent](#beszel-agent). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
@@ -93,12 +94,35 @@ One entry per network card, bound to it by its MAC address, so that the name sta
 | `name` | See the name rules above. Unique. |
 | `vlan` | 1 to 4094, unique. Its gateway interface is `br0.<vlan>`. Left out for a network of containers. |
 | `address` | The router's address in it, with the network's size: `10.0.20.1/24`. IPv4, a prefix from /8 to /30. It must not be the network's first or last address. It must not overlap anything else that has addresses, see [Addresses used twice](#addresses-used-twice). |
-| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). Without `dhcp`, devices need fixed addresses. |
+| `dhcp` | *Optional.* Hand out addresses, `{"start": "10.0.20.100", "end": "10.0.20.200"}`: `start` and `end` are the first and last address given out, inside the network, and the range does not contain the router's address. `lease_seconds` is *optional*, at least 120, default 43200 (12 hours). `tftp` is *optional* and tells devices where their files are, see [Files for devices](#files-for-devices). `fixed` is *optional*, see [Fixed addresses](#fixed-addresses). Without `dhcp`, devices need fixed addresses. |
 | `management` | *Optional*, default `false`. Devices here may reach the router's SSH and web interface. |
 | `kind` | *Optional.* Left out for a VLAN. `containers` for a network of [containers](#containers): a bridge of its own on the router, `ct-<name>`, with no port, no `vlan`, no `dhcp`, no `ipv6` and no `management`. Its name has 12 characters at most. |
 | `ipv6` | *Optional.* `{"subnet": N}`: `subnet` gives the network subnet N, 0 to 65535, of every prefix that a WAN has (`ipv6` there). Unique per network. A provider that delegates a /64 only serves subnet 0. A network that uses a VPN without IPv6, or whose devices use a VPN by IPv4 `source`, gets no IPv6; the status says why. |
 
 Networks cannot reach each other unless a [firewall rule](#firewall) allows it.
+
+### Fixed addresses
+
+A device can always get the same address from the router. On the page **Devices**, open a device and choose *Always give it the same address*, or add one that is not there yet.
+
+```json
+"dhcp": {"start": "10.0.10.100", "end": "10.0.10.200", "fixed": [
+  {"mac": "0a:1b:2c:3d:4e:5f", "address": "10.0.10.20", "name": "Printer", "port": "lan2"}]}
+```
+
+| Field | What it is |
+|---|---|
+| `mac` | The device's hardware address, in lower case with colons. Once per network. |
+| `address` | Inside the range or outside of it, but in the network, and not the router's. Nobody else gets it. |
+| `name` | *Optional.* Shown instead of the name that the device gives itself. |
+| `port` | *Optional.* The only port of the router where this device may be. At any other, the router drops everything it sends, to other devices too. Devices behind one switch can all have the same port. This keeps things where they belong, but it is no lock: a hardware address can be copied. |
+
+**When a device moves.** No router can take an address back: a device keeps it until it asks again. So *Clear addresses* on the page **Devices** does three things:
+- It forgets the devices that are not here now. Their addresses are free again.
+- It turns the ports of the network off for 3 seconds, if you leave that on. A device on a cable then asks at once, and gets the address you chose.
+- When a device asks for an address that no longer fits, the router says no and gives it the right one. This also works after you moved the range.
+
+A device behind a switch or an access point does not notice that the port was off. It asks by itself within 15 minutes, or at once if you turn its Wi-Fi off and on. One that got its address before version 0.2.1 can take half of its lease time, 6 hours if you did not change that.
 
 ## WANs
 
@@ -577,7 +601,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
+| `name` | The program: `beszel`, `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -679,6 +703,20 @@ Only with the package `zabbix`. Without this section, the agent does not run.
 The web interface has the template to import into Zabbix. The router tells whether its internet connections and VPNs are up, their delay and loss over the last five minutes, its ports, services, temperature, memory, space, the time it runs, whether a change waits for confirmation, and an update that waits. These values are renewed every 30 seconds. The server cannot ask for anything else, and cannot change or run anything. No addresses and no names of devices are among the values, but the names of your ports, connections and VPNs are.
 
 A Zabbix server behind this router cannot tell you that the internet is down. For that, something outside must watch.
+
+## Beszel agent
+
+Only with the package `beszel`. Without this section, the agent does not run.
+
+| Field | What it is |
+|---|---|
+| `hub` | The address of your Beszel hub, as in the browser: `https://beszel.example.org`, or `http://10.0.10.5:8090` inside your networks and VPNs. A public address needs `https`, with a certificate that browsers accept. |
+| `key` | The public key that the hub shows under Add System, `ssh-ed25519` and 68 characters. The router answers only the hub that has its other half. |
+| `token` | The token that the hub shows there. It is shown as `hidden`. If you change `hub`, enter the token again: the router gives it to no other hub. |
+
+The router connects to the hub, and no port opens. The hub sees the name of the router, its kernel and processor, how busy it is, memory, the space on `/var`, temperatures, and the traffic of each port. What goes through the router counts twice in the total: once at the port where it comes in, and once where it goes out. For the internet connections and VPNs themselves, see [Zabbix agent](#zabbix-agent).
+
+The agent is Beszel's own, built without the parts with which a hub could read logs, look at services and containers, or open connections into your networks ("network monitors"). Those pages of the hub stay empty for this router.
 
 ## Containers
 

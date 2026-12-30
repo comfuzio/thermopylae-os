@@ -175,7 +175,7 @@ export const t = {
     } as Record<'box' | 'voice' | 'tv' | 'internet', [string, string]>,
     on: 'Internet port', vlanAsk: 'The number your provider uses for it. If you don\'t know it, look at your provider\'s router or ask there.', name: 'Name', nameHint: 'For example tv or voice.', needsVlan: 'Another connection already uses this port without a VLAN.',
     out: 'Comes out at port', outHint: 'Plug the box in there. For a switch, choose it as a tagged network under Ports instead.', outNone: 'Choose later, under Ports', instead: (n: string) => `now ${n}`,
-    start: 'Start with a draft', none: 'No draft', unknown: (n: string) => `${n}: no numbers known yet`, startHint: 'From users\' reports, not from the provider, and not tried on a real line with this router yet. Check every value.',
+    start: 'Start with a draft', none: 'No draft', unknown: (n: string) => `${n}: no numbers known yet`, startHint: 'From what the provider publishes, but not tried on a real line with this router yet. Check every value.',
     pbit: 'Priority (PBIT)', pbitHint: '0 to 7. What your provider expects in this VLAN, often 5 for telephone. 0 if you don\'t know.', pbitOf: (n: number) => `priority ${n}`,
     bypass: 'The firewall of the router does not see this VLAN. What you plug in there is open to the provider\'s network. Plug in only the provider\'s box.',
     domains: 'Names of the telephone service', domainsHint: 'For example ims.example.gr. Only the provider\'s DNS server in this VLAN is asked for them. Your phone has to use the router as its DNS server.', badDomain: 'Enter names such as ims.example.gr.',
@@ -585,6 +585,16 @@ export const t = {
     address: 'Address',
   },
 
+  beszel: {
+    title: 'Beszel agent', hub: 'Address of your Beszel hub', hubHint: 'As you open it in the browser. With http only inside your own networks and VPNs; across the internet it needs https with a valid certificate.',
+    badHub: 'Enter the whole address, such as http://10.0.10.5:8090 or https://beszel.example.org.', needsTLS: 'This address is on the internet, so it needs https: with http, anybody on the way could read the token.',
+    key: 'Public key', keyHint: 'The hub proves with it that it is yours. Only then does the router answer.', badKey: 'It starts with "ssh-ed25519", followed by 68 characters. Copy it again from the hub.',
+    token: 'Token', tokenHint: 'By it, the hub knows that this is your router.', badToken: 'Copy it again from the hub: 8 to 128 letters, digits, dots and dashes.', tokenKept: 'The router keeps it and does not show it here. For another hub, enter the token of that one.', tokenNew: 'Enter another token',
+    missing: 'It needs all three: address, public key and token.',
+    how: 'In Beszel', steps: ['Choose Add System. Give it any name, and as the host the address of this router.', 'Copy the public key and the token from that window to here.', 'Choose Add system there, and do not run the command it offers: the agent is already on the router.', 'Apply the change here. After a minute, the router is up in Beszel.'],
+    sees: 'The hub sees the name of the router, its processor, memory, space, temperature and the traffic of each port. It cannot read logs, open connections from here, change anything or run anything: those parts are left out of our agent. The router connects to the hub, so no port opens.',
+    outside: 'If the hub is at home, behind this router, it can tell nobody that your internet is down.', off: 'Turn off',
+  },
   zabbix: {
     title: 'Zabbix agent', server: 'Your Zabbix server or proxy', serverHint: 'Its IPv4 address. A name works only if the router sends by itself.',
     badServer: 'Enter an IPv4 address or a name.', needsAddress: 'For the server to ask, enter its address and not its name: only that address is let in.', needsWay: 'Choose from where the server asks, or let the router send.',
@@ -674,6 +684,29 @@ export const t = {
     states: { online: 'Connected', offline: 'Not connected', off: 'Turned off', idle: 'Checking…' } as Record<string, string>, never: 'Not yet',
     way: 'Connection', direct: 'Direct', relay: 'Through a relay', from: 'Comes from', latency: 'Latency', traffic: 'Traffic', down: 'Sent to the device', up: 'Received from the device', os: 'System', version: 'Version', owner: 'Owner', id: 'ZeroTier ID',
     added: 'Added', expires: 'Must log in again', behind: 'Networks behind it', mayReach: 'May reach', addresses: 'Addresses', address: 'Address',
+  },
+
+  fixed: {
+    add: 'Add a fixed address', edit: 'Fixed address', titled: (n: string) => `Fixed address of ${n}`, titleShort: 'Fixed address', tag: 'Fixed', no: 'No', always: 'Always give it the same address', change: 'Change the fixed address',
+    intro: (n: string) => `The router always gives this device the same address in ${n}. The device itself stays on automatic (DHCP).`,
+    macHint: 'It is in the network settings of the device, or on a label. Phones and new PCs may use a random one: turn that off for this network, or the address changes with it.',
+    addressHint: (a: string, b: string) => `Inside the range (${a} to ${b}) or outside of it. Nobody else gets it.`, useFree: (a: string) => `Use ${a}, which is free outside the range`,
+    nameHint: 'Optional. It is shown instead of the name that the device gives itself.',
+    port: 'Only at port', anyPort: 'Any port', portHint: 'Optional. At any other port of the router, this device gets no connection at all. If a switch is on the port, you can choose the same port for all devices behind it.',
+    otherPort: (now: string, then: string) => `It is at ${now} now. There it loses its connection until you plug it in at ${then}.`,
+    inUse: (n: string) => `${n} has this address now. It gets another one first, so this can take until it asks again.`,
+    badMAC: 'Enter the hardware address of a device, such as 0a:1b:2c:3d:4e:5f.', twice: 'This device has a fixed address already.', badAddress: (n: string) => `Enter an address for a device in ${n}.`, router: 'This is the address of the router.', taken: (n: string) => `${n} has this fixed address already.`, longName: 'At most 64 characters.', badPort: (p: string) => `Port ${p} does not carry this network.`,
+    soon: (a: string) => `Will be ${a}`, onlyAt: (p: string) => `only at ${p}`, dhcpOff: 'The fixed addresses of this network are deleted, too.',
+    waits: (a: string) => `This device keeps its old address until it asks again. Then it gets ${a}.`, ask: (p: string) => `Reconnect ${p} now`, asking: 'Reconnecting…',
+    others: (p: string, n: number) => `The router can turn port ${p} off for 3 seconds, so that the device asks at once.${n ? ` ${n} other ${n === 1 ? 'device' : 'devices'} there will be cut off for a moment, too. Behind a switch or access point, this does not reach the device: turn its Wi-Fi off and on, or unplug its cable for a moment.` : ''}`,
+  },
+  clearing: {
+    button: 'Clear addresses', title: (n: string) => `Clear the addresses of ${n}`, go: 'Clear',
+    what: 'Devices that are not here now are forgotten, and their addresses are free again. Devices that are here are asked to fetch their address anew: those with a fixed address get it, and the others keep theirs if it still fits.',
+    applyFirst: 'You changed addresses of this network, but did not apply that yet. Apply it first: until then, devices get the old ones.',
+    reconnect: (p: string) => `Turn the ports off for 3 seconds: ${p}`, reconnectHint: 'A device on a cable then asks at once. Everything on these ports is cut off for a moment, perhaps this page, too.',
+    wifi: 'Devices behind a switch or an access point do not notice that. They ask by themselves within 15 minutes, or at once if you turn their Wi-Fi off and on. Those that got their address before version 0.2.1 can take half of the lease time.',
+    done: (n: number) => (n ? `${n} ${n === 1 ? 'device was' : 'devices were'} forgotten.` : 'There was no device to forget.'), reconnecting: (p: string) => `Reconnecting ${p}.`,
   },
 
   dyndns: {
@@ -768,6 +801,13 @@ export const t = {
     file: 'Network file of the Proxmox host', fileHint: 'All of /etc/network/interfaces. This command on the host shows it: cat /etc/network/interfaces', noFile: 'No server yet? Fill this in instead', notFile: 'This is not a network file. It has lines that begin with “auto” and “iface”.', noUplink: 'No gateway in it, so the way to the internet is not known. If your file only names others with “source”, paste the one with the gateway.', strange: (l: string) => `The start seems to be missing. Before the first “auto” or “iface” there is: ${l}`,
     found: (name: string, address: string, gateway: string) => `The host goes out through ${name}, ${address ? `with ${address} and the gateway ${gateway}` : 'with an address from DHCP'}.`, foundBefore: (b: string) => `It has the bridge ${b} for the router already. You can add addresses, or take some away.`,
     forwards: 'The file has port forwards of its own already. They come before the router’s, so these ports do not reach it:', taken: (l: string) => `The host has these itself: ${l}. Take them out of the file, or they do not reach the router.`,
+    onBridge: (ip: string, bridge: string) => (bridge ? `${ip} on ${bridge}` : ip),
+    inUseRouted: (l: string) => `The host already sends these to a machine: ${l}. With the new file, that machine loses them. Give it another address, or connect it to the new bridge.`,
+    routedMiss: (l: string) => `These stay with the machine that has them now: ${l}. The host has a route of its own for them, so the new setup does not get them. Take that route out when the machine no longer needs them.`,
+    badRoute: (dev: string, line: string) => `This line sends to ${dev}, which is no interface in the file, so it fails each time the network starts: ${line}`,
+    badRouteSource: (dev: string, line: string) => `This line sends to ${dev}, which is not in what you pasted. If one of its other files has it, paste that one below. If not, this line fails each time the network starts: ${line}`,
+    badRule: (dev: string, line: string) => `This firewall line uses ${dev}, which is no interface in the file. It matches nothing until ${dev} appears: ${line}`,
+    others: 'Other network files of the host', othersHint: 'Your file names more files with “source”. This command usually shows them: cat /etc/network/interfaces.d/*  Paste them here if there are any. They are only read for the check: leave them on the host as they are.',
     host: 'Address of the Proxmox host', hostHint: 'The server’s main address.', gateway: 'Its gateway', gatewayHint: 'From your provider.', port: 'Its network card', portHint: 'The command “ip link” shows its name.',
     share: 'The router also gets what arrives for the host’s own address', shareHint: 'So every port is open for port forwards in the router, and you never forward one on the host.', keep: 'Ports that stay with the host', keepHint: 'SSH and the web interface of Proxmox. Does your SSH use another port? Write it here, or you lock yourself out. For UDP: 51820/udp.', badKeep: (x: string) => `Not a port: ${x}`, noKeep: 'Without a port for SSH or 8006, you cannot reach the host over the internet any more.',
     missing: { file: 'Paste the network file of the host to get it back with what the router needs.', address: 'The host has its address from DHCP. This way needs a fixed one.', blocks: 'Enter the addresses that you got.', inside: 'In this case, the address of the host and the gateway are both in the subnet.' },
@@ -879,7 +919,7 @@ export const t = {
     refused: 'Not applied', never: 'The change did not reach the router. Nothing was changed.', nothing: 'No change is waiting for confirmation. The history shows what happened to the last ones.', nothingTitle: 'Nothing to confirm',
   },
 
-  fields: { dynSecret: 'password or token', dynAddress: 'address of the service', follows: 'follows', asksFrom: 'may ask from', itself: 'sends by itself', zabbix: 'server', zabbixKey: 'key', files: 'files for devices',
+  fields: { mac: 'hardware address', onlyAt: 'only at port', dynSecret: 'password or token', dynAddress: 'address of the service', follows: 'follows', asksFrom: 'may ask from', itself: 'sends by itself', zabbix: 'server', zabbixKey: 'key', hub: 'hub', hubKey: 'public key', files: 'files for devices',
     container: 'container', reachable: 'may reach', cacheFor: 'for networks', games: 'games', ahead: 'loaded ahead', port: 'port', only: 'only for', pbit: 'priority (PBIT)', domains: 'its names', dhcpOptions: 'DHCP options', as: 'VLAN on your side', webhook: 'webhook', sends: 'sends', details: 'addresses and device names', service: 'service', token: 'bot token', chat: 'chat', mailServer: 'mail server', login: 'login', mailPassword: 'password', from: 'from', to: 'to', community: 'shared list', range: 'address range', allow: 'never blocks', mode: 'mode', ignore: 'rules turned off', exceptDevices: 'devices left alone', exceptNetworks: 'networks left alone', name: 'name', role: 'role', network: 'network', tagged: 'tagged networks', mtu: 'MTU', speed: 'speed', address: 'address', vlan: 'VLAN', dhcp: 'DHCP', lease: 'lease time', management: 'may manage the router', addressing: 'address', password: 'password', tier: 'priority', weight: 'share', check: 'test addresses', down: 'download speed', up: 'upload speed', queues: 'smart queues', link: 'kind of line', endpoint: 'server', dns: 'DNS server', ipv6: 'IPv6', subnet: 'IPv6 subnet', address6: 'IPv6 address', via: 'connection', key: 'private key', server: 'key of the server', psk: 'shared key', members: 'members', allDown: 'if all are down', presets: 'premade lists', entries: 'own addresses', resolver: 'DNS', updates: 'look for updates daily', version: 'version', manage: 'manage the router', networks: 'reachable networks', control: 'server', tv: 'TV for', id: 'network ID', image: 'image', ports: 'ports', reach: 'reachable from', memory: 'memory', shm: 'shared memory', cpus: 'processors', command: 'command', env: 'variables', volumes: 'volumes', running: 'runs', host: 'address for devices', range6: 'IPv6 range', newPlace: 'tells about new networks', wans: 'internet connections', mayReach: 'may reach', lists: 'lists', force: 'every device uses the router', bypass: 'blocks encrypted DNS', source: 'from', allowed: 'always allowed', blocked: 'always blocked', path: 'routing table', kind: 'kind', clientId: 'client ID', format: 'format', wgState: 'state', countries: 'reachable from', unreachable: 'cannot reach', subnets: 'extra addresses', outgoing: 'going out with an address of their own', never: 'never refused' },
   diff: {
     set: 'client ID', learned: 'addresses from the provider',

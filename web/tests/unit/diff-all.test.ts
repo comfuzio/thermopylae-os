@@ -17,7 +17,7 @@ const everything: Config = {
     { name: 'lan1', mac: '02:00:00:00:00:03', role: 'trunk', network: 'lan', tagged: ['iot'] },
   ],
   networks: [
-    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600, tftp: 'router' }, ipv6: { subnet: 1 } },
+    { name: 'lan', vlan: 10, address: '10.0.10.1/24', management: true, dhcp: { start: '10.0.10.100', end: '10.0.10.200', lease_seconds: 3600, tftp: 'router', fixed: [{ mac: '02:00:00:00:00:0a', address: '10.0.10.7', name: 'Printer', port: 'lan1' }] }, ipv6: { subnet: 1 } },
     { name: 'iot', vlan: 20, address: '10.0.20.1/24' },
     { name: 'apps', vlan: 30, address: '10.89.0.1/24', kind: 'containers' },
   ],
@@ -55,6 +55,7 @@ const everything: Config = {
   crowdsec: { community: 'receive', allow: ['192.0.2.7'] },
   suricata: { mode: 'ips', ignore: [2100498], kinds: { torrents: 'stop', tor: 'tell', games: 'stop', chat: 'stop' }, except: { devices: ['02:00:00:00:00:01'], networks: ['lan'] } },
   zabbix: { server: '10.0.10.5', from: ['lan'], send: true, host: 'Office', key: 'hidden' },
+  beszel: { hub: 'https://beszel.example', key: 'ssh-ed25519 AAAA', token: 'hidden' },
   updates: { check: 'daily' }, statistics_days: 7,
   containers: [{
     name: 'web', image: 'docker.io/library/nginx:1.27', network: 'apps', address: '10.89.0.10', ports: ['80'], from: ['lan'],
