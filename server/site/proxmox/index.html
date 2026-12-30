@@ -6,8 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Run OPNsense, pfSense, OpenWrt, MikroTik or another router on a Proxmox VE server with one public IP. Paste the network file of the host and get it back changed, with the settings for your router. Extra IPs, subnets and IPv6 too.">
 <link rel="icon" href="/icon.svg">
+<script src="/theme.js?1"></script>
 <style>
-:root { color-scheme: light dark;
+:root { color-scheme: dark;
   --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
   --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --field: light-dark(#e6eff9, #14233a); --go: #f2662b;
   --warn: light-dark(#fff1d6, #3a2c10); --bad: light-dark(#b3261e, #ff9d94); }
@@ -16,8 +17,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 syst
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; border: 0; }
 h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.08; letter-spacing: -.02em; max-width: 22ch; text-wrap: balance; } h2 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.15; margin-top: 34px; } h3 { font-size: 18px; }
 a { color: var(--blue); } p, li { max-width: 72ch; } ul { padding-left: 1.1em; } li { margin-top: 8px; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px max(5vw, 16px); } header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
-.brand { gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); } header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
 main, footer > div { max-width: 1000px; margin: 0 auto; } main { padding: 24px max(5vw, 16px) 60px; display: grid; gap: 16px; } main > div { display: grid; gap: 14px; }
 .soft { color: var(--soft); } .small { font-size: 15px; } .bad { color: var(--bad); font-size: 15px; } .note { background: var(--warn); border-radius: 8px; padding: 12px 16px; max-width: none; }
 label, legend { font-weight: 600; } .field { display: grid; gap: 6px; align-content: start; } .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; }
@@ -34,11 +35,12 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; font-si
 .mono, code { font-family: ui-monospace, monospace; font-size: .94em; } .tag { display: inline-block; min-width: 40px; padding: 0 9px; border-radius: 20px; background: var(--field); font-size: 14px; font-weight: 600; text-align: center; } .tag.no { background: var(--warn); }
 summary { cursor: pointer; font-weight: 600; } details > * + * { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); }
+header nav { margin-left: auto; } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { header nav { order: 1; width: 100%; } }
 </style>
 <script type="module" src="/proxmox/page.js?31cb5910"></script>
 </head>
 <body>
-<header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></header>
+<header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><nav><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">Source on GitHub</a></nav><span id="theme"></span></header>
 <main>
   <h1>One public IP, Proxmox, and a router in a virtual machine</h1>
   <p class="soft">Paste the network file of your Proxmox host. You get it back with what the router needs: every port goes to the router, except those that the host keeps. So you never forward a port twice. Extra addresses or a subnet can follow now or later.</p>

@@ -7,8 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="What is new in each version of thermopylae-os, the free router and firewall system, and on its website.">
 <link rel="icon" href="/icon.svg">
+<script src="/theme.js?1"></script>
 <style>
-:root { color-scheme: light dark;
+:root { color-scheme: dark;
   --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
   --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --go: #f2662b; }
 * { box-sizing: border-box; min-width: 0; }
@@ -29,12 +30,13 @@ section { display: grid; grid-template-columns: 190px 1fr; gap: 16px 40px; borde
 a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
 footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); padding: 28px max(5vw, 16px) 40px; } footer p { margin: 0 auto; max-width: 1012px; }
 @media (max-width: 760px) { section { grid-template-columns: 1fr; } .side { position: static; } }
+header nav { margin-left: auto; } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { header nav { order: 1; width: 100%; } }
 </style>
 </head>
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/" aria-current="page">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav>
+  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/" aria-current="page">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav><span id="theme"></span>
 </header>
 <main>
   <h1>Changelog</h1>
@@ -45,10 +47,9 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
     <a href="#v0.1.0">0.1.0</a>
     <a href="#website">Website</a>
   </nav>
-<section id="v0.2.1" class="next">
-<div class="side"><h2>0.2.1</h2><p>Not released yet</p></div>
+<section id="v0.2.1">
+<div class="side"><h2>0.2.1</h2><p><time datetime="2026-12-30">30 December 2026</time></p></div>
 <div class="text">
-<p>What is finished so far. It can still change until this version is released.</p>
 <h3>New</h3>
 <ul>
 <li><b>Game cache:</b> the router keeps downloads of games and Windows updates, and gives them to the next PC that wants them as fast as your network is. Set it up on the page Game cache, which also explains how it works. Keep everything it can, only games, only Windows updates, or your own choice. It runs LanCache in a container, on x86-64 only. If it fails, games come from the internet as before. The first download is not faster, and what a service sends encrypted cannot be kept.</li>
@@ -178,6 +179,14 @@ footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft);
 <section id="website">
 <div class="side"><h2>Website</h2><p>What changed on this site</p></div>
 <div class="text">
+<h3><time datetime="2026-12-30">30 December 2026</time></h3>
+<ul>
+<li>Version 0.2.1 can be downloaded.</li>
+</ul>
+<h3><time datetime="2026-12-29">29 December 2026</time></h3>
+<ul>
+<li>The pages are dark now. Buttons on every page change that to light, or to the colours of your device.</li>
+</ul>
 <h3><time datetime="2026-12-28">28 December 2026</time></h3>
 <ul>
 <li>This changelog, for the versions and for the website.</li>

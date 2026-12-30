@@ -57,7 +57,7 @@ U-Boot then finds nothing to start on the card, and goes on to the NVMe disk.
 
 ## 3. Write thermopylae-os to the NVMe disk
 
-1. Get the file `thermopylae-os_VERSION_arm64.qcow2`, version 0.2.0 or newer, from [our releases](https://github.com/comfuzio/thermopylae-os/releases). Not the ISO: a Pi can't start it. Until 0.2.0 is published there, please wait for it.
+1. Get the file `thermopylae-os_VERSION_arm64.qcow2`, version 0.2.0 or newer, from [our releases](https://github.com/comfuzio/thermopylae-os/releases). Not the ISO: a Pi can't start it.
 2. Connect the NVMe disk to the PC, and find its name with `lsblk`. **It is erased.**
 3. Write it, with your own names:
 

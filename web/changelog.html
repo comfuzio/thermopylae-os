@@ -7,8 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="What is new in each version of thermopylae-os, the free router and firewall system, and on its website.">
 <link rel="icon" href="/icon.svg">
+<script src="/theme.js?1"></script>
 <style>
-:root { color-scheme: light dark;
+:root { color-scheme: dark;
   --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
   --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --go: #f2662b; }
 * { box-sizing: border-box; min-width: 0; }
@@ -29,12 +30,13 @@ section { display: grid; grid-template-columns: 190px 1fr; gap: 16px 40px; borde
 a:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
 footer { border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); padding: 28px max(5vw, 16px) 40px; } footer p { margin: 0 auto; max-width: 1012px; }
 @media (max-width: 760px) { section { grid-template-columns: 1fr; } .side { position: static; } }
+header nav { margin-left: auto; } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { header nav { order: 1; width: 100%; } }
 </style>
 </head>
 <body>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a>
-  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/" aria-current="page">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav>
+  <nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/" aria-current="page">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav><span id="theme"></span>
 </header>
 <main>
   <h1>Changelog</h1>
