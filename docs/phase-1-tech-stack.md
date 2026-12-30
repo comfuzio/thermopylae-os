@@ -12,7 +12,7 @@ D2 and D3 were decided on 2026-12-15. The others followed with the approval of t
 |---|---|---|---|
 | D1 | Image pipeline | `mkosi` + `systemd-sysupdate`, Fedora 45 packages | You listed `bootc` as an option; this rejects it for v1 |
 | D2 | Firmware | **Decided:** UEFI only | SeaBIOS VMs are not supported |
-| D3 | Kernel channel | **Decided:** 7.3 or newer, following the latest stable release | No LTS channel. See the update policy in section 3 |
+| D3 | Kernel channel | **Decided:** 7.3 or newer, following the latest stable release | 7.3 has become a longterm kernel since. See the update policy in section 3 |
 | D4 | Inline IPS | NFQUEUE for blocking, AF_PACKET for detection only | Changes your "AF_PACKET / XDP zero-copy" requirement |
 | D5 | CrowdSec storage | Its own SQLite file, not our PostgreSQL | Keeps a ban flood from competing with config state |
 
@@ -77,9 +77,9 @@ A remote router that cannot boot is the worst failure this product can have, so 
 
 ## 3. Kernel
 
-**Target:** 7.3.x (7.3.11 is built now; 7.4 was at rc6 when checked). Built from stable sources with Fedora's spec and our config fragments. A 7.4-rc build runs in CI now, so the switch is routine.
+**Target:** 7.3.x (7.3.11 is built now; 7.4 came out on 20 December 2026). Built from stable sources with Fedora's spec and our config fragments.
 
-**Update policy:** there is no older or LTS kernel. 7.3 is not a longterm release and stops getting fixes soon after 7.4 ships, so every router must move forward with us:
+**Update policy:** 7.3 has become a longterm kernel, with fixes [until October 2028](https://www.kernel.org/category/releases.html). Whether routers stay on it, or may choose a newer one, is in [the plan for the kernel](plan-kernel.md). Until that is decided:
 
 - A new kernel series ships after it passes the full VM test suite, normally at its second or third point release.
 - The previous image stays in the other slot, so a regression means booting the last version, not an old series.

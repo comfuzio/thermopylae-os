@@ -90,10 +90,26 @@ Everything here passes automated tests in virtual machines, with simulated provi
 | The cloud that routers may be linked to. It will have a paid part; the router stays free and open source, and works without it | |
 | The graphics chip for a container, such as a video server: off by default, and only after a trial on a real mini PC | [the plan](docs/plan-graphics.md) |
 
-Planned next:
+Planned for v0.2.2:
 
+- people with their own rights, a second step at the login, and a log of who did what ([the plan](docs/plan-users.md));
+- updates without a restart of the machine, unless the kernel is new, and a choice of two kernels ([the plan](docs/plan-kernel.md));
+- a live demo on the website: the real pages, with made-up data;
+- pausing a device: one click, and it is offline;
+- approving new devices: an unknown one gets no network until you agree. It keeps order, and is no strong protection: a hardware address can be copied. Phones that change theirs are recognised as such, and the page says how to keep one address for your network;
+- hiding addresses and names on every page, for a picture that you want to show;
+- another hardware address (MAC) for an internet port, for providers that only accept the router they know;
+- "Game", "Normal" or "Background" for each device: who goes first when the line is full;
+- a network for IP phones: enter the address of your telephone system once, and a new or wiped phone finds its settings by itself ([the plan](docs/plan-voip.md));
+- ready-made networks for guests, a smart home or cameras: you say what a network is for, and see the rules before they apply ([the plan](docs/plan-voip.md#networks-by-purpose));
+- a page for gaming: choose a device, a game and a VPN, see whether it is faster, and press Boost. With an account for gamers that sees only that page and the devices you allow ([the plan](docs/plan-gaming.md));
+- what each device is, with a picture: ours, your own, or drawn by an AI ([the plan](docs/plan-gaming.md#what-is-this-device));
+- an API with access keys, so that another program can make and delete WireGuard devices ([the plan](docs/plan-gaming.md#wireguard-for-programs));
+- a map of the network, and a down detector: is it your line, or the service?
 - NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
-- Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
+- a Zabbix proxy or server, and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
+
+What is not ready goes into a later version. v0.3 is thermopylae-os on Fedora 46 ([the plan](docs/plan-fedora.md)).
 
 ## Download
 
