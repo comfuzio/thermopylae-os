@@ -279,7 +279,7 @@ By the owner, on 24 December 2026:
 | 4 | The versions of Zabbix | Agent 7.0 LTS; proxy 7.0 or 8.0; server 8.0 |
 | 5 | The Zabbix server on the router | Only if the trial shows that it fits |
 | 6 | Snort | Not now; Suricata only. Looked at again on 27 December: Fedora 45 still has Suricata, and no Snort |
-| 7 | TFTP | Tried with a real Cisco phone before it is released. The model is still open |
+| 7 | TFTP | Tried with a real Cisco phone. That was done after the release of v0.2.1, on 30 December 2026, with two Cisco 6851 |
 | 8 | What v0.2.1 contains | TFTP, countries and Suricata first, then the Zabbix agent, next to the map, users with rights, login in two steps and the down detector. NetBird's server moves to v0.2.2 |
 
 ## Sources
@@ -288,5 +288,5 @@ By the owner, on 24 December 2026:
 - [What pfBlockerNG offers](https://docs.netgate.com/pfsense/en/latest/packages/pfblocker.html), the model for the wish. We use none of its code
 - [The address of ET Pro's rules](https://community.emergingthreats.net/t/announcing-support-for-suricata-7-0-3/1735), shown there for Suricata 7; for Suricata 8 it must be checked
 - Snort: [differences from Suricata](https://docs.suricata.io/en/latest/rules/differences-from-snort.html), [its three sets of rules](https://www.snort.org/faq/what-are-the-differences-in-the-rule-sets), [Emerging Threats on Snort 3](https://community.emergingthreats.net/t/snort3-snort2lua-and-the-emerging-threats-snort-2-9-ruleset/475), [its folder of rules](https://rules.emergingthreats.net/open/)
-- TFTP: [DHCP option 150 (RFC 5859)](https://www.rfc-editor.org/rfc/rfc5859). What Cisco's phones ask for is known to us only from users' reports, and must be seen on a real one
+- TFTP: [DHCP option 150 (RFC 5859)](https://www.rfc-editor.org/rfc/rfc5859). A Cisco 6851 with multiplatform firmware asked for `6851-3PCC.xml` and `Cisco/CP-6851-3PCC/` with its hardware address and `.cfg`. Other models are known to us only from users' reports
 - Zabbix: [which versions fit together](https://www.zabbix.com/documentation/8.0/en/manual/appendix/compatibility), [support](https://www.zabbix.com/life_cycle_and_release_policy), [requirements](https://www.zabbix.com/documentation/8.0/en/manual/installation/requirements), [containers](https://www.zabbix.com/documentation/8.0/en/manual/installation/containers)
