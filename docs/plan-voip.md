@@ -1,6 +1,6 @@
 # Plan: networks by purpose, and one for IP phones
 
-**Status: a plan for v0.2.2, asked for by the owner on 30 December 2026. Nothing here is built, and the [questions](#questions) are open.** It comes from a day with three real Cisco 6851 phones, a router with v0.2.1 and a FreePBX server.
+**Status: a plan for v0.2.2, asked for by the owner on 30 December 2026. The owner has [decided the open questions](#decisions). Nothing here is built.** It comes from a day with three real Cisco 6851 phones, a router with v0.2.1 and a FreePBX server.
 
 The aim: plug in a phone, new or wiped, and it finds its telephone system, its settings and the right time **by itself**.
 
@@ -106,14 +106,14 @@ IP phones are one case of something larger. Today every new network starts empty
 
 **Tests:** a VM asks for the options as the 6851 did, and must get exactly these. Then a real phone is wiped at the router and must register at a real FreePBX, untagged and, for step 4, tagged.
 
-## Questions
+## Decisions
 
-Each has the answer that we suggest.
+The owner decided these on 30 December 2026.
 
-1. **Is the router a time server for its networks?** It is none today. Suggested: yes, for the networks you choose, so that phones and cameras need no internet for the time.
-2. **May phones reach the internet?** Suggested: no, unless you turn it on for a service outside.
-3. **Free options for every network,** not only for phones? Suggested: yes, under *More settings*.
-4. **LLDP-MED in v0.2.2?** Suggested: only if there is time. Untagged ports work without it.
-5. **Makers by name,** such as "Yealink" or "Cisco", in the interface? Suggested: only those tried with a real phone.
-6. **Which purposes first?** Suggested: Guests, IP phones, Smart home and Cameras. The others follow when somebody asks for them.
-7. **May cameras reach the internet?** Suggested: no. Many send pictures or data to their maker. Whoever needs the maker's app turns it on.
+1. **The router is a time server** for the networks you choose, so that phones and cameras need no internet for the time.
+2. **Phones do not reach the internet,** unless you turn it on for a telephone service outside.
+3. **Free DHCP options for every network,** under *More settings*.
+4. **LLDP-MED in v0.2.2 only if there is time.** Untagged ports work without it.
+5. **Makers are named in the interface** only when they were tried with a real phone.
+6. **The first purposes** are Guests, IP phones, Smart home and Cameras. The others follow when somebody asks for them.
+7. **Cameras do not reach the internet.** Whoever needs the maker's app turns it on.
