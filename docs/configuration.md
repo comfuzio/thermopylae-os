@@ -848,7 +848,9 @@ Good to know:
 - Nobody can store or change a file over TFTP.
 - We supply no firmware. It belongs to its maker, who also says which files a model needs and in which order. Do not cut the power of a device while it installs firmware.
 - Starting computers over the network (PXE) is not supported: that needs more settings in DHCP.
-- Not tried with a real phone yet.
+- Tried with two real Cisco 6851 phones with multiplatform firmware: they found the router by DHCP and fetched their settings (`6851-3PCC.xml`) and new firmware, about 70 MB in 3 minutes. Other devices have not been tried.
+
+**A used phone gets no address?** It may still send everything in the VLAN of its last telephone system, and the router drops a VLAN that a port does not have. Turn the VLAN off in the phone's menu, or reset the phone the way its maker describes. Or make a network with that VLAN on the port of the phone for as long as it takes: then its web page can be reached.
 
 ## Controllers
 
