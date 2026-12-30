@@ -56,6 +56,7 @@ Unknown fields are refused, so a typo cannot be silently ignored. Names are writ
 | `crowdsec` | *Optional*, with the package `crowdsec` only, see [CrowdSec](#crowdsec). |
 | `suricata` | *Optional*, with the package `suricata` only, see [Suricata](#suricata). |
 | `zabbix` | *Optional*, with the package `zabbix` only, see [Zabbix agent](#zabbix-agent). |
+| `beszel` | *Optional*, with the package `beszel` only, see [Beszel agent](#beszel-agent). |
 | `containers` | *Optional.* Small services that run on the router, see [Containers](#containers). |
 | `disks` | *Optional.* More disks, for the data of containers, see [Disks](#disks). |
 | `game_cache` | *Optional.* Keeps downloads of games on the router, see [Game cache](#game-cache). |
@@ -600,7 +601,7 @@ Where the router chooses a range itself, it takes one that nothing uses, startin
 
 | Field | What it is |
 |---|---|
-| `name` | The program: `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
+| `name` | The program: `beszel`, `crowdsec`, `netbird`, `tailscale`, `suricata`, `zabbix` or `zerotier`. Once each. For `netbird` and `tailscale` together, see [both](#tailscale-and-netbird-together). |
 | `version` | Its version, such as `1.106.6`. The router must have it already: the web interface and `thermo package install NAME` fetch it first, then change the configuration. |
 
 Leaving a package out removes it. Its data stays until `thermo package wipe NAME`. See [packages](../packages/README.md).
@@ -702,6 +703,20 @@ Only with the package `zabbix`. Without this section, the agent does not run.
 The web interface has the template to import into Zabbix. The router tells whether its internet connections and VPNs are up, their delay and loss over the last five minutes, its ports, services, temperature, memory, space, the time it runs, whether a change waits for confirmation, and an update that waits. These values are renewed every 30 seconds. The server cannot ask for anything else, and cannot change or run anything. No addresses and no names of devices are among the values, but the names of your ports, connections and VPNs are.
 
 A Zabbix server behind this router cannot tell you that the internet is down. For that, something outside must watch.
+
+## Beszel agent
+
+Only with the package `beszel`. Without this section, the agent does not run.
+
+| Field | What it is |
+|---|---|
+| `hub` | The address of your Beszel hub, as in the browser: `https://beszel.example.org`, or `http://10.0.10.5:8090` inside your networks and VPNs. A public address needs `https`, with a certificate that browsers accept. |
+| `key` | The public key that the hub shows under Add System, `ssh-ed25519` and 68 characters. The router answers only the hub that has its other half. |
+| `token` | The token that the hub shows there. It is shown as `hidden`. If you change `hub`, enter the token again: the router gives it to no other hub. |
+
+The router connects to the hub, and no port opens. The hub sees the name of the router, its kernel and processor, how busy it is, memory, the space on `/var`, temperatures, and the traffic of each port. What goes through the router counts twice in the total: once at the port where it comes in, and once where it goes out. For the internet connections and VPNs themselves, see [Zabbix agent](#zabbix-agent).
+
+The agent is Beszel's own, built without the parts with which a hub could read logs, look at services and containers, or open connections into your networks ("network monitors"). Those pages of the hub stay empty for this router.
 
 ## Containers
 

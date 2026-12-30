@@ -2721,6 +2721,29 @@ test('a Zabbix server watches the router', async ({ page: p }) => {
   await expect(p.getByText(/In use by .*Zabbix/)).toBeVisible()
 })
 
+test('a Beszel hub watches the router', async ({ page: p }) => {
+  await open(p, '/settings/packages')
+  await p.getByRole('region', { name: 'Beszel agent', exact: true }).getByRole('button', { name: 'Install' }).click()
+  const card = p.getByRole('region', { name: 'Beszel agent: Settings' }), hub = card.getByLabel('Address of your Beszel hub')
+  await hub.fill('http://192.0.2.7:8090')
+  await expect(card.getByText('so it needs https')).toBeVisible()
+  await hub.fill('http://10.0.10.5:8090')
+  await expect(card.getByText('It needs all three')).toBeVisible()
+  await card.getByLabel('Public key').fill(`ssh-ed25519 ${'A'.repeat(68)}`)
+  await card.getByLabel('Token').fill('0b6e3c1a-aaaa-4bbb-8ccc-1234567890ab')
+  await expect(card.getByText('It needs all three')).toHaveCount(0)
+  if (process.env.SHOTS) await card.screenshot({ path: `${process.env.SHOTS}/beszel.png` })
+  await button(p, 'Review and apply').click()
+  await expect(p.getByText('Beszel: new, hub http://10.0.10.5:8090')).toBeVisible()
+  await button(p, 'Apply changes').click()
+  await button(p, 'Keep changes').click()
+  await p.getByRole('dialog').getByText('Close', { exact: true }).click()
+  await expect(card.getByText('The router keeps it and does not show it here.')).toBeVisible()
+  // Another hub does not get the token of this one.
+  await hub.fill('http://10.0.10.6:8090')
+  await expect(card.getByLabel('Token')).toHaveValue('')
+})
+
 test('dynamic DNS: a name at a service, refused and then right', async ({ page: p }) => {
   await open(p, '/settings/internet')
   await button(p, 'Add a name').click()

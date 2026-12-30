@@ -183,12 +183,60 @@ func prepare(base []byte, leases []Lease) ([]byte, int, error) {
 	return append(out, '\n'), moved, err
 }
 
+// columns of a lease file, as Kea writes them. The first nine were always there.
+var columns = strings.Split("address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id", ",")
+
+// repair makes a lease file readable again. Kea skips damaged records, but with
+// a damaged first line it would never start, and nobody would get an address.
+func repair(text string) (string, bool) {
+	first := strings.TrimLeft(text, "\r\n")
+	if first == "" {
+		return text, false
+	}
+	first, _, _ = strings.Cut(first, "\n")
+	f := strings.Split(strings.TrimRight(first, "\r"), ",")
+	if n := min(len(f), len(columns)); n >= 9 && slices.Equal(f[:n], columns[:n]) {
+		return text, false
+	}
+	out := strings.Join(columns, ",") + "\n"
+	for line := range strings.Lines(text) {
+		f := strings.Split(strings.TrimRight(line, "\r\n"), ",")
+		if _, err := netip.ParseAddr(f[0]); err == nil && len(f) == len(columns) {
+			out += strings.Join(f, ",") + "\n"
+		}
+	}
+	return out, true
+}
+
+// repairFiles does so for every file that Kea reads, and keeps the damaged one.
+func repairFiles(leases string) error {
+	var all error
+	for _, end := range []string{"", ".1", ".2", ".completed"} {
+		b, err := os.ReadFile(leases + end)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		text, damaged := repair(string(b))
+		if err == nil && damaged {
+			log.Printf("the lease file %s was damaged: %d record(s) in it could be read, the old file is %s.bad", leases+end, strings.Count(text, "\n")-1, leases+end)
+			if err = os.Rename(leases+end, leases+end+".bad"); err == nil {
+				err = os.WriteFile(leases+end, []byte(text), 0o640)
+			}
+		}
+		all = errors.Join(all, err)
+	}
+	return all
+}
+
 // Run prepares the start of the server, as its own user. Whatever goes wrong
 // here, the server starts with what thermo-netd wrote.
 func Run() error {
 	base, err := os.ReadFile(Base)
 	if err != nil {
 		return err
+	}
+	if err := repairFiles(Leases); err != nil {
+		log.Printf("lease files: %v", err)
 	}
 	ready, moved, err := ask(base, time.Now())
 	if err != nil {

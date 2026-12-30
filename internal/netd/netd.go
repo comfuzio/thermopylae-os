@@ -575,11 +575,16 @@ func (d *Daemon) activate(gen int, mode string, c *config.Config, files map[stri
 	d.ips(c)
 	again := d.crowdsecSettings(c)
 	look := d.suricataSettings(c)
-	anew := d.zabbixSettings(c)
+	anew, hub := d.zabbixSettings(c), d.beszelSettings(c)
 	d.packages(c)
-	if verb := map[bool]string{true: "stop", false: "restart"}[c.Zabbix == nil]; (anew || c.Zabbix == nil) && d.missing["zabbix"] == "" {
-		if err := service(verb, zabbix.Unit); err != nil {
-			log.Print(err)
+	for _, a := range []struct {
+		name, unit string
+		off, anew  bool
+	}{{"zabbix", zabbix.Unit, c.Zabbix == nil, anew}, {"beszel", beszelUnit, c.Beszel == nil, hub}} {
+		if verb := map[bool]string{true: "stop", false: "restart"}[a.off]; (a.anew || a.off) && d.missing[a.name] == "" {
+			if err := service(verb, a.unit); err != nil {
+				log.Print(err)
+			}
 		}
 	}
 	if again && d.missing["crowdsec"] == "" {

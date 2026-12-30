@@ -1,8 +1,11 @@
 package packages
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"debug/pe"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,6 +42,50 @@ func TestSlots(t *testing.T) {
 		if r, f := slots(strings.Fields(c.files), "0.1.1"); r != c.ready || f != c.failed {
 			t.Errorf("%s: ready %q, failed %q", c.files, r, f)
 		}
+	}
+}
+
+// program is an EFI program of 0x600 bytes: a section, and a signature behind it.
+func program() []byte {
+	var b bytes.Buffer
+	b.Write(append([]byte("MZ"), make([]byte, 0x3a)...))
+	le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
+	le(uint32(0x40))
+	b.WriteString("PE\x00\x00")
+	h := pe.OptionalHeader64{Magic: 0x20b, NumberOfRvaAndSizes: 16}
+	h.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY] = pe.DataDirectory{VirtualAddress: 0x400, Size: 0x200}
+	le(pe.FileHeader{Machine: pe.IMAGE_FILE_MACHINE_AMD64, NumberOfSections: 1, SizeOfOptionalHeader: uint16(binary.Size(h))})
+	le(h)
+	le(pe.SectionHeader32{Name: [8]uint8{'.', 'l', 'i', 'n', 'u', 'x'}, SizeOfRawData: 0x200, PointerToRawData: 0x200})
+	return append(b.Bytes(), make([]byte, 0x600-b.Len())...)
+}
+
+func TestDropCut(t *testing.T) {
+	d, p := t.TempDir(), program()
+	stays := map[string][]byte{
+		"thermopylae-os_0.1.3+3-0.efi": p, "thermopylae-os_0.1.4.efi": p, "other.efi": nil,
+		"thermopylae-os_0.1.1+2-1.efi": nil, "thermopylae-os_0.1.0.efi": nil, // never the one that runs, or the way back
+	}
+	goes := map[string][]byte{
+		"thermopylae-os_0.1.2+3-0.efi": nil, "thermopylae-os_0.1.5+3-0.efi": p[:0x5ff], "thermopylae-os_0.1.6+3-0.efi": p[:0x300],
+		"thermopylae-os_0.1.7+3-0.efi": p[:0x50], "thermopylae-os_0.1.8+3-0.efi": make([]byte, 0x600),
+	}
+	for _, m := range []map[string][]byte{stays, goes} {
+		for n, b := range m {
+			if err := os.WriteFile(filepath.Join(d, n), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dropCut(d, "0.1.1")
+	es, _ := os.ReadDir(d)
+	for _, e := range es {
+		if _, ok := stays[e.Name()]; !ok {
+			t.Errorf("%s is still there", e.Name())
+		}
+	}
+	if len(es) != len(stays) {
+		t.Errorf("%d files instead of %d", len(es), len(stays))
 	}
 }
 

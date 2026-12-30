@@ -1,0 +1,25 @@
+# shellcheck shell=bash disable=SC2034
+# Beszel's agent, built here from its source, without what a router must not
+# give away. The hub may ask for the values, and who this is. Left out are the
+# logs, services and containers, the list of waiting updates, and "network
+# monitors", with which a hub could open connections into your networks from
+# here. The program cannot replace itself either. The result depends on the
+# version of Go, so compare OUT/CONTENT of two builds made in the same container.
+version=0.22.0
+url=https://github.com/henrygd/beszel/archive/refs/tags/v$version.tar.gz
+sha256_amd64=ce0e946c40782b742d3268a1e91a460c5dd851750f416d951268d9fc77d88d01
+sha256_arm64=$sha256_amd64
+
+# $1 = the download, $2 = where the files of the package go
+recipe() {
+  local src=$work/beszel h
+  if [ ! -d "$src" ]; then
+    mkdir "$src" && tar -xzf "$1" -C "$src" --strip-components=1 --no-same-owner
+    h=$src/agent/handlers.go
+    sed -i '/registry\.Register(common\.\(GetData\|CheckFingerprint\),/!{/registry\.Register(common\./d}' "$h"
+    [ "$(grep -c 'registry\.Register(' "$h")" = 2 ] || { echo "beszel: look again at what a hub may ask" >&2; return 1; }
+  fi
+  # go.sum of the source has the checksum of every library.
+  (cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOFLAGS='' GOTOOLCHAIN=local go build -mod=readonly -trimpath -buildvcs=false -tags no_self_update \
+    -ldflags '-s -w' -o "$2/beszel-agent" ./internal/cmd/agent)
+}

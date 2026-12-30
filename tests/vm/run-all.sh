@@ -50,6 +50,7 @@ vm netbird "$o/thermopylae-os_0.1.0.raw"
 # Without ZT_CONTROLLER, its part with a ZeroTier controller is skipped.
 vm zerotier "$o/thermopylae-os_0.1.0.raw"
 vm zabbix "$o/thermopylae-os_0.1.0.raw"
+vm beszel "$o/thermopylae-os_0.1.0.raw"
 vm wireguard "$o/thermopylae-os_0.1.0.raw"
 vm crowdsec "$o/thermopylae-os_0.1.0.raw"
 vm suricata "$o/thermopylae-os_0.1.0.raw"
@@ -63,6 +64,7 @@ vm attack "$o/thermopylae-os_0.1.0.raw"
 vm failure "$o/thermopylae-os_0.1.0.raw"
 vm iso "$o/dist/thermopylae-os_0.1.0_$(uname -m | sed 's/x86_64/amd64/').iso" 0.1.0
 vm update /work/out
+vm update_faults /work/out 4
 vm keys /work/out
 vm cloud /work/out
 vm signing
