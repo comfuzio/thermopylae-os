@@ -1,0 +1,15 @@
+name: package
+description: Builds the image that people can try, and uploads it.
+inputs:
+  arch: { description: amd64 or arm64, required: true }
+runs:
+  using: composite
+  steps:
+    - name: Build and package
+      shell: bash
+      run: |
+        docker exec thermopylae-build bash -c 'rm -rf /work/out /work/vm'
+        build/in-container.sh bash -c 'bash build/image.sh && bash packaging/package.sh'
+        docker cp "thermopylae-build:/work/out/$(cat VERSION)/dist" dist
+    - uses: actions/upload-artifact@v7
+      with: { name: "thermopylae-os-${{ inputs.arch }}", path: dist, retention-days: 14 }
