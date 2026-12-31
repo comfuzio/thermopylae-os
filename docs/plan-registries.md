@@ -1,6 +1,6 @@
 # Plan: private images, and logins for registries
 
-**Status: a plan for v0.2.2, asked for by the owner on 31 December 2026. Nothing here is built, and the [questions](#questions) are open.**
+**Status: a plan for v0.2.2, asked for by the owner on 31 December 2026. Nothing here is built, and the owner has [decided the open questions](#decisions).**
 
 The aim: run your own private images on the router, from Docker Hub, GitHub or a registry of your own, with a different login for each project if you like.
 
@@ -72,8 +72,10 @@ Only administrators see and change logins, as with containers. See [the plan](pl
 
 **Tests in VMs**, with a registry of our own in the test: two logins with the same address, and each reads only its own image; a wrong and an expired token; the registry down while the container restarts; the token searched for in every log, answer and report. This also closes a gap: until now, no test downloads an image from a registry. Then by hand with a real private image on Docker Hub and on GitHub.
 
-## Questions
+## Decisions
 
-1. **A login chosen for each container?** Recommended: yes. The other way, one login for everything under a name such as `docker.io/company`, is shorter for many containers but harder to understand.
-2. **The certificate for your own registry in v0.2.2, too?** Recommended: yes, it is small.
-3. **Never without encryption, also at home?** Recommended: yes.
+The owner decided these on 31 December 2026.
+
+1. **Each container chooses its login.** There are no rules by the name of the image.
+2. **The certificate for a registry of your own comes in v0.2.2, too.**
+3. **Never without encryption,** also at home.
