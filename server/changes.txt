@@ -1,3 +1,7 @@
+== 2026-12-31 ==
+- New page: an honest comparison with pfSense and OPNsense, and when to choose them instead.
+- New page: what of UniFi runs in a virtual machine, and how its access points work with another router.
+- Links to these pages show a picture and a short text when you share them.
 == 2026-12-30 ==
 - Version 0.2.1 can be downloaded.
 == 2026-12-29 ==
