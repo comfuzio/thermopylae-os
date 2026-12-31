@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Can you run a UniFi gateway in a VM? What works on Proxmox</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="UniFi OS Server runs in a virtual machine, but it does not route. What works on Proxmox VE: the UniFi controller for your access points, next to a router in a virtual machine.">
+<link rel="canonical" href="https://thermopylae-os.eu/unifi-gateway-vm/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="thermopylae-os">
+<meta property="og:title" content="Can you run a UniFi gateway in a VM? What works on Proxmox">
+<meta property="og:description" content="UniFi OS Server runs in a virtual machine, but it does not route. What works on Proxmox VE: the UniFi controller for your access points, next to a router in a virtual machine.">
+<meta property="og:url" content="https://thermopylae-os.eu/unifi-gateway-vm/">
+<meta property="og:image" content="https://thermopylae-os.eu/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="thermopylae-os, an open-source router and firewall for Proxmox VE and mini PCs">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg">
+<script src="/theme.js?1"></script>
+<style>
+:root { color-scheme: dark;
+  --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
+  --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --field: light-dark(#e6eff9, #14233a); --warn: light-dark(#fff1d6, #3a2c10); --go: #f2662b; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.08; letter-spacing: -.02em; max-width: 22ch; text-wrap: balance; }
+h2 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.15; margin-top: 30px; } h3 { font-size: 18px; margin-top: 8px; }
+a { color: var(--blue); } p, li { max-width: 72ch; overflow-wrap: break-word; } ul, ol { padding-left: 1.2em; } li { margin-top: 8px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); } header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: 0 22px; margin-left: auto; } .brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+main, footer p { max-width: 1000px; margin: 0 auto; } main { padding: 24px max(5vw, 16px) 60px; display: grid; gap: 16px; }
+.lead { font-size: 19px; } .soft { color: var(--soft); } .small { font-size: 15px; } .note { background: var(--warn); border-radius: 8px; padding: 14px 18px; max-width: none; }
+.wide { overflow-x: auto; } table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 16px; } caption { text-align: left; color: var(--soft); font-size: 15px; padding-bottom: 8px; }
+th, td { text-align: left; vertical-align: top; padding: 11px 12px 11px 0; border-bottom: 1px solid var(--line); } thead th { font-size: 15px; } tbody th { width: 19%; font-weight: 600; }
+.button { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 8px; background: #1d4f91; color: #fff; font-weight: 600; text-decoration: none; } .row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 8px; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
+footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { nav { order: 1; width: 100%; } }
+</style>
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav><span id="theme"></span></header>
+<main>
+<h1>Can you run a UniFi gateway in a virtual machine?</h1>
+  <p class="lead"><b>The controller, yes. The gateway, not as far as we know.</b> Ubiquiti’s UniFi OS Server runs on your own computer or in a virtual machine and manages access points and switches. It does not replace the router: your internet traffic does not pass through it.</p>
+  <p>So on Proxmox VE you need two things: UniFi OS Server for the UniFi devices, and a router in a virtual machine for the internet. This page shows how they fit together. As of December 2026.</p>
+  <h2>What is what</h2>
+  <div class="wide" tabindex="0" role="region" aria-label="Table: what runs in a virtual machine"><table>
+    <thead><tr><th>Product</th><th>What it does</th><th>In a virtual machine?</th></tr></thead>
+    <tbody>
+      <tr><th>UniFi OS Server</th><td>Manages UniFi access points, switches and some gateways, with UniFi Network</td><td>Yes. <a target="_blank" rel="noopener" href="https://blog.ui.com/article/introducing-unifi-os-server">Ubiquiti’s announcement</a></td></tr>
+      <tr><th>Cloud Gateways, such as Dream Machines</th><td>Router with the controller built in</td><td>No, a device to buy. UniFi OS Server cannot manage it either</td></tr>
+      <tr><th>Independent Gateways (UXG)</th><td>Router without a controller, managed by UniFi OS Server</td><td>No, a device to buy</td></tr>
+    </tbody></table></div>
+  <p class="small soft">Ubiquiti explains which gateways fit in <a target="_blank" rel="noopener" href="https://help.ui.com/hc/en-us/articles/34210126298775-Self-Hosting-UniFi">Self-Hosting UniFi</a>.</p>
+  <h2>UniFi Wi-Fi with a router in a virtual machine</h2>
+  <p>UniFi access points and switches work behind any router. Three ways to do it:</p>
+  <ul>
+    <li><b>Two virtual machines:</b> the router in one, and UniFi OS Server on Debian or Ubuntu in the other. This works with OPNsense, pfSense, OpenWrt or thermopylae-os.</li>
+    <li><b>One virtual machine:</b> thermopylae-os can run UniFi OS Server in a container, behind its firewall, and tells your UniFi devices where to find it. <b>We have not tried this with real access points yet.</b> The container uses an image made by the community, not by Ubiquiti, and gets 3 GB of memory. <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/blob/main/docs/configuration.md">How it is set up</a>.</li>
+    <li><b>A UXG beside Proxmox:</b> the choice if you want everything in one UniFi interface.</li>
+  </ul>
+  <h2>What changes without a UniFi gateway</h2>
+  <ul>
+    <li>Internet, firewall rules, port forwards and VPNs are set in the router, not in UniFi Network.</li>
+    <li>Each network needs the same VLAN number in both places: the router gives out the addresses, and UniFi only carries the VLAN to a port or a Wi-Fi name.</li>
+    <li>UniFi Network shows your access points, switches and Wi-Fi, but not what a UniFi gateway would report about the internet connection.</li>
+  </ul>
+  <h2>Why we make thermopylae-os</h2>
+  <p>We like how simple UniFi is, and wanted that for a router that runs on Proxmox VE or a PC of your choice: ports as a picture, devices by network, and few fields at first. Every change undoes itself after 60 seconds if you do not confirm it. It is free, open source, and needs no account.</p>
+  <p class="note"><b>Early access, for testing only.</b> It has run on one real Proxmox server and one mini PC. Most of its code was written with an AI assistant, and no independent expert has reviewed it. Do not put it in front of anything you depend on. For that, use <a target="_blank" rel="noopener" href="https://opnsense.org">OPNsense</a> or a UniFi gateway today.</p>
+  <div class="row"><a class="button" href="/">See thermopylae-os</a><a href="/pfsense-opnsense-alternative/">Compare it with OPNsense and pfSense</a></div>
+  <h2>Only one public address?</h2>
+  <p>On a rented server, the router’s virtual machine often has to share one address with Proxmox. Our <a href="/proxmox/">free network tool</a> writes that part for you, for any router.</p>
+</main>
+<footer><p>thermopylae-os is not connected with Ubiquiti or Proxmox. UniFi is a trademark of Ubiquiti Inc. This site sets no cookies and has no trackers.</p></footer>
+</body>
+</html>

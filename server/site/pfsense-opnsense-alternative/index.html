@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A pfSense and OPNsense alternative? An honest comparison</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="thermopylae-os, OPNsense and pfSense compared: undo, updates, VPN packages, licences, and what is missing. With a clear answer on when to choose OPNsense or pfSense instead.">
+<link rel="canonical" href="https://thermopylae-os.eu/pfsense-opnsense-alternative/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="thermopylae-os">
+<meta property="og:title" content="A pfSense and OPNsense alternative? An honest comparison">
+<meta property="og:description" content="thermopylae-os, OPNsense and pfSense compared: undo, updates, VPN packages, licences, and what is missing. With a clear answer on when to choose OPNsense or pfSense instead.">
+<meta property="og:url" content="https://thermopylae-os.eu/pfsense-opnsense-alternative/">
+<meta property="og:image" content="https://thermopylae-os.eu/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="thermopylae-os, an open-source router and firewall for Proxmox VE and mini PCs">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg">
+<script src="/theme.js?1"></script>
+<style>
+:root { color-scheme: dark;
+  --bg: light-dark(#ffffff, #0d1624); --ink: light-dark(#12233a, #e8eef6); --soft: light-dark(#4b5b70, #a3b2c6);
+  --line: light-dark(#d5deea, #2a3a52); --blue: light-dark(#1d4f91, #7fb2f0); --field: light-dark(#e6eff9, #14233a); --warn: light-dark(#fff1d6, #3a2c10); --go: #f2662b; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1 { font-size: clamp(30px, 4.6vw, 44px); line-height: 1.08; letter-spacing: -.02em; max-width: 22ch; text-wrap: balance; }
+h2 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.15; margin-top: 30px; } h3 { font-size: 18px; margin-top: 8px; }
+a { color: var(--blue); } p, li { max-width: 72ch; overflow-wrap: break-word; } ul, ol { padding-left: 1.2em; } li { margin-top: 8px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 14px max(5vw, 16px); } header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: 0 22px; margin-left: auto; } .brand { white-space: nowrap; gap: 10px; font-weight: 700; color: var(--ink); } .brand img { width: 30px; }
+main, footer p { max-width: 1000px; margin: 0 auto; } main { padding: 24px max(5vw, 16px) 60px; display: grid; gap: 16px; }
+.lead { font-size: 19px; } .soft { color: var(--soft); } .small { font-size: 15px; } .note { background: var(--warn); border-radius: 8px; padding: 14px 18px; max-width: none; }
+.wide { overflow-x: auto; } table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 16px; } caption { text-align: left; color: var(--soft); font-size: 15px; padding-bottom: 8px; }
+th, td { text-align: left; vertical-align: top; padding: 11px 12px 11px 0; border-bottom: 1px solid var(--line); } thead th { font-size: 15px; } tbody th { width: 19%; font-weight: 600; }
+.button { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 8px; background: #1d4f91; color: #fff; font-weight: 600; text-decoration: none; } .row { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-top: 8px; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
+footer { border-top: 1px solid var(--line); padding: 28px max(5vw, 16px); font-size: 15px; color: var(--soft); } #theme { min-width: 114px; min-height: 44px; } @media (max-width: 620px) { nav { order: 1; width: 100%; } }
+</style>
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/icon.svg" alt="">thermopylae-os</a><nav><a href="/proxmox/">Proxmox tool</a><a href="/changelog/">Changelog</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os">GitHub</a></nav><span id="theme"></span></header>
+<main>
+<h1>An alternative to pfSense and OPNsense?</h1>
+  <p class="lead"><b>Not yet, if you need a router that simply has to work.</b> OPNsense and pfSense have protected real networks for many years. thermopylae-os is new and only for testing. It is for you if you want to try another way, and help to shape it.</p>
+  <p>We make thermopylae-os, so read this with that in mind. Where a statement about the others may surprise you, it links to its source. Something wrong? <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/issues">Tell us</a>, and we correct it. As of December 2026.</p>
+  <h2>Side by side</h2>
+  <div class="wide" tabindex="0" role="region" aria-label="Table: thermopylae-os, OPNsense and pfSense CE side by side"><table>
+    <thead><tr><td></td><th>thermopylae-os 0.2</th><th>OPNsense</th><th>pfSense CE</th></tr></thead>
+    <tbody>
+      <tr><th>State</th><td><b>Early access, for testing only</b></td><td>Proven, for home and business</td><td>Proven, for home and business</td></tr>
+      <tr><th>Built on</th><td>Linux (Fedora)</td><td>FreeBSD</td><td>FreeBSD</td></tr>
+      <tr><th>Licence</th><td>AGPLv3</td><td>BSD</td><td>Apache 2.0. pfSense Plus is <a target="_blank" rel="noopener" href="https://docs.netgate.com/pfsense/en/latest/general/plus.html">a separate product</a></td></tr>
+      <tr><th>A change locks you out</th><td>Undone after 60 seconds, unless you confirm it</td><td>Go back in the <a target="_blank" rel="noopener" href="https://docs.opnsense.org/manual/backups.html">history</a> or to a snapshot</td><td>Go back in the configuration history</td></tr>
+      <tr><th>An update fails</th><td>The old version starts again by itself</td><td><a target="_blank" rel="noopener" href="https://docs.opnsense.org/manual/snapshots.html">Snapshots</a> with ZFS, if you made one before</td><td>Boot environments are <a target="_blank" rel="noopener" href="https://docs.netgate.com/pfsense/en/latest/backup/zfsbe/index.html">in Plus only</a></td></tr>
+      <tr><th>Tailscale</th><td>Optional package</td><td><a target="_blank" rel="noopener" href="https://tailscale.com/docs/install/opnsense">Community plugin</a></td><td>Package</td></tr>
+      <tr><th>NetBird</th><td>Optional package</td><td><a target="_blank" rel="noopener" href="https://docs.opnsense.org/manual/how-tos/netbird.html">Plugin</a></td><td><a target="_blank" rel="noopener" href="https://docs.netbird.io/get-started/install/pfsense">Installed by hand</a>, for early adopters</td></tr>
+      <tr><th>CrowdSec</th><td>Optional package</td><td><a target="_blank" rel="noopener" href="https://docs.crowdsec.net/u/getting_started/installation/opnsense">Plugin</a></td><td><a target="_blank" rel="noopener" href="https://github.com/crowdsecurity/pfSense-pkg-crowdsec">Installed by hand</a></td></tr>
+    </tbody></table></div>
+  <h2>Choose OPNsense or pfSense if</h2>
+  <ul>
+    <li>people depend on the network, at work or at home;</li>
+    <li>you need IPsec, OpenVPN, two routers that take over from each other, or dynamic routing such as BGP. thermopylae-os has none of these, and IPsec is not planned;</li>
+    <li>your computer starts by BIOS instead of UEFI, or has only one network port;</li>
+    <li>you want many guides, a large community, or support that you can pay for.</li>
+  </ul>
+  <p>If being European matters to you, OPNsense is too: it is made in the Netherlands.</p>
+  <h2>Try thermopylae-os if</h2>
+  <ul>
+    <li>you have a spare virtual machine or mini PC, and keep another router ready;</li>
+    <li>you want an interface that starts simple, and shows ports as a picture;</li>
+    <li>you want mistakes to undo themselves, without a trip to the console;</li>
+    <li>you want small services in containers on the router, behind its firewall;</li>
+    <li>your provider sends internet, telephone and TV in several VLANs, and you want to help test that on a real line.</li>
+  </ul>
+  <p class="note"><b>What you should know first.</b> It has run on one real Proxmox server and one mini PC, never with a real PPPoE provider. Most of the code was written with an AI assistant, automated tests check it, and no independent security expert has reviewed it yet. <a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#not-done-or-not-tested-yet">Everything that is not done or not tested</a> is listed openly.</p>
+  <h2>Moving over</h2>
+  <p>There is no import of settings from pfSense or OPNsense. Set it up beside your router, with another address range, and move one test network at a time. On Proxmox VE, restore the backup file as a second virtual machine, and your old router stays as it is.</p>
+  <div class="row"><a class="button" target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os#download">Download, early access</a><a target="_blank" rel="noopener" href="https://github.com/comfuzio/thermopylae-os/blob/main/docs/proxmox.md">Install on Proxmox VE</a></div>
+  <h2>Staying with your router?</h2>
+  <p>Our <a href="/proxmox/">network tool for Proxmox with one public address</a> works with OPNsense and pfSense as well. Looking for the UniFi way? <a href="/unifi-gateway-vm/">What runs in a virtual machine, and what does not</a>.</p>
+</main>
+<footer><p>thermopylae-os is not connected with OPNsense, Netgate, Proxmox or Ubiquiti. pfSense is a trademark of Electric Sheep Fencing LLC, and OPNsense of Deciso B.V. This site sets no cookies and has no trackers.</p></footer>
+</body>
+</html>
