@@ -1,6 +1,6 @@
 # Plan: prepare the settings before the router exists
 
-**Status: a plan, asked for by the owner on 31 December 2026. Nothing here is built, and the [questions](#questions) are open.**
+**Status: a plan, steps 1 to 4 for v0.2.2, asked for by the owner on 31 December 2026. Nothing here is built, and the owner has [decided the open questions](#decisions).**
 
 The aim: set up a router in the browser, without a router. Keep the file in a repository of your own. Give it to a new router the first time it starts.
 
@@ -120,10 +120,12 @@ Steps 1 to 5 are useful alone: a reinstall, or a new machine, with the file you 
 
 **To check first:** the image has the kernel modules for FAT and ISO 9660, but nobody has tried a USB stick in the setup of an installed router.
 
-## Questions
+## Decisions
 
-1. **Steps 1 to 4 in v0.2.2, and the configurator in the version after?** Recommended: yes. v0.2.2 is already large.
-2. **A template for private settings, instead of a fork?** Recommended: yes, for the reason above.
-3. **Encrypted as the default, and readable as a choice?** Recommended: yes.
-4. **A configurator for v0.2.1?** Recommended: no. Start with the first version that asks for the file.
-5. **Is "yes" the default for the update?** Recommended: yes. A new router should not start with known problems, and nobody depends on it yet.
+The owner decided these on 31 December 2026.
+
+1. **Steps 1 to 4 come in v0.2.2, and the configurator in the version after.**
+2. **Settings go into a private repository made from our template**, not into a fork.
+3. **The file is encrypted by default.** A readable one without passwords is a choice.
+4. **No configurator for v0.2.1.** The first one is for the first version that asks for the file.
+5. **"Yes" is the default answer to the update at the first start.**

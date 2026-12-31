@@ -1,6 +1,6 @@
 # Plan: open the router by name
 
-**Status: a plan for v0.2.2, asked for by the owner on 31 December 2026. Nothing here is built, and the [questions](#questions) are open.** It is the first part of [#55](https://github.com/comfuzio/thermopylae-os/issues/55).
+**Status: a plan for v0.2.2, asked for by the owner on 31 December 2026. Nothing here is built, and the owner has [decided the open questions](#decisions).** It is the first part of [#55](https://github.com/comfuzio/thermopylae-os/issues/55).
 
 The aim: type `https://router` and see the router, without looking for its address.
 
@@ -57,8 +57,10 @@ Each name works in three forms:
 
 **Tests in VMs:** every name from a management network, from guests (must fail), from the WAN (must fail) and through WireGuard; with DNS blocking on; with the tick removed. Then by hand with Windows, macOS, Android and an iPhone, because each looks up single words in its own way.
 
-## Questions
+## Decisions
 
-1. **On for routers that update, too?** Recommended: yes, and the changelog says so.
-2. **`home.arpa` as the domain?** Recommended: yes. `.internal` is shorter to explain, and also reserved, by ICANN.
-3. **`.local` in v0.2.2?** Recommended: only if there is time. The rest works without it.
+The owner decided these on 31 December 2026.
+
+1. **The usual names are on by default, also for routers that update.** The changelog says so.
+2. **The home domain is `home.arpa`**, unless you choose another.
+3. **`.local` in v0.2.2 only if there is time.** The rest works without it.
