@@ -105,6 +105,8 @@ Planned for v0.2.2:
 - a page for gaming: choose a device, a game and a VPN, see whether it is faster, and press Boost. With an account for gamers that sees only that page and the devices you allow ([the plan](docs/plan-gaming.md));
 - what each device is, with a picture: ours, your own, or drawn by an AI ([the plan](docs/plan-gaming.md#what-is-this-device));
 - an API with access keys, so that another program can make and delete WireGuard devices ([the plan](docs/plan-gaming.md#wireguard-for-programs));
+- the router by name: `https://router`, or a name of your own ([the plan](docs/plan-names.md));
+- at the first start: load a settings file, and update an old ISO to the newest version, both optional; later a configurator that makes one without a router ([the plan](docs/plan-configurator.md));
 - a map of the network, and a down detector: is it your line, or the service?
 - NetBird's server on the router ([the plan](docs/plan-netbird-server.md));
 - a Zabbix proxy or server, and Wazuh ([#37](https://github.com/comfuzio/thermopylae-os/issues/37)).
